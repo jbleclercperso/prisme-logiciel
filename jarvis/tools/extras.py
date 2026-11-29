@@ -123,17 +123,12 @@ def meteo(ville: str) -> str:
     return "\n".join(lines)
 
 
-@tool("chercher_web",
-      "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait). À enchaîner avec "
-      "lire_page_web pour lire la page la plus prometteuse.",
-      {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"])
-def chercher_web(requete: str, nombre: int = 6) -> str:
+def _search_ddg(query: str, limit: int) -> tuple[list[str], str]:
     import html
     import requests
     from urllib.parse import parse_qs, unquote, urlparse
-    r = requests.post("https://html.duckduckgo.com/html/", data={"q": requete, "kl": "fr-fr"}, timeout=20,
-                      headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Jarvis"})
-    r.raise_for_status()
+    r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "fr-fr"}, timeout=20,
+                      headers={"User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9"})
     clean = lambda s: html.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
     out = []
     blocks = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>(.*?)(?=class="result__a"|\Z)', r.text, flags=re.S)
@@ -143,9 +138,48 @@ def chercher_web(requete: str, nombre: int = 6) -> str:
             url = unquote(parse_qs(urlparse(url).query).get("uddg", [url])[0])
         snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', rest, flags=re.S)
         out.append(f"- {clean(title)}\n  {url}\n  {clean(snippet.group(1)) if snippet else ''}")
-        if len(out) >= max(1, int(nombre)):
+        if len(out) >= limit:
             break
-    return "\n".join(out) or "Aucun résultat (ou le moteur de recherche a refusé la requête)."
+    return out, f"DuckDuckGo : code {r.status_code}, {len(r.text)} caractères"
+
+
+def _search_bing(query: str, limit: int) -> tuple[list[str], str]:
+    import html
+    import requests
+    r = requests.get("https://www.bing.com/search", params={"q": query, "setlang": "fr", "cc": "FR"}, timeout=20,
+                     headers={"User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9"})
+    clean = lambda s: html.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
+    out = []
+    for block in re.findall(r'<li class="b_algo".*?</li>', r.text, flags=re.S):
+        link = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, flags=re.S)
+        if not link:
+            continue
+        snippet = re.search(r'<p[^>]*>(.*?)</p>', block, flags=re.S)
+        out.append(f"- {clean(link.group(2))}\n  {html.unescape(link.group(1))}\n  {clean(snippet.group(1)) if snippet else ''}")
+        if len(out) >= limit:
+            break
+    return out, f"Bing : code {r.status_code}, {len(r.text)} caractères"
+
+
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+
+
+@tool("chercher_web",
+      "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait). À enchaîner avec "
+      "lire_page_web pour lire la page la plus prometteuse.",
+      {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"])
+def chercher_web(requete: str, nombre: int = 6) -> str:
+    limit, notes = max(1, int(nombre)), []
+    for engine in (_search_ddg, _search_bing):           # second moteur si le premier ne donne rien
+        try:
+            results, note = engine(requete, limit)
+        except Exception as e:
+            results, note = [], f"{engine.__name__} : {type(e).__name__}"
+        if results:
+            return "\n".join(results)
+        notes.append(note)
+    return ("ERREUR : aucun résultat. Les moteurs ont répondu sans résultat exploitable (" + " ; ".join(notes)
+            + "). Solution de repli : ouvrir la recherche avec l'outil navigateur.")
 
 
 @tool("lire_page_web", "Télécharge une page web et renvoie son texte (pour la lire ou la résumer).",

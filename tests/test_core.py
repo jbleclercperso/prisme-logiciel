@@ -441,13 +441,28 @@ def test_web_search_parsing():
     class R:
         text = page
         def raise_for_status(self): pass
-    orig = requests.post
+    R.status_code = 200
+    orig_post, orig_get = requests.post, requests.get
     requests.post = lambda *a, **k: R()
     try:
         out = tools.execute("chercher_web", {"requete": "essai"})
+        assert "Titre un" in out and "https://exemple.fr/a" in out and "Extrait été" in out and "https://b.fr/" in out, out
+
+        class Vide:
+            text, status_code = "<html>robot ?</html>", 202
+        class Bing:
+            status_code = 200
+            text = ('<li class="b_algo"><h2><a href="https://c.fr/x" h="1">Trois <strong>c</strong></a></h2>'
+                    '<div><p class="b_lineclamp2">Extrait bing</p></div></li>')
+        requests.post = lambda *a, **k: Vide()
+        requests.get = lambda *a, **k: Bing()
+        out = tools.execute("chercher_web", {"requete": "essai"})          # premier moteur vide : le second prend le relais
+        assert "Trois c" in out and "https://c.fr/x" in out and "Extrait bing" in out, out
+        requests.get = lambda *a, **k: Vide()
+        out = tools.execute("chercher_web", {"requete": "essai"})
+        assert out.startswith("ERREUR") and "code 202" in out and "navigateur" in out, out
     finally:
-        requests.post = orig
-    assert "Titre un" in out and "https://exemple.fr/a" in out and "Extrait été" in out and "https://b.fr/" in out, out
+        requests.post, requests.get = orig_post, orig_get
 
 
 if __name__ == "__main__":

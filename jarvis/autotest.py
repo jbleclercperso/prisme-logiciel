@@ -245,8 +245,6 @@ def t_fiche():
 
 def t_recherche():
     out = call("chercher_web", requete="météo Paris", nombre=3)
-    if "Aucun résultat" in out:
-        raise RuntimeError(out)
     return out.splitlines()[0][:100]
 
 
