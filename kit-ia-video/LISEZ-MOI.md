@@ -58,7 +58,7 @@ l'accélérateur prend quelques minutes ; en 720p, nettement plus. Commence touj
   vérifiés un par un le 29/11/2026 (ils répondent, tailles conformes).
 - `1-telecharger-modeles.ps1` : télécharge tout vers le NAS ou un disque, rangé comme ComfyUI l'attend.
   Profil **essentiel12** (carte 12 Go) : 43 Go. Profil **essentiel** (carte 16 Go) : 46 Go.
-  Profil **complet** : 120 Go. Profil **h3** (flux Reddit) : 36 Go.
+  Profil **complet** : 109 Go. Profil **h3** (flux Reddit) : 36 Go.
 - `2-installer-extensions.ps1` : sur le nouveau PC, installe les extensions et relie ComfyUI au dossier de
   modèles.
 
