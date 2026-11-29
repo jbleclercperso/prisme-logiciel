@@ -38,7 +38,10 @@ Demande de JB (29/11/2026) : « Jarvis, lance NapBuild, crée un nouveau projet,
 avec le moteur essentiel », y compris avec Jarvis en 100 % local.
 
 - Lancer NapBuild marche déjà (outil `ouvrir_application`).
-- Voie retenue pour la suite : ajouter à NapBuild une commande directe (type de projet, moteur, nom), et un
+- Voie disponible tout de suite : les procédures apprises. Claude fait la manipulation une fois (capture
+  d'écran, clics, raccourcis), l'enregistre, et le modèle local la rejoue. Fragile si elle repose sur des
+  clics à des positions fixes : préférer les raccourcis clavier de NapBuild.
+- Voie la plus solide : ajouter à NapBuild une commande directe (type de projet, moteur, nom), et un
   outil Jarvis qui l'appelle. Fiable même avec un petit modèle local, sans lecture d'écran.
 - Voie de secours : capture d'écran et souris. Possible avec Claude, peu fiable avec un modèle local.
 - Bloquant : le code de NapBuild n'est dans aucun dépôt accessible à la session du 29/11. Demander l'accès
@@ -58,6 +61,9 @@ avec le moteur essentiel », y compris avec Jarvis en 100 % local.
   d'image ou de vidéo, Jarvis décharge son modèle local (outil `liberer_carte_graphique`) ; il se recharge
   à la demande suivante. La capacité de face swap devra l'appeler systématiquement. Pendant une génération,
   JB évitera de lui parler.
+- Apprentissage : quand Claude réussit une manipulation en plusieurs étapes, il l'enregistre comme
+  procédure (outil `apprendre_procedure`) ; le modèle local la rejoue avec `refaire`. Si le rejeu échoue en
+  mode mixte, Claude reprend la main et réenregistre.
 - Jamais essayé avec un vrai modèle local : les modes `ollama` et `mixte` ne sont testés qu'avec de faux
   modèles. À faire : essayer deux ou trois modèles sur les demandes types et mesurer ce qui se dégrade.
 

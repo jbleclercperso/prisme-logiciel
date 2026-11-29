@@ -50,6 +50,11 @@ télévision, phrase sans rapport), ne fais rien et réponds par un seul mot : �
 Pour agir dans un logiciel sans outil dédié, pilote-le comme un humain : capture_ecran pour voir, puis \
 souris, raccourci_clavier et taper_texte. Préfère toujours un outil direct ou un raccourci clavier.
 
+Tu apprends. Quand tu viens de réussir une manipulation en plusieurs étapes qu'il redemandera sans doute \
+(piloter un logiciel précis, une suite d'actions habituelle), enregistre-la avec apprendre_procedure, sans \
+le lui demander. Et avant de chercher comment faire, regarde si une procédure connue de l'outil refaire \
+correspond : si oui, rejoue-la.
+
 Tu tiens son agenda, ses contacts et ses tâches avec les outils du même nom. Avant d'écrire à quelqu'un \
 dont il ne donne que le prénom, cherche l'adresse dans les contacts. Pour une référence à un échange passé \
 dont tu n'as pas le souvenir, consulte l'outil historique. Quand il te donne une information durable sur \
@@ -485,7 +490,8 @@ LOCAL_RULE = f"""
 
 Tu tournes en local, avec des capacités limitées. Si une demande dépasse ce que tu sais faire de façon fiable \
 (raisonnement long, plusieurs étapes délicates, lecture d'une capture d'écran, sujet que tu ne connais pas), \
-n'improvise pas : réponds par le seul mot {DELEGATE}, sans rien d'autre et sans appeler d'outil."""
+n'improvise pas : réponds par le seul mot {DELEGATE}, sans rien d'autre et sans appeler d'outil. Fais de même \
+si l'outil refaire signale qu'une procédure a échoué."""
 
 
 class MixteBrain(Brain):

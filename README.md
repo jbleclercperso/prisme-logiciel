@@ -92,6 +92,13 @@ plus à lancer des commandes.
 
 **Surveillance.** Il prévient si la batterie passe sous 15 % ou si un disque est presque plein.
 
+**Procédures apprises.** Quand Jarvis réussit une manipulation en plusieurs étapes que tu redemanderas, elle
+l'enregistre d'elle-même : la suite exacte d'actions qui a marché, avec ce qui change d'une fois sur l'autre
+laissé en paramètre (un nom de client, un type de projet). La fois suivante, elle la rejoue telle quelle, en
+une seconde, sans réfléchir. C'est ce qui permet au modèle local de refaire seul ce que Claude a trouvé une
+première fois. « Quelles procédures connais-tu ? », « oublie la procédure … ». Elles sont dans
+`data/savoir_faire.json`. Si une procédure échoue en cours de route, elle s'arrête et le dit.
+
 **Extensions.** « Crée-toi un outil pour … » : Jarvis écrit lui-même un module Python dans `extensions/`,
 le charge à chaud et s'en sert dès la demande suivante. Vous pouvez aussi y déposer vos propres modules
 (modèle dans `extensions/_exemple.py.txt`).

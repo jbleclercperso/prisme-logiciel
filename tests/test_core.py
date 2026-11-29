@@ -465,6 +465,37 @@ def test_web_search_parsing():
         requests.post, requests.get = orig_post, orig_get
 
 
+def test_learned_procedures():
+    from jarvis.tools import registry, savoir
+    cfgmod.DATA = tmp / "data"
+    registry.dirty = False
+    steps = [{"outil": "creer_dossier", "arguments": {"chemin": "documents/Projets/{nom}"}},
+             {"outil": "mcp__jarvis__ecrire_fichier",
+              "arguments": {"chemin": "documents/Projets/{nom}/notes.txt", "contenu": "Projet {nom}, {type}"}, "attente": 0}]
+    out = tools.execute("apprendre_procedure", {"nom": "Nouveau Projet", "description": "Crée un dossier de projet.",
+                                                "parametres": {"nom": "nom du projet", "type": "genre"}, "etapes": steps})
+    assert "apprise (2 étapes)" in out and registry.dirty, out
+    assert "nouveau_projet : Crée un dossier de projet. (paramètres : nom, type)" in tools.TOOLS["refaire"].description
+    assert any("nouveau_projet" in t["description"] for t in tools.ollama_tools() and
+               [x["function"] for x in tools.ollama_tools()] if t["name"] == "refaire")
+    out = tools.execute("refaire", {"nom": "nouveau_projet", "valeurs": {"nom": "Alpha", "type": "application"}})
+    assert "exécutée (2 étapes)" in out, out
+    assert (tmp / "Documents" / "Projets" / "Alpha" / "notes.txt").read_text() == "Projet Alpha, application"
+    assert "manquantes" in tools.execute("refaire", {"nom": "nouveau_projet", "valeurs": {"nom": "B"}})
+    bad = [{"outil": "lire_fichier", "arguments": {"chemin": "documents/absent-{x}.txt"}},
+           {"outil": "creer_dossier", "arguments": {"chemin": "documents/jamais"}}]
+    tools.execute("apprendre_procedure", {"nom": "casse", "description": "d", "parametres": {"x": "x"}, "etapes": bad})
+    out = tools.execute("refaire", {"nom": "casse", "valeurs": {"x": "1"}})
+    assert out.startswith("ERREUR") and "étape 1 sur 2" in out and not (tmp / "Documents" / "jamais").exists()
+    assert "échouée 1 fois" in tools.execute("procedures", {"action": "lister"})
+    for wrong in ([{"outil": "refaire", "arguments": {}}], [{"outil": "inconnu"}], [{"outil": "capture_ecran"}],
+                  [{"outil": "creer_dossier", "arguments": {"chemin": "{oubli}"}}]):
+        assert tools.execute("apprendre_procedure", {"nom": "x", "description": "d", "etapes": wrong}).startswith("ERREUR")
+    tools.execute("procedures", {"action": "supprimer", "nom": "casse"})
+    assert "casse" not in tools.TOOLS["refaire"].description
+    registry.dirty = False
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
