@@ -47,7 +47,9 @@ Exemples de demandes :
 - **E-mail** : envoyer avec pièces jointes, lire la boîte de réception
 - **PC** : volume, lecture multimédia, capture d'écran analysée par l'IA, saisie de texte, raccourcis clavier,
   presse-papiers, état du système, verrouillage / veille / redémarrage / extinction, commandes PowerShell
-- **N'importe quel logiciel** : il regarde l'écran (capture), puis clique, fait défiler, tape et vérifie,
+- **Piloter un logiciel par ses boutons** : Jarvis lit la liste des boutons, champs et listes d'une fenêtre
+  et agit sur eux par leur nom, où que soit la fenêtre, quelle que soit sa taille, même réduite
+- **N'importe quel logiciel, en dernier recours** : il regarde l'écran (capture), puis clique, fait défiler, tape et vérifie,
   comme vous le feriez à la souris (« clique sur Envoyer », « coche la case en bas »)
 - **Réglages Windows** : luminosité, mode sombre, fond d'écran, Wi-Fi, corbeille, pages des Paramètres
 - **Logiciels** : chercher, installer, désinstaller, mettre à jour (winget)
