@@ -18,7 +18,28 @@ Il est joint dans `workflows/` et ses modèles sont dans le profil `h3`.
 | Changer un visage sur une **photo** | **ReActor** (dans ComfyUI) | Rapide (quelques secondes), fiable, peu gourmand |
 | Changer un visage ou un personnage dans une **vidéo** | **Wan 2.2 Animate** | Remplace la personne en gardant mouvements, expressions et lumière ; bien plus stable que le visage collé image par image |
 | Changer un visage dans une vidéo, **vite** | **ReActor** image par image | Plus rapide, mais peut scintiller ; bien pour un premier jet |
+| Changer un visage, **le plus simplement possible** | **FaceFusion** (logiciel à part) | Une seule fenêtre, pas de nœuds ; voir plus bas |
 | **Animer une photo** (photo → vidéo) | **Wan 2.2 image-vers-vidéo 14B**, avec l'accélérateur 4 étapes | La meilleure qualité en local sur 16 Go ; l'accélérateur divise le temps de calcul par 5 à 8 |
+
+### L'alternative sans ComfyUI : FaceFusion
+
+FaceFusion est un logiciel à part, entièrement dédié au face swap sur photo et sur vidéo : une seule fenêtre,
+on choisit le visage source, la cible, on lance. Pas de schéma de nœuds à comprendre. C'est le chemin le plus
+simple pour débuter, et il est assez léger pour tourner déjà sur le PC actuel (4 Go de mémoire vidéo), plus
+lentement.
+
+- Ce qu'il fait bien : face swap photo et vidéo rapide, synchronisation des lèvres, amélioration du visage.
+- Ce qu'il ne fait pas : animer une photo, ni remplacer un personnage entier. Pour ça, il faut ComfyUI et Wan.
+- Il travaille image par image, comme ReActor : rendu très correct, mais moins stable que Wan Animate ou le
+  flux H3 sur les mouvements rapides et les profils.
+- Installation : le dépôt https://github.com/facefusion/facefusion prévient que l'installation manuelle
+  « demande des compétences techniques et n'est pas recommandée aux débutants » et renvoie vers un
+  installateur Windows (http://windows-installer.facefusion.io). Une fois installé, il se lance avec
+  `python facefusion.py run`. Je n'ai pas pu lire la documentation d'installation d'ici (site bloqué par le
+  réseau de la session) : les commandes exactes, le prix éventuel de l'installateur et la liste des modèles
+  ne sont donc pas vérifiés, et rien n'est prévu pour lui dans les scripts du kit.
+
+Mon conseil : FaceFusion pour les échanges de visage simples et rapides, ComfyUI pour tout le reste.
 
 En réserve dans le profil « complet » : Wan 2.2 5B (animation plus rapide et plus légère) et les LoRA
 **BFS** (échange de tête complet sur photo, plus fin que ReActor mais demande le gros modèle Qwen Image 2.1).
@@ -117,6 +138,7 @@ en particulier pour le flux H3 sur 16 Go.
 - Versions compactes GGUF : https://huggingface.co/QuantStack/Wan2.2-I2V-A14B-GGUF et
   https://huggingface.co/QuantStack/Wan2.2-Animate-14B-GGUF
 - ReActor : https://github.com/Gourieff/ComfyUI-ReActor et https://huggingface.co/datasets/Gourieff/ReActor
+- FaceFusion : https://github.com/facefusion/facefusion
 - BFS (échange de tête) : https://huggingface.co/Alissonerdx/BFS-Best-Face-Swap
 - MiniMax H3 pour ComfyUI : https://huggingface.co/Comfy-Org/MiniMax-H3 et
   https://docs.comfy.org/tutorials/partner-nodes/minimax/minimax-h3
