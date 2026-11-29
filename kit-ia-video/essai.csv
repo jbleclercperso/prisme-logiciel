@@ -1,0 +1,4 @@
+profil;usage;dossier;depot;chemin;taille_go
+essentiel;essai zip;models/insightface/models;datasets/Gourieff/ReActor;models/buffalo_l.zip;0.27
+essentiel;essai restauration;models/facerestore_models;datasets/Gourieff/ReActor;models/facerestore_models/GPEN-BFR-512.onnx;0.26
+complet;essai nom avec espaces;workflows;Alissonerdx/BFS-Best-Face-Swap;workflows/Head Swap V1 Qwen 2.1 Workflow.json;0.00

@@ -1,0 +1,41 @@
+name: Kit IA video - essai des scripts
+on:
+  push:
+    branches: ["ccr-**"]
+    paths: ["kit-ia-video/**", ".github/workflows/kit-ia-video.yml"]
+jobs:
+  scripts:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Telechargement (liste d'essai, Windows PowerShell 5)
+        shell: powershell
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "IA Video"
+          powershell -NoProfile -ExecutionPolicy Bypass -File kit-ia-video\1-telecharger-modeles.ps1 -Destination $dest -Profil complet -Liste kit-ia-video\essai.csv -SansPause
+          if ($LASTEXITCODE -ne 0) { throw "le script a echoue" }
+          $attendus = "models\insightface\models\buffalo_l.zip", "models\insightface\models\buffalo_l", "models\facerestore_models\GPEN-BFR-512.onnx", "workflows\Head Swap V1 Qwen 2.1 Workflow.json"
+          foreach ($a in $attendus) { if (-not (Test-Path (Join-Path $dest $a))) { throw "manquant : $a" } }
+          if ((Get-Item (Join-Path $dest "models\facerestore_models\GPEN-BFR-512.onnx")).Length -lt 200MB) { throw "fichier tronque" }
+          Get-ChildItem (Join-Path $dest "models\insightface\models\buffalo_l") -Recurse -File | Select-Object -First 8 FullName
+          Write-Host "--- second passage : rien ne doit etre retelecharge"
+          $sortie = powershell -NoProfile -ExecutionPolicy Bypass -File kit-ia-video\1-telecharger-modeles.ps1 -Destination $dest -Profil essentiel -Liste kit-ia-video\essai.csv -SansPause
+          $sortie
+          if (($sortie | Select-String "deja la").Count -ne 2) { throw "la reprise ne reconnait pas les fichiers presents" }
+      - name: Liste complete lisible
+        shell: powershell
+        run: |
+          $l = @(Import-Csv kit-ia-video\modeles.csv -Delimiter ";")
+          if ($l.Count -ne 25) { throw "attendu 25 lignes, lu $($l.Count)" }
+          "{0} lignes, {1} essentielles" -f $l.Count, @($l | Where-Object profil -eq essentiel).Count
+      - name: Extensions (faux dossier ComfyUI)
+        shell: powershell
+        run: |
+          $comfy = Join-Path $env:RUNNER_TEMP "ComfyUI"
+          New-Item -ItemType Directory -Force -Path (Join-Path $comfy "custom_nodes") | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File kit-ia-video\2-installer-extensions.ps1 -ComfyUI $comfy -Modeles "D:\IA-Video\models" -SansPause
+          $noms = "ComfyUI-Manager", "ComfyUI-KJNodes", "comfyui_controlnet_aux", "ComfyUI-ReActor", "ComfyUI-GGUF", "ComfyUI-VideoHelperSuite"
+          foreach ($n in $noms) { if (-not (Test-Path (Join-Path $comfy "custom_nodes\$n"))) { throw "extension non clonee : $n" } }
+          Get-Content (Join-Path $comfy "extra_model_paths.yaml")
+          if (-not (Test-Path (Join-Path $comfy "custom_nodes\ComfyUI-ReActor\install.bat"))) { throw "install.bat de ReActor absent" }
