@@ -19,6 +19,7 @@ jobs:
           foreach ($a in $attendus) { if (-not (Test-Path (Join-Path $dest $a))) { throw "manquant : $a" } }
           if ((Get-Item (Join-Path $dest "models\facerestore_models\GPEN-BFR-512.onnx")).Length -lt 200MB) { throw "fichier tronque" }
           Get-ChildItem (Join-Path $dest "models\insightface\models\buffalo_l") -Recurse -File | Select-Object -First 8 FullName
+          if (-not (Test-Path (Join-Path $dest "workflows\Reddit - MiniMax H3 remplacement masque v3.1.json"))) { throw "flux Reddit non copie" }
           Write-Host "--- second passage : rien ne doit etre retelecharge"
           $sortie = powershell -NoProfile -ExecutionPolicy Bypass -File kit-ia-video\1-telecharger-modeles.ps1 -Destination $dest -Profil essentiel -Liste kit-ia-video\essai.csv -SansPause
           $sortie
@@ -27,7 +28,7 @@ jobs:
         shell: powershell
         run: |
           $l = @(Import-Csv kit-ia-video\modeles.csv -Delimiter ";")
-          if ($l.Count -ne 25) { throw "attendu 25 lignes, lu $($l.Count)" }
+          if ($l.Count -ne 31) { throw "attendu 31 lignes, lu $($l.Count)" }
           "{0} lignes, {1} essentielles" -f $l.Count, @($l | Where-Object profil -eq essentiel).Count
       - name: Extensions (faux dossier ComfyUI)
         shell: powershell

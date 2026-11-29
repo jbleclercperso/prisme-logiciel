@@ -8,10 +8,8 @@ Préparé le 29/11/2026. Tout tourne en local dans **ComfyUI**, gratuit, sans ab
 en a 12). Tout ce kit est choisi pour 16 Go de mémoire vidéo et 32 Go de RAM. Si la carte est finalement une
 5070 à 12 Go, tout fonctionne encore en prenant les variantes « plus légères » de la liste.
 
-**Le lien Reddit.** Je n'ai pas pu le lire : Reddit refuse les lectures automatiques, et aucun de tes
-appareils n'était relié à la session. Ce kit repose donc sur les sources officielles (documentation ComfyUI,
-dépôts des modèles), pas sur ce fil. Si tu me colles le texte du fil et le lien du flux de travail qu'il
-recommande, je l'ajoute au kit.
+**Le conseil Reddit** (flux MiniMax H3 + SAM3) : analysé plus bas, dans « Le flux recommandé sur Reddit ».
+Il est joint dans `workflows/` et ses modèles sont dans le profil `h3`.
 
 ## Les trois usages et l'outil retenu pour chacun
 
@@ -30,10 +28,10 @@ l'accélérateur prend quelques minutes ; en 720p, nettement plus. Commence touj
 
 ## Ce qu'il y a dans ce dossier
 
-- `modeles.csv` : la liste des fichiers à télécharger, avec leur taille et leur rôle. Les 25 liens ont été
+- `modeles.csv` : la liste des fichiers à télécharger, avec leur taille et leur rôle. Les 31 liens ont été
   vérifiés un par un le 29/11/2026 (ils répondent, tailles conformes).
 - `1-telecharger-modeles.ps1` : télécharge tout vers le NAS ou un disque, rangé comme ComfyUI l'attend.
-  Profil **essentiel** : 46 Go. Profil **complet** : 91 Go.
+  Profil **essentiel** : 46 Go. Profil **complet** : 91 Go. Profil **h3** (flux Reddit) : 36 Go.
 - `2-installer-extensions.ps1` : sur le nouveau PC, installe les extensions et relie ComfyUI au dossier de
   modèles.
 
@@ -65,6 +63,36 @@ Pour tout prendre : `powershell -ExecutionPolicy Bypass -File 1-telecharger-mode
 7. Pour ReActor : lancer une fois `custom_nodes\ComfyUI-ReActor\install.bat`, puis utiliser le nœud
    « ReActor Fast Face Swap » (photo source du visage + image ou vidéo cible).
 
+## Le flux recommandé sur Reddit (MiniMax H3 + SAM3)
+
+**Ce qu'il fait.** Tu donnes une vidéo et une ou deux photos du visage voulu. SAM 3.1 repère et suit le
+visage (ou la tête, ou le corps : c'est un simple mot à changer) image par image, le flux découpe cette
+zone, la fait régénérer par le modèle vidéo MiniMax H3 à partir de tes photos de référence, puis la recolle
+dans la vidéo d'origine avec un bord adouci. Il peut aussi régénérer le son. Limite : 220 images, soit
+environ 9 secondes par passage.
+
+**Est-ce pertinent ?** La méthode est la bonne : ne régénérer que la zone masquée garde tout le reste de la
+vidéo intact, et c'est plus stable qu'un visage collé image par image. Le flux est propre et documenté
+(auteur : drozbay, extension MaskVidExperiments).
+
+**Le problème : le poids.** Tel qu'il est réglé, il charge 19,5 Go pour le modèle vidéo et 25,3 Go pour
+l'encodeur de texte, plus 4,9 Go de VAE. C'est taillé pour 24 Go de mémoire vidéo et 64 Go de RAM.
+Avec 16 Go de mémoire vidéo et 32 Go de RAM, il faut prendre les versions les plus compactes (celles du
+profil `h3` : 14,9 Go + 14,6 Go + 2,6 Go) et l'accélérateur 4 étapes. Ça devrait tourner, mais lentement et
+sans marge : je ne peux pas le garantir sans l'essayer sur la machine.
+
+**Mon conseil.** Commencer par Wan 2.2 Animate (profil essentiel), fait pour ta configuration. Garder le
+flux H3 comme deuxième étape, à essayer une fois le reste en place : s'il passe, il donnera sans doute un
+meilleur rendu sur les gros plans.
+
+**Pour l'essayer** : `-Profil h3` au téléchargement (36 Go), installer en plus l'extension
+`https://github.com/drozbay/MaskVidExperiments` (via ComfyUI-Manager), ouvrir le flux, et dans les trois
+chargeurs choisir les fichiers compacts du kit à la place de ceux présélectionnés. Dans l'échantillonneur,
+passer de 20 étapes à 4 avec l'accélérateur.
+
+**Licence.** D'après la documentation ComfyUI, faire tourner H3 en local pour un usage commercial demande
+une licence MiniMax. Pour un usage personnel, vérifie les conditions sur la page du modèle.
+
 ## Ce que je peux faire à ta place, et ce qui reste à toi
 
 - **Installation et réglages** : si le nouveau PC est relié à une session (ou via Jarvis), je peux installer
@@ -74,12 +102,13 @@ Pour tout prendre : `powershell -ExecutionPolicy Bypass -File 1-telecharger-mode
   t'affiche le résultat, sans que tu ouvres ComfyUI.
 - **Ce qui reste à toi** : choisir les photos et vidéos, juger le résultat, redemander une variante.
 
-## Ce qui n'a pas pu être vérifié d'ici
+## Ce qui est vérifié, et ce qui ne l'est pas
 
-- Les deux scripts PowerShell n'ont jamais été exécutés sur un Windows.
-- Les adresses de deux extensions (lecture des `.gguf`, outils vidéo) viennent de mes connaissances, sans
-  contrôle en ligne ; les autres sont citées par la documentation officielle.
-- Aucun modèle n'a été lancé : les temps et la tenue en mémoire sont des estimations.
+Vérifié : les 31 liens de téléchargement ; les deux scripts, exécutés sur un vrai Windows avec une petite
+liste d'essai (téléchargement, reprise, décompression, clonage des six extensions).
+
+Pas vérifié : aucun modèle n'a été lancé. Les temps de calcul et la tenue en mémoire sont des estimations,
+en particulier pour le flux H3 sur 16 Go.
 
 ## Sources
 
@@ -89,3 +118,6 @@ Pour tout prendre : `powershell -ExecutionPolicy Bypass -File 1-telecharger-mode
   https://huggingface.co/QuantStack/Wan2.2-Animate-14B-GGUF
 - ReActor : https://github.com/Gourieff/ComfyUI-ReActor et https://huggingface.co/datasets/Gourieff/ReActor
 - BFS (échange de tête) : https://huggingface.co/Alissonerdx/BFS-Best-Face-Swap
+- MiniMax H3 pour ComfyUI : https://huggingface.co/Comfy-Org/MiniMax-H3 et
+  https://docs.comfy.org/tutorials/partner-nodes/minimax/minimax-h3
+- Extension du flux Reddit : https://github.com/drozbay/MaskVidExperiments

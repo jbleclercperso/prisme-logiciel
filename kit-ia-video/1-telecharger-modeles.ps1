@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File 1-telecharger-modeles.ps1 -Destination "\\MONNAS\home\IA-Video" -Profil essentiel
 param(
     [string]$Destination = "",
-    [ValidateSet("essentiel", "complet")][string]$Profil = "essentiel",
+    [ValidateSet("essentiel", "complet", "h3")][string]$Profil = "essentiel",
     [string]$Liste = "",
     [switch]$SansPause
 )
@@ -18,6 +18,8 @@ New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 if (-not $Liste) { $Liste = Join-Path $PSScriptRoot "modeles.csv" }
 $lignes = @(Import-Csv -Path $Liste -Delimiter ";")
 if ($Profil -eq "essentiel") { $lignes = @($lignes | Where-Object { $_.profil -eq "essentiel" }) }
+elseif ($Profil -eq "complet") { $lignes = @($lignes | Where-Object { $_.profil -ne "h3" }) }
+else { $lignes = @($lignes | Where-Object { $_.profil -eq "h3" }) }
 $total = ($lignes | ForEach-Object { [double]::Parse($_.taille_go, [Globalization.CultureInfo]::InvariantCulture) } | Measure-Object -Sum).Sum
 Write-Host ("{0} fichiers, environ {1:N0} Go, vers {2}" -f $lignes.Count, $total, $Destination)
 
@@ -47,6 +49,8 @@ if ((Test-Path $zip) -and -not (Test-Path $cibleZip)) {
     Write-Host "buffalo_l decompresse."
 }
 Copy-Item $Liste (Join-Path $Destination "modeles.csv") -Force
+$flux = Join-Path $PSScriptRoot "workflows"
+if (Test-Path $flux) { Copy-Item $flux -Destination $Destination -Recurse -Force }
 if ($echecs.Count) {
     Write-Host ("Termine avec {0} echec(s) : {1}. Relance le script pour reprendre." -f $echecs.Count, ($echecs -join ", ")) -ForegroundColor Yellow
 } else {

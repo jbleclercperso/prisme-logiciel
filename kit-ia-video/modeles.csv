@@ -24,3 +24,9 @@ complet;ReActor : variantes d'echange 256;models/hyperswap;datasets/Gourieff/ReA
 complet;ReActor : variantes d'echange 256;models/hyperswap;datasets/Gourieff/ReActor;models/hyperswap_1c_256.onnx;0.38
 complet;Echange de tete sur photo par LoRA (BFS, base Qwen Image 2.1);models/loras;Alissonerdx/BFS-Best-Face-Swap;bfs_head_v1.1_qwen_2.1.safetensors;0.24
 complet;BFS : flux de travail ComfyUI fourni par l'auteur;workflows;Alissonerdx/BFS-Best-Face-Swap;workflows/Head Swap V1 Qwen 2.1 Workflow.json;0.00
+h3;Flux Reddit MiniMax H3 : modele video (version la plus compacte);models/diffusion_models/MiniMaxH3;Comfy-Org/MiniMax-H3;diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors;14.89
+h3;Flux Reddit MiniMax H3 : encodeur de texte (format prevu pour les RTX 50);models/text_encoders;Comfy-Org/MiniMax-H3;text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors;14.61
+h3;Flux Reddit MiniMax H3 : VAE video compact;models/vae;Comfy-Org/MiniMax-H3;vae/minimax_h3_video_vae_int8_convrot.safetensors;2.62
+h3;Flux Reddit MiniMax H3 : VAE audio;models/vae;Comfy-Org/MiniMax-H3;vae/minimax_h3_audio_vae_fp32.safetensors;0.56
+h3;Flux Reddit MiniMax H3 : accelerateur 4 etapes;models/loras;Comfy-Org/MiniMax-H3;loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors;1.82
+h3;Flux Reddit MiniMax H3 : suivi et decoupe du visage (SAM 3.1);models/checkpoints;Comfy-Org/sam3.1;checkpoints/sam3.1_multiplex_fp16.safetensors;1.63
