@@ -63,8 +63,10 @@ def _fill(value, values: dict):
 @tool("apprendre_procedure",
       "Enregistre une manipulation que tu viens de RÉUSSIR, pour qu'elle puisse être rejouée plus tard sans "
       "réfléchir (y compris par un modèle local plus limité). Les étapes sont les appels d'outils qui ont "
-      "marché, dans l'ordre. Remplace ce qui change d'une fois sur l'autre par {nom_du_parametre}. Préfère "
-      "les outils directs et les raccourcis clavier aux clics de souris, plus fragiles. Pas d'étape "
+      "marché, dans l'ordre. Remplace ce qui change d'une fois sur l'autre par {nom_du_parametre}. Pour "
+      "piloter un logiciel, n'enregistre que des étapes de l'outil interface (éléments désignés par leur "
+      "nom) ou des raccourcis clavier : jamais de clic de souris à une position, qui ne marcherait plus "
+      "dès que la fenêtre a bougé. Commence par une étape ouvrir_application si besoin. Pas d'étape "
       "capture_ecran. 'attente' = secondes à patienter après l'étape (ouverture d'un logiciel, chargement).",
       {"nom": {"type": "string", "description": "Nom court en minuscules, ex. 'napbuild_nouveau_projet'."},
        "description": {"type": "string", "description": "Ce que fait la procédure et quand l'utiliser."},

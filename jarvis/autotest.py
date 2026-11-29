@@ -58,7 +58,7 @@ def t_imports():
     import importlib
     missing = []
     for m in ["claude_agent_sdk", "psutil", "pyautogui", "pyperclip", "PIL", "pygetwindow", "send2trash",
-              "pypdf", "playwright", "numpy", "sounddevice", "faster_whisper", "openwakeword", "onnxruntime", "edge_tts",
+              "pypdf", "playwright", "pywinauto", "numpy", "sounddevice", "faster_whisper", "openwakeword", "onnxruntime", "edge_tts",
               "pygame", "pyttsx3", "keyboard"]:
         try:
             importlib.import_module(m)
@@ -246,6 +246,58 @@ def t_fiche():
 def t_recherche():
     out = call("chercher_web", requete="météo Paris", nombre=3)
     return out.splitlines()[0][:100]
+
+
+def t_pilotage():
+    """Le cas de JB : un logiciel à piloter par les noms de ses éléments, appris une fois puis rejoué
+    alors que la fenêtre a été déplacée, redimensionnée et réduite."""
+    need_win()
+    import subprocess
+    import pygetwindow as gw
+    out = Path(tempfile.mkdtemp(prefix="jarvis_pil_")) / "resultat.txt"
+    script = Path(__file__).resolve().parent.parent / "outils" / "fenetre_essai.ps1"
+    proc = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
+                             "-Sortie", str(out)])
+    try:
+        for _ in range(40):
+            time.sleep(0.5)
+            if gw.getWindowsWithTitle("Atelier essai"):
+                break
+        else:
+            raise RuntimeError("la fenêtre d'essai ne s'est pas ouverte")
+        time.sleep(1.0)
+        carte = call("interface", action="carte", fenetre="Atelier essai")
+        for expected in ("champ : Nom du projet", "liste : Type de projet", "option : Essentiel",
+                         "option : Ambitieux", "bouton : Lancer"):
+            assert expected in carte, f"« {expected} » absent de la carte :\n{carte}"
+        steps = [{"outil": "interface", "arguments": {"action": "ecrire", "fenetre": "Atelier essai",
+                                                      "element": "Nom du projet", "valeur": "{nom}"}},
+                 {"outil": "interface", "arguments": {"action": "choisir", "fenetre": "Atelier essai",
+                                                      "element": "Type de projet", "valeur": "{type}"}},
+                 {"outil": "interface", "arguments": {"action": "cliquer", "fenetre": "Atelier essai",
+                                                      "element": "{moteur}", "type": "option"}},
+                 {"outil": "interface", "arguments": {"action": "cliquer", "fenetre": "Atelier essai",
+                                                      "element": "Lancer"}, "attente": 0.5}]
+        call("apprendre_procedure", nom="autotest_atelier", description="Crée un projet dans l'atelier d'essai.",
+             parametres={"nom": "nom", "type": "type", "moteur": "moteur"}, etapes=steps)
+        call("refaire", nom="autotest_atelier", valeurs={"nom": "Alpha", "type": "Application", "moteur": "Essentiel"})
+        first = out.read_text(encoding="utf-8")
+        assert first == "Alpha|Application|Essentiel", first
+        win = gw.getWindowsWithTitle("Atelier essai")[0]       # on bouscule la fenêtre, puis on la réduit
+        win.moveTo(430, 310)
+        win.resizeTo(560, 400)
+        time.sleep(0.3)
+        win.minimize()
+        time.sleep(0.5)
+        call("refaire", nom="autotest_atelier", valeurs={"nom": "Bêta", "type": "Logiciel", "moteur": "Ambitieux"})
+        second = out.read_text(encoding="utf-8")
+        assert second == "Bêta|Logiciel|Ambitieux", second
+        return f"carte lue ; 1er passage : {first} ; fenêtre déplacée, agrandie et réduite ; 2e passage : {second}"
+    finally:
+        tools.execute("procedures", {"action": "supprimer", "nom": "autotest_atelier"})
+        from .tools import registry
+        registry.dirty = False
+        proc.kill()
 
 
 def t_volume():
@@ -479,6 +531,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Presse-papiers", t_presse_papiers)
     step("Capture d'écran", t_capture)
     step("Bloc-notes : ouvrir, taper, relire, fermer", t_bloc_notes)
+    step("Pilotage d'un logiciel par les noms, appris puis rejoué", t_pilotage)
     step("Souris (coordonnées de capture)", t_souris)
     step("Réglages Windows et notification", t_reglages)
     step("Volume et touches multimédia", t_volume)
