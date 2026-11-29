@@ -2,6 +2,9 @@
 
 Préparé le 29/11/2026. Tout tourne en local dans **ComfyUI**, gratuit, sans abonnement.
 
+> À lire aussi : **`TOUR-D-HORIZON.md`**, le point sur ce qui se fait de mieux fin novembre 2026
+> (MiniMax H3, WanGP, LTX-2.5, réglages de vitesse, finition). Il nuance plusieurs conseils de ce guide.
+
 ## Ce qu'il faut savoir avant
 
 **La carte graphique.** Une GeForce RTX 5070 Ti a **16 Go** de mémoire vidéo (ni 24, ni 12 ; la 5070 simple
