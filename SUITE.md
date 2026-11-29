@@ -32,6 +32,18 @@
    « Jarvis, mets le visage de gauche sur l'image de droite », « anime cette photo ». Résultat montré dans
    une fiche flottante. Préférer désigner des fichiers plutôt que capturer l'écran (qualité intacte).
 
+## NapBuild piloté par Jarvis
+
+Demande de JB (29/11/2026) : « Jarvis, lance NapBuild, crée un nouveau projet, choisis application, lance
+avec le moteur essentiel », y compris avec Jarvis en 100 % local.
+
+- Lancer NapBuild marche déjà (outil `ouvrir_application`).
+- Voie retenue pour la suite : ajouter à NapBuild une commande directe (type de projet, moteur, nom), et un
+  outil Jarvis qui l'appelle. Fiable même avec un petit modèle local, sans lecture d'écran.
+- Voie de secours : capture d'écran et souris. Possible avec Claude, peu fiable avec un modèle local.
+- Bloquant : le code de NapBuild n'est dans aucun dépôt accessible à la session du 29/11. Demander l'accès
+  à son dépôt, ou une description de son fonctionnement, avant de commencer.
+
 ## Jarvis en local, à terme
 
 - Déjà en local : écoute, reconnaissance vocale, tous les outils, mémoire, agenda, extensions.
