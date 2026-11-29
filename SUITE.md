@@ -47,6 +47,20 @@ avec le moteur essentiel », y compris avec Jarvis en 100 % local.
 - Bloquant : le code de NapBuild n'est dans aucun dépôt accessible à la session du 29/11. Demander l'accès
   à son dépôt, ou une description de son fonctionnement, avant de commencer.
 
+## Enceintes Alexa
+
+Demande de JB (29/11/2026) : lancer Spotify sur ses enceintes Alexa depuis Jarvis, et si possible parler à
+Jarvis depuis les enceintes.
+
+- Musique sur une enceinte : passer par Spotify Connect (les Echo y apparaissent comme appareils de lecture).
+  Demande un compte Spotify Premium et une application développeur Spotify, à créer par JB, puis une
+  connexion unique. À vérifier avant de coder : les conditions actuelles de l'interface Spotify.
+- Parler à Jarvis depuis une enceinte : créer une skill Alexa privée (« Alexa, demande à Jarvis de … ») qui
+  transmet la phrase au PC. Demande un compte développeur Amazon et que le PC soit joignable depuis
+  Internet (tunnel). Limites connues : formule d'appel obligatoire, réponse à rendre en quelques secondes.
+- Faire parler Jarvis par une enceinte : l'appairer au PC en Bluetooth suffit, sans rien coder.
+- Rien de tout cela n'est commencé ni vérifié.
+
 ## Jarvis en local, à terme
 
 - Déjà en local : écoute, reconnaissance vocale, tous les outils, mémoire, agenda, extensions.
