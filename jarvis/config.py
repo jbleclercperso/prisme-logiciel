@@ -13,6 +13,7 @@ DEFAULTS = {
     "assistant": {"nom": "Jarvis", "appellation": "JB", "tutoiement": True, "genre": "feminin", "langue": "fr"},
     "cerveau": {
         "fournisseur": "forfait",
+        "renfort_claude": True,
         "modele_forfait": "sonnet",
         "modele": "claude-opus-5-5",
         "effort": "low",

@@ -226,6 +226,17 @@ class OllamaBrain(Brain):
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
 
+    def release(self) -> bool:
+        """Décharge le modèle de la carte graphique, pour laisser toute la mémoire à un autre programme
+        (génération d'images ou de vidéos). Il se rechargera tout seul à la prochaine demande."""
+        import requests
+        try:
+            requests.post(self.url.replace("/api/chat", "/api/generate"), timeout=30,
+                          json={"model": self.model, "keep_alive": 0})
+            return True
+        except requests.RequestException:
+            return False
+
     def ask(self, text: str) -> str:
         import requests
         if len(self.messages) > MAX_MESSAGES:
@@ -342,7 +353,7 @@ class ForfaitBrain(Brain):
             effort=c.get("effort", "low"),
             mcp_servers={"jarvis": sdk.create_sdk_mcp_server("jarvis", tools=self._sdk_tools())},
             tools=web,                                  # aucun autre outil intégré de Claude Code
-            allowed_tools=[f"mcp__jarvis__{n}" for n in tools.TOOLS] + web,
+            allowed_tools=[f"mcp__jarvis__{n}" for n in tools.TOOLS if not (web and n == "chercher_web")] + web,
             setting_sources=[],                         # ignore les réglages Claude Code du PC
             max_turns=MAX_STEPS,
             cwd=os.path.expanduser("~"),
@@ -379,7 +390,8 @@ class ForfaitBrain(Brain):
                 return {"content": [{"type": "text", "text": text}], "is_error": text.startswith("ERREUR")}
             return sdk.tool(t.name, t.description, tools.registry.schema(t))(handler)
 
-        return [wrap(t) for t in sorted(tools.TOOLS.values(), key=lambda t: t.name)]
+        skip = {"chercher_web"} if self.config["cerveau"].get("recherche_web", True) else set()
+        return [wrap(t) for t in sorted(tools.TOOLS.values(), key=lambda t: t.name) if t.name not in skip]
 
     def _run(self, coro, timeout=None):
         return self.asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
@@ -468,8 +480,89 @@ class ForfaitBrain(Brain):
         self.options = self._build_options()
 
 
+DELEGATE = "DELEGUER"
+LOCAL_RULE = f"""
+
+Tu tournes en local, avec des capacités limitées. Si une demande dépasse ce que tu sais faire de façon fiable \
+(raisonnement long, plusieurs étapes délicates, lecture d'une capture d'écran, sujet que tu ne connais pas), \
+n'improvise pas : réponds par le seul mot {DELEGATE}, sans rien d'autre et sans appeler d'outil."""
+
+
+class MixteBrain(Brain):
+    """Le modèle local répond d'abord. S'il cale et que le renfort est autorisé, Claude prend le relais."""
+
+    def __init__(self, config: dict, on_tool=None, local=None, strong_factory=None):
+        super().__init__(config, on_tool)
+        self.local = local or OllamaBrain(config, on_tool)
+        self.local.system += LOCAL_RULE
+        self.local.reset()
+        self._factory = strong_factory or (lambda: ForfaitBrain(config, on_tool))
+        self._strong = None
+        self.recent: list[tuple[str, str]] = []         # derniers échanges, pour donner le contexte au renfort
+        self.last_route = ""
+
+    @staticmethod
+    def _settings():
+        from . import config as _c
+        return _c.DATA / "reglages.json"
+
+    def renfort(self) -> bool:
+        import json
+        try:
+            return bool(json.loads(self._settings().read_text(encoding="utf-8"))["renfort_claude"])
+        except (OSError, ValueError, KeyError):
+            return bool(self.config["cerveau"].get("renfort_claude", True))
+
+    def set_renfort(self, on: bool) -> None:
+        import json
+        self._settings().parent.mkdir(exist_ok=True)
+        self._settings().write_text(json.dumps({"renfort_claude": bool(on)}), encoding="utf-8")
+
+    def _stuck(self, answer: str) -> bool:
+        return (DELEGATE in answer[:40].upper() or answer.startswith("Je n'arrive pas à joindre l'IA locale")
+                or answer.startswith("J'ai dû m'arrêter"))
+
+    def ask(self, text: str) -> str:
+        answer = self.local.ask(text)
+        self.last_route = "local"
+        if self._stuck(answer):
+            if not self.renfort():
+                answer = ("Ça dépasse ce que je sais faire en local, et le renfort de Claude est coupé."
+                          if DELEGATE in answer[:40].upper() else answer)
+            else:
+                if self._strong is None:
+                    self._strong = self._factory()
+                context = "".join(f"\n- Lui : {q}\n  Toi : {r}" for q, r in self.recent[-3:])
+                prompt = text if not context else f"(Derniers échanges, pour contexte :{context})\n\n{text}"
+                self.on_tool("renfort_claude", {})
+                answer = self._strong.ask(prompt)
+                self.last_route = "claude"
+        self.recent = (self.recent + [(text, answer[:300])])[-6:]
+        return answer
+
+    def reset(self) -> None:
+        self.local.reset()
+        self.recent = []
+        if self._strong is not None:
+            self._strong.reset()
+
+    def reload_tools(self) -> None:
+        self.local.reload_tools()
+        if self._strong is not None:
+            self._strong.reload_tools()
+
+    def release(self) -> bool:
+        return self.local.release()
+
+    def cancel(self) -> None:
+        if self._strong is not None and hasattr(self._strong, "cancel"):
+            self._strong.cancel()
+
+
 def make_brain(config: dict, on_tool=None) -> Brain:
     kind = config["cerveau"]["fournisseur"]
+    if kind == "mixte":
+        return MixteBrain(config, on_tool)
     if kind == "ollama":
         return OllamaBrain(config, on_tool)
     if kind == "api":

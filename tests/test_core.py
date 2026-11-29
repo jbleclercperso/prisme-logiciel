@@ -399,6 +399,57 @@ def test_telegram_bot():
     assert tools.execute("envoyer_sur_telephone", {"message": "x"}).startswith("ERREUR")
 
 
+def test_mixed_brain_and_release():
+    from jarvis.brain import MixteBrain
+
+    class Local:
+        system = "s"
+        def __init__(self): self.replies, self.asked, self.released = [], [], 0
+        def ask(self, text): self.asked.append(text); return self.replies.pop(0)
+        def reset(self): pass
+        def reload_tools(self): pass
+        def release(self): self.released += 1; return True
+
+    cfgmod.DATA = tmp / "data"
+    local, strong = Local(), FakeBrain()
+    seen = []
+    brain = MixteBrain(CONFIG, on_tool=lambda n, a: seen.append(n), local=local, strong_factory=lambda: strong)
+    assert "DELEGUER" in local.system
+    local.replies = ["Chrome est ouvert.", "DELEGUER", "DELEGUER."]
+    assert brain.ask("ouvre chrome") == "Chrome est ouvert." and brain.last_route == "local" and strong.asked == []
+    out = brain.ask("analyse ce contrat")                     # le local cale : Claude prend le relais
+    assert brain.last_route == "claude" and seen == ["renfort_claude"]
+    assert "analyse ce contrat" in strong.asked[0] and "ouvre chrome" in strong.asked[0], strong.asked
+    brain.set_renfort(False)                                  # renfort coupé : il reste en local et le dit
+    assert "renfort de Claude est coupé" in brain.ask("autre chose") and len(strong.asked) == 1
+    brain.set_renfort(True)
+    core = make_core()
+    core.brain = brain
+    assert "coupé" in tools.execute("renfort_claude", {"actif": "false"}) and brain.renfort() is False
+    assert "autorisé" in tools.execute("renfort_claude", {"actif": True}) and brain.renfort() is True
+    assert "libérée" in tools.execute("liberer_carte_graphique", {}) and local.released == 1
+    core.brain = FakeBrain()
+    assert "déjà disponible" in tools.execute("liberer_carte_graphique", {})
+
+
+def test_web_search_parsing():
+    import requests
+    page = ('<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexemple.fr%2Fa&amp;rut=x">'
+            'Titre <b>un</b></a><a class="result__snippet" href="#">Extrait &eacute;t&eacute;</a>'
+            '<a class="result__a" href="https://b.fr/">Deux</a>')
+
+    class R:
+        text = page
+        def raise_for_status(self): pass
+    orig = requests.post
+    requests.post = lambda *a, **k: R()
+    try:
+        out = tools.execute("chercher_web", {"requete": "essai"})
+    finally:
+        requests.post = orig
+    assert "Titre un" in out and "https://exemple.fr/a" in out and "Extrait été" in out and "https://b.fr/" in out, out
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

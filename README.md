@@ -121,14 +121,22 @@ Dans `.env`, renseignez `JARVIS_EMAIL_ADDRESS` et `JARVIS_EMAIL_PASSWORD`. Pour 
 **mot de passe d'application** (https://myaccount.google.com/apppasswords), pas le mot de passe habituel.
 Sans cela, Jarvis ouvre un brouillon pré-rempli dans votre messagerie et vous cliquez sur Envoyer.
 
-### Passer sur une IA locale (futur PC 32 Go)
+### Faire tourner Jarvis en local
 
-1. Installer Ollama (https://ollama.com), puis `ollama pull qwen3:14b` (ou un autre modèle sachant appeler des outils).
-2. Dans `config.yaml` : `fournisseur: ollama`.
+1. Installer Ollama (https://ollama.com), puis `ollama pull qwen3:14b` (ou un autre modèle sachant appeler
+   des outils, à choisir selon la mémoire de la carte graphique).
+2. Dans `config.yaml`, choisir le mode :
+   - `fournisseur: mixte` : le modèle local répond d'abord ; quand une demande le dépasse, Claude prend le
+     relais. Ce renfort se coupe ou se remet à la voix (« reste en local », « tu peux repasser par Claude »).
+   - `fournisseur: ollama` : tout en local, jamais Claude.
+3. Pour une voix hors ligne aussi : `tts: sapi`.
 
-Tout le reste (voix, outils, mémoire) est identique. La reconnaissance vocale tourne déjà en local ;
-avec `tts: sapi`, la synthèse aussi : Jarvis fonctionne alors entièrement hors-ligne. Limites en local :
-pas d'analyse des captures d'écran ni de recherche Internet intégrée, et des enchaînements d'actions moins fiables.
+Tout le reste (outils, mémoire, agenda, extensions, interface) est identique. En local, Jarvis garde l'accès
+à Internet par ses propres outils (recherche, lecture de page, météo, navigateur). Limites : un modèle local
+suit moins bien les demandes à plusieurs étapes, et ne lit les captures d'écran que s'il sait voir les images.
+
+Le modèle local occupe la carte graphique. Avant une génération d'image ou de vidéo, Jarvis le décharge pour
+laisser la place (« libère la carte graphique ») ; il se recharge à la demande suivante.
 
 ### Lancement, démarrage automatique, mise à jour
 

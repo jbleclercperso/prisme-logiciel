@@ -222,6 +222,32 @@ def notification(titre: str, message: str) -> str:
     return "Notification affichée."
 
 
+# --- cerveau local : renfort de Claude et mémoire de la carte graphique
+@tool("renfort_claude",
+      "Autorise ou interdit le recours à Claude (en ligne) quand le modèle local ne sait pas faire. "
+      "Pour « n'utilise plus Claude », « reste en local », « tu peux repasser par Claude ».",
+      {"actif": {"type": "boolean"}}, ["actif"])
+def renfort_claude(actif: bool) -> str:
+    from .registry import runtime
+    brain = getattr(runtime.core, "brain", None)
+    if not hasattr(brain, "set_renfort"):
+        return "ERREUR : ce réglage n'existe qu'en mode mixte (fournisseur: mixte dans config.yaml)."
+    brain.set_renfort(actif)
+    return "Renfort de Claude autorisé." if actif else "Renfort de Claude coupé : je reste en local."
+
+
+@tool("liberer_carte_graphique",
+      "Décharge le modèle local de la carte graphique pour laisser toute la mémoire à un programme qui en a "
+      "besoin (génération d'images ou de vidéos). À appeler AVANT de lancer une génération. Le modèle se "
+      "recharge tout seul à la demande suivante.")
+def liberer_carte_graphique() -> str:
+    from .registry import runtime
+    brain = getattr(runtime.core, "brain", None)
+    if not hasattr(brain, "release"):
+        return "Rien à libérer : le raisonnement se fait en ligne, la carte graphique est déjà disponible."
+    return "Carte graphique libérée." if brain.release() else "ERREUR : le modèle local n'a pas répondu."
+
+
 # --- liste de tâches --------------------------------------------------------
 def _tasks_file() -> Path:
     return DATA / "taches.json"

@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File 1-telecharger-modeles.ps1 -Destination "\\MONNAS\home\IA-Video" -Profil essentiel
 param(
     [string]$Destination = "",
-    [ValidateSet("essentiel", "complet", "h3")][string]$Profil = "essentiel",
+    [ValidateSet("essentiel", "essentiel12", "complet", "h3")][string]$Profil = "essentiel",
     [string]$Liste = "",
     [switch]$SansPause
 )
@@ -18,6 +18,7 @@ New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 if (-not $Liste) { $Liste = Join-Path $PSScriptRoot "modeles.csv" }
 $lignes = @(Import-Csv -Path $Liste -Delimiter ";")
 if ($Profil -eq "essentiel") { $lignes = @($lignes | Where-Object { $_.profil -eq "essentiel" }) }
+elseif ($Profil -eq "essentiel12") { $lignes = @($lignes | Where-Object { ($_.profil -eq "essentiel" -and $_.chemin -notmatch "Q5_K_M") -or $_.profil -eq "leger" }) }
 elseif ($Profil -eq "complet") { $lignes = @($lignes | Where-Object { $_.profil -ne "h3" }) }
 else { $lignes = @($lignes | Where-Object { $_.profil -eq "h3" }) }
 $total = ($lignes | ForEach-Object { [double]::Parse($_.taille_go, [Globalization.CultureInfo]::InvariantCulture) } | Measure-Object -Sum).Sum

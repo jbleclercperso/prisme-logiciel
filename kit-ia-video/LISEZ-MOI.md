@@ -7,9 +7,11 @@ Préparé le 29/11/2026. Tout tourne en local dans **ComfyUI**, gratuit, sans ab
 
 ## Ce qu'il faut savoir avant
 
-**La carte graphique.** Une GeForce RTX 5070 Ti a **16 Go** de mémoire vidéo (ni 24, ni 12 ; la 5070 simple
-en a 12). Tout ce kit est choisi pour 16 Go de mémoire vidéo et 32 Go de RAM. Si la carte est finalement une
-5070 à 12 Go, tout fonctionne encore en prenant les variantes « plus légères » de la liste.
+**La carte graphique.** JB annonce une RTX 5070 Ti à **12 Go** de mémoire vidéo : c'est la version pour PC
+portable (la version pour PC de bureau en a 16). Le kit prévoit les deux : profil **`essentiel12`** pour
+12 Go, profil **`essentiel`** pour 16 Go. Les deux contiennent les mêmes outils ; seul change le niveau de
+compression des trois gros modèles vidéo. À confirmer sur la machine avant de télécharger, sinon prendre
+`essentiel12`, qui marche dans les deux cas.
 
 **Le conseil Reddit** (flux MiniMax H3 + SAM3) : analysé plus bas, dans « Le flux recommandé sur Reddit ».
 Il est joint dans `workflows/` et ses modèles sont dans le profil `h3`.
@@ -52,10 +54,11 @@ l'accélérateur prend quelques minutes ; en 720p, nettement plus. Commence touj
 
 ## Ce qu'il y a dans ce dossier
 
-- `modeles.csv` : la liste des fichiers à télécharger, avec leur taille et leur rôle. Les 31 liens ont été
+- `modeles.csv` : la liste des fichiers à télécharger, avec leur taille et leur rôle. Les 33 liens ont été
   vérifiés un par un le 29/11/2026 (ils répondent, tailles conformes).
 - `1-telecharger-modeles.ps1` : télécharge tout vers le NAS ou un disque, rangé comme ComfyUI l'attend.
-  Profil **essentiel** : 46 Go. Profil **complet** : 91 Go. Profil **h3** (flux Reddit) : 36 Go.
+  Profil **essentiel12** (carte 12 Go) : 43 Go. Profil **essentiel** (carte 16 Go) : 46 Go.
+  Profil **complet** : 120 Go. Profil **h3** (flux Reddit) : 36 Go.
 - `2-installer-extensions.ps1` : sur le nouveau PC, installe les extensions et relie ComfyUI au dossier de
   modèles.
 
@@ -65,7 +68,9 @@ l'accélérateur prend quelques minutes ; en 720p, nettement plus. Commence touj
 
 1. Clic droit sur `1-telecharger-modeles.ps1` → « Exécuter avec PowerShell ».
 2. Indique le dossier du NAS, par exemple `\\NOM-DU-NAS\home\IA-Video`.
-3. Laisse tourner (46 Go). Si ça coupe, relance : il reprend où il en était.
+3. Laisse tourner (43 à 46 Go). Si ça coupe, relance : il reprend où il en était.
+
+Pour une carte 12 Go : `powershell -ExecutionPolicy Bypass -File 1-telecharger-modeles.ps1 -Profil essentiel12`
 
 Pour tout prendre : `powershell -ExecutionPolicy Bypass -File 1-telecharger-modeles.ps1 -Profil complet`
 
@@ -128,7 +133,7 @@ une licence MiniMax. Pour un usage personnel, vérifie les conditions sur la pag
 
 ## Ce qui est vérifié, et ce qui ne l'est pas
 
-Vérifié : les 31 liens de téléchargement ; les deux scripts, exécutés sur un vrai Windows avec une petite
+Vérifié : les 33 liens de téléchargement ; les deux scripts, exécutés sur un vrai Windows avec une petite
 liste d'essai (téléchargement, reprise, décompression, clonage des six extensions).
 
 Pas vérifié : aucun modèle n'a été lancé. Les temps de calcul et la tenue en mémoire sont des estimations,

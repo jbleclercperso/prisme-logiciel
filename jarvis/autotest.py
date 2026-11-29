@@ -243,6 +243,13 @@ def t_fiche():
     return f"{out.splitlines()[0][:90]} ; fiche écrite ({'Edge/Chrome trouvé' if find_browser() else 'navigateur par défaut'})"
 
 
+def t_recherche():
+    out = call("chercher_web", requete="météo Paris", nombre=3)
+    if "Aucun résultat" in out:
+        raise RuntimeError(out)
+    return out.splitlines()[0][:100]
+
+
 def t_volume():
     need_win()
     call("volume", action="niveau", niveau=30)
@@ -481,6 +488,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Taille des dossiers et fiche visuelle", t_fiche)
     step("Réseau", t_reseau)
     step("Météo (Internet)", t_meteo, optional=True)
+    step("Recherche Internet de Jarvis", t_recherche, optional=True)
     step("Minuteur", t_rappels)
     step("Extensions (outil créé à chaud)", t_extension)
     step("Interface (forme animée)", t_widget)

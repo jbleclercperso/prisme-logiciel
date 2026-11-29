@@ -123,6 +123,31 @@ def meteo(ville: str) -> str:
     return "\n".join(lines)
 
 
+@tool("chercher_web",
+      "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait). À enchaîner avec "
+      "lire_page_web pour lire la page la plus prometteuse.",
+      {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"])
+def chercher_web(requete: str, nombre: int = 6) -> str:
+    import html
+    import requests
+    from urllib.parse import parse_qs, unquote, urlparse
+    r = requests.post("https://html.duckduckgo.com/html/", data={"q": requete, "kl": "fr-fr"}, timeout=20,
+                      headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Jarvis"})
+    r.raise_for_status()
+    clean = lambda s: html.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
+    out = []
+    blocks = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>(.*?)(?=class="result__a"|\Z)', r.text, flags=re.S)
+    for href, title, rest in blocks:
+        url = html.unescape(href)
+        if "uddg=" in url:                               # lien de redirection : on récupère la vraie adresse
+            url = unquote(parse_qs(urlparse(url).query).get("uddg", [url])[0])
+        snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', rest, flags=re.S)
+        out.append(f"- {clean(title)}\n  {url}\n  {clean(snippet.group(1)) if snippet else ''}")
+        if len(out) >= max(1, int(nombre)):
+            break
+    return "\n".join(out) or "Aucun résultat (ou le moteur de recherche a refusé la requête)."
+
+
 @tool("lire_page_web", "Télécharge une page web et renvoie son texte (pour la lire ou la résumer).",
       {"url": {"type": "string"}}, ["url"])
 def lire_page_web(url: str) -> str:

@@ -28,7 +28,9 @@ jobs:
         shell: powershell
         run: |
           $l = @(Import-Csv kit-ia-video\modeles.csv -Delimiter ";")
-          if ($l.Count -ne 31) { throw "attendu 31 lignes, lu $($l.Count)" }
+          if ($l.Count -ne 33) { throw "attendu 33 lignes, lu $($l.Count)" }
+          $douze = @($l | Where-Object { ($_.profil -eq "essentiel" -and $_.chemin -notmatch "Q5_K_M") -or $_.profil -eq "leger" })
+          if ($douze.Count -ne 16 -or @($douze | Where-Object chemin -match "Q5_K_M").Count -ne 0) { throw "profil 12 Go incorrect : $($douze.Count) lignes" }
           "{0} lignes, {1} essentielles" -f $l.Count, @($l | Where-Object profil -eq essentiel).Count
       - name: Extensions (faux dossier ComfyUI)
         shell: powershell

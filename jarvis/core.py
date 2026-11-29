@@ -35,7 +35,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "ouvrir_application": "J'ouvre {nom}", "fermer_application": "Je ferme {nom}", "ouvrir_url": "J'ouvre la page",
     "recherche_navigateur": "J'ouvre la recherche", "WebSearch": "Je cherche sur Internet",
     "WebFetch": "Je lis une page web", "web_search": "Je cherche sur Internet", "meteo": "Je regarde la météo",
-    "lire_page_web": "Je lis une page web", "navigateur": "Je navigue sur le site",
+    "lire_page_web": "Je lis une page web", "chercher_web": "Je cherche sur Internet", "navigateur": "Je navigue sur le site",
     "lister_dossier": "Je regarde le dossier", "lire_fichier": "Je lis le fichier", "ecrire_fichier": "J'écris le fichier",
     "chercher_fichiers": "Je cherche le fichier", "taille_dossiers": "Je mesure les dossiers",
     "copier": "Je copie", "deplacer": "Je déplace", "supprimer": "Je mets à la corbeille", "ouvrir_fichier": "J'ouvre le fichier",
@@ -47,7 +47,8 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "agenda": "Je regarde l'agenda", "contacts": "Je regarde les contacts", "taches": "Je regarde tes tâches",
     "memoriser": "Je le retiens", "historique": "Je cherche dans l'historique", "lancer_mission": "Je lance la mission",
     "planifier": "Je le programme", "minuteur": "Je lance le minuteur", "rappel": "Je note le rappel",
-    "creer_extension": "Je m'ajoute une capacité", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
+    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude",
+    "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
 }
 
 

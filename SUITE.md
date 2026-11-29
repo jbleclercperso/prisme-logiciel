@@ -13,8 +13,9 @@
 
 ## À faire quand le PC arrive, dans cet ordre
 
-1. **Relever la configuration réelle** : modèle exact de la carte, mémoire vidéo, RAM. (Une 5070 Ti a 16 Go
-   de mémoire vidéo. Les choix du kit en dépendent.)
+1. **Relever la configuration réelle** : modèle exact de la carte, mémoire vidéo, RAM. JB annonce une
+   5070 Ti à 12 Go (version portable ; la version de bureau en a 16). Profil du kit : `essentiel12` pour
+   12 Go, `essentiel` pour 16 Go.
 2. **Installer** : pilote NVIDIA, ComfyUI, extensions (`kit-ia-video/2-installer-extensions.ps1`), modèles
    du profil essentiel. Installer aussi FaceFusion et WanGP pour comparer.
 3. **Banc d'essai** : les mêmes photos et vidéos passées dans chaque méthode, avec temps de calcul, mémoire
@@ -35,12 +36,18 @@
 
 - Déjà en local : écoute, reconnaissance vocale, tous les outils, mémoire, agenda, extensions.
 - En ligne aujourd'hui : le raisonnement (Claude, sur le forfait) et la voix de synthèse.
-- Bascule prévue dans le code : `fournisseur: ollama` et `tts: sapi` dans `config.yaml`. Jamais essayée
-  avec un vrai modèle local.
-- À faire pour une bascule propre : essayer deux ou trois modèles locaux sur les demandes types, mesurer ce
-  qui se dégrade, et ajouter un mode mixte (local pour les commandes simples, Claude pour le reste).
-- Contrainte : le modèle local et ComfyUI se partagent la même carte graphique. Prévoir de décharger l'un
-  quand l'autre travaille.
+- Trois modes dans `config.yaml` (`fournisseur`) : `forfait` (Claude, actuel), `ollama` (tout en local),
+  `mixte` (le modèle local répond d'abord ; s'il cale, Claude prend le relais).
+- En mode mixte, le renfort de Claude s'autorise ou se coupe à la voix (« reste en local », « tu peux
+  repasser par Claude ») ou par `renfort_claude` dans `config.yaml`.
+- Internet en local : Jarvis a ses propres outils (recherche, lecture de page, météo, navigateur piloté),
+  indépendants de Claude.
+- **Consigne : laisser la carte graphique au programme qui travaille.** Avant de lancer une génération
+  d'image ou de vidéo, Jarvis décharge son modèle local (outil `liberer_carte_graphique`) ; il se recharge
+  à la demande suivante. La capacité de face swap devra l'appeler systématiquement. Pendant une génération,
+  JB évitera de lui parler.
+- Jamais essayé avec un vrai modèle local : les modes `ollama` et `mixte` ne sont testés qu'avec de faux
+  modèles. À faire : essayer deux ou trois modèles sur les demandes types et mesurer ce qui se dégrade.
 
 ## Préférences de JB à respecter
 

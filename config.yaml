@@ -7,7 +7,8 @@ assistant:
   langue: fr
 
 cerveau:
-  fournisseur: forfait         # forfait (abonnement Claude, sans cle API) | ollama (IA locale) | api
+  fournisseur: forfait         # forfait (abonnement Claude) | ollama (tout en local) | mixte (local d'abord, Claude en renfort) | api
+  renfort_claude: true         # en mode mixte : autoriser Claude quand le modele local cale (se change aussi a la voix)
   modele_forfait: sonnet       # sonnet (equilibre) | haiku (rapide, consomme peu) | opus (le plus fort, consomme plus)
   effort: low                  # low | medium | high  (low = reponses plus rapides)
   recherche_web: true          # Jarvis peut chercher sur Internet

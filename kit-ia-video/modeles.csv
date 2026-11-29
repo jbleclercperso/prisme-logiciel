@@ -17,7 +17,9 @@ essentiel;ReActor : restauration du visage (alternative);models/facerestore_mode
 essentiel;ReActor : restauration nette 1024;models/facerestore_models;datasets/Gourieff/ReActor;models/facerestore_models/GPEN-BFR-1024.onnx;0.27
 complet;Variante I2V plus fine si la memoire le permet (bruit fort);models/diffusion_models;QuantStack/Wan2.2-I2V-A14B-GGUF;HighNoise/Wan2.2-I2V-A14B-HighNoise-Q6_K.gguf;11.18
 complet;Variante I2V plus fine si la memoire le permet (bruit faible);models/diffusion_models;QuantStack/Wan2.2-I2V-A14B-GGUF;LowNoise/Wan2.2-I2V-A14B-LowNoise-Q6_K.gguf;11.18
-complet;Variante Animate plus legere si la memoire sature;models/diffusion_models;QuantStack/Wan2.2-Animate-14B-GGUF;Wan2.2-Animate-14B-Q4_K_M.gguf;10.71
+leger;Carte 12 Go : Wan 2.2 Animate en version compacte;models/diffusion_models;QuantStack/Wan2.2-Animate-14B-GGUF;Wan2.2-Animate-14B-Q4_K_M.gguf;10.71
+leger;Carte 12 Go : Wan 2.2 I2V compact (bruit fort);models/diffusion_models;QuantStack/Wan2.2-I2V-A14B-GGUF;HighNoise/Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf;8.99
+leger;Carte 12 Go : Wan 2.2 I2V compact (bruit faible);models/diffusion_models;QuantStack/Wan2.2-I2V-A14B-GGUF;LowNoise/Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf;8.99
 complet;Wan 2.2 5B : animation rapide et legere (texte ou image vers video);models/diffusion_models;Comfy-Org/Wan-2.2;split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors;9.31
 complet;VAE Wan 2.2 (pour le modele 5B);models/vae;Comfy-Org/Wan-2.2;split_files/vae/wan2.2_vae.safetensors;1.31
 complet;ReActor : variantes d'echange 256;models/hyperswap;datasets/Gourieff/ReActor;models/hyperswap_1b_256.onnx;0.38
