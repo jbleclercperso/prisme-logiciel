@@ -699,6 +699,29 @@ def test_rules_engine():
     assert "1 règle" in tools.execute("regle", {"action": "supprimer", "nom": "montage"})
 
 
+def test_wake_model_repairs_bad_download():
+    from jarvis.voice import load_wake_model
+    folder = tmp / "modeles_reveil"
+    folder.mkdir(exist_ok=True)
+    (folder / "melspectrogram.onnx").write_bytes(b"tronque")
+    calls = {"dl": 0, "load": 0}
+
+    def downloader():
+        calls["dl"] += 1
+        if not (folder / "melspectrogram.onnx").exists():
+            (folder / "melspectrogram.onnx").write_bytes(b"fichier complet")
+
+    def loader():
+        calls["load"] += 1
+        if (folder / "melspectrogram.onnx").read_bytes() != b"fichier complet":
+            raise RuntimeError("INVALID_PROTOBUF")
+        return "modele"
+
+    assert load_wake_model("hey_jarvis", loader, downloader, str(folder)) == "modele"
+    assert calls == {"dl": 2, "load": 2}                    # effacé, retéléchargé, rechargé
+    assert load_wake_model("hey_jarvis", loader, downloader, str(folder)) == "modele" and calls["load"] == 3
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -396,8 +396,8 @@ def t_reveil():
     import openwakeword
     from openwakeword.model import Model
     name = tools.runtime.config["voix"].get("mot_reveil", "hey_jarvis")
-    openwakeword.utils.download_models([name])
-    model = Model(wakeword_models=[name], inference_framework="onnx")
+    from .voice import load_wake_model
+    model = load_wake_model(name)
     silence = max(max(model.predict(np.zeros(1280, dtype=np.int16)).values()) for _ in range(20))
     assert silence < 0.3, f"faux déclenchement sur du silence ({silence:.2f})"
     best = -1.0

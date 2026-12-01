@@ -125,13 +125,7 @@ class Listener:
         self.wake = None
         self.wake_name = cfg.get("mot_reveil", "hey_jarvis")
         try:
-            import openwakeword
-            from openwakeword.model import Model
-            try:
-                openwakeword.utils.download_models([self.wake_name])
-            except Exception:
-                pass
-            self.wake = Model(wakeword_models=[self.wake_name], inference_framework="onnx")
+            self.wake = load_wake_model(self.wake_name)
         except Exception as e:
             print(f"[voix] modèle « Hey Jarvis » indisponible ({e}) : repli sur la détection du mot "
                   "« Jarvis » par Whisper (dites « Jarvis, ... »).")
@@ -266,6 +260,33 @@ class Listener:
     def close(self) -> None:
         self.stream.stop()
         self.stream.close()
+
+
+def load_wake_model(name: str, loader=None, downloader=None, folder=None):
+    """Charge le modèle du mot de réveil. Si un fichier s'est mal téléchargé (coupure réseau), il est
+    illisible et le resterait à jamais : on efface alors les fichiers du modèle et on recommence une fois."""
+    import glob
+    if loader is None:
+        import openwakeword
+        from openwakeword.model import Model
+        loader = lambda: Model(wakeword_models=[name], inference_framework="onnx")  # noqa: E731
+        downloader = lambda: openwakeword.utils.download_models([name])  # noqa: E731
+        folder = os.path.join(os.path.dirname(openwakeword.__file__), "resources", "models")
+    try:
+        downloader()
+    except Exception:
+        pass
+    try:
+        return loader()
+    except Exception as first:
+        print(f"[voix] modèle du mot de réveil illisible ({type(first).__name__}) : nouveau téléchargement.")
+        for path in glob.glob(os.path.join(folder, "*.onnx")) + glob.glob(os.path.join(folder, "*.tflite")):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        downloader()
+        return loader()
 
 
 def decode_file(path: str):
