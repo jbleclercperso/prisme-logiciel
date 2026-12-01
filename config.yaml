@@ -28,7 +28,7 @@ voix:
   tts_voix: fr-FR-DeniseNeural # voix de femme ; autres : fr-FR-VivienneMultilingualNeural, fr-FR-EloiseNeural, fr-FR-HenriNeural (homme)
   tts_vitesse: "+8%"
   suivi_secondes: 5            # apres une reponse, Jarvis ecoute encore X s sans mot de reveil (0 = jamais)
-  silence_fin: 1.0             # secondes de silence qui terminent votre phrase
+  silence_fin: 1.3             # secondes de silence qui terminent votre phrase
   micro: null                  # null = micro par defaut, sinon numero (voir: python -m jarvis --micros)
 
 interface: forme               # forme (la forme vivante dans le coin de l'ecran) | tableau (grande fenetre) | aucune

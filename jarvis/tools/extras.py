@@ -210,7 +210,19 @@ def restore_reminders() -> list[str]:
     return missed
 
 
-@tool("minuteur", "Lance un minuteur : Jarvis prévient à voix haute quand le temps est écoulé.",
+@tool("attendre",
+      "Fait une pause de quelques secondes (30 au plus), le temps qu'un logiciel s'ouvre, qu'une page se "
+      "charge ou qu'une animation finisse, avant l'action suivante. C'est l'outil à utiliser pour patienter : "
+      "ne jamais utiliser minuteur pour cela.",
+      {"secondes": {"type": "number"}}, ["secondes"])
+def attendre(secondes: float) -> str:
+    import time
+    time.sleep(max(0.0, min(30.0, float(secondes))))
+    return "Pause terminée."
+
+
+@tool("minuteur", "Lance un minuteur DEMANDÉ PAR L'UTILISATEUR (cuisson, pause…) : Jarvis l'annonce à voix "
+      "haute quand le temps est écoulé. Ne pas s'en servir pour patienter entre deux actions : utiliser attendre.",
       {"secondes": {"type": "integer"}, "message": {"type": "string", "description": "Ce qu'il faut annoncer."}},
       ["secondes"])
 def minuteur(secondes: int, message: str = "Le minuteur est terminé.") -> str:

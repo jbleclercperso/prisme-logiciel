@@ -64,9 +64,11 @@ def _fill(value, values: dict):
       "Enregistre une manipulation que tu viens de RÉUSSIR, pour qu'elle puisse être rejouée plus tard sans "
       "réfléchir (y compris par un modèle local plus limité). Les étapes sont les appels d'outils qui ont "
       "marché, dans l'ordre. Remplace ce qui change d'une fois sur l'autre par {nom_du_parametre}. Pour "
-      "piloter un logiciel, n'enregistre que des étapes de l'outil interface (éléments désignés par leur "
-      "nom) ou des raccourcis clavier : jamais de clic de souris à une position, qui ne marcherait plus "
-      "dès que la fenêtre a bougé. Commence par une étape ouvrir_application si besoin. Pas d'étape "
+      "piloter un logiciel, préfère les étapes de l'outil interface (éléments désignés par leur nom) et les "
+      "raccourcis clavier. Si le logiciel n'expose pas ses éléments (carte vide), les clics de souris sont "
+      "admis à condition de porter le paramètre 'fenetre' : la fenêtre est alors remise en plein écran et le "
+      "clic retombe au même endroit. Un clic sans 'fenetre' est refusé. Mets une étape attendre après ce "
+      "qui demande du temps. Commence par une étape ouvrir_application si besoin. Pas d'étape "
       "capture_ecran. 'attente' = secondes à patienter après l'étape (ouverture d'un logiciel, chargement).",
       {"nom": {"type": "string", "description": "Nom court en minuscules, ex. 'napbuild_nouveau_projet'."},
        "description": {"type": "string", "description": "Ce que fait la procédure et quand l'utiliser."},
@@ -88,6 +90,11 @@ def apprendre_procedure(nom: str, description: str, etapes: list, parametres: di
         args = e.get("arguments") or {}
         if not isinstance(args, dict):
             return f"ERREUR : étape {i}, 'arguments' doit être un objet."
+        if name == "souris" and not str(args.get("fenetre", "")).strip():
+            return (f"ERREUR : étape {i}, un clic de souris doit préciser 'fenetre' (le logiciel visé), sinon il "
+                    "ne retombera pas au bon endroit la fois suivante.")
+        if name == "minuteur":
+            return f"ERREUR : étape {i}, pour patienter utilise l'outil attendre, pas minuteur."
         clean.append({"outil": name, "arguments": args, "attente": float(e.get("attente") or 0)})
     used = set(re.findall(r"\{(\w+)\}", json.dumps(clean, ensure_ascii=False)))
     params = {str(k): str(v) for k, v in (parametres or {}).items()}

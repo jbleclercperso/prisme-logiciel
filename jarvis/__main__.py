@@ -179,6 +179,14 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                 core.emit("etat", "repos")
                 if not text:
                     break
+                from .voice import find_wake
+                called, rest = find_wake(text)
+                if called and not rest:         # il a juste (re)dit « Jarvis » : on écoute sa demande
+                    beep(880)
+                    timeout = 6.0
+                    continue
+                if called:                      # « Jarvis, fais ceci » en cours de conversation
+                    text = rest
                 print(f"\nVous > {text}")
                 p = plain(text)
                 if QUIT.match(p):

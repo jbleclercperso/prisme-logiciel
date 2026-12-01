@@ -16,17 +16,36 @@ KINDS = {"Button": "bouton", "SplitButton": "bouton", "Edit": "champ", "Document
 UNNAMED_OK = {"Edit", "ComboBox", "Document"}
 
 
-def _window(title: str):
+SHELL = ("shell_traywnd", "shell_secondarytraywnd", "progman", "workerw", "tooltips_class32",
+         "taskswitcherwnd", "multitaskingviewframe", "windows.ui.core.corewindow", "notifyiconoverflowwindow",
+         "xamlexplorerhostislandwindow", "topleveltransparentwindow")
+
+
+def _candidates(title: str) -> list:
+    """Fenêtres dont le titre correspond, les vraies fenêtres de logiciels d'abord : la barre des tâches et
+    les infobulles peuvent porter le même texte et ne doivent jamais être prises à leur place."""
     from pywinauto import Desktop
     wanted = _norm(title)
-    wins = [w for w in Desktop(backend="uia").windows() if (w.window_text() or "").strip()]
-    exact = [w for w in wins if _norm(w.window_text()) == wanted]
-    partial = [w for w in wins if wanted in _norm(w.window_text())]
-    found = exact or partial
-    if not found:
-        names = ", ".join(sorted({w.window_text() for w in wins})[:15])
+    scored = []
+    for w in Desktop(backend="uia").windows():
+        text = (w.window_text() or "").strip()
+        if not text or wanted not in _norm(text):
+            continue
+        try:
+            cls = (w.element_info.class_name or "").lower()
+        except Exception:
+            cls = ""
+        shell = cls in SHELL or cls.startswith("tooltips")
+        scored.append((shell, _norm(text) != wanted, len(text), w))
+    if not scored:
+        names = ", ".join(sorted({(w.window_text() or "").strip() for w in Desktop(backend="uia").windows()
+                                  if (w.window_text() or "").strip()})[:15])
         raise LookupError(f"aucune fenêtre contenant « {title} ». Fenêtres ouvertes : {names}")
-    w = min(found, key=lambda x: len(x.window_text()))
+    scored.sort(key=lambda t: t[:3])
+    return [t[3] for t in scored]
+
+
+def _prepare(w):
     try:
         if w.is_minimized():
             w.restore()
@@ -35,6 +54,28 @@ def _window(title: str):
     except Exception:
         pass
     return w
+
+
+def _window(title: str):
+    return _prepare(_candidates(title)[0])
+
+
+def _describe(w) -> str:
+    try:
+        return f"« {w.window_text()} » (type {w.element_info.class_name})"
+    except Exception:
+        return "(fenêtre inconnue)"
+
+
+def _find_anywhere(title: str, name: str, kind: str = ""):
+    """Cherche l'élément dans chaque fenêtre candidate, la meilleure d'abord."""
+    last = None
+    for w in _candidates(title):
+        try:
+            return _find(_prepare(w), name, kind)
+        except LookupError as err:
+            last = err
+    raise last
 
 
 def _label(e) -> str:
@@ -64,7 +105,7 @@ def _find(w, name: str, kind: str = ""):
             scored.append((score, -len(label), e))
     if not scored:
         seen = sorted({f"{KINDS[e.element_info.control_type]} « {_label(e)} »" for e in _elements(w) if _label(e)})
-        raise LookupError(f"aucun élément nommé « {name} » dans cette fenêtre. Éléments présents : "
+        raise LookupError(f"aucun élément nommé « {name} » dans la fenêtre {_describe(w)}. Éléments présents : "
                           + "; ".join(seen[:40]))
     scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
     return scored[0][2]
@@ -115,7 +156,7 @@ def interface(action: str, fenetre: str, element: str = "", valeur: str = "", ty
             return head + "\n" + "\n".join(lines[:200])
         if not element:
             return "ERREUR : il faut le nom de l'élément."
-        e = _find(w, element, type)
+        e = _find_anywhere(fenetre, element, type)
         kind = KINDS[e.element_info.control_type]
         if action == "cliquer":
             _press(e)
@@ -138,7 +179,7 @@ def interface(action: str, fenetre: str, element: str = "", valeur: str = "", ty
                 except Exception:
                     e.click_input()
                 time.sleep(0.3)
-                _press(_find(_window(fenetre), valeur, "élément"))
+                _press(_find_anywhere(fenetre, valeur, "élément"))
             return f"« {valeur} » choisi dans {kind} « {_label(e)} »."
         if action == "lire":
             for getter in ("selected_text", "get_value", "window_text"):

@@ -155,6 +155,14 @@ demandé ; sans consigne, elle l'affiche et le copie dans le presse-papiers.
 livraison et les factures à payer. Ajoute des sujets à la ligne `veille` de `config.yaml` et il y joint les
 nouvelles du jour sur ces sujets.
 
+**Ses propres réglages.** « Change de voix », « prends la voix d'Éloïse », « parle plus vite », « arrête
+d'écouter après tes réponses », « mets le rapport du matin à 7 h » : elle change le réglage tout de suite et
+le garde. « Quelles voix as-tu ? » en donne la liste.
+
+**Les logiciels sans boutons lisibles.** Quand un logiciel n'expose pas ses boutons à Windows (c'est le cas de
+NapBuild), Jarvis le met en plein écran et clique en se repérant dans sa fenêtre. Comme une fenêtre en plein
+écran a toujours la même disposition, ces clics peuvent être enregistrés dans une procédure et rejoués.
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

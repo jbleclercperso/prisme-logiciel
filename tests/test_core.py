@@ -944,6 +944,49 @@ def test_wake_by_name_and_two_ports():
         CONFIG["port"] = ""
 
 
+def test_fixes_from_first_real_session():
+    """Défauts relevés dans le journal du premier essai réel (01/12/2026)."""
+    from jarvis.tools import pc, system
+    from jarvis.voice import find_wake
+    # « Jarvis » transcrit de travers par Whisper
+    assert find_wake("J'ai un vis.") == (True, "")
+    assert find_wake("J'ai revis, créé un nouveau projet dans NAPBULT.") == (True, "créé un nouveau projet dans NAPBULT.")
+    assert find_wake("Et j'en revisse.")[0] and find_wake("J'ai revis ce...")[0]
+    for other in ("J'arrive dans cinq minutes", "J'ai vu ce film hier soir", "Je vis ici depuis dix ans",
+                  "J'ai reçu ton message", "J'ai un avis sur la question", "sur le thème de la pêche à la mouche."):
+        assert not find_wake(other)[0], other
+    # une vraie pause, et plus de minuteur détourné dans les procédures
+    assert tools.execute("attendre", {"secondes": "0.05"}) == "Pause terminée."
+    bad = tools.execute("apprendre_procedure", {"nom": "p", "description": "d", "etapes": [
+        {"outil": "souris", "arguments": {"action": "clic", "x": 10, "y": 10}}]})
+    assert bad.startswith("ERREUR") and "fenetre" in bad
+    assert "attendre" in tools.execute("apprendre_procedure", {"nom": "p", "description": "d", "etapes": [
+        {"outil": "minuteur", "arguments": {"secondes": 2}}]})
+    ok = tools.execute("apprendre_procedure", {"nom": "napbuild_essai", "description": "d", "etapes": [
+        {"outil": "souris", "arguments": {"action": "clic", "x": 57, "y": 141, "fenetre": "NapBuild"}},
+        {"outil": "attendre", "arguments": {"secondes": 2}}]})
+    assert "apprise" in ok, ok
+    tools.execute("procedures", {"action": "supprimer", "nom": "napbuild_essai"})
+    assert system.window_scale(1920, 1040) == 1920 / 1568 and system.window_scale(1280, 700) == 1.0
+    # réglages à la voix : effet immédiat, gardés au prochain lancement
+    cfgmod.DATA = tmp / "data"
+    pc._config.DATA = tmp / "data"
+    assert "voix" in tools.execute("reglages", {"action": "lister"})
+    out = tools.execute("reglages", {"action": "changer", "reglage": "voix", "valeur": "Eloise"})
+    assert "EloiseNeural" in out and CONFIG["voix"]["tts_voix"] == "fr-FR-EloiseNeural"
+    assert tools.execute("reglages", {"action": "changer", "reglage": "voix", "valeur": "Zorglub"}).startswith("ERREUR")
+    tools.execute("reglages", {"action": "changer", "reglage": "vitesse_voix", "valeur": "+15%"})
+    assert CONFIG["voix"]["tts_vitesse"] == "+15%"
+    assert "prochain lancement" in tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "local"})
+    reloaded = cfgmod.load_config()
+    assert reloaded["voix"]["tts_voix"] == "fr-FR-EloiseNeural" and reloaded["cerveau"]["fournisseur"] == "ollama"
+    (tmp / "data" / "reglages_voix.json").unlink()
+    CONFIG["voix"]["tts_voix"], CONFIG["voix"]["tts_vitesse"], CONFIG["cerveau"]["fournisseur"] = "fr-FR-DeniseNeural", "+8%", "forfait"
+    core = make_core()
+    core.brain = FakeBrain()
+    assert "pas de modèle local" in tools.execute("renfort_claude", {"actif": False})
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

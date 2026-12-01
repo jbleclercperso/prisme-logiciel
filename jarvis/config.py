@@ -31,7 +31,7 @@ DEFAULTS = {
         "tts_voix": "fr-FR-DeniseNeural",
         "tts_vitesse": "+8%",
         "suivi_secondes": 5,
-        "silence_fin": 1.0,
+        "silence_fin": 1.3,
         "micro": None,
     },
     "securite": {"confirmations": False},
@@ -82,4 +82,10 @@ def load_config(path: Path | None = None) -> dict:
     if path.exists():
         user = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     DATA.mkdir(exist_ok=True)
-    return _merge(DEFAULTS, user)
+    config = _merge(DEFAULTS, user)
+    try:                                    # réglages changés à la voix : ils priment sur config.yaml
+        import json
+        config = _merge(config, json.loads((DATA / "reglages_voix.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return config

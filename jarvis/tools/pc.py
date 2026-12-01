@@ -8,6 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from .. import config as _config
 from ..config import DATA
 from . import system
 from .files import resolve
@@ -18,20 +19,28 @@ from .system import IS_WIN, NO_WINDOW, _powershell
 # --- souris (coordonnées = pixels de la dernière capture d'écran) -----------
 @tool("souris",
       "Agit avec la souris. Les coordonnées x,y sont celles de la DERNIÈRE image renvoyée par capture_ecran "
-      "(fais toujours une capture avant, et une après pour vérifier). Sert à cliquer sur un bouton, un lien, "
-      "un champ, dans n'importe quel logiciel.",
+      "(fais toujours une capture avant, et une après pour vérifier). Pour piloter un logiciel, donne "
+      "'fenetre' (le même titre qu'à capture_ecran) : la fenêtre est remise en plein écran et les coordonnées "
+      "sont comptées dans cette fenêtre, ce qui reste juste d'une fois sur l'autre.",
       {"action": {"type": "string", "enum": ["clic", "double_clic", "clic_droit", "deplacer", "defiler", "glisser"]},
        "x": {"type": "integer"}, "y": {"type": "integer"},
        "x2": {"type": "integer", "description": "Arrivée, pour 'glisser'."},
        "y2": {"type": "integer"},
-       "quantite": {"type": "integer", "description": "Pour 'defiler' : crans, positif = vers le haut."}},
+       "quantite": {"type": "integer", "description": "Pour 'defiler' : crans, positif = vers le haut."},
+       "fenetre": {"type": "string", "description": "Partie du titre de la fenêtre dans laquelle agir."}},
       ["action"])
 def souris(action: str, x: int | None = None, y: int | None = None, x2: int | None = None,
-           y2: int | None = None, quantite: int = -5) -> str:
+           y2: int | None = None, quantite: int = -5, fenetre: str = "") -> str:
     import pyautogui
     pyautogui.FAILSAFE = False
-    s = system.SCREEN_SCALE
-    pos = (int(x * s), int(y * s)) if x is not None and y is not None else None
+    s, ox, oy = system.SCREEN_SCALE, 0, 0
+    if fenetre:
+        try:
+            ox, oy, width, height = system.window_box(fenetre)
+        except LookupError as e:
+            return f"ERREUR : {e}."
+        s = system.window_scale(width, height)
+    pos = (int(ox + x * s), int(oy + y * s)) if x is not None and y is not None else None
     if action == "defiler":
         if pos:
             pyautogui.moveTo(*pos)
@@ -51,7 +60,7 @@ def souris(action: str, x: int | None = None, y: int | None = None, x2: int | No
         if x2 is None or y2 is None:
             return "ERREUR : x2 et y2 sont nécessaires pour glisser."
         pyautogui.moveTo(*pos)
-        pyautogui.dragTo(int(x2 * s), int(y2 * s), duration=0.4, button="left")
+        pyautogui.dragTo(int(ox + x2 * s), int(oy + y2 * s), duration=0.4, button="left")
     time.sleep(0.3)
     return f"{action} en ({x}, {y})."
 
@@ -222,6 +231,87 @@ def notification(titre: str, message: str) -> str:
     return "Notification affichée."
 
 
+# --- réglages de Jarvis, modifiables à la voix
+VOICES = {"denise": "fr-FR-DeniseNeural", "eloise": "fr-FR-EloiseNeural", "vivienne": "fr-FR-VivienneMultilingualNeural",
+          "brigitte": "fr-FR-BrigitteNeural", "celeste": "fr-FR-CelesteNeural", "coralie": "fr-FR-CoralieNeural",
+          "jacqueline": "fr-FR-JacquelineNeural", "josephine": "fr-FR-JosephineNeural", "yvette": "fr-FR-YvetteNeural",
+          "henri": "fr-FR-HenriNeural", "remy": "fr-FR-RemyMultilingualNeural", "alain": "fr-FR-AlainNeural",
+          "claude": "fr-FR-ClaudeNeural", "jerome": "fr-FR-JeromeNeural", "maurice": "fr-FR-MauriceNeural",
+          "yves": "fr-FR-YvesNeural", "sylvie": "fr-CA-SylvieNeural", "ariane": "fr-CH-ArianeNeural",
+          "charline": "fr-BE-CharlineNeural"}
+SETTINGS = {
+    "voix": ("voix", "tts_voix", "prénom de la voix : " + ", ".join(sorted(VOICES))),
+    "vitesse_voix": ("voix", "tts_vitesse", "de -30 à +50 (pourcentage, ex. +15)"),
+    "ecoute_apres_reponse": ("voix", "suivi_secondes", "secondes d'écoute après une réponse, 0 pour couper"),
+    "pause_fin_de_phrase": ("voix", "silence_fin", "secondes de silence qui terminent ta phrase, ex. 1.5"),
+    "mot_de_reveil": ("voix", "mot_reveil", "jarvis ou hey_jarvis"),
+    "appellation": ("assistant", "appellation", "comment elle t'appelle"),
+    "confirmations": ("securite", "confirmations", "oui ou non"),
+    "rapport_du_matin": (None, "rapport_matin", "heure HH:MM, ou vide pour le couper"),
+    "ville": (None, "ville", "ta ville, pour la météo"),
+    "cerveau": ("cerveau", "fournisseur", "forfait, mixte ou ollama (pris en compte au prochain lancement)"),
+}
+
+
+@tool("reglages",
+      "Montre ou change les réglages de Jarvis elle-même, à la demande : sa voix, sa vitesse de parole, le mot "
+      "de réveil, l'écoute après une réponse, l'heure du rapport du matin, le mode du cerveau (forfait, mixte, "
+      "local)… Action 'lister' pour voir les réglages et les valeurs possibles, 'changer' avec le nom du "
+      "réglage et la valeur. Après un changement de voix, dis une courte phrase pour qu'il l'entende.",
+      {"action": {"type": "string", "enum": ["lister", "changer"]},
+       "reglage": {"type": "string", "enum": list(SETTINGS)}, "valeur": {"type": "string"}}, ["action"])
+def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
+    from .registry import runtime
+    cfg = runtime.config
+
+    def current(key: str):
+        section, name, _ = SETTINGS[key]
+        return (cfg.get(section) or {}).get(name) if section else cfg.get(name)
+
+    if action == "lister" or reglage not in SETTINGS:
+        return "\n".join(f"- {k} : {current(k)!r} ({SETTINGS[k][2]})" for k in SETTINGS)
+    section, name, _ = SETTINGS[reglage]
+    value: object = valeur.strip()
+    note = ""
+    if reglage == "voix":
+        from .files import _norm
+        key = _norm(valeur).split()[-1] if valeur.strip() else ""
+        if key not in VOICES:
+            return f"ERREUR : voix inconnue. Voix possibles : {', '.join(sorted(VOICES))}."
+        value = VOICES[key]
+    elif reglage == "vitesse_voix":
+        n = max(-30, min(50, int(float(valeur.replace("%", "").replace("+", "") or 0))))
+        value = f"{n:+d}%"
+    elif reglage in ("ecoute_apres_reponse", "pause_fin_de_phrase"):
+        value = max(0.0, min(30.0, float(valeur.replace(",", "."))))
+    elif reglage == "confirmations":
+        value = valeur.strip().lower() in ("oui", "true", "1", "on", "vrai")
+    elif reglage == "mot_de_reveil":
+        value = "hey_jarvis" if "hey" in valeur.lower() else "jarvis"
+    elif reglage == "cerveau":
+        value = {"local": "ollama"}.get(valeur.strip().lower(), valeur.strip().lower())
+        if value not in ("forfait", "mixte", "ollama"):
+            return "ERREUR : modes possibles : forfait, mixte, local."
+        note = " Ce changement sera pris en compte au prochain lancement de Jarvis."
+        if value != "forfait":
+            import psutil
+            ram = psutil.virtual_memory().total / 2**30
+            note += (" Il faut qu'Ollama et un modèle local soient installés sur ce PC."
+                     + (f" Attention : ce PC n'a que {ram:.0f} Go de mémoire, c'est trop peu pour un modèle local "
+                        "utilisable." if ram < 15 else ""))
+    target = cfg.setdefault(section, {}) if section else cfg
+    target[name] = value                                    # effet immédiat (la voix relit ce réglage à chaque phrase)
+    path = _config.DATA / "reglages_voix.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    (saved.setdefault(section, {}) if section else saved)[name] = value
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    return f"Réglage « {reglage} » : {value!r}.{note}"
+
+
 # --- cerveau local : renfort de Claude et mémoire de la carte graphique
 @tool("renfort_claude",
       "Autorise ou interdit le recours à Claude (en ligne) quand le modèle local ne sait pas faire. "
@@ -231,7 +321,9 @@ def renfort_claude(actif: bool) -> str:
     from .registry import runtime
     brain = getattr(runtime.core, "brain", None)
     if not hasattr(brain, "set_renfort"):
-        return "ERREUR : ce réglage n'existe qu'en mode mixte (fournisseur: mixte dans config.yaml)."
+        return ("ERREUR : il n'y a pas de modèle local en service : Jarvis tourne entièrement sur Claude (mode "
+                "forfait). Pour un mode local ou mixte, utiliser l'outil reglages (réglage « cerveau »), ce qui "
+                "demande Ollama et un modèle installés sur le PC.")
     brain.set_renfort(actif)
     return "Renfort de Claude autorisé." if actif else "Renfort de Claude coupé : je reste en local."
 

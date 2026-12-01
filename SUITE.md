@@ -56,6 +56,16 @@ ne servent que deux ou trois fois par an.
 Home Assistant : il n'en a pas (il utilise Alexa) et est d'accord pour qu'on l'installe ; à faire sur son NAS
 quand une session aura accès à sa machine. La télé n'en a pas besoin.
 
+Premier retour réel du PC de JB (01/12/2026, Windows 10, 8 Go de RAM, disque C plein à 98,6 %) : autotest
+30/31 ; Jarvis a créé deux projets dans NapBuild à la souris (NapBuild n'expose pas ses boutons : carte vide).
+Défauts vus dans son journal et corrigés en 0.20 : « Jarvis » transcrit « J'ai revis », « J'ai un vis »,
+« J'en revisse » ; le minuteur détourné pour patienter (outil attendre ajouté) ; pas d'outil pour changer de
+voix (outil reglages) ; phrases coupées en deux par une pause (silence de fin passé à 1,3 s). Échec de
+l'autotest « pilotage par les noms » : l'étape 3 a lu la barre des tâches au lieu de la fenêtre d'essai ;
+choix de la fenêtre durci, cause exacte non établie, à revoir sur son prochain autotest.
+Pour NapBuild : faire enregistrer la création de projet comme procédure, avec des clics rattachés à la
+fenêtre (paramètre fenetre de souris et capture_ecran).
+
 Reste à faire :
 
 1. **Tâches longues en plusieurs temps** : plan, exécution, contrôle, compte rendu, avec reprise après une

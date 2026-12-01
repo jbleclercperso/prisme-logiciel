@@ -267,6 +267,8 @@ def t_pilotage():
         else:
             raise RuntimeError("la fenêtre d'essai ne s'est pas ouverte")
         time.sleep(1.0)
+        from .tools.interface import _candidates, _describe
+        print("   fenêtres candidates :", [_describe(w) for w in _candidates("Atelier essai")], flush=True)
         carte = call("interface", action="carte", fenetre="Atelier essai")
         for expected in ("champ : Nom du projet", "liste : Type de projet", "option : Essentiel",
                          "option : Ambitieux", "bouton : Lancer"):
@@ -293,7 +295,25 @@ def t_pilotage():
         call("refaire", nom="autotest_atelier", valeurs={"nom": "Bêta", "type": "Logiciel", "moteur": "Ambitieux"})
         second = out.read_text(encoding="utf-8")
         assert second == "Bêta|Logiciel|Ambitieux", second
-        return f"carte lue ; 1er passage : {first} ; fenêtre déplacée, agrandie et réduite ; 2e passage : {second}"
+        # 3e manière : clic repéré dans la fenêtre mise en plein écran (pour les logiciels sans carte)
+        from .tools import system
+        from .tools.interface import _find, _window
+        shot = call("capture_ecran", fenetre="Atelier essai")
+        assert len(shot["image_b64"]) > 500
+        ox, oy, width, height = system.window_box("Atelier essai")
+        scale = system.window_scale(width, height)
+        rect = _find(_window("Atelier essai"), "Lancer").rectangle()
+        x, y = int(((rect.left + rect.right) / 2 - ox) / scale), int(((rect.top + rect.bottom) / 2 - oy) / scale)
+        call("interface", action="ecrire", fenetre="Atelier essai", element="Nom du projet", valeur="Gamma")
+        out.unlink()
+        win.restore()
+        win.moveTo(200, 150)                                     # on la dérange encore avant de cliquer
+        call("souris", action="clic", x=x, y=y, fenetre="Atelier essai")
+        time.sleep(0.6)
+        third = out.read_text(encoding="utf-8") if out.exists() else "(rien écrit)"
+        assert third.startswith("Gamma|"), f"clic dans la fenêtre raté en ({x},{y}) : {third}"
+        return (f"carte lue ; 1er passage : {first} ; fenêtre déplacée, agrandie et réduite ; 2e passage : {second} ; "
+                f"clic repéré dans la fenêtre : {third}")
     finally:
         tools.execute("procedures", {"action": "supprimer", "nom": "autotest_atelier"})
         from .tools import registry

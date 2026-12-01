@@ -307,12 +307,53 @@ def presse_papiers(action: str, texte: str = "") -> str:
     return pyperclip.paste()[:8000] or "(presse-papiers vide)"
 
 
+def window_box(titre: str):
+    """Met la fenêtre au premier plan, en plein écran (agrandie), et renvoie son rectangle à l'écran.
+    Une fenêtre toujours agrandie a toujours la même disposition : c'est ce qui rend des clics rejouables."""
+    import pygetwindow as gw
+    wins = [w for w in gw.getAllWindows() if w.title.strip() and _norm(titre) in _norm(w.title)]
+    if not wins:
+        raise LookupError(f"aucune fenêtre contenant « {titre} »")
+    w = min(wins, key=lambda x: len(x.title))
+    try:
+        if w.isMinimized:
+            w.restore()
+        if not w.isMaximized:
+            w.maximize()
+        w.activate()
+    except Exception:
+        pass
+    time.sleep(0.5)
+    left, top = max(0, w.left), max(0, w.top)
+    return left, top, max(200, w.width - (left - w.left) * 2), max(200, w.height - (top - w.top) * 2)
+
+
+def window_scale(width: int, height: int) -> float:
+    """Rapport entre les pixels de la fenêtre et ceux de l'image fournie au modèle (1568 au plus)."""
+    return max(width, height) / 1568 if max(width, height) > 1568 else 1.0
+
+
 @tool("capture_ecran",
-      "Prend une capture d'écran et te la montre, pour voir ce qui est affiché. "
+      "Prend une capture d'écran et te la montre, pour voir ce qui est affiché. Avec 'fenetre' (partie du "
+      "titre), la fenêtre est d'abord mise en plein écran et l'image ne montre qu'elle : c'est le mode à "
+      "utiliser pour piloter un logiciel à la souris, en redonnant le même 'fenetre' à l'outil souris. "
       "'enregistrer' = true pour aussi la sauvegarder dans Images.",
-      {"enregistrer": {"type": "boolean"}})
-def capture_ecran(enregistrer: bool = False):
+      {"enregistrer": {"type": "boolean"},
+       "fenetre": {"type": "string", "description": "Partie du titre de la fenêtre à capturer seule."}})
+def capture_ecran(enregistrer: bool = False, fenetre: str = ""):
     from PIL import ImageGrab
+    if fenetre:
+        try:
+            left, top, width, height = window_box(fenetre)
+        except LookupError as e:
+            return f"ERREUR : {e}."
+        img = ImageGrab.grab(bbox=(left, top, left + width, top + height))
+        img.thumbnail((1568, 1568))
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=80)
+        return {"text": f"Fenêtre « {fenetre} » en plein écran, image de {img.width}x{img.height}. Utilise ces "
+                        f"coordonnées avec l'outil souris en lui donnant fenetre=\"{fenetre}\".",
+                "image_b64": base64.standard_b64encode(buf.getvalue()).decode(), "media_type": "image/jpeg"}
     img = ImageGrab.grab()
     msg = f"Capture d'écran ({img.width}x{img.height})."
     if enregistrer:

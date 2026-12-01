@@ -15,18 +15,39 @@ SR = 16000
 FRAME = 1280            # 80 ms : taille attendue par openWakeWord
 
 
-WAKE = re.compile(r"^\W*(?:(?:h[eé]y?|et|eh|ok|dis|bonjour|salut)\W+)?(?:d?j[ae]r+v[iy](?:s+e?|ce|z)?|charvis|gervis|jarvi)\b\W*",
-                  flags=re.I)
+LEAD = re.compile(r"^\W*(?:(?:h[eé]y?|et|eh|ok|dis|bonjour|salut)\b\W*)?", flags=re.I)
+NOT_WAKE = ("jarrive", "jarriv", "jaivu", "jairevu", "jaireçu", "jaurais", "javais", "jaime", "jadore", "jarrete")
+
+
+def _looks_like_jarvis(letters: str) -> bool:
+    """Whisper écrit parfois « Jarvis » de travers : « J'ai revis », « J'ai un vis », « J'en revisse »,
+    « Jarvice »… On compare les lettres, sans espaces ni apostrophes, au mot attendu."""
+    import difflib
+    if not letters or letters.startswith(NOT_WAKE):
+        return False
+    if letters in ("jarvis", "jarvi", "jarvice", "jarvisse", "djarvis", "jervis", "charvis", "gervis", "jarviz",
+                   "jenrevisse", "jenrevis", "jairevis", "jaiunvis", "jarevis", "jaravis"):
+        return True
+    return letters.startswith(("ja", "dja")) and letters.endswith(("vis", "vice", "visse", "viz", "vi")) \
+        and difflib.SequenceMatcher(None, letters, "jarvis").ratio() >= 0.7
 
 
 def find_wake(text: str) -> tuple[bool, str]:
-    """Le texte commence-t-il par « Jarvis » (ou « hé Jarvis », « dis Jarvis »…) ? Renvoie aussi la suite de
-    la phrase, qui sert de demande si elle fait au moins deux mots (« Jarvis, ouvre Chrome »)."""
-    m = WAKE.match(text or "")
-    if not m:
-        return False, ""
-    rest = text[m.end():].strip()
-    return True, rest if len(rest.split()) >= 2 else ""
+    """Le texte commence-t-il par « Jarvis » (ou « hé Jarvis », « dis Jarvis »…), même mal transcrit ?
+    Renvoie aussi la suite de la phrase, qui sert de demande si elle fait au moins deux mots."""
+    text = text or ""
+    start = LEAD.match(text).end()
+    words = list(re.finditer(r"[^\s,.;:!?…]+", text[start:]))
+    for n in (3, 2, 1):                                 # « J'en revisse » = 2 mots, « J'ai un vis » = 3
+        if len(words) < n:
+            continue
+        chunk = text[start:start + words[n - 1].end()]
+        letters = re.sub(r"[^a-zà-ÿ]", "", chunk.lower())
+        letters = letters.translate(str.maketrans("àâäéèêëîïôöùûüç", "aaaeeeeiioouuuc"))
+        if _looks_like_jarvis(letters):
+            rest = text[start + words[n - 1].end():].lstrip(" ,.;:!?…-").strip()
+            return True, rest if len(rest.split()) >= 2 else ""
+    return False, ""
 
 
 DICT_END = re.compile(r"\b(fin de (la )?dictee|dictee terminee|fin de dictee jarvis)\b")
@@ -307,7 +328,7 @@ class Listener:
             text, self.pending = self.pending, ""
             return text
         audio = self.record(start_timeout=start_timeout)
-        return self.transcribe(audio, strict) if audio is not None else ""
+        return self.transcribe(audio, strict, hotwords="Jarvis") if audio is not None else ""
 
     def dictate(self) -> str:
         """Dictée longue : écoute phrase après phrase, en tolérant les pauses, jusqu'à « fin de dictée »
