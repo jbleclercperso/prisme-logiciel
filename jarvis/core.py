@@ -48,7 +48,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "agenda": "Je regarde l'agenda", "contacts": "Je regarde les contacts", "taches": "Je regarde tes tâches",
     "memoriser": "Je le retiens", "historique": "Je cherche dans l'historique", "lancer_mission": "Je lance la mission",
     "planifier": "Je le programme", "minuteur": "Je lance le minuteur", "rappel": "Je note le rappel",
-    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
+    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
 }

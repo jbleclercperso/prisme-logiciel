@@ -124,7 +124,10 @@ BRIEF = ("[Rapport du matin] Prépare mon rapport du matin. Rassemble avec tes o
          "{maree}"
          "mes rendez-vous d'aujourd'hui et de demain (agenda), mes tâches en attente (taches), mes rappels "
          "(lister_rappels), et mes e-mails suivis restés sans réponse depuis une semaine (emails_a_traiter) ; "
-         "pour chacun de ces e-mails, propose en une phrase ce que tu répondrais. Ignore sans le mentionner une "
+         "pour chacun de ces e-mails, propose en une phrase ce que tu répondrais. Regarde aussi mes e-mails des "
+         "sept derniers jours (lire_emails avec depuis_jours=7, nombre=40) et relève seulement les colis en "
+         "cours de livraison (transporteur, date prévue) et les factures ou échéances à payer (montant, date "
+         "limite).{veille} Ignore sans le mentionner une "
          "source qui n'est pas configurée ou vide. Montre le tout dans une fiche avec l'outil afficher (titre "
          "« Rapport du matin »), puis dis à voix haute seulement l'essentiel en deux phrases, en commençant "
          "par ce qui demande une action de ma part.")
@@ -163,7 +166,13 @@ def brief_prompt() -> str:
     port = str(runtime.config.get("port", "") or "").strip()
     tide = (f"la marée du jour à {port} avec l'outil marees (donne en premier l'heure et la hauteur de la ou des "
             "basses mers, puis les pleines mers et le coefficient), ") if port else ""
-    return BRIEF.replace("{ville}", f" à {city}" if city else " (si tu connais ma ville)").replace("{maree}", tide)
+    topics = runtime.config.get("veille") or []
+    if isinstance(topics, str):
+        topics = [t.strip() for t in topics.split(",") if t.strip()]
+    watch = (" Cherche enfin sur Internet les nouvelles des dernières vingt-quatre heures sur : "
+             + ", ".join(topics) + " ; deux lignes par sujet, avec la source.") if topics else ""
+    return (BRIEF.replace("{ville}", f" à {city}" if city else " (si tu connais ma ville)")
+            .replace("{maree}", tide).replace("{veille}", watch))
 
 
 @tool("rapport_du_matin", "Prépare et affiche le rapport du matin tout de suite (météo, agenda, tâches, "

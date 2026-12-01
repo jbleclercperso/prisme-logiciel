@@ -51,10 +51,51 @@ def _fmt(e: dict) -> str:
     return line
 
 
+_ics_cache: dict = {"quand": 0.0, "texte": []}
+_ics_warned: set = set()
+
+
+def external_events(start: dt.date, end: dt.date) -> list[dict]:
+    """Rendez-vous des agendas en ligne (Google Agenda, Outlook, iCloud), lus par leur adresse iCal privée
+    (JARVIS_AGENDA_ICS dans .env, plusieurs adresses séparées par des espaces). Lecture seule."""
+    import os
+    import time
+    urls = [u for u in os.environ.get("JARVIS_AGENDA_ICS", "").replace(",", " ").split() if u.startswith("http")]
+    if not urls:
+        return []
+    if time.time() - _ics_cache["quand"] > 600 or not _ics_cache["texte"]:
+        import requests
+        texts = []
+        for u in urls:
+            r = requests.get(u, timeout=20)
+            r.raise_for_status()
+            texts.append(r.text)
+        _ics_cache.update(quand=time.time(), texte=texts)
+    import icalendar
+    import recurring_ical_events
+    out = []
+    last = min(end, start + dt.timedelta(days=370))
+    for text in _ics_cache["texte"]:
+        cal = icalendar.Calendar.from_ical(text)
+        for ev in recurring_ical_events.of(cal).between(start, last + dt.timedelta(days=1)):
+            begin = ev.get("DTSTART").dt
+            if isinstance(begin, dt.datetime):
+                if begin.tzinfo is not None:
+                    begin = begin.astimezone().replace(tzinfo=None)      # heure locale du PC
+                day, hour = begin.date(), begin.strftime("%H:%M")
+            else:
+                day, hour = begin, ""
+            if start <= day <= last:
+                out.append({"titre": str(ev.get("SUMMARY", "(sans titre)")), "date": day.isoformat(), "heure": hour,
+                            "lieu": str(ev.get("LOCATION", "") or ""), "rappel": 60, "externe": True})
+    return out
+
+
 @tool("agenda",
       "Agenda de l'utilisateur : ajouter un rendez-vous, lister (aujourd'hui, demain, semaine, tout, ou une "
       "date), supprimer. Jarvis prévient à voix haute avant chaque rendez-vous. Calcule toi-même la date "
-      "exacte à partir de la date du jour indiquée en tête de chaque demande.",
+      "exacte à partir de la date du jour indiquée en tête de chaque demande. La liste inclut ses agendas en "
+      "ligne (Google Agenda…), en lecture seule : les ajouts se font dans l'agenda de Jarvis.",
       {"action": {"type": "string", "enum": ["ajouter", "lister", "supprimer"]},
        "titre": {"type": "string"},
        "date": {"type": "string", "description": "AAAA-MM-JJ. Pour 'lister' : aujourd'hui, demain, semaine, tout ou une date."},
@@ -94,9 +135,14 @@ def agenda(action: str, titre: str = "", date: str = "", heure: str = "", lieu: 
         start, end = today, today + dt.timedelta(days=7)
     else:
         start = end = _date(date)
+    note = ""
+    try:
+        items = items + external_events(start, end)
+    except Exception as e:
+        note = f"\n(Agenda en ligne illisible pour l'instant : {type(e).__name__}.)"
     hits = sorted((e for e in items if start.isoformat() <= e["date"] <= end.isoformat()),
                   key=lambda e: (e["date"], e.get("heure") or ""))
-    return "\n".join(_fmt(e) for e in hits) or "Aucun rendez-vous sur cette période."
+    return ("\n".join(_fmt(e) for e in hits) or "Aucun rendez-vous sur cette période.") + note
 
 
 def agenda_due(now: dt.datetime | None = None) -> list[str]:
@@ -117,6 +163,20 @@ def agenda_due(now: dt.datetime | None = None) -> list[str]:
                 out.append(f"Rendez-vous {delay} : {e['titre']}" + (f", {e['lieu']}" if e.get("lieu") else "") + ".")
         if out:
             _write("agenda.json", items)
+    try:                                            # les rendez-vous des agendas en ligne préviennent aussi
+        for e in external_events(now.date(), now.date() + dt.timedelta(days=1)):
+            if not e["heure"]:
+                continue
+            ident = (e["titre"], e["date"], e["heure"])
+            when = dt.datetime.fromisoformat(f"{e['date']}T{e['heure']}")
+            if ident not in _ics_warned and when - dt.timedelta(minutes=60) <= now < when + dt.timedelta(minutes=5):
+                _ics_warned.add(ident)
+                minutes = max(0, int((when - now).total_seconds() // 60))
+                delay = ("maintenant" if not minutes else "dans une heure" if 55 <= minutes <= 65
+                         else f"dans {minutes} minutes")
+                out.append(f"Rendez-vous {delay} : {e['titre']}" + (f", {e['lieu']}" if e["lieu"] else "") + ".")
+    except Exception:
+        pass
     return out
 
 

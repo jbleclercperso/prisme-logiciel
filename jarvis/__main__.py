@@ -13,6 +13,7 @@ from .config import load_config
 from .core import NON, OUI, QUIT, Channel, Core, plain
 
 SLEEP = re.compile(r"^(merci|c'est tout|ce sera tout|rien|non merci|stop|silence|tais-toi)( jarvis)?[ .!]*$")
+DICTEE = re.compile(r"^(mode dictee|dictee|je dicte|je te dicte|prends en dictee|prends note|prends des notes)\b[ ,.:]*(.*)$")
 NEW = re.compile(r"^(nouvelle conversation|oublie la conversation|on recommence)[ .!]*$")
 
 
@@ -187,6 +188,21 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                 if NEW.match(p):
                     core.reset()
                     voice.say("Très bien, on repart de zéro.")
+                    continue
+                wants = DICTEE.match(p)
+                if wants:                       # dictée longue : on écoute jusqu'à « fin de dictée »
+                    from .voice import dictation_prompt
+                    voice.say("Je t'écoute. Dis « fin de dictée » pour terminer.")
+                    beep(660)
+                    core.emit("etat", "écoute")
+                    dictated = listener.dictate()
+                    core.emit("etat", "repos")
+                    if not dictated:
+                        voice.say("Je n'ai rien entendu.")
+                        continue
+                    print(f"\nDictée > {dictated}")
+                    voice.say(core.ask(dictation_prompt(dictated, text[len(text) - len(wants.group(2)):] if wants.group(2) else ""),
+                                       channel=voice))
                     continue
                 voice.say(core.ask(text, channel=voice))
                 if follow <= 0:

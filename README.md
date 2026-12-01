@@ -134,6 +134,27 @@ du site api-maree.fr, à mettre dans `.env` ; sans clé, seuls neuf ports de dé
 commande tout ce qu'il connaît : « allume la lampe du salon », « mets la télé sur la 3 », « baisse le son de
 la télé à 25 », « ferme les volets », « mets le chauffage à 20 ». Adresse et jeton à mettre dans `.env`.
 
+**La télévision.** Une télé Android TV ou Google TV (Xiaomi, Sony, Philips…) dont le mode développeur et le
+débogage réseau sont activés se commande directement depuis le PC : « allume la télé », « mets la 27 »,
+« monte le son », « mets le volume à 30 », « lance Netflix », « passe sur HDMI 2 », « pause ». La première
+fois : « cherche la télé », et elle retient son adresse. Il faut le programme `adb` sur le PC
+(`winget install Google.PlatformTools`).
+
+**Agenda Google.** Colle dans `.env` l'« adresse secrète au format iCal » de ton agenda (dans ses paramètres)
+: tes rendez-vous entrent dans « qu'est-ce que j'ai demain ? », dans le rapport du matin et dans les rappels
+une heure avant. C'est en lecture seule : ce que tu ajoutes par Jarvis va dans son propre agenda.
+
+**Les documents.** « Résume-moi ce PDF », « compare ces deux devis », « que dit ce tableau Excel ? » : elle
+lit les PDF, Word, Excel et fichiers texte en entier, même longs, puis répond ou affiche une fiche.
+
+**La dictée.** « Prends en dictée » (ou « prends en dictée, un mail pour Sophie ») : tu parles librement,
+avec des pauses, et tu termines par « fin de dictée ». Elle met le texte au propre, puis en fait ce que tu as
+demandé ; sans consigne, elle l'affiche et le copie dans le presse-papiers.
+
+**Colis, factures, veille.** Le rapport du matin relève dans tes mails de la semaine les colis en cours de
+livraison et les factures à payer. Ajoute des sujets à la ligne `veille` de `config.yaml` et il y joint les
+nouvelles du jour sur ces sujets.
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

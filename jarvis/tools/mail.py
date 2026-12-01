@@ -100,8 +100,9 @@ def _format(items: list[dict]) -> str:
       "repondre_email.",
       {"nombre": {"type": "integer", "description": "Nombre d'e-mails (défaut 5)."},
        "non_lus_seulement": {"type": "boolean"},
-       "recherche": {"type": "string", "description": "Mot à chercher dans l'expéditeur ou le sujet (optionnel)."}})
-def lire_emails(nombre: int = 5, non_lus_seulement: bool = False, recherche: str = "") -> str:
+       "recherche": {"type": "string", "description": "Mot à chercher dans l'expéditeur ou le sujet (optionnel)."},
+       "depuis_jours": {"type": "integer", "description": "Ne garder que les e-mails des N derniers jours."}})
+def lire_emails(nombre: int = 5, non_lus_seulement: bool = False, recherche: str = "", depuis_jours: int = 0) -> str:
     if not all(_creds()):
         return NOT_SET
     box = _imap()
@@ -111,8 +112,11 @@ def lire_emails(nombre: int = 5, non_lus_seulement: bool = False, recherche: str
         if recherche:
             word = recherche.replace('"', "")
             criteria = [criteria[0], "OR", "FROM", f'"{word}"', "SUBJECT", f'"{word}"']
+        if int(depuis_jours) > 0:
+            d = dt.date.today() - dt.timedelta(days=int(depuis_jours))
+            criteria += ["SINCE", f"{d.day:02d}-{MONTHS[d.month - 1]}-{d.year}"]
         _, data = box.search(None, *criteria)
-        numbers = data[0].split()[-max(1, min(int(nombre), 20)):]
+        numbers = data[0].split()[-max(1, min(int(nombre), 40)):]
         return _format(_fetch(box, "INBOX", list(reversed(numbers)), 500)) or "Aucun e-mail."
     finally:
         try:

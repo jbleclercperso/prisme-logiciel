@@ -15,6 +15,19 @@ SR = 16000
 FRAME = 1280            # 80 ms : taille attendue par openWakeWord
 
 
+DICT_END = re.compile(r"\b(fin de (la )?dictee|dictee terminee|fin de dictee jarvis)\b")
+
+
+def dictation_prompt(text: str, instruction: str) -> str:
+    what = instruction.strip() or ("affiche le texte mis au propre dans une fiche et copie-le dans le "
+                                   "presse-papiers")
+    return ("[Dictée terminée] Voici mot pour mot ce qu'il vient de dicter, transcrit par reconnaissance vocale "
+            f"(il peut rester des erreurs de transcription) :\n\n{text}\n\n"
+            "Mets ce texte au propre : ponctuation, majuscules, paragraphes, mots visiblement mal transcrits "
+            "corrigés, sans changer le sens ni rien ajouter. Puis fais ceci avec le texte : " + what
+            + ". À voix haute, dis seulement en quelques mots ce que tu en as fait.")
+
+
 def beep(freq: int = 880, ms: int = 120) -> None:
     if sys.platform == "win32":
         import winsound
@@ -198,12 +211,12 @@ class Listener:
                     self.wake.reset()
                     return "mot"
 
-    def record(self, start_timeout: float = 6.0, max_seconds: float = 30.0):
+    def record(self, start_timeout: float = 6.0, max_seconds: float = 30.0, silence: float | None = None):
         """Enregistre une phrase. Renvoie l'audio (float32) ou None si personne n'a parlé."""
         np = self.np
         self._flush()
         threshold = max(350.0, self.noise * 3.0)
-        silence_frames = int(float(self.cfg.get("silence_fin", 1.0)) * SR / FRAME)
+        silence_frames = int(float(silence if silence else self.cfg.get("silence_fin", 1.0)) * SR / FRAME)
         pre = collections.deque(maxlen=5)
         chunks, started, quiet, loud = [], False, 0, 0
         t0 = time.time()
@@ -256,6 +269,27 @@ class Listener:
             return text
         audio = self.record(start_timeout=start_timeout)
         return self.transcribe(audio, strict) if audio is not None else ""
+
+    def dictate(self) -> str:
+        """Dictée longue : écoute phrase après phrase, en tolérant les pauses, jusqu'à « fin de dictée »
+        (ou vingt secondes de silence). Renvoie tout le texte dicté."""
+        from .core import plain
+        parts = []
+        while True:
+            audio = self.record(start_timeout=20.0, max_seconds=120.0, silence=2.5)
+            if audio is None:
+                break
+            text = self.transcribe(audio)
+            if not text:
+                continue
+            end = DICT_END.search(plain(text))
+            if end:
+                kept = text[:len(text) - (len(plain(text)) - end.start())].strip() if end.start() else ""
+                if kept:
+                    parts.append(kept)
+                break
+            parts.append(text)
+        return " ".join(parts).strip()
 
     def close(self) -> None:
         self.stream.stop()

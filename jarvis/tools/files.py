@@ -83,9 +83,14 @@ def lister_dossier(chemin: str) -> str:
     return "\n".join(lines)
 
 
-@tool("lire_fichier", "Lit le texte d'un fichier (txt, md, csv, json, code, pdf, docx).",
-      {"chemin": {"type": "string", "description": PATH_DOC}}, ["chemin"])
-def lire_fichier(chemin: str) -> str:
+@tool("lire_fichier",
+      "Lit le texte d'un fichier (txt, md, csv, json, code, pdf, docx, xlsx). Un long document est rendu par "
+      "morceaux : le résultat indique la valeur de 'debut' à redonner pour lire la suite. Pour résumer ou "
+      "comparer des documents, lis-les en entier avant de répondre.",
+      {"chemin": {"type": "string", "description": PATH_DOC},
+       "debut": {"type": "integer", "description": "Position de départ pour lire la suite d'un long document."}},
+      ["chemin"])
+def lire_fichier(chemin: str, debut: int = 0) -> str:
     p = resolve(chemin)
     if not p.is_file():
         return f"ERREUR : fichier introuvable : {p}"
@@ -98,14 +103,27 @@ def lire_fichier(chemin: str) -> str:
         import zipfile
         xml = zipfile.ZipFile(p).read("word/document.xml").decode("utf-8", "ignore")
         text = re.sub(r"<[^>]+>", "", xml.replace("</w:p>", "\n"))
+    elif ext in (".xlsx", ".xlsm"):
+        import openpyxl
+        book = openpyxl.load_workbook(str(p), read_only=True, data_only=True)
+        parts = []
+        for sheet in book.worksheets:
+            parts.append(f"## Feuille : {sheet.title}")
+            for row in sheet.iter_rows(values_only=True):
+                if any(c is not None for c in row):
+                    parts.append(" | ".join("" if c is None else str(c) for c in row))
+        text = "\n".join(parts)
     else:
         data = p.read_bytes()
         if b"\x00" in data[:2000]:
             return f"ERREUR : {p.name} est un fichier binaire ({_size(len(data))}), illisible en texte."
         text = data.decode("utf-8", "replace")
-    if len(text) > MAX_CHARS:
-        text = text[:MAX_CHARS] + f"\n[... tronqué : {len(text)} caractères au total]"
-    return text or "(fichier vide)"
+    start = max(0, int(debut))
+    chunk = text[start:start + MAX_CHARS]
+    if start + MAX_CHARS < len(text):
+        chunk += (f"\n[Document de {len(text)} caractères : tu en as lu jusqu'à {start + MAX_CHARS}. "
+                  f"Pour la suite, rappelle lire_fichier avec debut={start + MAX_CHARS}.]")
+    return chunk or "(fichier vide)"
 
 
 @tool("ecrire_fichier", "Crée ou remplace un fichier texte. 'ajouter' = true pour écrire à la suite.",

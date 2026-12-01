@@ -792,6 +792,127 @@ def test_tides_and_smart_home():
         connecteurs._sites.clear()
 
 
+def test_tv_over_adb():
+    from jarvis.tools import tele
+    cfgmod.DATA = tmp / "data"
+    (tmp / "data" / "tele.json").unlink(missing_ok=True)
+    sent = []
+    state = {"awake": False}
+
+    def fake_run(args, timeout=15):
+        if args[1] == "connect":
+            return f"connected to {args[2]}"
+        cmd = args[-1]
+        sent.append(cmd)
+        if "getprop" in cmd:
+            return "MiTV-AESP0"
+        if "WAKEUP" in cmd:
+            state["awake"] = True
+        if "KEYCODE_SLEEP" in cmd:
+            state["awake"] = False
+        if "mWakefulness" in cmd:
+            return "mWakefulness=Awake" if state["awake"] else "mWakefulness=Asleep"
+        if "pm list packages" in cmd:
+            return "package:com.netflix.ninja\npackage:fr.exemple.meteotv"
+        if "--get" in cmd:
+            return "volume is 5 in range [0..30]"
+        if "monkey" in cmd:
+            return "Events injected: 1"
+        return ""
+
+    saved = tele._adb, tele._run, tele.discover
+    tele._adb, tele._run = (lambda: "adb"), fake_run
+    try:
+        tele.discover = lambda: []
+        assert tools.execute("tele", {"action": "allumer"}).startswith("ERREUR")          # adresse inconnue
+        assert tools.execute("tele", {"action": "chercher"}).startswith("ERREUR")
+        tele.discover = lambda: ["192.168.1.42"]
+        assert "MiTV-AESP0" in tools.execute("tele", {"action": "chercher"})
+        assert tools.execute("tele", {"action": "allumer"}) == "Télé allumée."
+        tools.execute("tele", {"action": "chaine", "valeur": "la 27"})
+        assert sent[-1] == "input keyevent KEYCODE_2 KEYCODE_7 KEYCODE_DPAD_CENTER"
+        tools.execute("tele", {"action": "volume", "valeur": "50"})
+        assert sent[-1].endswith("--set 15")                                              # 50 % de 30
+        tools.execute("tele", {"action": "volume_plus", "repetitions": "3"})
+        assert sent[-1] == "input keyevent KEYCODE_VOLUME_UP KEYCODE_VOLUME_UP KEYCODE_VOLUME_UP"
+        assert "lancé" in tools.execute("tele", {"action": "application", "valeur": "Netflix"})
+        assert "com.netflix.ninja" in sent[-1]
+        assert "lancé" in tools.execute("tele", {"action": "application", "valeur": "meteotv"})   # trouvée parmi les installées
+        assert tools.execute("tele", {"action": "application", "valeur": "Disney"}).startswith("ERREUR")
+        tools.execute("tele", {"action": "source", "valeur": "HDMI 2"})
+        assert sent[-1] == "input keyevent KEYCODE_TV_INPUT_HDMI_2"
+        assert tools.execute("tele", {"action": "eteindre"}) == "Télé éteinte."
+        assert "en veille" in tools.execute("tele", {"action": "etat"})
+        tele._adb = lambda: None
+        assert "winget install" in tools.execute("tele", {"action": "allumer"})
+    finally:
+        tele._adb, tele._run, tele.discover = saved
+
+
+def test_online_calendar_documents_and_report_extras():
+    import datetime as dt
+    import requests
+    from jarvis.tools import perso, planning
+    cfgmod.DATA = tmp / "data"
+    tomorrow = dt.date.today() + dt.timedelta(days=1)
+    first_monday = dt.date(2026, 1, 5)
+    ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//essai//FR\r\n"
+           f"BEGIN:VEVENT\r\nUID:1\r\nDTSTART:{tomorrow:%Y%m%d}T093000\r\nDTEND:{tomorrow:%Y%m%d}T103000\r\n"
+           "SUMMARY:Banque\r\nLOCATION:Agence centre\r\nEND:VEVENT\r\n"
+           f"BEGIN:VEVENT\r\nUID:2\r\nDTSTART:{first_monday:%Y%m%d}T180000\r\nDTEND:{first_monday:%Y%m%d}T190000\r\n"
+           "RRULE:FREQ=DAILY\r\nSUMMARY:Sport\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+
+    class R:
+        text = ics
+        def raise_for_status(self): pass
+    saved = requests.get
+    requests.get = lambda url, timeout=0: R()
+    os.environ["JARVIS_AGENDA_ICS"] = "https://calendar.exemple/secret.ics"
+    perso._ics_cache.update(quand=0.0, texte=[])
+    try:
+        out = tools.execute("agenda", {"action": "lister", "date": "demain"})
+        assert "09:30 : Banque — Agence centre" in out and "18:00 : Sport" in out, out     # répété : déplié
+        at = dt.datetime.combine(tomorrow, dt.time(8, 30))
+        due = perso.agenda_due(at)
+        assert any("Banque" in d and "dans une heure" in d for d in due), due
+        assert not any("Banque" in d for d in perso.agenda_due(at))
+    finally:
+        requests.get = saved
+        os.environ.pop("JARVIS_AGENDA_ICS", None)
+        perso._ics_cache.update(quand=0.0, texte=[])
+
+    long_text = "".join(f"ligne {i:05d}\n" for i in range(4000))                     # 48 000 caractères
+    (tmp / "Documents" / "long.txt").write_text(long_text)
+    part1 = tools.execute("lire_fichier", {"chemin": "documents/long.txt"})
+    assert "ligne 00000" in part1 and "debut=20000" in part1
+    part3 = tools.execute("lire_fichier", {"chemin": "documents/long.txt", "debut": "40000"})
+    assert "ligne 03999" in part3 and "Pour la suite" not in part3
+    import openpyxl
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Devis"; ws.append(["Poste", "Prix"]); ws.append(["Toiture", 4800])
+    wb.save(tmp / "Documents" / "devis.xlsx")
+    sheet = tools.execute("lire_fichier", {"chemin": "documents/devis.xlsx"})
+    assert "## Feuille : Devis" in sheet and "Toiture | 4800" in sheet
+
+    CONFIG["veille"] = ["prix du gazole", "météo marine"]
+    p = planning.brief_prompt()
+    assert "colis en cours de livraison" in p and "factures" in p and "prix du gazole, météo marine" in p
+    CONFIG["veille"] = []
+    assert "vingt-quatre heures" not in planning.brief_prompt() and "{veille}" not in planning.brief_prompt()
+
+
+def test_dictation_helpers():
+    from jarvis.__main__ import DICTEE
+    from jarvis.core import plain
+    from jarvis.voice import DICT_END, dictation_prompt
+    m = DICTEE.match(plain("Prends en dictée, un mail pour Sophie"))
+    assert m and m.group(2) == "un mail pour sophie"
+    assert DICTEE.match(plain("Dictée")) and not DICTEE.match(plain("ouvre la dictée vocale de word"))
+    assert DICT_END.search(plain("et voilà, fin de la dictée")) and not DICT_END.search(plain("la fin du mois"))
+    p = dictation_prompt("bonjour sophie voici les factures", "envoie-le par mail à Sophie")
+    assert "bonjour sophie voici les factures" in p and "envoie-le par mail à Sophie" in p
+    assert "presse-papiers" in dictation_prompt("texte", "")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

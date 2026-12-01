@@ -47,6 +47,15 @@ dans un outil et dans le rapport du matin ; connecteur Home Assistant pour les o
 (testé avec un faux serveur seulement). À demander à JB : son port habituel, sa box ou sa télé, et s'il a
 déjà un Home Assistant.
 
+Fait le 01/12/2026, plus tard : commande de la télé Xiaomi par ADB (testée sur une télé simulée seulement) ;
+agenda en ligne en lecture par adresse iCal ; lecture des longs documents et des tableurs ; dictée longue ;
+colis, factures et veille dans le rapport du matin. JB veut « le maximum de choses », y compris celles qui
+ne servent que deux ou trois fois par an.
+
+À demander à JB : la ville côtière pour les marées (il a répondu « 8000 », pensant à un port réseau).
+Home Assistant : il n'en a pas (il utilise Alexa) et est d'accord pour qu'on l'installe ; à faire sur son NAS
+quand une session aura accès à sa machine. La télé n'en a pas besoin.
+
 Reste à faire :
 
 1. **Tâches longues en plusieurs temps** : plan, exécution, contrôle, compte rendu, avec reprise après une

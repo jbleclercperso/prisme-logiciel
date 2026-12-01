@@ -43,6 +43,8 @@ DEFAULTS = {
     "rapport_matin": "08:30",
     "ville": "",
     "port": "",
+    "veille": [],
+    "tele": {"adresse": "", "adb": ""},
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
     "applications": {},
 }
