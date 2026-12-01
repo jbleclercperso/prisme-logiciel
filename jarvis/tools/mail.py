@@ -209,6 +209,8 @@ def envoyer_email(destinataire: str, sujet: str, corps: str, pieces_jointes: lis
         main, _, sub = ctype.partition("/")
         msg.add_attachment(p.read_bytes(), maintype=main, subtype=sub, filename=p.name)
     _send(msg)
+    from . import annulation
+    annulation.record(f"e-mail envoyé à {destinataire}", None)
     return f"E-mail envoyé à {destinataire}."
 
 

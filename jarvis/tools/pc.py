@@ -267,6 +267,9 @@ def taches(action: str, texte: str = "") -> str:
     items = _load_tasks()
     if action == "ajouter":
         items.append({"texte": texte.strip(), "fait": False, "date": time.strftime("%d/%m/%Y")})
+        from . import annulation
+        annulation.record(f"tâche « {texte.strip()[:50]} »", lambda: _tasks_file().write_text(json.dumps(
+            [t for t in _load_tasks() if t["texte"] != texte.strip()], ensure_ascii=False, indent=2), encoding="utf-8"))
     elif action in ("terminer", "supprimer"):
         hits = [t for t in items if texte.lower() in t["texte"].lower()]
         if not hits:

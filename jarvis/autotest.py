@@ -162,7 +162,8 @@ def t_bloc_notes():
     saved = tools.runtime.confirm
     tools.runtime.confirm = lambda q: True
     try:
-        call("ouvrir_application", nom="bloc-notes")
+        opened = call("ouvrir_application", nom="bloc-notes")
+        assert "Vérifié" in opened or "déjà ouvert" in opened, f"lancement non vérifié : {opened}"
         title = ""
         for _ in range(40):
             time.sleep(0.5)
@@ -298,6 +299,29 @@ def t_pilotage():
         from .tools import registry
         registry.dirty = False
         proc.kill()
+
+
+def t_annuler():
+    from .tools import annulation
+    d = Path(tempfile.mkdtemp(prefix="jarvis_annul_"))
+    (d / "garde.txt").write_text("version d'origine", encoding="utf-8")
+    (d / "jete.txt").write_text("à récupérer", encoding="utf-8")
+    saved = tools.runtime.confirm
+    tools.runtime.confirm = lambda q: True
+    tools.runtime.demande += 1
+    try:
+        call("ecrire_fichier", chemin=str(d / "garde.txt"), contenu="écrasé")
+        call("supprimer", chemin=str(d / "jete.txt"))
+        call("ecrire_fichier", chemin=str(d / "nouveau.txt"), contenu="x")
+        assert not (d / "jete.txt").exists()
+        tools.runtime.demande += 1
+        out = call("annuler")
+        assert (d / "garde.txt").read_text(encoding="utf-8") == "version d'origine", out
+        assert (d / "jete.txt").read_text(encoding="utf-8") == "à récupérer", out
+        assert not (d / "nouveau.txt").exists(), out
+    finally:
+        tools.runtime.confirm = saved
+    return "fichier écrasé restauré, fichier jeté récupéré, fichier créé retiré"
 
 
 def t_volume():
@@ -535,6 +559,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Souris (coordonnées de capture)", t_souris)
     step("Réglages Windows et notification", t_reglages)
     step("Volume et touches multimédia", t_volume)
+    step("Annuler ce qui vient d'être fait", t_annuler)
     step("Agenda", t_perso)
     step("Taille des dossiers et fiche visuelle", t_fiche)
     step("Réseau", t_reseau)

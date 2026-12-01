@@ -180,6 +180,9 @@ def start(core) -> None:
                 from .perso import agenda_due
                 for alert in agenda_due():
                     core.notify(alert)
+                from . import regles
+                for rule, context in regles.check():
+                    core.notify(core.ask(regles.prompt(rule, context)))
                 if brief_due() and core.lock.acquire(blocking=False):
                     core.lock.release()
                     brief_done()                          # marqué avant : pas de boucle si la demande échoue
@@ -195,4 +198,6 @@ def start(core) -> None:
             except Exception as e:
                 print(f"[planning] {type(e).__name__}: {e}")
 
+    from . import annulation
+    annulation.purge()
     threading.Thread(target=loop, daemon=True).start()

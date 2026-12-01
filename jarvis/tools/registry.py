@@ -24,9 +24,11 @@ class Runtime:
     core: Any = None                # le coeur de Jarvis (jarvis.core.Core), pour les outils qui en ont besoin
     confirm: Callable[[str], bool] = lambda question: True
     log: Callable[[str, str], None] = lambda kind, text: None      # écrit dans le journal
+    demande: int = 0                # numéro de la demande en cours (regroupe les actions à annuler)
     notify: Callable[[str], None] = print
 
 
+RETRY = {"meteo", "chercher_web", "lire_page_web", "lire_emails", "emails_a_traiter", "reseau"}
 TOOLS: dict[str, Tool] = {}
 runtime = Runtime()
 dirty = False           # passe à True quand un outil est ajouté ou retiré en cours de route
@@ -114,7 +116,15 @@ def execute(name: str, args: dict | None) -> Any:
                 return ("Action annulée : il a refusé." if not t.always else
                         "Action annulée : il n'est pas d'accord avec cette version. Demande-lui en quelques "
                         "mots ce qu'il veut changer, puis propose une nouvelle version.")
-        result = t.func(**args)
+        try:
+            result = t.func(**args)
+        except Exception as first:                  # panne réseau passagère sur un outil de lecture : 2e essai
+            transient = any(k in type(first).__name__ for k in ("Timeout", "Connection", "ProxyError", "SSLError"))
+            if not (transient and name in RETRY):
+                raise
+            import time
+            time.sleep(1.5)
+            result = t.func(**args)
         if isinstance(result, str) and result.startswith("ERREUR"):
             runtime.log("erreur", f"{name} : {result[:300]}")
         return result if result not in (None, "") else "OK"

@@ -108,7 +108,7 @@ def _launch(target: str) -> None:
       {"nom": {"type": "string"},
        "arguments": {"type": "string", "description": "Optionnel : fichier ou URL à ouvrir avec."}},
       ["nom"])
-def ouvrir_application(nom: str, arguments: str = "") -> str:
+def _ouvrir_application(nom: str, arguments: str = "") -> str:
     key = _norm(nom)
     aliases = {_norm(k): str(v) for k, v in (runtime.config.get("applications") or {}).items()}
     hit = _best(key, aliases)
@@ -139,6 +139,43 @@ def ouvrir_application(nom: str, arguments: str = "") -> str:
     return f"ERREUR : application '{nom}' introuvable. Applications connues proches : {close}"
 
 
+def _windows_and_processes() -> tuple[set, set]:
+    titles, names = set(), set()
+    try:
+        import pygetwindow as gw
+        titles = {w.title for w in gw.getAllWindows() if w.title.strip()}
+    except Exception:
+        pass
+    try:
+        import psutil
+        names = {(p.info["name"] or "").lower() for p in psutil.process_iter(["name"])}
+    except Exception:
+        pass
+    return titles, names
+
+
+def _verified_launch(nom: str, arguments: str = "") -> str:
+    """Lance, puis vérifie qu'une fenêtre ou un programme est réellement apparu."""
+    before_titles, before_names = _windows_and_processes()
+    result = _ouvrir_application(nom, arguments)
+    aliases = {_norm(k): str(v) for k, v in (runtime.config.get("applications") or {}).items()}
+    target = aliases.get(_best(_norm(nom), aliases) or "", "")
+    if result.startswith("ERREUR") or not IS_WIN or target.startswith("http") or target.endswith(":"):
+        return result                                                # site web ou page de réglages : rien à vérifier
+    for _ in range(16):                                              # jusqu'à 8 secondes
+        time.sleep(0.5)
+        titles, names = _windows_and_processes()
+        new_titles = [t for t in titles - before_titles if t not in ("Program Manager",)]
+        if new_titles:
+            return f"{result}. Vérifié : fenêtre « {new_titles[0][:60]} » ouverte."
+        if names - before_names:
+            return f"{result}. Vérifié : programme démarré ({sorted(names - before_names)[0]})."
+    key = _norm(nom)
+    if any(key in _norm(t) for t in before_titles):
+        return f"{result}. Il était déjà ouvert."
+    return f"{result}. Attention : aucune nouvelle fenêtre n'est apparue en 8 secondes, le lancement a peut-être échoué."
+
+
 @tool("fermer_application", "Ferme un logiciel par son nom de processus (ex: 'chrome', 'notepad').",
       {"nom": {"type": "string"}}, ["nom"],
       confirm=lambda a: f"Fermer {a['nom']} ? Le travail non enregistré sera perdu.")
@@ -154,7 +191,19 @@ def fermer_application(nom: str) -> str:
                 killed += 1
             except psutil.Error:
                 pass
-    return f"{killed} processus fermé(s) pour '{nom}'." if killed else f"Aucun processus trouvé pour '{nom}'."
+    if not killed:
+        return f"Aucun processus trouvé pour '{nom}'."
+    time.sleep(1.5)                                                  # vérification, puis arrêt forcé si besoin
+    left = [p for p in psutil.process_iter(["name"])
+            if (lambda n: n and (n == key or key in n))(_norm(p.info["name"] or "").removesuffix(".exe"))]
+    for p in left:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    from . import annulation
+    annulation.record(f"fermeture de {nom}", None)
+    return f"{nom} fermé et vérifié ({killed} processus)" + (", arrêt forcé nécessaire." if left else ".")
 
 
 @tool("ouvrir_url", "Ouvre une adresse web dans le navigateur par défaut.",
@@ -368,3 +417,8 @@ def alimentation(action: str) -> str:
     if action in ("redemarrer", "eteindre"):
         return f"{action} dans 30 secondes (dites 'annule l'extinction' pour annuler)."
     return f"Fait : {action}."
+
+
+from .registry import TOOLS as _TOOLS  # noqa: E402
+
+_TOOLS["ouvrir_application"].func = _verified_launch

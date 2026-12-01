@@ -109,6 +109,21 @@ dit à voix haute. « Fais-moi mon rapport » le relance. Renseigne `ville` pour
 
 Tout cela demande l'adresse et le mot de passe d'application Gmail dans `.env` (voir plus bas).
 
+**Les règles.** « Quand un PDF arrive dans mes téléchargements, range-le dans Documents/Factures. » Jarvis
+surveille et applique la consigne toute seule. Déclencheurs : un nouveau fichier dans un dossier, un e-mail
+reçu, un logiciel lancé ou fermé, la batterie sous un niveau (et une heure fixe, avec le planning).
+« Quelles règles as-tu ? », « supprime la règle … ». Une règle ne peut pas se déclencher plus de six fois par
+heure. Chaque déclenchement passe par Claude, donc consomme un peu de forfait.
+
+**Annuler.** « Annule ce que tu viens de faire » défait tout ce qu'a produit la dernière demande : fichiers
+créés, modifiés, déplacés ou jetés, rendez-vous, tâches, contacts, informations mémorisées, règles. Elle dit
+ce qu'elle n'a pas pu annuler : un e-mail parti, une commande, un logiciel fermé. Les copies de secours
+restent quinze jours dans `data/annulation` (fichiers de moins de 200 Mo).
+
+**Vérifier.** Après un lancement de logiciel, Jarvis contrôle qu'une fenêtre est réellement apparue ; après
+une copie, que la taille est la même ; après une fermeture, que le programme est bien arrêté. Si ce n'est
+pas le cas, elle le dit au lieu d'annoncer que c'est fait.
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

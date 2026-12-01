@@ -77,6 +77,9 @@ def agenda(action: str, titre: str = "", date: str = "", heure: str = "", lieu: 
                  "rappel": int(rappel_minutes), "prevenu": False}
             items.append(e)
             _write("agenda.json", items)
+            from . import annulation
+            annulation.record(f"rendez-vous « {titre} »",
+                              lambda: _write("agenda.json", [x for x in _read("agenda.json") if x != e]))
             return "Ajouté à l'agenda :\n" + _fmt(e)
         if action == "supprimer":
             kept = [e for e in items if not (titre.lower() in e["titre"].lower()
@@ -136,6 +139,9 @@ def contacts(action: str, nom: str = "", email: str = "", telephone: str = "", n
             if c is None:
                 c = {"nom": nom}
                 items.append(c)
+                from . import annulation
+                annulation.record(f"contact {nom}", lambda: _write(
+                    "contacts.json", [x for x in _read("contacts.json") if x["nom"].lower() != nom.lower()]))
             for k, v in (("email", email), ("telephone", telephone), ("note", note)):
                 if v:
                     c[k] = v

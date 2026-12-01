@@ -142,6 +142,9 @@ def memoriser(information: str) -> str:
     items = load_memory()
     items.append(information.strip())
     _save_memory(items)
+    from . import annulation
+    annulation.record(f"mémorisation « {information.strip()[:50]} »",
+                      lambda: _save_memory([i for i in load_memory() if i != information.strip()]))
     return "Mémorisé."
 
 

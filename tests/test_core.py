@@ -621,6 +621,84 @@ def test_morning_report_schedule():
     CONFIG["rapport_matin"] = "08:30"
 
 
+def test_undo_by_request():
+    from jarvis.tools import annulation
+    cfgmod.DATA = tmp / "data"
+    extras.MEMORY_FILE = tmp / "data" / "memoire.json"
+    docs = tmp / "Documents"
+    (docs / "exist.txt").write_text("ancien")
+    (docs / "aj.txt").write_text("à jeter")
+    tools.runtime.confirm = lambda q: True
+    annulation._records.clear()                      # on part d'un historique vide
+    tools.runtime.demande = 100
+    tools.execute("ecrire_fichier", {"chemin": "documents/exist.txt", "contenu": "nouveau"})
+    tools.execute("ecrire_fichier", {"chemin": "documents/neuf.txt", "contenu": "x"})
+    tools.execute("deplacer", {"source": "documents/neuf.txt", "destination": "documents/range.txt"})
+    tools.execute("supprimer", {"chemin": "documents/aj.txt"})
+    tools.execute("memoriser", {"information": "aime le thé"})
+    tools.execute("taches", {"action": "ajouter", "texte": "tâche annulable"})
+    assert not (docs / "aj.txt").exists() and (docs / "range.txt").exists()
+    tools.runtime.demande = 101                      # la demande suivante : « annule ce que tu viens de faire »
+    out = tools.execute("annuler", {})
+    assert out.startswith("Annulé :") and "Impossible" not in out, out
+    assert (docs / "exist.txt").read_text() == "ancien" and (docs / "aj.txt").read_text() == "à jeter"
+    assert not (docs / "range.txt").exists() and not (docs / "neuf.txt").exists()
+    assert "aime le thé" not in tools.execute("lire_memoire", {})
+    assert "annulable" not in tools.execute("taches", {"action": "lister"})
+    assert tools.execute("annuler", {}) == "Rien à annuler."
+    tools.runtime.demande = 102
+    annulation.record("e-mail envoyé à x", None)
+    tools.execute("creer_dossier", {"chemin": "documents/vide_annul"})
+    tools.runtime.demande = 103
+    out = tools.execute("annuler", {})
+    assert "création du dossier" in out and "Impossible à annuler : e-mail envoyé" in out, out
+    assert not (docs / "vide_annul").exists()
+    assert "(annulée)" in tools.execute("dernieres_actions", {}) and "(non annulable)" in tools.execute("dernieres_actions", {})
+
+
+def test_rules_engine():
+    from jarvis.tools import regles
+    cfgmod.DATA = tmp / "data"
+    (tmp / "data" / "regles.json").unlink(missing_ok=True)
+    regles._state.clear()
+    inbox = tmp / "Downloads"
+    inbox.mkdir(exist_ok=True)
+    (inbox / "vieux.pdf").write_text("déjà là")
+    out = tools.execute("regle", {"action": "ajouter", "nom": "Factures", "declencheur": "nouveau_fichier",
+                                  "valeur": str(inbox), "filtre": "*.pdf", "instruction": "Range-le dans Documents/Factures."})
+    assert "en place" in out, out
+    assert tools.execute("regle", {"action": "ajouter", "nom": "x", "declencheur": "batterie_sous", "valeur": "bas",
+                                   "instruction": "y"}).startswith("ERREUR")
+    assert regles.check() == []                              # premier passage : ce qui existait ne compte pas
+    (inbox / "facture.pdf").write_text("contenu")
+    (inbox / "photo.jpg").write_text("x")
+    (inbox / "en_cours.pdf.crdownload").write_text("x")
+    assert regles.check() == []                              # vu une fois : on attend que la taille soit stable
+    fired = regles.check()
+    assert len(fired) == 1 and "facture.pdf" in fired[0][1] and fired[0][0]["nom"] == "Factures"
+    assert "[Règle « Factures »]" in regles.prompt(*fired[0]) and "Range-le" in regles.prompt(*fired[0])
+    assert regles.check() == []                              # pas deux fois pour le même fichier
+
+    running = {"explorer"}
+    saved = regles._processes
+    regles._processes = lambda: set(running)
+    try:
+        tools.execute("regle", {"action": "ajouter", "nom": "Montage", "declencheur": "application_ouverte",
+                                "valeur": "Premiere", "instruction": "Coupe les notifications."})
+        assert regles.check() == []
+        running.add("premiere")
+        fired = regles.check()
+        assert [f[0]["nom"] for f in fired] == ["Montage"] and regles.check() == []
+        running.discard("premiere"); regles.check(); 
+        for _ in range(10):                                  # garde-fou : pas plus de 6 déclenchements par heure
+            running.add("premiere"); regles.check(); running.discard("premiere"); regles.check()
+        assert len(regles._state["Montage"]["tirs"]) == regles.MAX_PER_HOUR
+    finally:
+        regles._processes = saved
+    assert "Factures" in tools.execute("regle", {"action": "lister"})
+    assert "1 règle" in tools.execute("regle", {"action": "supprimer", "nom": "montage"})
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

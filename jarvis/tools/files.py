@@ -114,18 +114,31 @@ def lire_fichier(chemin: str) -> str:
        "ajouter": {"type": "boolean", "description": "Ajouter à la fin au lieu de remplacer."}},
       ["chemin", "contenu"])
 def ecrire_fichier(chemin: str, contenu: str, ajouter: bool = False) -> str:
+    from . import annulation
     p = resolve(chemin)
     p.parent.mkdir(parents=True, exist_ok=True)
+    saved = annulation.backup(p) if p.is_file() else None
+    existed = p.exists()
     with open(p, "a" if ajouter else "w", encoding="utf-8") as f:
         f.write(contenu)
-    return f"Fichier écrit : {p}"
+    if not p.is_file():                                             # vérification : le fichier est bien là
+        return f"ERREUR : le fichier n'a pas été écrit : {p}"
+    if not existed:
+        annulation.record(f"création de {p.name}", lambda: annulation.discard(p))
+    else:
+        annulation.record(f"modification de {p.name}", (lambda: annulation.restore(saved, p)) if saved else None)
+    return f"Fichier écrit : {p} ({_size(p.stat().st_size)})"
 
 
 @tool("creer_dossier", "Crée un dossier.", {"chemin": {"type": "string", "description": PATH_DOC}}, ["chemin"])
 def creer_dossier(chemin: str) -> str:
+    from . import annulation
     p = resolve(chemin)
+    existed = p.exists()
     p.mkdir(parents=True, exist_ok=True)
-    return f"Dossier créé : {p}"
+    if not existed:
+        annulation.record(f"création du dossier {p.name}", lambda: p.rmdir() if p.is_dir() and not any(p.iterdir()) else None)
+    return f"Dossier créé : {p}" if not existed else f"Le dossier existe déjà : {p}"
 
 
 @tool("chercher_fichiers",
@@ -227,12 +240,17 @@ def copier(source: str, destination: str) -> str:
         return f"ERREUR : source introuvable : {src}"
     if dst.is_dir():
         dst = dst / src.name
+    from . import annulation
     dst.parent.mkdir(parents=True, exist_ok=True)
+    existed = dst.exists()
     if src.is_dir():
         shutil.copytree(src, dst, dirs_exist_ok=True)
     else:
         shutil.copy2(src, dst)
-    return f"Copié : {src} -> {dst}"
+    if not dst.exists() or (src.is_file() and dst.stat().st_size != src.stat().st_size):
+        return f"ERREUR : la copie est incomplète : {dst}"          # vérification : même taille que l'original
+    annulation.record(f"copie de {src.name} vers {dst.parent.name}", None if existed else (lambda: annulation.discard(dst)))
+    return f"Copié et vérifié : {src} -> {dst}"
 
 
 @tool("deplacer", "Déplace ou renomme un fichier ou un dossier.",
@@ -247,8 +265,12 @@ def deplacer(source: str, destination: str) -> str:
         dst = dst / src.name
     if dst.exists():
         return f"ERREUR : la destination existe déjà : {dst}"
+    from . import annulation
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dst))
+    if not dst.exists() or src.exists():
+        return f"ERREUR : le déplacement n'a pas abouti : {src} -> {dst}"
+    annulation.record(f"déplacement de {src.name} vers {dst.parent.name}", lambda: shutil.move(str(dst), str(src)))
     return f"Déplacé : {src} -> {dst}"
 
 
@@ -262,7 +284,12 @@ def supprimer(chemin: str) -> str:
     if p == Path.home() or len(p.parts) <= 2:
         return "ERREUR : refus de supprimer un dossier racine."
     from send2trash import send2trash
+    from . import annulation
+    saved = annulation.backup(p)
     send2trash(str(p))
+    if p.exists():
+        return f"ERREUR : la suppression n'a pas abouti : {p}"
+    annulation.record(f"suppression de {p.name}", (lambda: annulation.restore(saved, p)) if saved else None)
     return f"Envoyé à la corbeille : {p}"
 
 

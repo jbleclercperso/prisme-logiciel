@@ -39,20 +39,21 @@ Fait : le bilan quotidien ; l'envoi et la réponse aux e-mails avec aperçu puis
 étoilés sans réponse ; le rapport du matin (début du chantier 4 et du chantier 5). Reste à faire : tout le
 reste de la liste, dans l'ordre. Rien de ce qui touche aux e-mails n'a été essayé sur sa vraie boîte.
 
-1. **Connaître le PC** : un index, tenu à jour en arrière-plan, des fichiers et dossiers importants, des
-   logiciels installés et de la carte de leurs boutons. But : trouver tout de suite, sans chercher.
-2. **Vérifier avant de dire « c'est fait »** : contrôles systématiques après chaque action (fenêtre ouverte,
-   fichier présent, mail parti), et reprise automatique en cas d'échec.
-3. **Tâches longues en plusieurs temps** : plan, exécution, contrôle, compte rendu, avec reprise après une
+Fait aussi le 01/12/2026 : vérification après les lancements, fermetures, écritures et copies ; « annule ce
+que tu viens de faire » ; règles « quand ceci arrive, fais cela ».
+
+Reste à faire :
+
+1. **Tâches longues en plusieurs temps** : plan, exécution, contrôle, compte rendu, avec reprise après une
    interruption. Les missions de fond en sont la base.
-4. **Anticiper** : règles « quand ceci arrive, fais cela » (nouveau fichier dans Téléchargements, mail d'un
-   contact, rendez-vous proche), brief du matin, suggestions tirées des habitudes relevées par le bilan.
-5. **Connecteurs** : Gmail et Agenda Google en direct, Spotify et enceintes, ComfyUI (face swap, animation),
-   NapBuild.
-6. **Voix plus naturelle** : pouvoir lui couper la parole à la voix, réponse qui commence plus vite,
+2. **Anticiper davantage** : suggestions tirées des habitudes relevées par le bilan.
+3. **Connecteurs** : Agenda Google en direct, Spotify et enceintes, ComfyUI (face swap, animation), NapBuild.
+4. **Voix plus naturelle** : pouvoir lui couper la parole à la voix, réponse qui commence plus vite,
    reconnaître qui parle.
-7. **Garde-fous** : puisqu'elle agit sans confirmation, un journal lisible des actions et un « annule ce
-   que tu viens de faire » pour les actions réversibles.
+
+**En attente du nouveau PC, à la demande de JB : connaître le PC.** Un index, tenu à jour en arrière-plan,
+des fichiers et dossiers importants, des logiciels installés et de la carte de leurs boutons. Ne pas le
+faire sur le PC actuel, qui ne servira pas à Jarvis.
 
 ## NapBuild piloté par Jarvis
 
