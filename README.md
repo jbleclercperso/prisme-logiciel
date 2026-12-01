@@ -20,7 +20,7 @@ Au premier lancement vocal, Jarvis télécharge le modèle de reconnaissance voc
 
 | Pour… | Faites |
 |---|---|
-| Réveiller Jarvis | Dites **« Hey Jarvis »** (bip aigu), ou **Ctrl+Alt+J** |
+| Réveiller Jarvis | Dis **« Jarvis »**, seul ou en début de phrase (« Jarvis, ouvre Chrome »), ou **clique sur la forme**, ou **Ctrl+Alt+J** |
 | Enchaîner | Après sa réponse, il écoute encore 6 s sans mot de réveil (bip court) |
 | Lui couper la parole | **Ctrl+Alt+J** pendant qu'il parle |
 | Finir l'échange | « Merci Jarvis » |

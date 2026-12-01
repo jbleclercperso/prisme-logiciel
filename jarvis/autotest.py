@@ -395,7 +395,7 @@ def t_reveil():
     import numpy as np
     import openwakeword
     from openwakeword.model import Model
-    name = tools.runtime.config["voix"].get("mot_reveil", "hey_jarvis")
+    name = "hey_jarvis"
     from .voice import load_wake_model
     model = load_wake_model(name)
     silence = max(max(model.predict(np.zeros(1280, dtype=np.int16)).values()) for _ in range(20))
@@ -416,6 +416,40 @@ def t_reveil():
     seuil = float(tools.runtime.config["voix"].get("seuil_reveil", 0.5))
     verdict = "détecté" if best >= seuil else "NON détecté (voix de synthèse, à vérifier avec votre voix)"
     return f"silence={silence:.2f} ; « Hey Jarvis » synthétique : score {best:.2f} (seuil {seuil}) -> {verdict}"
+
+
+def t_reveil_nom():
+    """« Jarvis » dit seul, ou en tête de phrase, par deux voix de synthèse : Whisper le reconnaît-il ?"""
+    import asyncio
+    import edge_tts
+    from faster_whisper import WhisperModel
+    from .voice import decode_file, find_wake
+    cfg = tools.runtime.config["voix"]
+    device = cfg.get("whisper_device", "cpu")
+    model = WhisperModel(cfg["whisper_modele"], device=device, compute_type="float16" if device == "cuda" else "int8")
+    folder = tempfile.mkdtemp(prefix="jarvis_nom_")
+    results, misses = [], 0
+    cases = [("Jarvis.", False), ("Jarvis, ouvre le bloc-notes.", True), ("Jarvis ?", False),
+             ("Il fait beau aujourd'hui, on va se promener.", None)]
+    for voice in ("fr-FR-HenriNeural", "fr-FR-DeniseNeural"):
+        for i, (phrase, wants_rest) in enumerate(cases):
+            path = os.path.join(folder, f"{voice}_{i}.mp3")
+            asyncio.run(edge_tts.Communicate(phrase, voice).save(path))
+            audio = decode_file(path)
+            options = dict(language="fr", beam_size=5, vad_filter=True, condition_on_previous_text=False)
+            try:
+                segments, _ = model.transcribe(audio, hotwords="Jarvis", **options)
+            except TypeError:
+                segments, _ = model.transcribe(audio, **options)
+            heard = " ".join(s.text.strip() for s in segments).strip()
+            found, rest = find_wake(heard)
+            ok = (found is False) if wants_rest is None else (found and bool(rest) == wants_rest)
+            misses += not ok
+            results.append(f"{'ok' if ok else 'RATÉ'} « {phrase} » → entendu « {heard} »")
+    summary = f"{len(results) - misses}/{len(results)} : " + " | ".join(results)
+    if misses:
+        raise RuntimeError(summary)
+    return summary
 
 
 def t_micro():
@@ -573,6 +607,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Synthèse vocale (fichier)", t_tts_fichier)
     step("Reconnaissance vocale Whisper", t_whisper)
     step("Mot de réveil « Hey Jarvis »", t_reveil)
+    step("Réveil au seul mot « Jarvis »", t_reveil_nom, optional=True)
     if audio:
         step("Microphone", t_micro)
         step("Haut-parleur", t_parole)

@@ -163,8 +163,9 @@ def brief_done(now: dt.datetime | None = None) -> None:
 
 def brief_prompt() -> str:
     city = str(runtime.config.get("ville", "") or "").strip()
-    port = str(runtime.config.get("port", "") or "").strip()
-    tide = (f"la marée du jour à {port} avec l'outil marees (donne en premier l'heure et la hauteur de la ou des "
+    from .connecteurs import habitual_ports
+    port = " et à ".join(habitual_ports())
+    tide = (f"la marée du jour à {port} avec l'outil marees (appelle-le sans préciser de port) (donne en premier l'heure et la hauteur de la ou des "
             "basses mers, puis les pleines mers et le coefficient), ") if port else ""
     topics = runtime.config.get("veille") or []
     if isinstance(topics, str):

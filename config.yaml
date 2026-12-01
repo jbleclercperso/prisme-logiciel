@@ -19,7 +19,7 @@ cerveau:
   ollama_modele: qwen3:14b     # modele avec "tool calling" ; a choisir selon votre RAM/GPU
 
 voix:
-  mot_reveil: hey_jarvis       # dites "Hey Jarvis"
+  mot_reveil: jarvis           # jarvis = il suffit de dire "Jarvis" (seul ou en debut de phrase) ; hey_jarvis = seulement "Hey Jarvis"
   seuil_reveil: 0.5            # 0.3 = plus sensible, 0.7 = moins de faux declenchements
   raccourci: ctrl+alt+j        # raccourci clavier pour parler sans mot de reveil
   whisper_modele: small        # tiny | base | small | medium | large-v3 (plus gros = plus precis, plus lent)
@@ -41,7 +41,7 @@ tele:                          # television Android TV / Google TV commandee par
 rapport_matin: "08:30"         # heure du rapport du matin (vide = pas de rapport). S'il est lance plus tard, il le fait au lancement
 ville: ""                      # ta ville, pour la meteo du rapport
 veille: []                     # sujets a suivre dans le rapport du matin, ex. ["prix du gazole", "meteo marine"]
-port: ""                       # ton port habituel, pour la maree du rapport (ex. La Rochelle, Cancale, Arcachon)
+port: ["Saint-Malo", "Pointe d'Agon"]   # tes ports habituels, pour la maree du rapport du matin
 bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
 surveillance: true             # previent si la batterie est faible ou un disque presque plein
 

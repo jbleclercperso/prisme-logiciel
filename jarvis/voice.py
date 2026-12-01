@@ -15,6 +15,20 @@ SR = 16000
 FRAME = 1280            # 80 ms : taille attendue par openWakeWord
 
 
+WAKE = re.compile(r"^\W*(?:(?:h[eé]y?|et|eh|ok|dis|bonjour|salut)\W+)?(?:d?j[ae]r+v[iy](?:s+e?|ce|z)?|charvis|gervis|jarvi)\b\W*",
+                  flags=re.I)
+
+
+def find_wake(text: str) -> tuple[bool, str]:
+    """Le texte commence-t-il par « Jarvis » (ou « hé Jarvis », « dis Jarvis »…) ? Renvoie aussi la suite de
+    la phrase, qui sert de demande si elle fait au moins deux mots (« Jarvis, ouvre Chrome »)."""
+    m = WAKE.match(text or "")
+    if not m:
+        return False, ""
+    rest = text[m.end():].strip()
+    return True, rest if len(rest.split()) >= 2 else ""
+
+
 DICT_END = re.compile(r"\b(fin de (la )?dictee|dictee terminee|fin de dictee jarvis)\b")
 
 
@@ -124,6 +138,7 @@ class Listener:
         self.noise = 150.0                  # niveau de bruit ambiant (RMS int16), ajusté en continu
         self.hotkey = threading.Event()
         self.pending = ""                   # demande déjà entendue avec le mot de réveil
+        self.cancel = threading.Event()     # mis quand la demande arrive par le clavier : on arrête d'écouter
         self.on_level = None                # fonction(niveau 0..1) : anime l'interface
         self._loud = False
         self.stream = sd.InputStream(samplerate=SR, channels=1, dtype="int16", blocksize=FRAME,
@@ -136,7 +151,7 @@ class Listener:
         self.whisper = WhisperModel(cfg["whisper_modele"], device=device,
                                     compute_type="float16" if device == "cuda" else "int8")
         self.wake = None
-        self.wake_name = cfg.get("mot_reveil", "hey_jarvis")
+        self.wake_name = "hey_jarvis"       # détecteur dédié, gardé en plus de la reconnaissance du mot « Jarvis »
         try:
             self.wake = load_wake_model(self.wake_name)
         except Exception as e:
@@ -177,25 +192,19 @@ class Listener:
         return float(self.np.sqrt(self.np.mean(frame.astype("float32") ** 2)))
 
     def wait_for_wake(self) -> str:
-        """Bloque jusqu'au mot de réveil ou au raccourci. Renvoie 'mot' ou 'raccourci'."""
+        """Bloque jusqu'au réveil. Trois façons de la réveiller, en même temps : dire « Jarvis » (seul ou en
+        tête de phrase, reconnu par Whisper), dire « Hey Jarvis » (détecteur dédié), ou le raccourci / le clic
+        sur la forme. Renvoie 'mot' ou 'raccourci'."""
+        np = self.np
         self._flush()
         self.hotkey.clear()
+        self.cancel.clear()
         if self.wake:
             self.wake.reset()
         threshold = float(self.cfg.get("seuil_reveil", 0.5))
-        while self.wake is None:            # repli : on guette le mot « Jarvis » avec Whisper
-            if self.hotkey.is_set():
-                self.hotkey.clear()
-                return "raccourci"
-            audio = self.record(start_timeout=2.0, max_seconds=12.0)
-            if audio is None:
-                continue
-            text = self.transcribe(audio)
-            m = re.search(r"\b(d?jarvis+e?|jarvi|charvis|jervis)\b[\s,.!?:;-]*", text, flags=re.I)
-            if m:
-                rest = text[m.end():].strip()
-                self.pending = rest if len(rest.split()) >= 2 else ""
-                return "mot"
+        by_name = str(self.cfg.get("mot_reveil", "jarvis")).lower() != "hey_jarvis"     # « Jarvis » tout court
+        pre = collections.deque(maxlen=4)
+        chunks, quiet, speaking = [], 0, False
         while True:
             if self.hotkey.is_set():
                 self.hotkey.clear()
@@ -204,12 +213,36 @@ class Listener:
                 frame = self.q.get(timeout=0.2)
             except queue.Empty:
                 continue
-            self.noise = 0.97 * self.noise + 0.03 * self._rms(frame)
+            level = self._rms(frame)
             if self.wake:
                 scores = self.wake.predict(frame)
                 if max(scores.values()) >= threshold:
                     self.wake.reset()
                     return "mot"
+            if not by_name:
+                self.noise = 0.97 * self.noise + 0.03 * level
+                continue
+            limit = max(350.0, self.noise * 3.0)
+            if not speaking:
+                pre.append(frame)
+                if level > limit:
+                    speaking, quiet, chunks = True, 0, list(pre)
+                else:
+                    self.noise = 0.97 * self.noise + 0.03 * level
+                continue
+            chunks.append(frame)
+            quiet = quiet + 1 if level < limit else 0
+            seconds = len(chunks) * FRAME / SR
+            if quiet < 8 and seconds < 12:                      # on attend la fin de la phrase (0,6 s de silence)
+                continue
+            speaking = False
+            if seconds < 0.4:
+                continue
+            audio = np.concatenate(chunks).astype("float32") / 32768.0
+            found, rest = find_wake(self.transcribe(audio, hotwords="Jarvis"))
+            if found:
+                self.pending = rest
+                return "mot"
 
     def record(self, start_timeout: float = 6.0, max_seconds: float = 30.0, silence: float | None = None):
         """Enregistre une phrase. Renvoie l'audio (float32) ou None si personne n'a parlé."""
@@ -221,6 +254,8 @@ class Listener:
         chunks, started, quiet, loud = [], False, 0, 0
         t0 = time.time()
         while True:
+            if self.cancel.is_set():
+                return None
             try:
                 frame = self.q.get(timeout=0.5)
             except queue.Empty:
@@ -245,13 +280,17 @@ class Listener:
             return None
         return np.concatenate(chunks).astype("float32") / 32768.0
 
-    def transcribe(self, audio, strict: bool = False) -> str:
+    def transcribe(self, audio, strict: bool = False, hotwords: str | None = None) -> str:
         """Texte reconnu, ou "" si ce n'est pas de la parole nette. strict = écoute sans mot de réveil
         (suite de conversation) : on exige une transcription sûre, sinon on ignore."""
         if len(audio) < SR * 0.35:
             return ""
-        segments, _ = self.whisper.transcribe(
-            audio, language="fr", beam_size=5, vad_filter=True, condition_on_previous_text=False)
+        options = dict(language="fr", beam_size=5, vad_filter=True, condition_on_previous_text=False)
+        try:
+            segments, _ = self.whisper.transcribe(audio, hotwords=hotwords, **options) if hotwords \
+                else self.whisper.transcribe(audio, **options)
+        except TypeError:                                       # version de Whisper sans l'option hotwords
+            segments, _ = self.whisper.transcribe(audio, **options)
         floor = -0.75 if strict else -1.1
         kept = [s for s in segments if s.no_speech_prob < 0.5 and s.avg_logprob > floor
                 and s.compression_ratio < 2.4]

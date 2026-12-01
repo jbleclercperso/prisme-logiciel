@@ -22,7 +22,7 @@ DEFAULTS = {
         "ollama_modele": "qwen3:14b",
     },
     "voix": {
-        "mot_reveil": "hey_jarvis",
+        "mot_reveil": "jarvis",
         "seuil_reveil": 0.5,
         "raccourci": "ctrl+alt+j",
         "whisper_modele": "small",

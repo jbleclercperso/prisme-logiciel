@@ -913,6 +913,37 @@ def test_dictation_helpers():
     assert "presse-papiers" in dictation_prompt("texte", "")
 
 
+def test_wake_by_name_and_two_ports():
+    from jarvis.tools import connecteurs, planning
+    from jarvis.voice import find_wake
+    assert find_wake("Jarvis.") == (True, "")
+    assert find_wake("Jarvis, ouvre Chrome et mets le son à trente") == (True, "ouvre Chrome et mets le son à trente")
+    assert find_wake("Et Jarvis !")[0] and find_wake("Hé Jarvis, quelle heure est-il ?")[1] == "quelle heure est-il ?"
+    assert find_wake("Dis Jarvis")[0] and find_wake("Djarvis")[0] and find_wake("Jarvice")[0] and find_wake("jervis")[0]
+    assert find_wake("Jarvis merci") == (True, "")                      # un seul mot après : pas une demande
+    assert not find_wake("J'arrive dans cinq minutes")[0]
+    assert not find_wake("Il a parlé de Jarvis hier soir")[0]            # « Jarvis » au milieu d'une phrase
+    assert not find_wake("")[0] and not find_wake("Bonjour tout le monde")[0]
+
+    CONFIG["port"] = ["Saint-Malo", "Pointe d'Agon"]
+    assert connecteurs.habitual_ports() == ["Saint-Malo", "Pointe d'Agon"]
+    assert "à Saint-Malo et à Pointe d'Agon" in planning.brief_prompt()
+    asked = []
+    saved_site, saved_get = connecteurs._site, connecteurs._tide_get
+    connecteurs._site = lambda port: asked.append(port) or {"site_id": port.lower(), "site_name": port}
+    connecteurs._tide_get = lambda path, **p: {"site_name": p["site"], "data": [{"date": p["from"], "extrema": [
+        {"type": "BM", "time": "07:35", "height": 4.08}]}]}
+    try:
+        out = tools.execute("marees", {})
+        assert asked == ["Saint-Malo", "Pointe d'Agon"] and out.count("basse mer à 07 h 35") == 2, out
+        CONFIG["port"] = "Granville"
+        asked.clear(); tools.execute("marees", {})
+        assert asked == ["Granville"]
+    finally:
+        connecteurs._site, connecteurs._tide_get = saved_site, saved_get
+        CONFIG["port"] = ""
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

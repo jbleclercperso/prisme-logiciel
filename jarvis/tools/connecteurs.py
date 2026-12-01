@@ -8,6 +8,13 @@ import os
 from .files import _norm
 from .registry import runtime, tool
 
+def habitual_ports() -> list[str]:
+    value = runtime.config.get("port") or []
+    if isinstance(value, str):
+        value = [v for v in value.split(",")]
+    return [str(v).strip() for v in value if str(v).strip()]
+
+
 # --------------------------------------------------------------------------- marées
 TIDE_API = "https://api-maree.fr"
 DEMO_KEY = "0" * 32
@@ -55,9 +62,14 @@ def _site(port: str) -> dict:
        "jour": {"type": "string", "description": "AAAA-MM-JJ, 'aujourd'hui' ou 'demain' (défaut : aujourd'hui)."},
        "jours": {"type": "integer", "description": "Nombre de jours à donner (défaut 1, maximum 7)."}})
 def marees(port: str = "", jour: str = "", jours: int = 1) -> str:
-    port = port.strip() or str(runtime.config.get("port", "") or "").strip()
-    if not port:
-        return "ERREUR : aucun port indiqué, et pas de port habituel réglé (ligne « port » de config.yaml)."
+    if not port.strip():
+        usual = habitual_ports()
+        if not usual:
+            return "ERREUR : aucun port indiqué, et pas de port habituel réglé (ligne « port » de config.yaml)."
+        if len(usual) > 1:                                  # plusieurs ports habituels : on les donne tous
+            return "\n\n".join(marees(p, jour, jours) for p in usual)
+        port = usual[0]
+    port = port.strip()
     today = dt.date.today()
     key = _norm(jour)
     start = today + dt.timedelta(days=1) if key == "demain" else today if key in ("", "aujourd'hui", "aujourdhui") \

@@ -95,6 +95,7 @@ class Widget:
         import tkinter as tk
         self.tk, self.core, self.on_quit = tk, core, on_quit
         self.on_mic = lambda: None
+        self.on_typed = lambda: None                    # appelé quand la demande part par le clavier
         cfg = core.config.get("interface_options", {})
         self.linger = float(cfg.get("delai_repli", 7))
         self.events: queue.Queue = queue.Queue()
@@ -315,8 +316,12 @@ class Widget:
         for name, (x1, y1, x2, y2) in self.buttons.items():
             if self.asking and x1 <= x <= x2 and y1 <= y <= y2:
                 return self._answer(name == "oui")
-        if e.x_root - ox >= W - B:                      # clic sur la forme : on peut lui écrire
-            self.hide_entry() if self.typing else self.show_entry()
+        if e.x_root - ox >= W - B:                      # clic sur la forme : on peut lui parler ou lui écrire
+            if self.typing:
+                self.hide_entry()
+            else:
+                self.show_entry()
+                self.on_mic()                           # l'écoute démarre tout de suite, comme après « Jarvis »
 
     # --- saisie ------------------------------------------------------------
     def show_entry(self) -> None:
@@ -342,6 +347,7 @@ class Widget:
             return
         if QUIT.match(plain(text)):
             return self.quit()
+        self.on_typed()                                 # il a écrit : on arrête d'écouter le micro
         threading.Thread(target=self.core.ask, args=(text, self.channel()), daemon=True).start()
 
     def cancel(self) -> None:

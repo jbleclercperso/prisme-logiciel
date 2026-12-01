@@ -153,12 +153,13 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     name, vcfg = config["assistant"]["nom"], config["voix"]
     speaker = Speaker(vcfg)
     listener = Listener(vcfg, speaker)
-    core.emit("notification", "Je suis prête. Dis « Hey Jarvis ».")
+    core.emit("notification", "Je suis prête. Dis « Jarvis », ou clique sur moi.")
     voice = VoiceChannel(core, speaker, listener, beep)
     core.default = voice
     listener.on_level = lambda v: core.emit("niveau", f"{v:.2f}")       # anime l'interface
     if ui is not None:
         ui.on_mic = listener._on_hotkey
+        ui.on_typed = listener.cancel.set
     from . import telegram
     if telegram._bot is not None:           # les messages vocaux Telegram passent par le même Whisper
         from .voice import decode_file
@@ -169,6 +170,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     try:
         while not stop.is_set():
             listener.wait_for_wake()
+            listener.cancel.clear()
             beep(880)
             timeout = 6.0
             while not stop.is_set():        # conversation : on enchaîne sans mot de réveil
