@@ -1,5 +1,6 @@
 """Tests hors-ligne : registre, outils fichiers/mémoire, boucle d'agent avec un faux client Claude."""
 import os
+import re
 import sys
 import tempfile
 import types
@@ -522,6 +523,102 @@ def test_self_review():
     assert not bilan.due()
     CONFIG["bilan_automatique"] = True
     assert not bilan.due()                                              # pas deux bilans automatiques le même jour
+
+
+def test_mail_flow_with_fake_mailbox():
+    import imaplib
+    import smtplib
+    from email.message import EmailMessage
+    from jarvis.tools import mail
+    os.environ["JARVIS_SANS_FENETRE"] = "1"
+    cfgmod.DATA = tmp / "data"
+
+    def raw(frm, subject, body, mid):
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"], m["Message-ID"] = frm, "jb@exemple.fr", subject, mid
+        m["Date"] = "Mon, 16 Nov 2026 10:00:00 +0100"
+        m.set_content(body)
+        return m.as_bytes()
+
+    store = {b"1": raw("Paul Martin <paul@exemple.fr>", "Devis toiture", "Bonjour, avez-vous pu regarder le devis ?", "<a1@x>"),
+             b"2": raw("Sophie <sophie@compta.fr>", "Pièces manquantes", "Il me manque deux factures.", "<a2@x>")}
+    log = {"searches": [], "flags": [], "sent": []}
+
+    class FakeIMAP:
+        def __init__(self, host): pass
+        def login(self, a, p): return "OK", []
+        def list(self): return "OK", [b'(\\HasNoChildren \\Flagged) "/" "[Gmail]/Suivis"', b'(\\HasNoChildren) "/" "INBOX"']
+        def select(self, folder, readonly=False): log["folder"] = folder; return "OK", []
+        def search(self, charset, *criteria): log["searches"].append(criteria); return "OK", [b"1 2"]
+        def fetch(self, n, what): return "OK", [(b"x", store[n if isinstance(n, bytes) else n.encode()])]
+        def store(self, n, op, flag): log["flags"].append((n, op, flag)); return "OK", []
+        def logout(self): pass
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=0): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def starttls(self): pass
+        def login(self, a, p): pass
+        def send_message(self, m): log["sent"].append(m)
+
+    saved = imaplib.IMAP4_SSL, smtplib.SMTP
+    imaplib.IMAP4_SSL, smtplib.SMTP = FakeIMAP, FakeSMTP
+    asked = []
+    try:
+        assert tools.execute("emails_a_traiter", {}).startswith("ERREUR")            # pas configuré : on le dit
+        os.environ["JARVIS_EMAIL_ADDRESS"], os.environ["JARVIS_EMAIL_PASSWORD"] = "jb@exemple.fr", "x"
+        out = tools.execute("emails_a_traiter", {"jours": 7})
+        assert "2 e-mail(s) suivi(s)" in out and "Devis toiture" in out and "[m" in out, out
+        crit = log["searches"][-1]
+        assert crit[:3] == ("FLAGGED", "UNANSWERED", "BEFORE") and log["folder"] == '"[Gmail]/Suivis"', (crit, log)
+        ident = re.search(r"\[(m\d+)\] De : Paul", out).group(1)
+
+        # accord demandé même si les confirmations générales sont coupées ; refus = rien ne part
+        CONFIG["securite"]["confirmations"] = False
+        tools.runtime.confirm = lambda q, detail="": asked.append((q, detail)) or False
+        out = tools.execute("repondre_email", {"identifiant": ident, "corps": "Bonjour Paul,\n\nOui, je valide le devis."})
+        assert "pas d'accord" in out and log["sent"] == [] and asked[0][0] == "Ça te va, je l'envoie ?"
+        assert "paul@exemple.fr" in asked[0][1] and "Re: Devis toiture" in asked[0][1]
+        fiche = sorted((tmp / "data" / "fiches").glob("*.html"))[-1].read_text(encoding="utf-8")
+        assert "je valide le devis" in fiche and "Brouillon pour" in fiche
+
+        tools.runtime.confirm = lambda q, detail="": True
+        out = tools.execute("repondre_email", {"identifiant": ident, "corps": "Bonjour Paul,\n\nOui, je valide."})
+        sent = log["sent"][-1]
+        assert "envoyée à paul@exemple.fr" in out and sent["To"] == "paul@exemple.fr"
+        assert sent["Subject"] == "Re: Devis toiture" and sent["In-Reply-To"] == "<a1@x>"
+        assert log["flags"][-1][1:] == ("+FLAGS", "\\Answered")
+
+        out = tools.execute("envoyer_email", {"destinataire": "sophie@compta.fr", "sujet": "Factures", "corps": "Voici."})
+        assert "envoyé à sophie@compta.fr" in out and log["sent"][-1]["Subject"] == "Factures"
+        assert tools.execute("envoyer_email", {"destinataire": "Sophie", "sujet": "x", "corps": "y"}).startswith("ERREUR")
+        assert len(log["sent"]) == 2
+    finally:
+        imaplib.IMAP4_SSL, smtplib.SMTP = saved
+        CONFIG["securite"]["confirmations"] = True
+        tools.runtime.confirm = lambda q: True
+        os.environ.pop("JARVIS_EMAIL_ADDRESS", None); os.environ.pop("JARVIS_EMAIL_PASSWORD", None)
+
+
+def test_morning_report_schedule():
+    import datetime as dt
+    from jarvis.tools import planning
+    cfgmod.DATA = tmp / "data"
+    (tmp / "data" / "rapport_matin.json").unlink(missing_ok=True)
+    CONFIG["rapport_matin"], CONFIG["ville"] = "08:30", "Lyon"
+    day = dt.datetime(2026, 12, 1, 8, 0)
+    assert not planning.brief_due(day)                                   # trop tôt
+    assert planning.brief_due(day.replace(hour=8, minute=31))
+    assert planning.brief_due(day.replace(hour=11))                      # PC allumé plus tard : au lancement
+    assert not planning.brief_due(day.replace(hour=15))                  # plus l'après-midi
+    planning.brief_done(day)
+    assert not planning.brief_due(day.replace(hour=9))                   # une fois par jour
+    assert planning.brief_due(day.replace(day=2, hour=9))
+    assert "à Lyon" in planning.brief_prompt() and "emails_a_traiter" in planning.brief_prompt()
+    CONFIG["rapport_matin"] = ""
+    assert not planning.brief_due(day.replace(day=2, hour=9))
+    CONFIG["rapport_matin"] = "08:30"
 
 
 if __name__ == "__main__":

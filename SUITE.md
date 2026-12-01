@@ -34,7 +34,10 @@
 
 ## Rendre Jarvis plus autonome : pistes, par ordre d'intérêt
 
-Discuté avec JB le 01/12/2026. Fait : le bilan quotidien (elle apprend de ses journées et de ses ratés).
+Discuté avec JB le 01/12/2026. Il a dit : « on attaque tous les chantiers », objectif « second cerveau ».
+Fait : le bilan quotidien ; l'envoi et la réponse aux e-mails avec aperçu puis accord ; le suivi des mails
+étoilés sans réponse ; le rapport du matin (début du chantier 4 et du chantier 5). Reste à faire : tout le
+reste de la liste, dans l'ordre. Rien de ce qui touche aux e-mails n'a été essayé sur sa vraie boîte.
 
 1. **Connaître le PC** : un index, tenu à jour en arrière-plan, des fichiers et dossiers importants, des
    logiciels installés et de la carte de leurs boutons. But : trouver tout de suite, sans chercher.

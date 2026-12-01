@@ -120,6 +120,54 @@ def _watch() -> list[str]:
     return alerts
 
 
+BRIEF = ("[Rapport du matin] Prépare mon rapport du matin. Rassemble avec tes outils : la météo du jour{ville}, "
+         "mes rendez-vous d'aujourd'hui et de demain (agenda), mes tâches en attente (taches), mes rappels "
+         "(lister_rappels), et mes e-mails suivis restés sans réponse depuis une semaine (emails_a_traiter) ; "
+         "pour chacun de ces e-mails, propose en une phrase ce que tu répondrais. Ignore sans le mentionner une "
+         "source qui n'est pas configurée ou vide. Montre le tout dans une fiche avec l'outil afficher (titre "
+         "« Rapport du matin »), puis dis à voix haute seulement l'essentiel en deux phrases, en commençant "
+         "par ce qui demande une action de ma part.")
+
+
+def _brief_file():
+    return _config.DATA / "rapport_matin.json"
+
+
+def brief_due(now: dt.datetime | None = None) -> bool:
+    """Vrai une fois par jour, à partir de l'heure réglée (ou dès le lancement si elle est déjà passée)."""
+    hour = str(runtime.config.get("rapport_matin", "") or "").strip()
+    if not hour:
+        return False
+    now = now or dt.datetime.now()
+    try:
+        h, m = (int(x) for x in re.split(r"[:h]", hour)[:2])
+    except ValueError:
+        return False
+    if (now.hour, now.minute) < (h, m) or now.hour >= 14:        # plus de rapport « du matin » l'après-midi
+        return False
+    try:
+        last = json.loads(_brief_file().read_text(encoding="utf-8")).get("jour", "")
+    except (OSError, ValueError):
+        last = ""
+    return last != now.strftime("%Y-%m-%d")
+
+
+def brief_done(now: dt.datetime | None = None) -> None:
+    _brief_file().parent.mkdir(exist_ok=True)
+    _brief_file().write_text(json.dumps({"jour": (now or dt.datetime.now()).strftime("%Y-%m-%d")}), encoding="utf-8")
+
+
+def brief_prompt() -> str:
+    city = str(runtime.config.get("ville", "") or "").strip()
+    return BRIEF.replace("{ville}", f" à {city}" if city else " (si tu connais ma ville)")
+
+
+@tool("rapport_du_matin", "Prépare et affiche le rapport du matin tout de suite (météo, agenda, tâches, "
+      "e-mails suivis en attente). Pour « fais-moi mon rapport », « quoi de prévu aujourd'hui ».")
+def rapport_du_matin() -> str:
+    return ("Fais-le maintenant en suivant cette consigne : " + brief_prompt().replace("[Rapport du matin] ", ""))
+
+
 def start(core) -> None:
     """Lance le fil qui exécute le planning et la surveillance."""
     def loop() -> None:
@@ -132,6 +180,10 @@ def start(core) -> None:
                 from .perso import agenda_due
                 for alert in agenda_due():
                     core.notify(alert)
+                if brief_due() and core.lock.acquire(blocking=False):
+                    core.lock.release()
+                    brief_done()                          # marqué avant : pas de boucle si la demande échoue
+                    core.notify(core.ask(brief_prompt()))
                 from . import bilan
                 if bilan.due() and core.lock.acquire(blocking=False):      # seulement si elle ne fait rien
                     core.lock.release()

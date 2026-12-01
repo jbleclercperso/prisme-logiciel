@@ -94,6 +94,21 @@ plus à lancer des commandes.
 
 **Surveillance.** Il prévient si la batterie passe sous 15 % ou si un disque est presque plein.
 
+**Les e-mails.** « Envoie un mail à Marc pour lui dire que… » : Jarvis cherche l'adresse dans tes contacts,
+rédige, et te montre le brouillon dans une fenêtre. Elle demande « Ça te va, je l'envoie ? ». Oui : il part.
+Non : elle te demande quoi changer et te montre la nouvelle version. Cet accord est toujours demandé pour
+un e-mail, même si les autres confirmations sont coupées. Elle sait aussi répondre à un message reçu.
+
+**Les mails suivis.** Les messages que tu as marqués d'une étoile dans Gmail et auxquels tu n'as pas répondu
+depuis une semaine : « est-ce que j'ai des mails importants en attente ? ». Elle les résume, propose une
+réponse, et l'envoie si tu es d'accord.
+
+**Le rapport du matin.** À l'heure réglée (`rapport_matin`, 8 h 30 par défaut), ou au lancement si l'heure
+est passée : météo, rendez-vous, tâches, rappels et mails suivis en attente, dans une fiche, avec l'essentiel
+dit à voix haute. « Fais-moi mon rapport » le relance. Renseigne `ville` pour la météo.
+
+Tout cela demande l'adresse et le mot de passe d'application Gmail dans `.env` (voir plus bas).
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

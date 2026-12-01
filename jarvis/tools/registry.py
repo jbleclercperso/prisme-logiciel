@@ -14,6 +14,7 @@ class Tool:
     required: list
     func: Callable[..., Any]
     confirm: Callable[[dict], str] | None = None  # renvoie la question à poser
+    always: bool = False            # demander l'accord même quand les confirmations sont coupées
 
 
 @dataclass
@@ -32,7 +33,7 @@ dirty = False           # passe à True quand un outil est ajouté ou retiré en
 
 
 def tool(name: str, description: str, params: dict | None = None,
-         required: list | None = None, confirm: Callable[[dict], str] | None = None):
+         required: list | None = None, confirm: Callable[[dict], str] | None = None, always: bool = False):
     props, req = dict(params or {}), list(required or [])
     if props.get("type") == "object" and isinstance(props.get("properties"), dict):
         req = req or list(props.get("required") or [])      # schéma JSON complet fourni : on le déplie
@@ -48,7 +49,7 @@ def tool(name: str, description: str, params: dict | None = None,
         raise ValueError(f"outil {name} : paramètres obligatoires non déclarés : {missing}")
 
     def deco(func):
-        TOOLS[name] = Tool(name, description, props, req, func, confirm)
+        TOOLS[name] = Tool(name, description, props, req, func, confirm, always)
         return func
     return deco
 
@@ -104,13 +105,15 @@ def execute(name: str, args: dict | None) -> Any:
     if missing:
         return f"ERREUR : paramètres manquants : {', '.join(missing)}."
     try:
-        if t.confirm and runtime.config.get("securite", {}).get("confirmations", False):
+        if t.confirm and (t.always or runtime.config.get("securite", {}).get("confirmations", False)):
             question = t.confirm(args)
             detail = ""
             if isinstance(question, tuple):         # (question courte dite à voix haute, détail seulement affiché)
                 question, detail = question
             if question and not (runtime.confirm(question, detail) if detail else runtime.confirm(question)):
-                return "Action annulée : l'utilisateur a refusé."
+                return ("Action annulée : il a refusé." if not t.always else
+                        "Action annulée : il n'est pas d'accord avec cette version. Demande-lui en quelques "
+                        "mots ce qu'il veut changer, puis propose une nouvelle version.")
         result = t.func(**args)
         if isinstance(result, str) and result.startswith("ERREUR"):
             runtime.log("erreur", f"{name} : {result[:300]}")
