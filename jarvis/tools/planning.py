@@ -121,6 +121,7 @@ def _watch() -> list[str]:
 
 
 BRIEF = ("[Rapport du matin] Prépare mon rapport du matin. Rassemble avec tes outils : la météo du jour{ville}, "
+         "{maree}"
          "mes rendez-vous d'aujourd'hui et de demain (agenda), mes tâches en attente (taches), mes rappels "
          "(lister_rappels), et mes e-mails suivis restés sans réponse depuis une semaine (emails_a_traiter) ; "
          "pour chacun de ces e-mails, propose en une phrase ce que tu répondrais. Ignore sans le mentionner une "
@@ -159,7 +160,10 @@ def brief_done(now: dt.datetime | None = None) -> None:
 
 def brief_prompt() -> str:
     city = str(runtime.config.get("ville", "") or "").strip()
-    return BRIEF.replace("{ville}", f" à {city}" if city else " (si tu connais ma ville)")
+    port = str(runtime.config.get("port", "") or "").strip()
+    tide = (f"la marée du jour à {port} avec l'outil marees (donne en premier l'heure et la hauteur de la ou des "
+            "basses mers, puis les pleines mers et le coefficient), ") if port else ""
+    return BRIEF.replace("{ville}", f" à {city}" if city else " (si tu connais ma ville)").replace("{maree}", tide)
 
 
 @tool("rapport_du_matin", "Prépare et affiche le rapport du matin tout de suite (météo, agenda, tâches, "

@@ -722,6 +722,76 @@ def test_wake_model_repairs_bad_download():
     assert load_wake_model("hey_jarvis", loader, downloader, str(folder)) == "modele" and calls["load"] == 3
 
 
+def test_tides_and_smart_home():
+    import requests
+    from jarvis.tools import connecteurs, planning
+
+    class R:
+        def __init__(self, data, code=200): self.data, self.status_code, self.text = data, code, "x"
+        headers = {"content-type": "application/json"}
+        def json(self): return self.data
+
+    def fake_get(url, params=None, timeout=0, headers=None):
+        assert headers["Authorization"].startswith("Bearer ")
+        if url.endswith("/sites"):
+            return R({"sites": [{"site_id": "cancale", "site_name": "Cancale"}, {"site_id": "la-rochelle", "site_name": "La Rochelle"}]})
+        if params["site"] == "la-rochelle":
+            return R({"error": "invalid_site"}, 400)
+        return R({"site_name": "Cancale", "data": [{"date": params["from"], "extrema": [
+            {"type": "BM", "time": "08:12", "height": 1.434}, {"type": "PM", "time": "13:29", "height": 12.1, "coef": 95}]}]})
+
+    connecteurs._sites.clear()
+    saved_get, saved_req = requests.get, requests.request
+    requests.get = fake_get
+    try:
+        out = tools.execute("marees", {"port": "cancale"})
+        assert "basse mer à 08 h 12 : 1.43 m" in out and "pleine mer à 13 h 29 : 12.10 m, coefficient 95" in out, out
+        assert "clé personnelle" in tools.execute("marees", {"port": "La Rochelle"})
+        assert tools.execute("marees", {}).startswith("ERREUR")
+        CONFIG["port"] = "Cancale"
+        assert "Marées à Cancale" in tools.execute("marees", {"jour": "demain"})
+        assert "marée du jour à Cancale" in planning.brief_prompt() and "basses mers" in planning.brief_prompt()
+        CONFIG["port"] = ""
+        assert "marees" not in planning.brief_prompt()
+
+        assert tools.execute("maison", {"action": "lister"}).startswith("ERREUR")            # pas configurée
+        os.environ["JARVIS_HA_URL"], os.environ["JARVIS_HA_TOKEN"] = "http://ha.local:8123/", "jeton"
+        states = [{"entity_id": "light.salon", "state": "off", "attributes": {"friendly_name": "Lampe du salon"}},
+                  {"entity_id": "media_player.tele", "state": "on", "attributes": {"friendly_name": "Télé du salon", "source_list": ["HDMI 1", "Netflix"]}},
+                  {"entity_id": "cover.volet", "state": "closed", "attributes": {"friendly_name": "Volet chambre"}},
+                  {"entity_id": "sensor.temp", "state": "19.5", "attributes": {"friendly_name": "Température salon"}}]
+        calls = []
+
+        def fake_request(method, url, json=None, timeout=0, headers=None):
+            assert headers["Authorization"] == "Bearer jeton" and url.startswith("http://ha.local:8123/api/")
+            if method == "GET":
+                return R(states)
+            calls.append((url.split("/api/services/")[1], json))
+            return R([])
+        requests.request = fake_request
+        listing = tools.execute("maison", {"action": "lister"})
+        assert "Lampe du salon (lumière) : off" in listing and "Température" not in listing
+        assert "envoyé" in tools.execute("maison", {"action": "allumer", "appareil": "lampe du salon"})
+        tools.execute("maison", {"action": "regler", "appareil": "lampe salon".replace("lampe salon", "Lampe du salon"), "valeur": "40%"})
+        tools.execute("maison", {"action": "chaine", "appareil": "télé", "valeur": "3"})
+        tools.execute("maison", {"action": "source", "appareil": "tele", "valeur": "netflix"})
+        tools.execute("maison", {"action": "regler", "appareil": "télé", "valeur": "25"})
+        tools.execute("maison", {"action": "ouvrir", "appareil": "volet"})
+        assert calls == [
+            ("light/turn_on", {"entity_id": "light.salon"}),
+            ("light/turn_on", {"entity_id": "light.salon", "brightness_pct": 40.0}),
+            ("media_player/play_media", {"entity_id": "media_player.tele", "media_content_type": "channel", "media_content_id": "3"}),
+            ("media_player/select_source", {"entity_id": "media_player.tele", "source": "Netflix"}),
+            ("media_player/volume_set", {"entity_id": "media_player.tele", "volume_level": 0.25}),
+            ("cover/open_cover", {"entity_id": "cover.volet"})], calls
+        assert "19.5" in tools.execute("maison", {"action": "etat", "appareil": "température"})
+        assert tools.execute("maison", {"action": "allumer", "appareil": "frigo"}).startswith("ERREUR")
+    finally:
+        requests.get, requests.request = saved_get, saved_req
+        os.environ.pop("JARVIS_HA_URL", None); os.environ.pop("JARVIS_HA_TOKEN", None)
+        connecteurs._sites.clear()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

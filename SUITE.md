@@ -42,6 +42,11 @@ reste de la liste, dans l'ordre. Rien de ce qui touche aux e-mails n'a été ess
 Fait aussi le 01/12/2026 : vérification après les lancements, fermetures, écritures et copies ; « annule ce
 que tu viens de faire » ; règles « quand ceci arrive, fais cela ».
 
+Fait le 01/12/2026 au soir : marées (api-maree.fr, vérifié sur le vrai service avec la clé de démonstration)
+dans un outil et dans le rapport du matin ; connecteur Home Assistant pour les objets connectés et la télé
+(testé avec un faux serveur seulement). À demander à JB : son port habituel, sa box ou sa télé, et s'il a
+déjà un Home Assistant.
+
 Reste à faire :
 
 1. **Tâches longues en plusieurs temps** : plan, exécution, contrôle, compte rendu, avec reprise après une

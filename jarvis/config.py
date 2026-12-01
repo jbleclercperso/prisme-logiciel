@@ -42,6 +42,7 @@ DEFAULTS = {
     "bilan_automatique": True,
     "rapport_matin": "08:30",
     "ville": "",
+    "port": "",
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
     "applications": {},
 }

@@ -124,6 +124,16 @@ restent quinze jours dans `data/annulation` (fichiers de moins de 200 Mo).
 une copie, que la taille est la même ; après une fermeture, que le programme est bien arrêté. Si ce n'est
 pas le cas, elle le dit au lieu d'annoncer que c'est fait.
 
+**Les marées.** « À quelle heure est la basse mer ? », « les marées de demain à Cancale ». Heures et hauteurs
+des basses et pleines mers, avec les coefficients, pour 139 ports de la Manche et de l'Atlantique. Les
+hauteurs sont données au-dessus du zéro des cartes, comme dans les annuaires. Renseigne `port` dans
+`config.yaml` et la marée du jour entre dans le rapport du matin, basse mer en tête. Il faut une clé gratuite
+du site api-maree.fr, à mettre dans `.env` ; sans clé, seuls neuf ports de démonstration répondent.
+
+**La maison connectée.** Si tu as un Home Assistant (il s'installe sur un NAS ou un mini-ordinateur), Jarvis
+commande tout ce qu'il connaît : « allume la lampe du salon », « mets la télé sur la 3 », « baisse le son de
+la télé à 25 », « ferme les volets », « mets le chauffage à 20 ». Adresse et jeton à mettre dans `.env`.
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

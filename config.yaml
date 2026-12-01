@@ -36,6 +36,7 @@ interface_options:
   delai_repli: 7               # secondes avant que la bulle de texte s'efface apres une reponse
 rapport_matin: "08:30"         # heure du rapport du matin (vide = pas de rapport). S'il est lance plus tard, il le fait au lancement
 ville: ""                      # ta ville, pour la meteo du rapport
+port: ""                       # ton port habituel, pour la maree du rapport (ex. La Rochelle, Cancale, Arcachon)
 bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
 surveillance: true             # previent si la batterie est faible ou un disque presque plein
 
