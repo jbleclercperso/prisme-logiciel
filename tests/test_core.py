@@ -987,6 +987,78 @@ def test_fixes_from_first_real_session():
     assert "pas de modèle local" in tools.execute("renfort_claude", {"actif": False})
 
 
+def test_local_creation_and_tone():
+    """Recettes ComfyUI (faux serveur) et réglage du ton."""
+    import json
+    import requests
+    from jarvis import brain
+    from jarvis.tools import creation, pc
+    from jarvis.tools.registry import runtime
+    rec = tmp / "recettes"
+    rec.mkdir(exist_ok=True)
+    out = tmp / "creations"
+    runtime.config["creation"] = {"comfyui_url": "http://comfy", "recettes": str(rec), "dossier": str(out)}
+    assert "Aucune recette" in creation.creer("lister")
+    (rec / "retoucher.json").write_text(json.dumps({
+        "1": {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}},
+        "2": {"class_type": "Texte", "inputs": {"text": "photo, {{texte}}", "seed": "{{graine}}", "width": "{{largeur}}"}},
+        "3": {"class_type": "SaveImage", "inputs": {"images": ["2", 0]}}}), encoding="utf-8")
+    (rec / "retoucher.txt").write_text("Retouche une photo d'après une consigne.", encoding="utf-8")
+    listing = creation.creer("lister")
+    assert "retoucher" in listing and "image, largeur, texte" in listing
+    assert "a besoin de : image" in creation.creer("lancer", "retoucher", texte="ciel bleu")
+    photo = tmp / "photo.png"
+    photo.write_bytes(b"png")
+    sent = {}
+
+    class R:
+        def __init__(self, data=None, code=200, content=b""):
+            self._d, self.status_code, self.content, self.text = data or {}, code, content, ""
+        def json(self): return self._d
+        def raise_for_status(self):
+            if self.status_code != 200: raise requests.HTTPError(str(self.status_code))
+
+    def get(url, **kw):
+        if url.endswith("/system_stats"): return R()
+        if "/history/" in url:
+            return R({"job1": {"status": {"completed": True, "status_str": "success"},
+                               "outputs": {"3": {"images": [{"filename": "r.png", "subfolder": "", "type": "output"}]}}}})
+        if url.endswith("/view"): return R(content=b"resultat")
+        raise AssertionError(url)
+
+    def post(url, **kw):
+        if url.endswith("/upload/image"): return R({"name": "photo.png", "subfolder": ""})
+        if url.endswith("/prompt"):
+            sent.update(kw["json"]["prompt"])
+            return R({"prompt_id": "job1"})
+        raise AssertionError(url)
+
+    old = requests.get, requests.post
+    requests.get, requests.post = get, post
+    try:
+        answer = creation.creer("lancer", "retoucher", texte="ciel bleu", image=str(photo), ouvrir=False)
+        assert answer.startswith("Créé en"), answer
+        assert sent["1"]["inputs"]["image"] == "photo.png"
+        assert sent["2"]["inputs"]["text"] == "photo, ciel bleu"
+        assert isinstance(sent["2"]["inputs"]["seed"], int) and sent["2"]["inputs"]["width"] == 1024
+        assert [p.read_bytes() for p in out.iterdir()] == [b"resultat"]
+        requests.post = lambda url, **kw: R({"node_errors": {"2": {"class_type": "Texte", "errors": [
+            {"message": "modèle absent", "details": ""}]}}}, 400) if url.endswith("/prompt") else post(url, **kw)
+        assert "Texte : modèle absent" in creation.creer("lancer", "retoucher", texte="x", image=str(photo))
+        def down(url, **kw): raise requests.ConnectionError()
+        requests.get = down
+        assert "ne répond pas" in creation.creer("lancer", "retoucher", texte="x", image=str(photo))
+    finally:
+        requests.get, requests.post = old
+    cfg = cfgmod.load_config()
+    assert "TON" not in brain.system_prompt(cfg)
+    cfg["assistant"]["ton"] = "cru"
+    assert "TON : très familier et cru" in brain.system_prompt(cfg) and "outil creer" in brain.system_prompt(cfg)
+    cfgmod.DATA = tmp / "data"
+    assert "tons possibles" in pc.reglages("changer", "ton", "poli")
+    assert "'familier'" in pc.reglages("changer", "ton", "Familier")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

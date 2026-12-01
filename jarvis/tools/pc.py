@@ -246,6 +246,7 @@ SETTINGS = {
     "pause_fin_de_phrase": ("voix", "silence_fin", "secondes de silence qui terminent ta phrase, ex. 1.5"),
     "mot_de_reveil": ("voix", "mot_reveil", "jarvis ou hey_jarvis"),
     "appellation": ("assistant", "appellation", "comment elle t'appelle"),
+    "ton": ("assistant", "ton", "sobre, familier ou cru (façon de parler ; pris en compte au prochain lancement)"),
     "confirmations": ("securite", "confirmations", "oui ou non"),
     "rapport_du_matin": (None, "rapport_matin", "heure HH:MM, ou vide pour le couper"),
     "ville": (None, "ville", "ta ville, pour la météo"),
@@ -254,7 +255,7 @@ SETTINGS = {
 
 
 @tool("reglages",
-      "Montre ou change les réglages de Jarvis elle-même, à la demande : sa voix, sa vitesse de parole, le mot "
+      "Montre ou change les réglages de Jarvis elle-même, à la demande : sa voix, sa vitesse de parole, son ton (sobre, familier, cru), le mot "
       "de réveil, l'écoute après une réponse, l'heure du rapport du matin, le mode du cerveau (forfait, mixte, "
       "local)… Action 'lister' pour voir les réglages et les valeurs possibles, 'changer' avec le nom du "
       "réglage et la valeur. Après un changement de voix, dis une courte phrase pour qu'il l'entende.",
@@ -286,6 +287,11 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
         value = max(0.0, min(30.0, float(valeur.replace(",", "."))))
     elif reglage == "confirmations":
         value = valeur.strip().lower() in ("oui", "true", "1", "on", "vrai")
+    elif reglage == "ton":
+        value = valeur.strip().lower()
+        if value not in ("sobre", "familier", "cru"):
+            return "ERREUR : tons possibles : sobre, familier, cru."
+        note = " Ce changement sera pris en compte au prochain lancement de Jarvis."
     elif reglage == "mot_de_reveil":
         value = "hey_jarvis" if "hey" in valeur.lower() else "jarvis"
     elif reglage == "cerveau":

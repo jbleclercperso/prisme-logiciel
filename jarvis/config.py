@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
 DEFAULTS = {
-    "assistant": {"nom": "Jarvis", "appellation": "JB", "tutoiement": True, "genre": "feminin", "langue": "fr"},
+    "assistant": {"nom": "Jarvis", "appellation": "JB", "tutoiement": True, "genre": "feminin", "langue": "fr",
+                  "ton": "sobre"},
     "cerveau": {
         "fournisseur": "forfait",
         "renfort_claude": True,
@@ -45,6 +46,8 @@ DEFAULTS = {
     "port": "",
     "veille": [],
     "tele": {"adresse": "", "adb": ""},
+    "creation": {"comfyui_url": "http://127.0.0.1:8188", "dossier": "", "recettes": "", "largeur": 1024,
+                 "hauteur": 1024, "delai_max": 1800},
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
     "applications": {},
 }

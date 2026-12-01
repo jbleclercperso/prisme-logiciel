@@ -5,6 +5,7 @@ assistant:
   genre: feminin               # feminin | masculin (accords quand Jarvis parle de soi)
   tutoiement: true             # true = il te tutoie ; false = il vouvoie
   langue: fr
+  ton: sobre                   # sobre | familier | cru (facon de parler ; « cru » prend tout son sens avec un modele local sans filtre)
 
 cerveau:
   fournisseur: forfait         # forfait (abonnement Claude) | ollama (tout en local) | mixte (local d'abord, Claude en renfort) | api
@@ -34,6 +35,13 @@ voix:
 interface: forme               # forme (la forme vivante dans le coin de l'ecran) | tableau (grande fenetre) | aucune
 interface_options:
   delai_repli: 7               # secondes avant que la bulle de texte s'efface apres une reponse
+creation:                      # images et videos creees sur ce PC par ComfyUI (voir creation/LISEZ-MOI.md)
+  comfyui_url: http://127.0.0.1:8188
+  dossier: ""                  # ou ranger les resultats (vide = Images\Jarvis)
+  largeur: 1024
+  hauteur: 1024
+  delai_max: 1800              # secondes avant d'abandonner une generation
+
 tele:                          # television Android TV / Google TV commandee par le reseau
   adresse: ""                  # vide = Jarvis la cherche elle-meme (« cherche la tele ») ; sinon son adresse IP
   adb: ""                      # vide = programme adb trouve automatiquement

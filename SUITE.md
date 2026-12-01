@@ -135,3 +135,17 @@ Jarvis depuis les enceintes.
 - Agir directement, sans demander confirmation.
 - Pas d'API payante : tout passe par le forfait Claude.
 - Il ne veut pas toucher aux réglages : tout doit passer par une interface simple ou par la voix.
+
+## Ajouts de la version 0.21 (création locale et ton)
+
+- **Outil `creer`** (`jarvis/tools/creation.py`) : Jarvis pilote ComfyUI par son interface de programmation
+  (envoi des photos, lancement, attente, récupération du résultat dans `Images\Jarvis`). Il exécute des
+  **recettes** rangées dans `creation/` (principe et repères : `creation/LISEZ-MOI.md`). Vérifié contre un
+  faux serveur seulement : **aucune recette réelle n'existe encore**, elles se font sur le nouveau PC après
+  les essais (générer, retoucher, montage, visage, animer, visage-video).
+- **Réglage `ton`** (sobre, familier, cru), dans `config.yaml` ou à la voix. Prévu surtout pour un modèle
+  local sans filtre. À faire sur le nouveau PC : choisir ce modèle (famille « abliterated » ou Dolphin dans
+  Ollama, 12 à 14 milliards de paramètres pour 12 Go), vérifier son français et sa fiabilité sur les outils ;
+  s'il est mauvais sur les outils, prévoir deux modèles (un pour agir, un pour bavarder).
+- Reste à faire côté création : une petite fenêtre « atelier » (déposer une ou deux photos, écrire la
+  consigne, voir le résultat et l'historique) posée sur ce même outil.
