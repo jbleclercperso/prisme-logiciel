@@ -132,6 +132,11 @@ def start(core) -> None:
                 from .perso import agenda_due
                 for alert in agenda_due():
                     core.notify(alert)
+                from . import bilan
+                if bilan.due() and core.lock.acquire(blocking=False):      # seulement si elle ne fait rien
+                    core.lock.release()
+                    core.emit("notification", "Je fais mon bilan de la journée…")
+                    core.emit("jarvis", bilan.run(core))
                 if runtime.config.get("surveillance", True):
                     for alert in _watch():
                         core.notify(alert)

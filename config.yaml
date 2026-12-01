@@ -34,6 +34,7 @@ voix:
 interface: forme               # forme (la forme vivante dans le coin de l'ecran) | tableau (grande fenetre) | aucune
 interface_options:
   delai_repli: 7               # secondes avant que la bulle de texte s'efface apres une reponse
+bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
 surveillance: true             # previent si la batterie est faible ou un disque presque plein
 
 navigateur:                    # navigateur pilote par Jarvis (profil a part, sessions conservees)

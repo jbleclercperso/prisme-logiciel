@@ -39,6 +39,7 @@ DEFAULTS = {
     "interface_options": {"delai_repli": 7},
     "navigateur": {"canal": "msedge", "invisible": False},
     "surveillance": True,
+    "bilan_automatique": True,
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
     "applications": {},
 }

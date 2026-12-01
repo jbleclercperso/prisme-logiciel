@@ -496,6 +496,34 @@ def test_learned_procedures():
     registry.dirty = False
 
 
+def test_self_review():
+    from jarvis.core import journal
+    from jarvis.tools import bilan
+    cfgmod.DATA = tmp / "data"
+    _coremod.DATA = tmp / "data"
+    (tmp / "data" / "journal.log").write_text("", encoding="utf-8")
+    (tmp / "data" / "bilan.json").unlink(missing_ok=True)
+    core = make_core()
+    assert not bilan.due() and bilan.run(core).startswith("Rien de nouveau")
+    tools.execute("lire_fichier", {"chemin": "documents/inexistant-bilan.txt"})      # une erreur d'outil
+    for i in range(12):
+        journal("vous", f"demande {i}")
+    lines = bilan.new_lines()
+    assert any("[erreur] lire_fichier" in ln for ln in lines) and len(lines) >= 13
+    assert bilan.due()
+    out = bilan.run(core)
+    asked = core.brain.asked[-1]
+    assert "[Bilan automatique]" in asked and "demande 11" in asked and "[erreur] lire_fichier" in asked
+    assert out.startswith("réponse à") and list((tmp / "data" / "bilans").glob("*.md"))
+    assert bilan.new_lines() == [] and not bilan.due()                  # rien à relire deux fois
+    CONFIG["bilan_automatique"] = False
+    for i in range(20):
+        journal("vous", f"suite {i}")
+    assert not bilan.due()
+    CONFIG["bilan_automatique"] = True
+    assert not bilan.due()                                              # pas deux bilans automatiques le même jour
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

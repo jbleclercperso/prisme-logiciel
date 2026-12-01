@@ -26,7 +26,7 @@ def journal(kind: str, text: str) -> None:
     try:
         DATA.mkdir(exist_ok=True)
         with open(DATA / "journal.log", "a", encoding="utf-8") as f:
-            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{kind}] {text}\n")
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{kind}] {' '.join(str(text).split())}\n")
     except OSError:
         pass
 
@@ -47,7 +47,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "agenda": "Je regarde l'agenda", "contacts": "Je regarde les contacts", "taches": "Je regarde tes tâches",
     "memoriser": "Je le retiens", "historique": "Je cherche dans l'historique", "lancer_mission": "Je lance la mission",
     "planifier": "Je le programme", "minuteur": "Je lance le minuteur", "rappel": "Je note le rappel",
-    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "refaire": "Je refais {nom}", "interface": "Je pilote {fenetre}",
+    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
 }
@@ -74,6 +74,7 @@ class Core:
         self.extra_notifiers: list = []         # ex. Telegram : reçoit aussi les notifications
         tools.runtime.config = config
         tools.runtime.core = self
+        tools.runtime.log = journal
         tools.runtime.confirm = self.confirm
         tools.runtime.notify = self.notify
         self.brain = make_brain(config, on_tool=self._on_tool)

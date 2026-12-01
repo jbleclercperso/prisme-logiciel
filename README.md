@@ -94,6 +94,12 @@ plus à lancer des commandes.
 
 **Surveillance.** Il prévient si la batterie passe sous 15 % ou si un disque est presque plein.
 
+**Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
+ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
+(« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des
+leçons sur ce qui a raté pour ne pas recommencer. Chaque bilan est gardé dans `data/bilans`. Tu peux aussi le
+demander : « fais ton bilan ». Désactivable avec `bilan_automatique: false`.
+
 **Procédures apprises.** Quand Jarvis réussit une manipulation en plusieurs étapes que tu redemanderas, elle
 l'enregistre d'elle-même : la suite exacte d'actions qui a marché, avec ce qui change d'une fois sur l'autre
 laissé en paramètre (un nom de client, un type de projet). La fois suivante, elle la rejoue telle quelle, en

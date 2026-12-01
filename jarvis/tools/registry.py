@@ -22,6 +22,7 @@ class Runtime:
     config: dict = field(default_factory=dict)
     core: Any = None                # le coeur de Jarvis (jarvis.core.Core), pour les outils qui en ont besoin
     confirm: Callable[[str], bool] = lambda question: True
+    log: Callable[[str, str], None] = lambda kind, text: None      # écrit dans le journal
     notify: Callable[[str], None] = print
 
 
@@ -111,7 +112,10 @@ def execute(name: str, args: dict | None) -> Any:
             if question and not (runtime.confirm(question, detail) if detail else runtime.confirm(question)):
                 return "Action annulée : l'utilisateur a refusé."
         result = t.func(**args)
+        if isinstance(result, str) and result.startswith("ERREUR"):
+            runtime.log("erreur", f"{name} : {result[:300]}")
         return result if result not in (None, "") else "OK"
     except Exception as exc:  # l'erreur est renvoyée au modèle pour qu'il s'adapte
         print(f"   [outil {name}] {type(exc).__name__}: {str(exc)[:200]}")
+        runtime.log("erreur", f"{name} : {type(exc).__name__} : {str(exc)[:300]}")
         return f"ERREUR : {type(exc).__name__} : {exc}"
