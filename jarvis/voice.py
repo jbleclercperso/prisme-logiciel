@@ -162,6 +162,8 @@ class Listener:
         self.cancel = threading.Event()     # mis quand la demande arrive par le clavier : on arrête d'écouter
         self.on_level = None                # fonction(niveau 0..1) : anime l'interface
         self._loud = False
+        self.on_wake = None                 # fonction() appelée à l'instant où le réveil est reconnu
+        self._keep = False                  # après un réveil : garder ce qui a été dit pendant la reconnaissance
         self.stream = sd.InputStream(samplerate=SR, channels=1, dtype="int16", blocksize=FRAME,
                                      device=cfg.get("micro"), callback=self._callback)
         self.stream.start()
@@ -171,6 +173,13 @@ class Listener:
         print(f"[voix] chargement de Whisper '{cfg['whisper_modele']}' (1er lancement : téléchargement)...")
         self.whisper = WhisperModel(cfg["whisper_modele"], device=device,
                                     compute_type="float16" if device == "cuda" else "int8")
+        self.fast = None                    # petit modèle réservé au réveil : répond en une fraction de seconde
+        quick = str(cfg.get("whisper_reveil", "base") or "")
+        if quick and quick != cfg["whisper_modele"]:
+            try:
+                self.fast = WhisperModel(quick, device=device, compute_type="float16" if device == "cuda" else "int8")
+            except Exception as e:
+                print(f"[voix] modèle de réveil rapide '{quick}' indisponible ({e}) : réveil par le modèle principal.")
         self.wake = None
         self.wake_name = "hey_jarvis"       # détecteur dédié, gardé en plus de la reconnaissance du mot « Jarvis »
         try:
@@ -212,6 +221,51 @@ class Listener:
     def _rms(self, frame) -> float:
         return float(self.np.sqrt(self.np.mean(frame.astype("float32") ** 2)))
 
+    def _woken(self, how: str) -> str:
+        self._keep = True
+        if self.on_wake is not None:
+            try:
+                self.on_wake()
+            except Exception:
+                pass
+        return how
+
+    def quick_text(self, audio) -> str:
+        """Transcription éclair pour le réveil : petit modèle, sans recherche ni filtrage."""
+        model = self.fast or self.whisper
+        options = dict(language="fr", beam_size=1, without_timestamps=True, condition_on_previous_text=False)
+        try:
+            segments, _ = model.transcribe(audio, hotwords="Jarvis", **options)
+        except TypeError:
+            segments, _ = model.transcribe(audio, **options)
+        return " ".join(s.text.strip() for s in segments).strip()
+
+    def spot_wake(self, audio) -> tuple[bool, str]:
+        """Le mot de réveil est-il au début de ce qui vient d'être dit ? Essai éclair d'abord ; si le petit
+        modèle ne l'a pas entendu, le modèle principal réécoute le début (2,5 s au plus)."""
+        t0 = time.time()
+        found, rest = find_wake(self.quick_text(audio)) if self.fast else (False, "")
+        how = "rapide"
+        if not found:
+            how = "principal"
+            found, rest = find_wake(self.transcribe(audio[:int(SR * 2.5)], hotwords="Jarvis"))
+            if found and len(audio) > SR * 2.5:
+                rest = "?"                                      # la suite n'a pas été transcrite
+        if not found:
+            return False, ""
+        print(f"[voix] réveil reconnu en {(time.time() - t0) * 1000:.0f} ms (modèle {how}).")
+        if self.on_wake is not None:                            # l'interface réagit tout de suite
+            try:
+                self.on_wake()
+            except Exception:
+                pass
+        if rest and len(audio) > SR * 1.4:                      # une demande suit : le modèle principal la relit
+            again, better = find_wake(self.transcribe(audio, hotwords="Jarvis"))
+            rest = better if again else ("" if rest == "?" else rest)
+        elif rest == "?":
+            rest = ""
+        return True, rest
+
     def wait_for_wake(self) -> str:
         """Bloque jusqu'au réveil. Trois façons de la réveiller, en même temps : dire « Jarvis » (seul ou en
         tête de phrase, reconnu par Whisper), dire « Hey Jarvis » (détecteur dédié), ou le raccourci / le clic
@@ -229,7 +283,7 @@ class Listener:
         while True:
             if self.hotkey.is_set():
                 self.hotkey.clear()
-                return "raccourci"
+                return self._woken("raccourci")
             try:
                 frame = self.q.get(timeout=0.2)
             except queue.Empty:
@@ -239,7 +293,7 @@ class Listener:
                 scores = self.wake.predict(frame)
                 if max(scores.values()) >= threshold:
                     self.wake.reset()
-                    return "mot"
+                    return self._woken("mot")
             if not by_name:
                 self.noise = 0.97 * self.noise + 0.03 * level
                 continue
@@ -254,21 +308,27 @@ class Listener:
             chunks.append(frame)
             quiet = quiet + 1 if level < limit else 0
             seconds = len(chunks) * FRAME / SR
-            if quiet < 8 and seconds < 12:                      # on attend la fin de la phrase (0,6 s de silence)
+            spoken = seconds - quiet * FRAME / SR
+            enough = 4 if spoken < 1.3 else 8                   # « Jarvis » seul : 0,3 s de silence suffisent
+            if quiet < enough and seconds < 12:                 # sinon on attend la fin de la phrase (0,6 s)
                 continue
             speaking = False
             if seconds < 0.4:
                 continue
             audio = np.concatenate(chunks).astype("float32") / 32768.0
-            found, rest = find_wake(self.transcribe(audio, hotwords="Jarvis"))
+            found, rest = self.spot_wake(audio)
             if found:
                 self.pending = rest
+                self._keep = True
                 return "mot"
 
     def record(self, start_timeout: float = 6.0, max_seconds: float = 30.0, silence: float | None = None):
         """Enregistre une phrase. Renvoie l'audio (float32) ou None si personne n'a parlé."""
         np = self.np
-        self._flush()
+        if self._keep:                                          # juste après le réveil : il a peut-être déjà enchaîné
+            self._keep = False
+        else:
+            self._flush()
         threshold = max(350.0, self.noise * 3.0)
         silence_frames = int(float(silence if silence else self.cfg.get("silence_fin", 1.0)) * SR / FRAME)
         pre = collections.deque(maxlen=5)

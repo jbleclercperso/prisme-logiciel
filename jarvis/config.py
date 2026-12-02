@@ -27,6 +27,7 @@ DEFAULTS = {
         "seuil_reveil": 0.5,
         "raccourci": "ctrl+alt+j",
         "whisper_modele": "small",
+        "whisper_reveil": "base",
         "whisper_device": "cpu",
         "tts": "edge",
         "tts_voix": "fr-FR-DeniseNeural",

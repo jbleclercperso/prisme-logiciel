@@ -165,13 +165,13 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
         from .voice import decode_file
         telegram._bot.transcribe = lambda path: listener.transcribe(decode_file(path))
     follow = float(vcfg.get("suivi_secondes", 6))
+    listener.on_wake = lambda: (core.emit("etat", "écoute"), beep(880))     # réaction immédiate au réveil
     voice.say(f"{name} en ligne.")
     announce_missed(core)
     try:
         while not stop.is_set():
             listener.wait_for_wake()
             listener.cancel.clear()
-            beep(880)
             timeout = 6.0
             while not stop.is_set():        # conversation : on enchaîne sans mot de réveil
                 core.emit("etat", "écoute")

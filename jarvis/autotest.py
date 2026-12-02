@@ -472,6 +472,38 @@ def t_reveil_nom():
     return summary
 
 
+def t_reveil_rapide():
+    """Le petit modèle de réveil : entend-il « Jarvis », et en combien de temps ?"""
+    import asyncio
+    import edge_tts
+    from faster_whisper import WhisperModel
+    from .voice import Listener, decode_file, find_wake
+    cfg = tools.runtime.config["voix"]
+    name = cfg.get("whisper_reveil", "base")
+    device = cfg.get("whisper_device", "cpu")
+    quick = object.__new__(Listener)
+    quick.fast = WhisperModel(name, device=device, compute_type="float16" if device == "cuda" else "int8")
+    folder = tempfile.mkdtemp(prefix="jarvis_rapide_")
+    results, misses, times = [], 0, []
+    for voice in ("fr-FR-HenriNeural", "fr-FR-DeniseNeural"):
+        for i, (phrase, wanted) in enumerate([("Jarvis.", True), ("Jarvis, ouvre le bloc-notes.", True),
+                                              ("Il fait beau aujourd'hui, on va se promener.", False)]):
+            path = os.path.join(folder, f"{voice}_{i}.mp3")
+            asyncio.run(edge_tts.Communicate(phrase, voice).save(path))
+            audio = decode_file(path)
+            t0 = time.time()
+            heard = quick.quick_text(audio)
+            times.append(time.time() - t0)
+            ok = find_wake(heard)[0] == wanted
+            misses += not ok
+            results.append(f"{'ok' if ok else 'raté'} « {phrase} » → « {heard} » en {times[-1] * 1000:.0f} ms")
+    summary = (f"modèle {name}, {len(results) - misses}/{len(results)}, {sum(times) / len(times) * 1000:.0f} ms en "
+               "moyenne (un raté est rattrapé par le modèle principal, plus lent) : " + " | ".join(results))
+    if any(r.startswith("raté « Il fait") for r in results):
+        raise RuntimeError(summary)                             # un faux réveil, lui, est un vrai défaut
+    return summary
+
+
 def t_micro():
     import numpy as np
     import sounddevice as sd
@@ -628,6 +660,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Reconnaissance vocale Whisper", t_whisper)
     step("Mot de réveil « Hey Jarvis »", t_reveil)
     step("Réveil au seul mot « Jarvis »", t_reveil_nom, optional=True)
+    step("Réveil rapide (petit modèle)", t_reveil_rapide, optional=True)
     if audio:
         step("Microphone", t_micro)
         step("Haut-parleur", t_parole)

@@ -1059,6 +1059,32 @@ def test_local_creation_and_tone():
     assert "'familier'" in pc.reglages("changer", "ton", "Familier")
 
 
+def test_fast_wake():
+    """Réveil : le petit modèle répond d'abord, le principal ne sert qu'en rattrapage ou pour la suite."""
+    import numpy as np
+    from jarvis.voice import SR, Listener
+    calls, woke = [], []
+
+    def make(fast_text, main_text):
+        l = object.__new__(Listener)
+        l.fast, l.on_wake, l._keep = object(), lambda: woke.append(1), False
+        l.quick_text = lambda audio: (calls.append("rapide"), fast_text)[1]
+        l.transcribe = lambda audio, strict=False, hotwords=None: (calls.append(f"principal {len(audio) / SR:.1f}"), main_text)[1]
+        return l
+    short, long_ = np.zeros(SR, "float32"), np.zeros(SR * 4, "float32")
+    assert make("Jarvis.", "x").spot_wake(short) == (True, "") and calls == ["rapide"] and woke == [1]
+    calls.clear()
+    assert make("Jarvis, ouvre crome", "Jarvis, ouvre Chrome.").spot_wake(long_) == (True, "ouvre Chrome.")
+    assert calls == ["rapide", "principal 4.0"]
+    calls.clear()                                                # raté par le petit modèle : rattrapage sur 2,5 s
+    assert make("Charme vise", "Jarvis, mets la radio").spot_wake(long_) == (True, "mets la radio")
+    assert calls == ["rapide", "principal 2.5", "principal 4.0"]
+    calls.clear()
+    del woke[:]
+    assert make("il fait beau", "il fait beau dehors").spot_wake(long_) == (False, "") and not woke
+    assert calls == ["rapide", "principal 2.5"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
