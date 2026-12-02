@@ -917,6 +917,8 @@ def test_wake_by_name_and_two_ports():
     from jarvis.tools import connecteurs, planning
     from jarvis.voice import find_wake
     assert find_wake("Jarvis.") == (True, "")
+    assert find_wake("J'avise ou volet bloc note") == (True, "ou volet bloc note")
+    assert find_wake("J'avais dit non")[0] is False
     assert find_wake("Jarvis, ouvre Chrome et mets le son à trente") == (True, "ouvre Chrome et mets le son à trente")
     assert find_wake("Et Jarvis !")[0] and find_wake("Hé Jarvis, quelle heure est-il ?")[1] == "quelle heure est-il ?"
     assert find_wake("Dis Jarvis")[0] and find_wake("Djarvis")[0] and find_wake("Jarvice")[0] and find_wake("jervis")[0]

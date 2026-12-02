@@ -26,7 +26,7 @@ def _looks_like_jarvis(letters: str) -> bool:
     if not letters or letters.startswith(NOT_WAKE):
         return False
     if letters in ("jarvis", "jarvi", "jarvice", "jarvisse", "djarvis", "jervis", "charvis", "gervis", "jarviz",
-                   "jenrevisse", "jenrevis", "jairevis", "jaiunvis", "jarevis", "jaravis"):
+                   "jenrevisse", "jenrevis", "jairevis", "jaiunvis", "jarevis", "jaravis", "javise", "javis"):
         return True
     return letters.startswith(("ja", "dja")) and letters.endswith(("vis", "vice", "visse", "viz", "vi")) \
         and difflib.SequenceMatcher(None, letters, "jarvis").ratio() >= 0.7
