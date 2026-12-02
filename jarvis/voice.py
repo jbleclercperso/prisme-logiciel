@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import hashlib
 import os
 import queue
 import re
@@ -83,6 +84,17 @@ def clean_for_speech(text: str) -> str:
 
 
 # --------------------------------------------------------------------------- synthèse
+def split_sentences(text: str) -> list[str]:
+    """Découpe en phrases pour la voix, sans isoler de tout petits morceaux (« Oui. »)."""
+    out: list[str] = []
+    for piece in re.split(r"(?<=[.!?…])\s+", text.strip()):
+        if out and len(piece) < 12:
+            out[-1] += " " + piece
+        elif piece:
+            out.append(piece)
+    return out
+
+
 class Speaker:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -91,30 +103,85 @@ class Speaker:
         self._sapi = None
         self._mixer = None
 
-    def _edge(self, text: str) -> None:
+    def _clip(self, text: str) -> tuple[str, bool]:
+        """Fichier son d'une phrase. Les phrases courtes (« C'est fait. ») sont gardées sur le disque : la
+        fois suivante elles partent tout de suite, sans passer par Internet. Renvoie (chemin, à effacer)."""
         import edge_tts
-        import pygame
-        if self._mixer is None:
-            pygame.mixer.init()
-            self._mixer = pygame.mixer
-        fd, path = tempfile.mkstemp(suffix=".mp3")
-        os.close(fd)
+        voice, rate = self.cfg["tts_voix"], self.cfg.get("tts_vitesse", "+0%")
+        keep = len(text) <= 60
+        if keep:
+            from . import config as _config
+            folder = _config.DATA / "voix_cache"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = str(folder / (hashlib.sha1(f"{voice}|{rate}|{text}".encode()).hexdigest()[:20] + ".mp3"))
+            if os.path.exists(path) and os.path.getsize(path) > 500:
+                return path, False
+        else:
+            fd, path = tempfile.mkstemp(suffix=".mp3")
+            os.close(fd)
         try:
-            com = edge_tts.Communicate(text, self.cfg["tts_voix"], rate=self.cfg.get("tts_vitesse", "+0%"))
-            asyncio.run(com.save(path))
-            self._mixer.music.load(path)
-            self._mixer.music.play()
-            while self._mixer.music.get_busy():
-                if self.stop.is_set():
-                    self._mixer.music.stop()
-                    break
-                time.sleep(0.05)
-            self._mixer.music.unload()
-        finally:
+            asyncio.run(edge_tts.Communicate(text, voice, rate=rate).save(path))
+        except BaseException:
             try:
                 os.remove(path)
             except OSError:
                 pass
+            raise
+        return path, not keep
+
+    def _play(self, path: str) -> None:
+        import pygame
+        if self._mixer is None:
+            pygame.mixer.init()
+            self._mixer = pygame.mixer
+        self._mixer.music.load(path)
+        self._mixer.music.play()
+        while self._mixer.music.get_busy():
+            if self.stop.is_set():
+                self._mixer.music.stop()
+                break
+            time.sleep(0.03)
+        self._mixer.music.unload()
+
+    def _edge(self, text: str) -> None:
+        """Dit le texte phrase par phrase : la première part dès qu'elle est prête, les suivantes se
+        préparent pendant qu'elle est dite."""
+        parts = split_sentences(text)
+        ready: queue.Queue = queue.Queue()
+
+        def prepare() -> None:
+            for part in parts:
+                if self.stop.is_set():
+                    break
+                try:
+                    ready.put(self._clip(part))
+                except Exception as e:
+                    ready.put(e)
+                    return
+            ready.put(None)
+
+        threading.Thread(target=prepare, daemon=True).start()
+        said = 0
+        while True:
+            item = ready.get()
+            if item is None:
+                return
+            if isinstance(item, Exception):
+                if said:                                        # coupure en cours de route : la suite par la voix Windows
+                    self._sapi_say(" ".join(parts[said:]))
+                    return
+                raise item
+            path, temporary = item
+            try:
+                if not self.stop.is_set():
+                    self._play(path)
+            finally:
+                if temporary:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+            said += 1
 
     def _sapi_say(self, text: str) -> None:
         import pyttsx3

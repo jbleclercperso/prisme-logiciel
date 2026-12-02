@@ -1087,6 +1087,34 @@ def test_fast_wake():
     assert calls == ["rapide", "principal 2.5"]
 
 
+def test_speech_starts_early():
+    """La voix part phrase par phrase ; les phrases courtes sont gardées en cache."""
+    import threading
+    from jarvis.voice import Speaker, split_sentences
+    assert split_sentences("C'est fait. Le fichier est rangé dans Documents. Oui.") == \
+        ["C'est fait.", "Le fichier est rangé dans Documents. Oui."]
+    sp = object.__new__(Speaker)
+    sp.cfg, sp.stop, sp.speaking, sp._mixer, sp._sapi = {}, threading.Event(), threading.Event(), None, None
+    events = []
+    sp._clip = lambda text: (events.append("prépare " + text), (text, False))[1]
+    sp._play = lambda path: events.append("dit " + path)
+    sp._edge("Un. Voici la deuxième phrase. Et la troisième phrase.")
+    assert [e for e in events if e.startswith("dit")] == ["dit Un.", "dit Voici la deuxième phrase.", "dit Et la troisième phrase."]
+    assert events.index("dit Un.") > events.index("prépare Un.")
+    def broken(text):
+        if "deuxième" in text: raise OSError("plus de réseau")
+        return text, False
+    sp._clip, said = broken, []
+    sp._sapi_say = lambda text: said.append(text)
+    sp._edge("Première phrase assez longue. Voici la deuxième phrase. Et la troisième phrase.")
+    assert said == ["Voici la deuxième phrase. Et la troisième phrase."]
+    try:
+        sp._edge("Voici la deuxième phrase.")
+        raise AssertionError("devait échouer")
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
