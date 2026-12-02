@@ -36,6 +36,7 @@ voix:
 interface: forme               # forme (la forme vivante dans le coin de l'ecran) | tableau (grande fenetre) | aucune
 interface_options:
   delai_repli: 7               # secondes avant que la bulle de texte s'efface apres une reponse
+  taille: 1.0                  # grossir ou reduire la forme (1.3 = 30 % plus grande) ; la mise a l'echelle de Windows est deja prise en compte
 creation:                      # images et videos creees sur ce PC par ComfyUI (voir creation/LISEZ-MOI.md)
   comfyui_url: http://127.0.0.1:8188
   dossier: ""                  # ou ranger les resultats (vide = Images\Jarvis)

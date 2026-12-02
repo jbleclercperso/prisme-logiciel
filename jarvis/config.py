@@ -38,7 +38,7 @@ DEFAULTS = {
     },
     "securite": {"confirmations": False},
     "interface": "forme",
-    "interface_options": {"delai_repli": 7},
+    "interface_options": {"delai_repli": 7, "taille": 1.0},
     "navigateur": {"canal": "msedge", "invisible": False},
     "surveillance": True,
     "bilan_automatique": True,

@@ -16,7 +16,37 @@ from . import config as _config
 from .blob import PALETTES, Blob, bubble
 from .core import QUIT, Channel, plain
 
-W, H, B = 480, 190, 180                 # fenêtre et côté de la forme (la forme est à droite)
+BASE = (480, 190, 180)                  # fenêtre et côté de la forme (la forme est à droite), écran à 100 %
+W, H, B = BASE
+SCALE = 1.0
+
+
+def screen_scale() -> float:
+    """Mise à l'échelle de Windows (1.0 = 100 %, 1.5 = 150 %…). Sans elle, sur un écran très défini, la
+    forme serait dessinée en vrais pixels et paraîtrait minuscule."""
+    if sys.platform != "win32":
+        return 1.0
+    try:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+        try:
+            dpi = ctypes.windll.user32.GetDpiForSystem()
+        except Exception:
+            dc = ctypes.windll.user32.GetDC(0)
+            dpi = ctypes.windll.gdi32.GetDeviceCaps(dc, 88)         # LOGPIXELSX
+            ctypes.windll.user32.ReleaseDC(0, dc)
+        return max(1.0, min(4.0, dpi / 96.0))
+    except Exception:
+        return 1.0
+
+
+def set_scale(scale: float) -> float:
+    global W, H, B, SCALE
+    SCALE = max(0.6, min(5.0, float(scale)))
+    W, H, B = (int(round(v * SCALE)) for v in BASE)
+    return SCALE
 KEY = (1, 2, 3)                         # couleur rendue transparente quand la vraie transparence manque
 
 
@@ -98,6 +128,7 @@ class Widget:
         self.on_typed = lambda: None                    # appelé quand la demande part par le clavier
         cfg = core.config.get("interface_options", {})
         self.linger = float(cfg.get("delai_repli", 7))
+        set_scale(screen_scale() * float(cfg.get("taille", 1.0) or 1.0))
         self.events: queue.Queue = queue.Queue()
         events = self.events
         self._observer = lambda kind, text: events.put((kind, text))
@@ -194,12 +225,13 @@ class Widget:
             self.bubble_key = key
             color = tuple(int(v * 0.8) for v in PALETTES.get(self.state, PALETTES["repos"])[0])
             img, self.buttons = (None, {}) if self.typing else bubble(self.said, self.reply, self.asking,
-                                                                     status=status, status_color=color)
+                                                                     status=status, status_color=color,
+                                                                     scale=SCALE)
             self.bubble_img = None if img is None else np.asarray(img)
         if self.bubble_img is not None and not self.typing:
             bh, bw = self.bubble_img.shape[:2]
-            near = int((1.0 - min(1.0, self.blob.scale)) * 70)          # forme petite : la bulle se rapproche
-            bx, by = max(0, W - B - bw + 22 + near), max(0, min(H - bh, (H - bh) // 2))
+            near = int((1.0 - min(1.0, self.blob.scale)) * 70 * SCALE)  # forme petite : la bulle se rapproche
+            bx, by = max(0, W - B - bw + int(22 * SCALE) + near), max(0, min(H - bh, (H - bh) // 2))
             self.bubble_at = (bx, by)
             frame[by:by + bh, bx:bx + bw] = self.bubble_img[:H - by, :W - bx]
         blob = self.blob.render()
@@ -328,7 +360,8 @@ class Widget:
         self.typing = True
         self.bubble_key = None
         ox, oy = self.origin()
-        self.entry_win.geometry(f"290x38+{ox + W - B - 290 + 18}+{oy + H // 2 - 19}")
+        ew, eh = int(290 * SCALE), int(38 * SCALE)
+        self.entry_win.geometry(f"{ew}x{eh}+{ox + W - B - ew + int(18 * SCALE)}+{oy + H // 2 - eh // 2}")
         self.entry_win.deiconify()
         self.entry_win.lift()
         self.entry_win.focus_force()

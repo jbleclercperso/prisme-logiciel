@@ -1115,6 +1115,32 @@ def test_speech_starts_early():
         pass
 
 
+def test_display_scaling_and_hidden_engine_console():
+    from jarvis import widget
+    from jarvis.blob import bubble
+    try:
+        assert widget.set_scale(1.5) == 1.5 and (widget.W, widget.H, widget.B) == (720, 285, 270)
+    finally:
+        widget.set_scale(1.0)
+    assert (widget.W, widget.H, widget.B) == widget.BASE
+    small, b1 = bubble("ouvre chrome", "C'est fait.", asking=True)
+    big, b2 = bubble("ouvre chrome", "C'est fait.", asking=True, scale=2.0)
+    assert 1.8 < big.size[0] / small.size[0] < 2.2 and 1.8 < big.size[1] / small.size[1] < 2.2
+    assert b2["oui"][3] - b2["oui"][1] == 2 * (b1["oui"][3] - b1["oui"][1])
+    import subprocess
+    import jarvis.__main__ as main
+    seen, real_platform, real_init = [], sys.platform, subprocess.Popen.__init__
+    subprocess.Popen.__init__ = lambda self, args, *r, **kw: seen.append(kw.get("creationflags", 0))
+    sys.platform = "win32"
+    try:
+        main.hide_child_consoles()
+        for args in ([r"C:\\x\\claude.exe", "--print"], '"C:\\Program Files\\x\\claude.exe" -p', ["cmd.exe", "/k"], "notepad"):
+            subprocess.Popen.__init__(None, args)
+    finally:
+        sys.platform, subprocess.Popen.__init__ = real_platform, real_init
+    assert seen == [0x08000000, 0x08000000, 0, 0], seen
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

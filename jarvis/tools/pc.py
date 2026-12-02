@@ -246,6 +246,8 @@ SETTINGS = {
     "pause_fin_de_phrase": ("voix", "silence_fin", "secondes de silence qui terminent ta phrase, ex. 1.5"),
     "mot_de_reveil": ("voix", "mot_reveil", "jarvis ou hey_jarvis"),
     "appellation": ("assistant", "appellation", "comment elle t'appelle"),
+    "taille_forme": ("interface_options", "taille", "taille de la forme à l'écran : 1 = normale, 1.5 = moitié plus "
+                     "grande (pris en compte au prochain lancement)"),
     "ton": ("assistant", "ton", "sobre, familier ou cru (façon de parler ; pris en compte au prochain lancement)"),
     "confirmations": ("securite", "confirmations", "oui ou non"),
     "rapport_du_matin": (None, "rapport_matin", "heure HH:MM, ou vide pour le couper"),
@@ -287,6 +289,9 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
         value = max(0.0, min(30.0, float(valeur.replace(",", "."))))
     elif reglage == "confirmations":
         value = valeur.strip().lower() in ("oui", "true", "1", "on", "vrai")
+    elif reglage == "taille_forme":
+        value = max(0.6, min(3.0, float(valeur.replace(",", "."))))
+        note = " Ce changement sera pris en compte au prochain lancement de Jarvis."
     elif reglage == "ton":
         value = valeur.strip().lower()
         if value not in ("sobre", "familier", "cru"):

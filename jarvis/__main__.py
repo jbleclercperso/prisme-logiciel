@@ -276,6 +276,33 @@ def popup(text: str) -> None:
         print(text)
 
 
+def hide_child_consoles() -> None:
+    """Le moteur Claude est un programme en mode texte : lancé depuis Jarvis sans terminal, Windows lui
+    ouvrirait sa propre fenêtre noire. On la lui retire (et à lui seul : un terminal demandé reste visible)."""
+    if sys.platform != "win32":
+        return
+    import subprocess
+    original = subprocess.Popen.__init__
+    if getattr(original, "_jarvis", False):
+        return
+
+    def init(self, args, *rest, **kw):
+        try:
+            if isinstance(args, (str, bytes, os.PathLike)):
+                line = os.fsdecode(args).strip()
+                first = line.split('"')[1] if line.startswith('"') else line.split(" ")[0]
+            else:
+                first = os.fsdecode(list(args)[0])
+            if os.path.basename(first.replace("\\", "/")).lower().split(".")[0] in ("claude", "node"):
+                kw["creationflags"] = kw.get("creationflags", 0) | 0x08000000       # CREATE_NO_WINDOW
+        except Exception:
+            pass
+        original(self, args, *rest, **kw)
+
+    init._jarvis = True
+    subprocess.Popen.__init__ = init
+
+
 def no_console() -> bool:
     """Lancé sans terminal (pythonw) : tout ce qui s'écrirait à l'écran part dans data/console.log."""
     if sys.stdout is not None and sys.stderr is not None:
@@ -307,6 +334,7 @@ def already_running() -> bool:
 
 
 def main() -> None:
+    hide_child_consoles()
     silent = no_console()
     try:
         _main(silent)

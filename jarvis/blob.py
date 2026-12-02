@@ -137,53 +137,56 @@ def _wrap(draw, text: str, font, width: int, max_lines: int) -> list[str]:
 
 
 def bubble(said: str = "", reply: str = "", asking: bool = False, width: int = 290,
-           status: str = "", status_color=(120, 120, 132)):
+           status: str = "", status_color=(120, 120, 132), scale: float = 1.0):
     """Dessine la bulle (ce que tu as dit, ce que Jarvis répond, boutons Oui / Non).
     Renvoie (image RGBA ou None, {nom du bouton: (x1, y1, x2, y2)})."""
     from PIL import Image, ImageDraw, ImageFilter
     if not (said or reply or status):
         return None, {}
-    pad, margin = 14, 12                            # marge = place pour l'ombre
-    small, normal, bold = _font(12), _font(14), _font(13, True)
+    def k(v: float) -> int:                         # tailles prévues pour un écran à 100 % : mises à l'échelle
+        return int(round(v * scale))
+    width = k(width)
+    pad, margin = k(14), k(12)                      # marge = place pour l'ombre
+    small, normal, bold = _font(k(12)), _font(k(14)), _font(k(13), True)
     probe = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
     inner = width - 2 * pad - 2 * margin
     said_lines = _wrap(probe, "« " + said + " »", small, inner, 2) if said else []
     reply_lines = _wrap(probe, reply, normal, inner, 6) if reply else []
-    status_lines = _wrap(probe, status, bold, inner - 16, 2) if status and not reply else []
+    status_lines = _wrap(probe, status, bold, inner - k(16), 2) if status and not reply else []
     text_w = max([probe.textlength(ln, font=small) for ln in said_lines]
                  + [probe.textlength(ln, font=normal) for ln in reply_lines]
-                 + [probe.textlength(ln, font=bold) + 16 for ln in status_lines] + [150 if asking else 40])
-    h = pad * 2 + len(said_lines) * 17 + len(reply_lines) * 20 + (4 if said_lines and reply_lines else 0) \
-        + (40 if asking else 0) + len(status_lines) * 19 + (5 if said_lines and status_lines else 0)
+                 + [probe.textlength(ln, font=bold) + k(16) for ln in status_lines] + [k(150) if asking else k(40)])
+    h = pad * 2 + len(said_lines) * k(17) + len(reply_lines) * k(20) + (k(4) if said_lines and reply_lines else 0) \
+        + (k(40) if asking else 0) + len(status_lines) * k(19) + (k(5) if said_lines and status_lines else 0)
     w = int(text_w) + 2 * pad
     img = Image.new("RGBA", (w + 2 * margin, h + 2 * margin), (0, 0, 0, 0))
     shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle((margin, margin + 3, margin + w, margin + h + 3), 16, fill=(20, 20, 40, 70))
-    img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(6)))
+    ImageDraw.Draw(shadow).rounded_rectangle((margin, margin + k(3), margin + w, margin + h + k(3)), k(16), fill=(20, 20, 40, 70))
+    img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(k(6))))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((margin, margin, margin + w, margin + h), 16, fill=CARD + (250,))
-    x, y = margin + pad, margin + pad - 2
+    d.rounded_rectangle((margin, margin, margin + w, margin + h), k(16), fill=CARD + (250,))
+    x, y = margin + pad, margin + pad - k(2)
     for ln in said_lines:
         d.text((x, y), ln, font=small, fill=SOFT)
-        y += 17
+        y += k(17)
     if said_lines and reply_lines:
-        y += 4
+        y += k(4)
     for ln in reply_lines:
         d.text((x, y), ln, font=normal, fill=INK)
-        y += 20
+        y += k(20)
     if status_lines:
-        y += 5 if said_lines else 0
-        d.ellipse((x, y + 5, x + 8, y + 13), fill=tuple(status_color))      # pastille de la couleur de l'état
+        y += k(5) if said_lines else 0
+        d.ellipse((x, y + k(5), x + k(8), y + k(13)), fill=tuple(status_color))      # pastille de la couleur de l'état
         for ln in status_lines:
-            d.text((x + 16, y), ln, font=bold, fill=tuple(status_color))
-            y += 19
+            d.text((x + k(16), y), ln, font=bold, fill=tuple(status_color))
+            y += k(19)
     buttons = {}
     if asking:
-        y += 8
+        y += k(8)
         for name, label, color in (("oui", "Oui", YES), ("non", "Non", NO)):
-            bw = int(d.textlength(label, font=bold)) + 34
-            d.rounded_rectangle((x, y, x + bw, y + 28), 14, fill=color)
-            d.text((x + 17, y + 5), label, font=bold, fill=(255, 255, 255))
-            buttons[name] = (x, y, x + bw, y + 28)
-            x += bw + 10
+            bw = int(d.textlength(label, font=bold)) + k(34)
+            d.rounded_rectangle((x, y, x + bw, y + k(28)), k(14), fill=color)
+            d.text((x + k(17), y + k(5)), label, font=bold, fill=(255, 255, 255))
+            buttons[name] = (x, y, x + bw, y + k(28))
+            x += bw + k(10)
     return img, buttons
