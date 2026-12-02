@@ -13,6 +13,15 @@
 - Pas de sous-agents ni de recherche web sans nécessité ; regrouper les appels d'outils indépendants.
 - Un essai Windows par lot de changements, pas un par retouche.
 
+## Sessions courtes et relais
+- Au début d'une session : lire `RELAIS.md` (puis `SUITE.md` si besoin du détail). Ne pas demander à JB de réexpliquer.
+- À la fin de chaque tâche : mettre à jour `RELAIS.md` (état, non vérifié, à faire) et pousser.
+- Si JB change de sujet, ou si la session devient longue (plus d'une journée, ou résumé automatique déjà
+  passé) : finir la demande en cours, mettre `RELAIS.md` à jour, puis lui dire en une ligne d'ouvrir une
+  session neuve et lui donner la phrase à coller :
+  « Reprends Jarvis : dépôt prisme-logiciel, branche ccr-4ebd9c8f-428bf3, lis CLAUDE.md et RELAIS.md, puis : … »
+- Le lui redire une fois par demande au plus, sans insister.
+
 ## Projet
 - État, plan et préférences : `SUITE.md`. Tests : `python3 tests/test_core.py`.
 - Banc d'essai Windows : GitHub Actions (`.github/workflows/jarvis-windows.yml`), verdict lu avec `gh api`.
