@@ -20,7 +20,10 @@
   passé) : finir la demande en cours, mettre `RELAIS.md` à jour, puis lui dire en une ligne d'ouvrir une
   session neuve et lui donner la phrase à coller :
   « Reprends Jarvis : dépôt prisme-logiciel, branche ccr-4ebd9c8f-428bf3, lis CLAUDE.md et RELAIS.md, puis : … »
-- Le lui redire une fois par demande au plus, sans insister.
+- JB a demandé à être poussé : il sait qu'il reste trop longtemps dans la même session. Le lui proposer
+  de soi-même toutes les 8 demandes environ, avant toute grosse demande, et dès qu'un résumé automatique
+  est passé. Un compteur automatique (`.claude/hooks/compteur.py`) le rappelle aussi.
+- Une ligne, une fois par demande ; s'il veut continuer ici, continuer.
 
 ## Projet
 - État, plan et préférences : `SUITE.md`. Tests : `python3 tests/test_core.py`.
