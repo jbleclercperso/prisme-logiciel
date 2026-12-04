@@ -57,7 +57,7 @@ def _search_brave(query: str, limit: int) -> tuple[list[str], str]:
                      headers={"X-Subscription-Token": key, "Accept": "application/json"})
     if r.status_code != 200:
         return [], f"Brave : code {r.status_code}"
-    clean = lambda t: html.unescape(re.sub(r"<[^>]+>", "", t or "")).strip()  # noqa: E731
+    clean = lambda t: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(t or ""))).strip()  # noqa: E731
     items = ((r.json().get("web") or {}).get("results") or [])[:limit]
     return ([f"- {clean(i.get('title'))}\n  {i.get('url', '')}\n  {clean(i.get('description'))}" for i in items],
             f"Brave : code 200, {len(items)} résultats")

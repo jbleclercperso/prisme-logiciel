@@ -11,13 +11,12 @@ Mis à jour : 02/12/2026.
   écran et mise à l'échelle) ; le nouveau PC (RTX 5070 Ti) arrive bientôt.
 
 - Après la 0.24 (poussé, pas encore dans un zip) : recherche web par l'API Brave si `JARVIS_BRAVE_CLE` est dans
-  `.env`, sinon DuckDuckGo puis Bing comme avant. La clé dictée par JB (8 chiffres) est incomplète : une clé
-  Brave commence par « BSA » et fait une trentaine de caractères. Ne jamais la mettre dans le dépôt.
+  `.env`, sinon DuckDuckGo puis Bing comme avant. Essayée ici avec la vraie clé de JB : elle répond. Il lui
+  reste à la coller dans le `.env` de son PC. Ne jamais la mettre dans le dépôt.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
 - Réveil rapide avec sa voix (0.22), voix phrase par phrase (0.23).
 - Taille de la forme avec mise à l'échelle, fenêtre noire du moteur Claude masquée (0.24).
-- Recherche Brave avec sa vraie clé (testée seulement avec une réponse simulée).
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
