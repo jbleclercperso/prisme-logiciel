@@ -462,7 +462,22 @@ def test_web_search_parsing():
         requests.get = lambda *a, **k: Vide()
         out = tools.execute("chercher_web", {"requete": "essai"})
         assert out.startswith("ERREUR") and "code 202" in out and "navigateur" in out, out
+
+        vus = {}
+        class Brave:
+            status_code = 200
+            def json(self):
+                return {"web": {"results": [{"title": "Quatre <strong>d</strong>", "url": "https://d.fr/", "description": "Extrait &amp; brave"}]}}
+        def get(url, **k):
+            vus.update(url=url, cle=k["headers"]["X-Subscription-Token"])
+            return Brave()
+        requests.get = get
+        os.environ["JARVIS_BRAVE_CLE"] = "cle-essai"                       # avec une clé : Brave passe en premier
+        out = tools.execute("chercher_web", {"requete": "essai"})
+        assert "Quatre d" in out and "https://d.fr/" in out and "Extrait & brave" in out, out
+        assert "brave.com" in vus["url"] and vus["cle"] == "cle-essai"
     finally:
+        os.environ.pop("JARVIS_BRAVE_CLE", None)
         requests.post, requests.get = orig_post, orig_get
 
 

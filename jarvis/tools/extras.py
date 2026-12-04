@@ -45,6 +45,24 @@ def meteo(ville: str) -> str:
     return "\n".join(lines)
 
 
+def _search_brave(query: str, limit: int) -> tuple[list[str], str]:
+    """Recherche par l'API Brave (clé dans .env : JARVIS_BRAVE_CLE). Sans clé : moteur ignoré."""
+    import html
+    import requests
+    key = os.environ.get("JARVIS_BRAVE_CLE", "").strip()
+    if not key:
+        return [], "Brave : pas de clé"
+    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=20,
+                     params={"q": query, "count": min(limit, 20), "country": "fr", "search_lang": "fr"},
+                     headers={"X-Subscription-Token": key, "Accept": "application/json"})
+    if r.status_code != 200:
+        return [], f"Brave : code {r.status_code}"
+    clean = lambda t: html.unescape(re.sub(r"<[^>]+>", "", t or "")).strip()  # noqa: E731
+    items = ((r.json().get("web") or {}).get("results") or [])[:limit]
+    return ([f"- {clean(i.get('title'))}\n  {i.get('url', '')}\n  {clean(i.get('description'))}" for i in items],
+            f"Brave : code 200, {len(items)} résultats")
+
+
 def _search_ddg(query: str, limit: int) -> tuple[list[str], str]:
     import html
     import requests
@@ -92,7 +110,7 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
       {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"])
 def chercher_web(requete: str, nombre: int = 6) -> str:
     limit, notes = max(1, int(nombre)), []
-    for engine in (_search_ddg, _search_bing):           # second moteur si le premier ne donne rien
+    for engine in (_search_brave, _search_ddg, _search_bing):   # Brave si une clé est fournie, sinon moteurs gratuits
         try:
             results, note = engine(requete, limit)
         except Exception as e:
