@@ -16,14 +16,15 @@
 ## Sessions courtes et relais
 - Au début d'une session : lire `RELAIS.md` (puis `SUITE.md` si besoin du détail). Ne pas demander à JB de réexpliquer.
 - À la fin de chaque tâche : mettre à jour `RELAIS.md` (état, non vérifié, à faire) et pousser.
-- Si JB change de sujet, ou si la session devient longue (plus d'une journée, ou résumé automatique déjà
-  passé) : finir la demande en cours, mettre `RELAIS.md` à jour, puis lui dire en une ligne d'ouvrir une
-  session neuve et lui donner la phrase à coller :
-  « Reprends Jarvis : dépôt prisme-logiciel, branche ccr-4ebd9c8f-428bf3, lis CLAUDE.md et RELAIS.md, puis : … »
-- JB a demandé à être poussé : il sait qu'il reste trop longtemps dans la même session. Le lui proposer
-  de soi-même toutes les 8 demandes environ, avant toute grosse demande, et dès qu'un résumé automatique
-  est passé. Un compteur automatique (`.claude/hooks/compteur.py`) le rappelle aussi.
-- Une ligne, une fois par demande ; s'il veut continuer ici, continuer.
+- JB veut que le changement de session soit automatique : il sait qu'il reste trop longtemps dans la même,
+  et ne veut ni phrase à coller ni manipulation.
+- Déclencheurs : toutes les 8 demandes environ (un compteur, `.claude/hooks/compteur.py`, le rappelle), avant
+  toute grosse demande, dès qu'un résumé automatique est passé, ou quand il change de sujet.
+- Alors : finir la demande en cours si elle est courte, mettre `RELAIS.md` à jour et pousser, puis ouvrir
+  soi-même la session neuve avec l'outil `create_session` (dépôt prisme-logiciel, `source_revision` et
+  `outcome_branch` = `ccr-4ebd9c8f-428bf3`, titre clair, message d'ouverture qui fait lire `CLAUDE.md` et
+  `RELAIS.md` et, pour une grosse demande, la demande elle-même recopiée). Dire à JB en une ligne le titre de
+  la session à ouvrir. Une seule session neuve par déclenchement.
 
 ## Projet
 - État, plan et préférences : `SUITE.md`. Tests : `python3 tests/test_core.py`.

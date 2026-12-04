@@ -22,6 +22,6 @@ except OSError:
 big = len(str(data.get("prompt", ""))) > 1200
 if count % 8 == 0 or (big and count > 3):
     why = f"{count} demandes dans cette session" if count % 8 == 0 else "grosse demande dans une session déjà entamée"
-    print(f"[Rappel automatique : {why}. Avant de commencer, dis à JB en une ligne qu'il vaut mieux ouvrir une "
-          "session neuve pour économiser son forfait, mets RELAIS.md à jour, pousse, et donne-lui la phrase à "
-          "coller. S'il préfère continuer ici, fais la demande normalement.]")
+    print(f"[Rappel automatique : {why}. Applique la règle « Sessions courtes et relais » de CLAUDE.md : mets "
+          "RELAIS.md à jour, pousse, ouvre toi-même une session neuve avec create_session (en y recopiant la "
+          "demande si elle est grosse) et dis à JB en une ligne quel titre ouvrir.]")
