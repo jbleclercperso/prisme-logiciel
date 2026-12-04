@@ -25,9 +25,10 @@ Mis à jour : 02/12/2026.
 2. Tâches longues en plusieurs temps (plan, contrôle, reprise).
 3. Nouveau PC : recettes ComfyUI (`creation/LISEZ-MOI.md`), fenêtre « atelier », modèle local et ton cru,
    procédure NapBuild stable, index du PC.
-4. Vidéo locale : JB a repéré « Singularity v2 x 10Eros-Max » (civitai.com/models/3019421, fusion de deux
-   modèles vidéo « 8 étapes », orientée adulte). Fiche non lue (civitai bloqué depuis la session cloud) :
-   à évaluer sur le nouveau PC, avec le flux ComfyUI fourni par l'auteur, avant d'en faire une recette.
+4. Vidéo locale : JB a repéré « Singularity v2 x 10Eros-Max » (civitai.com/models/3019421, base MiniMax H3,
+   fusion de deux affinages « référence vers vidéo + son »). Version visée : PRISM-DMAD-PDMD, 8 étapes, sans
+   LoRA turbo, Euler / Beta57, shift 12/3 ; fichiers 15,5 Go (w6a8) ou 19,8 Go (int8), aussi sur Hugging Face
+   (OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM). À essayer sur le nouveau PC avant d'en faire une recette.
 
 ## Sujets — une session par sujet
 | Sujet | Où regarder |
