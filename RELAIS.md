@@ -20,6 +20,9 @@ Mis à jour : 02/12/2026.
 2. Tâches longues en plusieurs temps (plan, contrôle, reprise).
 3. Nouveau PC : recettes ComfyUI (`creation/LISEZ-MOI.md`), fenêtre « atelier », modèle local et ton cru,
    procédure NapBuild stable, index du PC.
+4. Vidéo locale : JB a repéré « Singularity v2 x 10Eros-Max » (civitai.com/models/3019421, fusion de deux
+   modèles vidéo « 8 étapes », orientée adulte). Fiche non lue (civitai bloqué depuis la session cloud) :
+   à évaluer sur le nouveau PC, avec le flux ComfyUI fourni par l'auteur, avant d'en faire une recette.
 
 ## Sujets — une session par sujet
 | Sujet | Où regarder |
