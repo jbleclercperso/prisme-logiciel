@@ -132,19 +132,36 @@ class Matcher:
         self.keys = tuple(sorted(live))
         self.rels = tuple(sorted({one["rel"].casefold().strip("/")
                                   for one in live.values() if one["rel"]}))
+        # Des ensembles, pour demander « ce chemin ou l'un de ses parents
+        # est-il caché ? » en quelques consultations. Comparer chaque chemin à
+        # toute la liste coûtait 20 ms par vidéo avec dix mille vidéos cachées :
+        # vingt minutes de calcul pour refaire le catalogue du partage, qui
+        # disputaient le processeur à l'interface et à la lecture.
+        self._keyset = frozenset(self.keys)
+        self._relset = frozenset(self.rels)
 
     def __bool__(self) -> bool:
         return bool(self.keys or self.rels)
 
+    @staticmethod
+    def _under(text: str, known: frozenset, sep: str) -> bool:
+        """`text` est dans `known`, ou commence par l'un d'eux suivi de `sep`."""
+        if text in known:
+            return True
+        cut = text.find(sep)
+        while cut != -1:
+            if text[:cut] in known:
+                return True
+            cut = text.find(sep, cut + 1)
+        return False
+
     def path(self, path) -> bool:
-        if not self.keys:
+        if not self._keyset:
             return False
-        text = key_of(path)
-        return any(text == key or text.startswith(key + os.sep) for key in self.keys)
+        return self._under(key_of(path), self._keyset, os.sep)
 
     def rel(self, rel: str) -> bool:
-        if not self.rels:
+        if not self._relset:
             return False
-        text = rel.casefold().strip("/")
-        return any(text == one or text.startswith(one + "/") for one in self.rels)
+        return self._under(rel.casefold().strip("/"), self._relset, "/")
 
