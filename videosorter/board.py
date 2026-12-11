@@ -28,7 +28,7 @@ from .config import is_photo
 from .perf import mark
 from .scan import MODE_FOLDERS, human_duration, human_resolution, human_size
 from .icons import icon
-from .widgets import Expiring, PlayMarks, VideoWake
+from .widgets import Expiring, PlayMarks, VideoWake, hush
 
 # L'epingle : bleue quand l'element est epingle (il passe en tete de sa liste).
 PIN_ON = "#6ea8ff"
@@ -77,6 +77,9 @@ HOVER_POLL_MS = 30
 # On attend donc que la souris se pose ; une carte seulement traversee ne
 # charge rien.
 HOVER_SETTLE_MS = 120
+# Combien de temps un apercu attend que le fichier precedent ait fini de
+# s'ouvrir avant de prendre sa place malgre tout (voir `BoardView._play`).
+LOAD_PATIENCE_S = 3.0
 # Les images deja reduites des dernieres pages restent en memoire : revenir a
 # la page d'avant ne redecode rien. Un plafond en octets plutot qu'en nombre,
 # les cartes de deux colonnes pesant dix fois celles de dix.
@@ -769,6 +772,7 @@ class BoardView(QWidget):
         self._pending_seek = 0
         self._segment_start = 0
         self._source_video = ""       # la video chargee dans le lecteur
+        self._load_wait = None        # depuis quand on attend la fin d'une ouverture
         self.unplayable = Expiring()
 
         # Les vignettes ne sont fabriquees que pour les cartes reellement a
@@ -1449,6 +1453,23 @@ class BoardView(QWidget):
         # repartait de la cle precedente, des secondes plus tot.
         self._segment_start = math.ceil(card.ts * 1000)
         url = QUrl.fromLocalFile(card.video)
+        if (self.player.source() != url
+                and self.player.mediaStatus() == QMediaPlayer.MediaStatus.LoadingMedia):
+            # Le fichier precedent s'ouvre encore. Changer de source maintenant
+            # fait attendre a Qt la fin de cette ouverture, dans le fil de
+            # l'interface : 2 a 104 s de gel relevees ici quand le partage
+            # trainait. On repasse dans un instant ; au bout de LOAD_PATIENCE_S,
+            # on change quand meme (un fichier qui ne s'ouvrira jamais ne doit
+            # pas priver la planche de ses apercus).
+            # La patience se compte par ouverture en cours, pas par carte
+            # survolee : passer de carte en carte ne la remet pas a zero.
+            now, opening = time.monotonic(), self.player.source()
+            if self._load_wait is None or self._load_wait[0] != opening:
+                self._load_wait = (opening, now)
+            if now - self._load_wait[1] < LOAD_PATIENCE_S:
+                self.settle_timer.start()
+                return
+        self._load_wait = None
         mark("board.play")
         self._awaiting_frame = True
         self._blackout = True
@@ -1509,7 +1530,11 @@ class BoardView(QWidget):
     def stop(self) -> None:
         self.settle_timer.stop()
         self._flip_stop()
-        self.player.stop()
+        # Une pause, pas un arret (voir `widgets.hush`) : cliquer une carte
+        # dont l'apercu jouait demontait le lecteur juste avant que la fiche
+        # rouvre le meme fichier. Revenir sur la carte repart sans recharger ;
+        # `_release_media` rend le fichier avant toute operation sur le disque.
+        hush(self.player)
         self._blank()
         self.marks.clear()
         for card in self.cards:

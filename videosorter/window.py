@@ -58,7 +58,7 @@ from .win_rename import RenameMixin
 from .win_roots import RootsMixin
 from .win_share import ShareMixin
 from .win_solos import SolosMixin
-from .win_tags import TagsMixin, PINNED_LOOSE, PINNED_UNREAD
+from .win_tags import TagsMixin, PINNED_LOOSE, PINNED_NEW, PINNED_UNREAD
 from .win_trash import TrashMixin
 from .win_ultra import UltraMixin
 from .win_update import UpdateMixin
@@ -101,11 +101,14 @@ from .widgets import (
     Stepper, OverBar, PeekOverlay, RadialMenu, app_icon, brand_pixmap, draw_icon,
     STYLESHEET, CommandBar, DestinationsDialog, PreviewGrid, SinglePlayer,
     FavoriteStar, PhoneHideDialog, PinButton, TagsDialog, TrashDialog, VeilDialog,
+    unload,
 )
 
 
 # Assez courts pour tenir sur une carte ; la phrase entiere est dans la bulle.
 PINNED_TIPS = {
+    PINNED_NEW: "Les vidéos trouvées en plus par les dernières analyses "
+                "(14 jours), les plus récentes d'abord.",
     PINNED_UNREAD: "Les vidéos dont le nom ne dit rien (8f7e6d5c4b, IMG_2041…), "
                    "où qu'elles soient : à regarder pour les ranger.",
     PINNED_LOOSE: "Parmi elles, seulement celles posées en vrac : directement à "
@@ -304,6 +307,27 @@ def _folder_state(path) -> str:
         return "ok" if stat.S_ISDIR(os.stat(path).st_mode) else "absent"
     except OSError:
         return actions.probe(path)
+
+
+def _folder_state_quick(path, wait: float = 0.8) -> str:
+    """`_folder_state`, sans attendre un NAS endormi : sans reponse dans
+    `wait` secondes, « lent » -- ni absent ni sur, comme « injoignable » :
+    on ouvre ce que l'index connait, et l'analyse, en tache de fond, dira ce
+    qu'il en est. Echap, Ctrl+↑, un onglet, l'arborescence figeaient Prisme
+    dix a vingt secondes pendant que le NAS se reveillait."""
+    box: list = []
+    done = threading.Event()
+
+    def ask():
+        try:
+            box.append(_folder_state(path))
+        except Exception:                                   # noqa: BLE001
+            box.append("ok")
+        done.set()
+    threading.Thread(target=ask, daemon=True, name="prisme-sonde").start()
+    if done.wait(wait) and box:
+        return box[0]
+    return "lent"
 
 
 class _QuietKeys(QObject):
@@ -991,6 +1015,8 @@ class MainWindow(
         audiodev.set_volume(int(self.cfg["volume"] if self.cfg["volume"] is not None
                                 else 100) / 100.0)
         audiodev.choose(self.cfg["audio_output"] or "")
+        from .media import warm_drives
+        warm_drives(self.cfg["roots"] or [])
         from . import boost
         boost.set_enabled(self.cfg["level_audio"] is not False)
         row_one.addWidget(self.mute_button, 0)
@@ -1195,6 +1221,7 @@ class MainWindow(
                 # « Recherches enregistrées » se glisse ici (plus bas).
                 ("-", None),
                 ("Recherche vidéo sur le web…", self.open_web_search),
+                ("Vidéos du même genre, sur le web…", self.open_genre_search),
                 ("Telegram : recherche et alertes…", self.open_telegram),
             ]),
             ("Collection", [
@@ -1604,6 +1631,9 @@ class MainWindow(
         self.banner.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.banner.setObjectName("statusBanner")
         self.banner.setWordWrap(True)
+        # Texte brut : les demandes, noms et titres des visiteurs y passent,
+        # et Qt rendait leur balisage (une fausse alerte rouge en gros).
+        self.banner.setTextFormat(Qt.PlainText)
         self.banner.hide()
         # Certains bandeaux proposent un geste (« afficher les doublons ») :
         # un clic dessus le fait.
@@ -1648,6 +1678,7 @@ class MainWindow(
         # jamais.
         self.single.float_strip(True)
         self.single.finished.connect(self.on_video_finished)
+        self.single.unreadable.connect(self._on_unreadable)
         # Le diaporama des photos : ⏯, Entree ou un clic sur l'image.
         self.single.slideshowToggled.connect(self.toggle_slideshow)
         self.slideshow_timer = QTimer(self)
@@ -1725,6 +1756,9 @@ class MainWindow(
         self.tunnel = None
         self.tunnel_address = ""
         self.tunnel_trouble = ""
+        # Prisme TV : elle n'obtient de reponse que si le partage est ouvert
+        # a la maison (win_share.py).
+        self.tv_beacon = self.start_tv_beacon()
         self.viewer.addWidget(self.board)
         self.viewer.addWidget(self.wall)
         middle.addWidget(self.viewer)
@@ -1757,6 +1791,16 @@ class MainWindow(
         self.floating.returnRequested.connect(
             lambda: self.leave_floating(activate=True))
         self.floating.dismissRequested.connect(self.dismiss_floating)
+        self.floating.layoutChosen.connect(self._keep_float_layout)
+        # 📌 : devant tout ou non, retenu d'une ouverture a l'autre.
+        self.floating.set_on_top(self.cfg["float_on_top"] is not False)
+        self.floating.onTopToggled.connect(self._keep_float_on_top)
+        # 🔊 du lecteur flottant : le son de Prisme, regle d'ici.
+        self.floating.volume_of = lambda: int(
+            self.cfg["volume"] if self.cfg["volume"] is not None else 100)
+        self.floating.muted_of = lambda: bool(self.cfg["muted"])
+        self.floating.muteRequested.connect(self.toggle_mute)
+        self.floating.volumeRequested.connect(self.set_volume)
         # Ferme par ✕ : il ne revient pas tout seul avant qu'on soit repasse
         # par Prisme.
         self._float_dismissed = False
@@ -1769,6 +1813,7 @@ class MainWindow(
         self.floating.position_text = self._float_position
         self.floating.keyForwarded.connect(self._float_key)
         self.floating.player.finished.connect(self.on_video_finished)
+        self.floating.player.unreadable.connect(self._on_unreadable)
         # Les interrupteurs de la fiche, sur le lecteur flottant aussi : on
         # y lance l'ultra tri sans revenir dans Prisme.
         self.floating.switches = lambda: (
@@ -1861,6 +1906,8 @@ class MainWindow(
             deck.player.mediaStatusChanged.connect(self._aside_seek_when_ready)
             deck.player.positionChanged.connect(self._aside_seek_when_ready)
         self.aside_player.nextRequested.connect(lambda: self.aside_step(1))
+        # Clic droit sur le lecteur de cote : les destinations, comme partout.
+        self.aside_player.radialRequested.connect(self.open_aside_radial)
         # Double-clic sur la video de cote : la meme que ⛶, en plein ecran.
         self.aside_player.cinemaRequested.connect(self.aside_fullscreen)
         aside_box.addWidget(self.aside_player, 1)
@@ -2257,7 +2304,7 @@ class MainWindow(
             return
         if not self._random_launching:
             self._random_on = False
-        state = state or _folder_state(root)
+        state = state or _folder_state_quick(root)
         if state == "absent":
             QMessageBox.warning(self, "Dossier introuvable", f"{root} n'existe plus.")
             return
@@ -3433,7 +3480,7 @@ class MainWindow(
                 continue
             # Une question au NAS par endroit essaye, que `start_root` ne
             # repose pas ; une racine injoignable n'est pas une racine partie.
-            state = _folder_state(candidate["root"])
+            state = _folder_state_quick(candidate["root"])
             if state != "absent":
                 previous = candidate
                 break
@@ -3535,7 +3582,7 @@ class MainWindow(
             # parcours a plat de tout le NAS.
             return
         # Une seule question au NAS, que `start_root` ne repose pas.
-        state = _folder_state(parent)
+        state = _folder_state_quick(parent)
         if state == "absent":
             self.show_banner("Déjà au sommet.", "quiet")
             return
@@ -3821,6 +3868,20 @@ class MainWindow(
         Chore(work, self, fallback=[], then=self._merged_folders).start()
 
     def _merged_folders(self, done: list) -> None:
+        # Les etoiles suivent les fichiers, et chaque regroupement s'annule
+        # d'un seul Ctrl+Z : il deplacait des fichiers sans retour possible.
+        for src, ref, report in done:
+            moves = report.get("moves") or []
+            if not moves:
+                continue
+            for before, after in moves:
+                self.ratings.rename(before, after)
+            self.history.append(HistoryEntry(
+                "merge", Path(src), Path(ref), f"Regroupé dans {Path(ref).name}", True,
+                moves=list(moves)))
+        if any(r.get("moves") for _s, _r, r in done):
+            self.ratings.flush_soon()
+            del self.history[:-self.HISTORY_MAX]
         moved = sum(r.get("moved", 0) for _s, _r, r in done)
         kept = sum(r.get("kept", 0) for _s, _r, r in done)
         failed = [(s, r) for s, _ref, r in done if r.get("error")]
@@ -3840,6 +3901,8 @@ class MainWindow(
             text += f" — {kept} déjà présent(s), laissé(s) à part"
         if failed:
             text += f" — {len(failed)} fusion(s) impossible(s) : {failed[0][1]['error'][:60]}"
+        if moved:
+            text += " (Ctrl+Z pour défaire)"
         first = done[0][1]
         self.show_banner(text + ". Clic : ouvrir le dossier.", "error" if failed else "done",
                          action=lambda: os.startfile(str(first)), seconds=20, keep=True)
@@ -4000,6 +4063,10 @@ class MainWindow(
             self._plain_whole = True
             # La collection est entiere : « À trier » et « Orphelins » se
             # (re)calculent, et se posent en tete une fois prets.
+            if getattr(thread, "new_videos", 0):
+                # Des arrivees viennent d'etre notees : la carte « Nouveautés »
+                # se refait, meme si la collection a gardé sa cle.
+                self._pinned_memo = None
             self._pin_refresh()
             if (self.browsing and not self.levels and not self._transient
                     and self.all_items is not self._plain_items):
@@ -4046,6 +4113,17 @@ class MainWindow(
             summary, self._solo_summary = getattr(self, "_solo_summary", None), None
             if summary is not None:
                 self.show_banner(summary[0], summary[1], seconds=10, keep=summary[2])
+            elif getattr(thread, "new_videos", 0):
+                bits = []
+                if thread.new_folders:
+                    bits.append(f"{thread.new_folders} nouveau(x) dossier(s)")
+                if thread.grown_folders:
+                    bits.append(f"{thread.grown_folders} dossier(s) complété(s)")
+                self.show_banner(
+                    f"🆕 Analyse terminée : {thread.new_videos} nouvelle(s) vidéo(s) — "
+                    + ", ".join(bits) + ". Elles sont réunies dans la carte "
+                    "« 🆕 Nouveautés » (un clic ici pour les voir).",
+                    "info", action=self._open_new_arrivals, seconds=20)
             else:
                 self.show_banner(
                     f"✓ Analyse terminée en {elapsed:.0f} s — {total} élément(s), "
@@ -4173,6 +4251,8 @@ class MainWindow(
             return
         if self.ultra and self._ultra_next():
             return
+        if self._in_random_run():
+            return self.pick_random()
         if self._stays_in_folder():
             # La rafale reste dans le dossier, comme → ; avant la borne de la
             # liste, puisque la voisine dans le dossier fait le tour.
@@ -4224,7 +4304,10 @@ class MainWindow(
         """Maj maintenue : neuf instants, et les neuf premieres destinations."""
         item = self.current
         if (self.browsing or item is None or item.kind == MODE_FOLDERS
-                or item.locked or self.single.peeking or photo_mode()):
+                or item.locked or self.single.peeking or photo_mode()
+                # La video est dans le lecteur flottant : la mosaique
+                # s'ouvrait sur la fiche cachee, et y restait.
+                or self.floating.active):
             return
         key = f"peek@{item.item_id}"
         plan = self.plans.get(key) or []
@@ -4242,6 +4325,7 @@ class MainWindow(
     def _radial_closed(self) -> None:
         """Referme sans choisir : le panneau ne doit pas rester en attente."""
         self._sorting_pane = None
+        self._sorting_aside = ""
 
     def peek_hide(self) -> None:
         self.single.peek_end()
@@ -5013,7 +5097,8 @@ class MainWindow(
         self._float_dismissed = False
         self.floating.auto = False
         self.floating.open(path, name, start_ms, muted=self.cfg["muted"],
-                           geometry=self.cfg["float_geometry"])
+                           geometry=self.cfg["float_geometry"],
+                           full=bool(self.cfg["float_full"]))
 
 
     # Une personne, plusieurs etiquettes : celles que son profil a retenues
@@ -5158,9 +5243,32 @@ class MainWindow(
             return
         self.float_radial.open_at(QCursor.pos(), entries)
 
+    def open_aside_radial(self) -> None:
+        """Clic droit sur le lecteur de cote : ranger la video qu'il montre.
+        Le clic droit n'y faisait rien."""
+        path = getattr(self, "aside_current", "")
+        if not path or self.aside.isHidden():
+            return
+        if not self.radial.isHidden():
+            return self.radial.close_menu()
+        entries = [(d.get("key", "?"), d.get("label") or Path(d["path"]).name)
+                   for d in list(self.cfg.destinations)[:RadialMenu.MAX]]
+        if not entries:
+            self.show_banner("Aucune destination : ⋯ → Destinations…", "quiet")
+            return
+        self._sorting_aside = str(path)
+        self.radial.open_at(QCursor.pos(), entries)
+
     def _radial_chosen(self, index: int) -> None:
         destinations = list(self.cfg.destinations)
         if not (0 <= index < len(destinations)):
+            return
+        aside, self._sorting_aside = getattr(self, "_sorting_aside", ""), ""
+        if aside:
+            # Venu du lecteur de cote : cette video-la part, et le lecteur
+            # passe a la suivante.
+            if self.move_one(aside, destinations[index]):
+                self.aside_step(1)
             return
         sorting = getattr(self, "_sorting_pane", None)
         if sorting is not None:
@@ -5364,14 +5472,14 @@ class MainWindow(
                 keep.add(self._plan_key(nxt, self.page_of(nxt)))
                 self._request_previews(nxt, current=False)
                 if (offset == 1 and not spare and item.kind != MODE_FOLDERS
-                        and nxt.kind != MODE_FOLDERS and not nxt.locked
-                        and not self.floating.active):
+                        and nxt.kind != MODE_FOLDERS and not nxt.locked):
                     # La suivante se charge des maintenant dans le lecteur de
-                    # reserve : la fleche ne montrera plus de noir.
-                    self.single.preload(str(nxt.path))
-        if (spare and item.kind != MODE_FOLDERS and spare != str(item.path)
-                and not self.floating.active):
-            self.single.preload(spare)
+                    # reserve : la fleche ne montrera plus de noir. Dans le
+                    # lecteur flottant aussi, qui a sa propre reserve : il
+                    # repartait du NAS, sur du noir, a chaque suivante.
+                    self._active_player().preload(str(nxt.path))
+        if spare and item.kind != MODE_FOLDERS and spare != str(item.path):
+            self._active_player().preload(spare)
         # Uniquement hors planche : les vignettes de la planche portent des
         # cles « board@… » que cet ensemble ne contient jamais, et les annuler
         # revenait a vider la planche de ses images a chaque fois qu'une fiche
@@ -5693,17 +5801,25 @@ class MainWindow(
             # dans le nom. Un titre lisible pose en vrac se range d'apres son
             # titre ; ce sont les autres qu'il faut regarder un par un.
             orphans = [video for video in loose if unreadable_name(str(video))]
-            return unread, orphans
+            # Les nouveautes : arrivees ces derniers jours et toujours la.
+            # Les plus recentes d'abord (l'ordre de l'index).
+            by_text = {os.path.normcase(str(video)): video for video in videos}
+            fresh = [by_text[os.path.normcase(text)]
+                     for text in INDEX.recent_arrivals()
+                     if os.path.normcase(text) in by_text]
+            return unread, orphans, fresh
 
-        Chore(work, self, fallback=([], []),
+        Chore(work, self, fallback=([], [], []),
               then=lambda found: self._pinned_ready(key, *found)).start()
         return memo[1] if memo is not None else []
 
-    def _pinned_ready(self, key, unread: list, loose: list) -> None:
+    def _pinned_ready(self, key, unread: list, loose: list,
+                      fresh: list | None = None) -> None:
         if self._pinned_job == key:
             self._pinned_job = None
         cards = []
-        for name, found in ((PINNED_UNREAD, unread), (PINNED_LOOSE, loose)):
+        for name, found in ((PINNED_NEW, fresh or []), (PINNED_UNREAD, unread),
+                            (PINNED_LOOSE, loose)):
             if not found:
                 continue
             item = Item(path=Path(name), kind=MODE_FOLDERS, videos=list(found),
@@ -5720,6 +5836,16 @@ class MainWindow(
             self._pinned_items()
             return
         self._pin_refresh()
+
+    def _open_new_arrivals(self) -> None:
+        """Ouvre la carte « Nouveautés », d'ou qu'on soit (un clic sur le
+        bandeau de fin d'analyse)."""
+        if self.tab != TAB_FOLDERS or self.levels or self._transient:
+            self.set_tab(TAB_FOLDERS)
+        card = next((i for i in self._pinned_items() if i.path.name == PINNED_NEW), None)
+        if card is None:
+            return self.show_banner("Aucune nouveauté à montrer pour l'instant.", "quiet")
+        self.open_tag(card)
 
     def _pin_refresh(self) -> None:
         """Pose les cartes epinglees en tete si elles n'y sont pas, ou plus a jour."""
@@ -6022,8 +6148,7 @@ class MainWindow(
             # d'ecarter, et le deplacement echouait sans rien dire.
             for player in (self.grid.player, self.single.player,
                            self.board.player, self.aside_player.player):
-                player.stop()
-                player.setSource(QUrl())
+                unload(player)
             self.single.release()
             self.floating.release()
             # Un panneau arrete garde son fichier ouvert : le deplacer
@@ -6051,8 +6176,7 @@ class MainWindow(
         for player, video in ((self.grid.player, self.grid.video),
                               (self.board.player, self.board.video)):
             if shows(player):
-                player.stop()
-                player.setSource(QUrl())
+                unload(player)
                 video.hide()
         for single in (self.single, self.aside_player, self.floating.player):
             decks = getattr(single, "decks", ())
@@ -6216,7 +6340,7 @@ class MainWindow(
         source = Path(path)
         dest_dir = Path(dest["path"])
         label = dest.get("label") or dest_dir.name
-        state = actions.probe(source)
+        state = actions.probe_quick(source)
         if state != "ok":
             self.show_banner(
                 f"Introuvable : {source.name}" if state == "absent" else
@@ -6241,7 +6365,7 @@ class MainWindow(
         de la liste restee dessous, jamais la video qu'on regardait.
         """
         source = Path(path)
-        state = actions.probe(source)
+        state = actions.probe_quick(source)
         if state != "ok":
             self.show_banner(
                 f"Introuvable : {source.name}" if state == "absent" else
@@ -7523,7 +7647,7 @@ class MainWindow(
                 self.show_board_at(self.index)
             return
         # Une seule question au NAS, que `start_root` ne repose pas.
-        state = _folder_state(target)
+        state = _folder_state_quick(target)
         if state == "absent":
             self.show_banner(f"Introuvable : {target}", "error")
             return
@@ -7965,6 +8089,11 @@ class MainWindow(
         if self.banner.isVisible():
             self._place_banner()
 
+    def _active_player(self):
+        """Le lecteur ou se lit la video de la fiche : le flottant s'il est
+        ouvert, la fiche sinon."""
+        return self.floating.player if self.floating.active else self.single
+
     def _sheet_on_screen(self) -> bool:
         """Une video est-elle sur la fiche, visible ?"""
         item = self.current
@@ -8218,11 +8347,26 @@ class MainWindow(
         self.single.marks.hide()
         self.floating.auto = auto
         self.floating.open(path, item.name, position, muted=self.cfg["muted"],
-                           geometry=self.cfg["float_geometry"])
+                           geometry=self.cfg["float_geometry"],
+                           full=bool(self.cfg["float_full"]))
         self._show_ultra_tally()
         if not auto:
             self.show_banner("Lecteur flottant : déplacez-le, agrandissez-le. "
                              "↩ ou Échap le ramène dans Prisme.", "info")
+
+    def _keep_float_on_top(self, on: bool) -> None:
+        self.cfg["float_on_top"] = bool(on)
+        self.cfg.save_soon()
+
+    def _keep_float_layout(self) -> None:
+        """Le lecteur flottant a change de taille, de place ou de plein
+        ecran : retenu tout de suite, pour qu'il revienne tel quel."""
+        full = self.floating.isFullScreen()
+        kept = self.floating.geometry_to_keep()
+        if kept != self.cfg["float_geometry"] or bool(self.cfg["float_full"]) != full:
+            self.cfg["float_geometry"] = kept
+            self.cfg["float_full"] = full
+            self.cfg.save_soon()
 
     def leave_floating(self, activate: bool = True) -> None:
         """Referme le lecteur flottant ; la fiche reprend au meme instant."""
@@ -8362,6 +8506,7 @@ class MainWindow(
         "Empreintes : sonder ce qui manque",
         "Doublons d'après les empreintes",
         "Recherche vidéo sur le web…",
+        "Vidéos du même genre, sur le web…",
         "Lecteur flottant automatique",
     )
 
@@ -8504,6 +8649,8 @@ class MainWindow(
             return
         if not self._photo_sheet():
             return self.slideshow_stop()
+        if self._in_random_run():
+            return self.pick_random()
         if self._stays_in_folder():
             return self.step(1)
         if self.index + 1 < len(self.items):
@@ -8933,6 +9080,10 @@ class MainWindow(
         if self.ultra and self._ultra_next():
             # Finie sans choix : la suivante du tour, elle reste a trier.
             return
+        if self._in_random_run():
+            # Au hasard, la suite aussi : une video allee a son terme passait
+            # a sa voisine de dossier, et le hasard s'arretait la.
+            return self.pick_random()
         if self._stays_in_folder():
             # Comme → : la case vaut aussi pour la suite qui vient toute seule.
             return self.step(1)
@@ -8940,6 +9091,20 @@ class MainWindow(
             self.show_item(self.index + 1)
         else:
             self.show_banner("Dernière vidéo de la liste", "quiet")
+
+    def _on_unreadable(self, path: str) -> None:
+        """La video affichee ne se lit pas : on le dit ; au hasard, on tire
+        la suivante tout seul, plutot que de rester sur un ecran noir."""
+        self.show_banner(f"« {Path(path).name} » ne se lit pas (fichier abîmé, ou "
+                         "partage coupé). Espace pour passer.", "error")
+        if not self._in_random_run():
+            return
+        wanted = os.path.normcase(path)
+
+        def go_on():
+            if self._in_random_run() and os.path.normcase(self._random_path or "") == wanted:
+                self.pick_random()
+        QTimer.singleShot(1500, go_on)
 
     def on_picked_changed(self, count: int) -> None:
         # Tant que des elements sont coches, leurs actions prennent la place
@@ -9257,7 +9422,7 @@ class MainWindow(
         # Un seul aller-retour vers le partage pour tout le lot : cent etats
         # demandes un par un, c'etait cent attentes sur le fil de l'interface.
         # Ce qui aurait disparu entre-temps echouera proprement en fond.
-        if actions.probe(items[0].path) == "injoignable":
+        if actions.probe_quick(items[0].path) == "injoignable":
             self.show_banner("NAS injoignable : rien n'a été écarté. Réessayez "
                              "dans un instant.", "error")
             return 0
@@ -9305,7 +9470,7 @@ class MainWindow(
             if why:
                 self.show_banner(why, "error")
             return 0
-        if actions.probe(items[0].path) == "injoignable":
+        if actions.probe_quick(items[0].path) == "injoignable":
             self.show_banner("NAS injoignable : rien n'a été déplacé. Réessayez "
                              "dans un instant.", "error")
             return 0
@@ -9515,7 +9680,7 @@ class MainWindow(
             return
         value = self.ratings.set(item.path, wanted)
         self.stars.set_value(value)
-        self.ratings.flush()
+        self.ratings.flush_soon()
         self.show_banner(
             f"★ « {item.name} » en favori" if value
             else f"« {item.name} » retiré des favoris", "quiet",
@@ -9573,7 +9738,7 @@ class MainWindow(
     def toggle_word_pin(self, item) -> None:
         """L'epingle d'un mot-cle : dans la bande, ou hors d'elle."""
         word = Path(str(item.path)).name
-        if word in (PINNED_UNREAD, PINNED_LOOSE):
+        if word in (PINNED_UNREAD, PINNED_LOOSE, PINNED_NEW):
             return self.show_banner("Cette liste ne s'épingle pas : ce n'est pas un mot.",
                                     "quiet")
         words = list(self.cfg["word_pins"] or [])
@@ -9723,7 +9888,7 @@ class MainWindow(
             return
         wanted = 0 if self._is_favorite(folder) else 1
         self.ratings.set(folder, wanted)
-        self.ratings.flush()
+        self.ratings.flush_soon()
         self._show_folder_star()
         self.show_banner(f"★ Dossier « {Path(folder).name} » en favori" if wanted
                          else f"Dossier « {Path(folder).name} » retiré des favoris",
@@ -9774,7 +9939,7 @@ class MainWindow(
             # La fiche de cette video : ses etoiles suivent aussi.
             return self.rate_current(0 if self._is_favorite(path) else 1)
         self._rate_paths([path], 0 if self._is_favorite(path) else 1)
-        self.ratings.flush()
+        self.ratings.flush_soon()
 
     def on_wall_favorite(self, path: str) -> None:
         """L'etoile d'un panneau du mur : bascule le favori de sa video."""
@@ -9956,7 +10121,7 @@ class MainWindow(
         """← apres des tirages : la video tiree juste avant."""
         while self._random_history:
             previous = self._random_history.pop()
-            if os.path.exists(previous):
+            if actions.probe_quick(previous) != "absent":
                 self._random_launching = True
                 try:
                     self.play_in_app(previous)
@@ -10633,7 +10798,7 @@ class MainWindow(
         if not item.movable or Path(item.path).name.startswith(PARENT_PREFIX):
             return "refused", "Un mot-clé ou un dossier de tête ne se supprime pas d'ici"
         if disk:
-            state = actions.probe(item.path)
+            state = actions.probe_quick(item.path)
             if state == "absent":
                 return "absent", f"Introuvable : {item.name}"
             if state == "injoignable":
@@ -10740,7 +10905,8 @@ class MainWindow(
         # chemins, plus haut : les redemander au disque (samefile, is_dir,
         # deux resolve) coutait jusqu'a huit allers-retours par touche, et le
         # transfert, en tache de fond, refait ses verifications de toute facon.
-        state = actions.probe(item.path)
+        # Sans attendre un NAS endormi (`probe_quick`).
+        state = actions.probe_quick(item.path)
         if state == "absent":
             return f"Introuvable : {item.name}"
         if state == "injoignable":
@@ -11006,7 +11172,17 @@ class MainWindow(
             back = Path(job.result) if job.result else Path(entry.src)
             if action == "delete" and entry.dst:
                 self.trash.forget(Path(entry.dst))
-            if entry.dst:
+            if action == "merge":
+                # Fichier par fichier : renommer la reference entiere aurait
+                # emporte les etoiles de tout ce qu'elle contenait avant.
+                for before, after in entry.moves:
+                    self.ratings.rename(after, before)
+                self.ratings.flush_soon()
+                self.show_banner(f"Annulé : le regroupement dans « {Path(entry.dst).name} » "
+                                 f"est défait, « {Path(entry.src).name} » est revenu.", "info")
+                if not self.scanning:
+                    self._launch_scan()
+            elif entry.dst:
                 # Son etoile etait partie avec lui : elle revient aussi, et
                 # ses « pas des doublons » de meme.
                 self.ratings.rename(entry.dst, back)
@@ -11023,7 +11199,9 @@ class MainWindow(
                 # et annule ici ne se retranche pas de celui-ci.
                 key = "deleted" if action == "delete" else "moved"
                 self.stats[key] = max(0, self.stats[key] - 1)
-            if action == "rename":
+            if action == "merge":
+                pass                       # son bandeau est dit plus haut
+            elif action == "rename":
                 self.show_banner(
                     f"Annulé : « {back.name} » a repris son nom"
                     if back == Path(entry.src) else
@@ -11125,6 +11303,9 @@ class MainWindow(
         return ""
 
     def _refresh_mute(self) -> None:
+        floating = getattr(self, "floating", None)
+        if floating is not None and hasattr(floating, "refresh_sound"):
+            floating.refresh_sound()
         muted = self.cfg["muted"]
         volume = int(self.cfg["volume"] if self.cfg["volume"] is not None else 100)
         self.mute_button.setIcon(draw_icon("speaker", on=not muted))
@@ -11142,6 +11323,17 @@ class MainWindow(
             return audiodev.best_output().description()
         except Exception:                                   # noqa: BLE001
             return "?"
+
+    def _nudge_volume(self, step: int) -> None:
+        volume = int(self.cfg["volume"] if self.cfg["volume"] is not None else 100)
+        self.set_volume(volume + step)
+        now = int(self.cfg["volume"] or 0)
+        text = f"🔊 Volume : {now} %" if now else "🔇 Volume : 0 %"
+        if self.floating.active:
+            # Dans le lecteur flottant, la ou l'on regarde.
+            self.floating.say(text, "#8fb4ff", seconds=2)
+        else:
+            self.show_banner(text, "quiet")
 
     def set_volume(self, percent: int) -> None:
         """Le volume de tous les lecteurs de Prisme, de 0 a 100 %."""
@@ -11454,26 +11646,53 @@ class MainWindow(
             return
         if self._in_random_run():
             return self.pick_random()
-        if self.index + 1 >= len(self.items):
+        target = self._next_open(self.index + 1)
+        if target >= len(self.items):
             if self.scanning:
                 self.item_title.setText("En attente de la suite de l'analyse…")
                 self.index = len(self.items) - 1
-                QTimer.singleShot(400, self._advance_when_ready)
+                # Une seule attente a la fois : deux Espace en lancaient deux,
+                # et la seconde sautait une video sans qu'on la voie.
+                if not self._advance_waiting:
+                    self._advance_waiting = True
+                    QTimer.singleShot(400, self._advance_when_ready)
                 return
             self.finish()
             return
-        self.show_item(self.index + 1)
+        if target > self.index + 1:
+            self.show_banner(f"{target - self.index - 1} déjà rangée(s) passée(s).", "quiet")
+        self.show_item(target)
+
+    _advance_waiting = False
+
+    def _next_open(self, start: int) -> int:
+        """Le premier element a partir de `start` qui reste a trier : apres
+        un retour en arriere (←), « suivante » retombait sur ce qu'on venait
+        de ranger, et une destination n'y faisait rien."""
+        target = start
+        while target < len(self.items) and self.items[target].locked:
+            target += 1
+        return target
 
     def _advance_when_ready(self) -> None:
+        if not self._advance_waiting:
+            return
+        if self.browsing or self._closing:
+            # Revenu aux vignettes, ou ailleurs : l'attente n'a plus d'objet.
+            self._advance_waiting = False
+            return
         if self._quiet:
             # Rien ne se charge derriere la page neutre : on reessaie ensuite.
             QTimer.singleShot(400, self._advance_when_ready)
             return
-        if self.index + 1 < len(self.items):
-            self.show_item(self.index + 1)
+        target = self._next_open(self.index + 1)
+        if target < len(self.items):
+            self._advance_waiting = False
+            self.show_item(target)
         elif self.scanning:
             QTimer.singleShot(400, self._advance_when_ready)
         else:
+            self._advance_waiting = False
             self.finish()
 
     def finish(self) -> None:
@@ -11558,8 +11777,9 @@ class MainWindow(
                         self.show_item(position)
                     return
         # Une seule question au NAS -- la video est-elle la -- qui vaut aussi
-        # pour son dossier : `start_root` ne la repose pas.
-        state = actions.probe(video)
+        # pour son dossier : `start_root` ne la repose pas. Sans attendre un NAS
+        # endormi : chaque tirage au hasard (Espace) la posait.
+        state = actions.probe_quick(video)
         if state != "ok":
             self.show_banner(
                 "Vidéo introuvable" if state == "absent" else
@@ -11802,6 +12022,10 @@ class MainWindow(
             if key == Qt.Key_Left:
                 return self.change_page(-1)
             if key == Qt.Key_Down:
+                # Sur la planche, le dossier survole, comme Entree : c'etait
+                # le dernier ouvert, et l'on atterrissait ailleurs.
+                if self.browsing and self._board_hovered() >= 0:
+                    return self._enter_hovered()
                 return self.enter_current()
             if key == Qt.Key_Up:
                 # Ce que fait le bouton ↑, dont l'infobulle l'annonce : arrive
@@ -11883,7 +12107,16 @@ class MainWindow(
         if key == Qt.Key_Space:
             # La suivante, sans rien decider : la meme touche pour une video
             # et pour un dossier. La pause est sur Entree (ou un clic).
+            # Maintenue, elle ne compte qu'une fois, comme sur la planche :
+            # elle enchainait trente « passees » par seconde, chacune
+            # chargee depuis le NAS.
+            if event.isAutoRepeat():
+                return
             return self.act_skip()
+        if key in (Qt.Key_Up, Qt.Key_Down) and not event.modifiers():
+            # ↑ / ↓ : le volume, de cinq en cinq, comme la molette sur le
+            # haut-parleur. Ici comme dans le lecteur flottant.
+            return self._nudge_volume(5 if key == Qt.Key_Up else -5)
         if (key in (Qt.Key_Left, Qt.Key_Right)
                 and event.modifiers() & Qt.ShiftModifier):
             # Maj+← / Maj+→ : 10 s en arriere ou en avant, comme VLC. Les
@@ -12095,7 +12328,11 @@ class MainWindow(
                        self.wall, self.floating.player):
             player.set_muted(muted)
         self._refresh_mute()
-        self.show_banner("Son coupé" if muted else "Son activé", "quiet")
+        if self.floating.active:
+            self.floating.say("🔇 Son coupé" if muted else "🔊 Son activé", "#8fb4ff",
+                              seconds=2)
+        else:
+            self.show_banner("Son coupé" if muted else "Son activé", "quiet")
 
     def _fit_to_screen(self, width: int, height: int) -> None:
         """Ouvre a la taille voulue, mais jamais plus grande que l'ecran.
@@ -12208,13 +12445,16 @@ class MainWindow(
     def _warm_voice(self) -> None:
         from . import voice
         from .tunnel import Chore
-        if self._closing or not voice.available() or not voice.model_on_disk():
-            return
-        if time.time() - float(self.cfg["voice_used_at"] or 0) > 7 * 86400:
+        # Le test qui ne coute rien d'abord ; les autres (paquets, modele sur
+        # le disque) hors du fil de l'interface : une seconde de gel au
+        # lancement.
+        if self._closing or time.time() - float(self.cfg["voice_used_at"] or 0) > 7 * 86400:
             return
 
         def work():
             try:
+                if not voice.available() or not voice.model_on_disk():
+                    return
                 voice.RECOGNIZER.warm()
             except Exception:                               # noqa: BLE001
                 pass
@@ -12230,10 +12470,6 @@ class MainWindow(
     def closeEvent(self, event):
         # Les couvertures preparees, notees pour la prochaine fois.
         COVERS.save(force=True)
-        from .voice import RECOGNIZER
-        RECOGNIZER.close()
-        from . import subtitles
-        subtitles.close()
         # Des telechargements en cours : on demande, ils reprendront a la
         # prochaine ouverture. Fermer Prisme les coupait sans rien dire.
         web = getattr(self, "_web_window", None)
@@ -12254,24 +12490,42 @@ class MainWindow(
                     return
             web._quitting = True
         mark("fermeture")
+        # Apres la question : repondre « Non » laissait la voix et les
+        # sous-titres arretes pour le reste de la seance.
+        from .voice import RECOGNIZER
+        RECOGNIZER.close()
+        from . import subtitles
+        subtitles.close()
         # Plus rien ne doit repartir : recolte, partage, guet des bandeaux.
         self._closing = True
         self._quiet_keys.arm(False)
         if self.global_quiet is not None:
             self.global_quiet.stop()
+        self.tv_beacon.stop()
         # Ce qui est local et rapide d'abord : reglages et favoris ne doivent
         # jamais dependre d'un NAS qui repond.
         self.cfg["window"] = self._geometry_to_keep()
         self.float_timer.stop()
         if self.floating.isVisible():
             self.cfg["float_geometry"] = self.floating.geometry_to_keep()
-        self.floating.close_quietly()
+        # Les fichiers ne sont a rendre que s'il reste a y toucher : un
+        # transfert en vol, une corbeille a vider. Sinon le processus s'en va
+        # (`main._leave_now`) et Windows les rend tout seul -- demonter une
+        # douzaine de lecteurs un par un, pour rien, a fige la fermeture
+        # jusqu'a vingt secondes (journal des gels, 22/10).
+        needs_files = self.transfers.busy or bool(self.trash.entries)
+        # Le son se tait tout de suite, sans rien decharger.
+        self._hush_for_close()
         self.cfg.save()
         self.ratings.flush()
-        # La fenetre disparait tout de suite : ce qui suit peut durer, et
-        # rien ne doit plus y repondre.
+        # Les fenetres disparaissent tout de suite : ce qui suit peut durer,
+        # et rien ne doit plus y repondre.
         self.banner.hide()
         self.hide()
+        if needs_files:
+            self.floating.close_quietly()
+        else:
+            self.floating.hide()
         for timer in (self.session_timer, self.activity_timer, self.aside_watch,
                       self.board_timer, self.banner_timer, self.seen_timer,
                       self.burst_timer, self.retry_timer, self.loose_timer):
@@ -12284,10 +12538,11 @@ class MainWindow(
         # sinon le verrou et lisait le partage des heures durant.
         self._stop_background()
         self.stop_scan()
-        try:
-            self._release_media()
-        except RuntimeError:
-            pass
+        if needs_files:
+            try:
+                self._release_media()
+            except RuntimeError:
+                pass
         media.close_all()
         try:
             self._wait_transfers()
@@ -12301,16 +12556,21 @@ class MainWindow(
                                 f"Tout n'a pas pu être rangé : "
                                 f"{actions.describe(exc)}")
         finally:
-            self.preview.shutdown()
+            # Une seule echeance pour toutes les attentes de fond : les
+            # vignettes en prennent la moitie, les autres fils le reste.
+            closing_by = time.monotonic() + self.CLOSE_THREADS_WAIT_S
+            self.preview.shutdown(self.CLOSE_THREADS_WAIT_S / 2)
             self.ratings.flush()
             # Tout ce que la relecture a appris est deja ecrit : il ne reste
             # qu'a refermer. Une relecture abandonnee ecrit encore : fermer la
             # connexion sous elle laissait un fichier a moitie ecrit, que le
             # lancement suivant trouvait illisible — et l'on reanalysait
             # tout, chaque fois, sans le savoir.
-            self._wait_threads(self.CLOSE_THREADS_WAIT_S)
+            self._wait_threads(max(1.0, closing_by - time.monotonic()))
             self._dying = []
-            INDEX.prune()
+            # Une fois par jour suffit : au-dela du plafond, ce menage relit
+            # toutes les compositions, a chaque fermeture (jusqu'a 2,9 s).
+            INDEX.prune(daily=True)
             INDEX.close()
             self.cfg.save()
         super().closeEvent(event)
@@ -12326,6 +12586,19 @@ class MainWindow(
             except RuntimeError:
                 pass
         QTimer.singleShot(0, QApplication.instance().quit)
+
+    def _hush_for_close(self) -> None:
+        """A la fermeture : tout lecteur qui joue est mis en pause, rien de
+        plus. Une pause ne decharge rien et ne coute presque rien ; le son
+        s'arrete avec la fenetre, meme si la suite prend une seconde."""
+        playing = QMediaPlayer.PlaybackState.PlayingState
+        for owner in (self, self.floating):
+            for player in owner.findChildren(QMediaPlayer):
+                try:
+                    if player.playbackState() == playing:
+                        player.pause()
+                except RuntimeError:
+                    pass
 
     def _stop_background(self) -> None:
         """Demande a chaque fil de fond de s'arreter, sans en attendre aucun."""

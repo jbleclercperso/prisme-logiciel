@@ -67,6 +67,8 @@ def diagnose(path, progress=None, stop=None) -> dict:
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                creationflags=NO_WINDOW, text=True, encoding="utf-8",
                                errors="replace")
+    from .media import adopt, forget
+    adopt(process, path)
     keys, errors, duration, last, fps = [], [], 0.0, 0.0, 0.0
     pending = 0                       # des degats dont on attend l'image suivante
     messages = []
@@ -104,6 +106,7 @@ def diagnose(path, progress=None, stop=None) -> dict:
                     messages.append(line.strip())
     finally:
         process.wait()
+        forget(process, path)
     if pending:
         errors.extend([last] * pending)
     return {"duration": duration or last, "keys": sorted(set(keys)), "fps": fps,
@@ -153,7 +156,23 @@ def repaired_name(path, how: str) -> Path:
     return target
 
 
-def _run(command: list, progress=None, duration: float = 0.0, stop=None) -> None:
+def _run(command: list, progress=None, duration: float = 0.0, stop=None,
+         target=None) -> None:
+    """Lance ffmpeg ; sur un arret ou un echec, efface `target` a moitie
+    ecrit -- il restait a cote de l'original, indexe comme une video, et
+    l'essai suivant s'appelait « (réparée 2) »."""
+    try:
+        _run_once(command, progress, duration, stop)
+    except BaseException:
+        if target is not None:
+            try:
+                Path(target).unlink()
+            except OSError:
+                pass
+        raise
+
+
+def _run_once(command: list, progress=None, duration: float = 0.0, stop=None) -> None:
     # -max_error_rate 1 : une video tres abimee (le quart de ses images en
     # erreur) faisait rendre a ffmpeg un code d'echec, son travail pourtant fait.
     command = command[:1] + ["-hide_banner", "-nostdin", "-y", "-progress", "pipe:1",
@@ -165,16 +184,21 @@ def _run(command: list, progress=None, duration: float = 0.0, stop=None) -> None
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log,
                                    creationflags=NO_WINDOW, text=True, encoding="utf-8",
                                    errors="replace")
-        for line in process.stdout:
-            if stop is not None and stop():
-                process.kill()
-                break
-            if progress is not None and duration and line.startswith("out_time_ms="):
-                try:
-                    progress(min(1.0, int(line.split("=")[1]) / 1e6 / duration))
-                except ValueError:
-                    pass
-        process.wait()
+        from .media import adopt, forget
+        adopt(process, command[-1])
+        try:
+            for line in process.stdout:
+                if stop is not None and stop():
+                    process.kill()
+                    break
+                if progress is not None and duration and line.startswith("out_time_ms="):
+                    try:
+                        progress(min(1.0, int(line.split("=")[1]) / 1e6 / duration))
+                    except ValueError:
+                        pass
+            process.wait()
+        finally:
+            forget(process, command[-1])
         log.seek(0)
         error = log.read()[-4000:]
     if stop is not None and stop():
@@ -207,7 +231,7 @@ def cut_damage(path, report: dict, target=None, progress=None, stop=None) -> Pat
         _run([_ffmpeg(), "-f", "concat", "-safe", "0", "-i", str(listing),
               "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
               "-avoid_negative_ts", "make_zero", str(target)],
-             progress, sum(b - a for a, b in keep), stop)
+             progress, sum(b - a for a, b in keep), stop, target)
     finally:
         try:
             listing.unlink()
@@ -225,7 +249,7 @@ def conceal(path, report: dict, target=None, progress=None, stop=None) -> Path:
           "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?", *video,
           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
           "-movflags", "+faststart", str(target)],
-         progress, report.get("duration", 0.0), stop)
+         progress, report.get("duration", 0.0), stop, target)
     return target
 
 
@@ -233,7 +257,8 @@ def remux(path, target=None, progress=None, stop=None) -> Path:
     """L'enveloppe refaite (index, durees), les images telles quelles."""
     target = Path(target) if target else repaired_name(path, "remux")
     _run([_ffmpeg(), "-err_detect", "ignore_err", "-fflags", "+genpts+discardcorrupt",
-          "-i", str(path), "-map", "0", "-c", "copy", str(target)], progress, 0.0, stop)
+          "-i", str(path), "-map", "0", "-c", "copy", str(target)], progress, 0.0, stop,
+         target)
     return target
 
 
@@ -279,5 +304,5 @@ def freeze(path, report: dict, target=None, progress=None, stop=None) -> Path:
           "-vf", f"select='not({hidden})',fps={rate:g}", *_video_codec(),
           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
           "-movflags", "+faststart", str(target)],
-         progress, report.get("duration", 0.0), stop)
+         progress, report.get("duration", 0.0), stop, target)
     return target

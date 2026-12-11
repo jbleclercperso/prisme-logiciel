@@ -405,6 +405,74 @@ class ShareMixin:
         from .web import INVITE_PATH
         return f"{self.tunnel_address.rstrip('/')}{INVITE_PATH}{self.share_invite()}"
 
+    # ------------------------------------------------------------------
+    # Prisme TV (Android TV, Fire TV) : la tele cherche Prisme sur le Wi-Fi
+    # (tvlink.py) et demande l'acces ; la question se pose ici.
+    # ------------------------------------------------------------------
+    def start_tv_beacon(self):
+        from .tvlink import TvBeacon
+        self._tv_pending: set = set()
+        beacon = TvBeacon(self._tv_port, parent=self)
+        beacon.asked.connect(self._tv_asks)
+        beacon.start()
+        return beacon
+
+    def _tv_port(self) -> int:
+        """Le port du partage, si une tele de la maison peut le joindre ; 0
+        sinon, et la tele ne nous voit pas."""
+        server = self.share_server
+        if server is None or not self.cfg["share_lan"]:
+            return 0
+        return int(server.port or 0)
+
+    def _tv_nas(self) -> str:
+        """L'adresse du NAS si la bibliotheque y est publiee (et l'a ete sans
+        faute depuis l'ouverture de Prisme) : la tele y regardera, PC eteint."""
+        from .nas_publish import PUBLISHER
+        if not self.cfg["nas_publish"] or not PUBLISHER.last_ok:
+            return ""
+        return PUBLISHER.lan
+
+    def _tv_asks(self, device: str, nonce: str, ip: str) -> None:
+        """Une tele demande l'acces : la question, sur le PC, a qui est devant."""
+        from PySide6.QtWidgets import QMessageBox
+        if nonce in self._tv_pending:
+            return
+        # En repli, rien ne doit s'afficher : la tele attend, et renoncera.
+        if self._quiet or self._closing:
+            self.tv_beacon.answer(nonce, False)
+            return
+        self._tv_pending.add(nonce)
+        try:
+            nas = self._tv_nas()
+            box = QMessageBox(self)
+            box.setWindowTitle("Prisme TV")
+            box.setIcon(QMessageBox.Question)
+            box.setText(f"« {device} » demande à regarder votre bibliothèque.")
+            box.setInformativeText(
+                f"Une télé du réseau de la maison ({ip}) veut se relier à Prisme. "
+                + ("Elle regardera les vidéos sur le NAS, même PC éteint. "
+                   if nas else "")
+                + "Autorisée, elle s'ouvrira ensuite directement, sans mot de passe, "
+                "tant que le lien d'invitation reste le même : « Nouveau lien », "
+                "dans Partage à distance, la déconnecte.")
+            allow = box.addButton("Autoriser cette télé", QMessageBox.AcceptRole)
+            box.addButton("Refuser", QMessageBox.RejectRole)
+            box.setDefaultButton(allow)
+            box.exec()
+            if box.clickedButton() is allow:
+                from .nas_publish import NAS_PORT
+                from .web import INVITE_PATH
+                path = INVITE_PATH + self.share_invite()
+                if nas:
+                    self.tv_beacon.answer(nonce, True, path, nas, NAS_PORT)
+                else:
+                    self.tv_beacon.answer(nonce, True, path)
+            else:
+                self.tv_beacon.answer(nonce, False)
+        finally:
+            self._tv_pending.discard(nonce)
+
     def share_link(self) -> str:
         """L'adresse publique si le tunnel est ouvert, la locale sinon."""
         if self.tunnel_address:

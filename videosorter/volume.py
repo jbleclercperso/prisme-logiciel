@@ -27,8 +27,10 @@ class VolumeFlyout(QFrame):
     """`volume()` rend le volume (0 a 100), `muted()` dit si le son est
     coupe, `set_volume(n)` le regle (et rend le son)."""
 
-    def __init__(self, button, volume, muted, set_volume):
+    def __init__(self, button, volume, muted, set_volume, above: bool = False):
         super().__init__(button.window(), Qt.ToolTip | Qt.FramelessWindowHint)
+        # Au-dessus du bouton : celui du lecteur flottant est en bas de l'image.
+        self.above = above
         self.setObjectName("volumeFlyout")
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -98,8 +100,8 @@ class VolumeFlyout(QFrame):
             return
         self.sync()
         self.adjustSize()
-        spot = self.button.mapToGlobal(QPoint(self.button.width() // 2 - self.width() // 2,
-                                              self.button.height() + 4))
+        y = -self.height() - 4 if self.above else self.button.height() + 4
+        spot = self.button.mapToGlobal(QPoint(self.button.width() // 2 - self.width() // 2, y))
         self.move(spot)
         self.show()
         self.raise_()

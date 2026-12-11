@@ -6,7 +6,7 @@ import os
 import shutil
 import stat
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import LOCAL_TRASH
@@ -45,11 +45,14 @@ class PartialMove(ActionError):
 
 @dataclass
 class HistoryEntry:
-    action: str          # "move" | "delete"
+    action: str          # "move" | "delete" | "rename" | "merge"
     src: Path            # emplacement d'origine
     dst: Path | None     # emplacement après action (None si non réversible)
     label: str
     reversible: bool
+    # « merge » : chaque (avant, apres) du regroupement de deux dossiers du
+    # meme nom (merge.py), defaits ensemble par un seul Ctrl+Z.
+    moves: list = field(default_factory=list)
 
 
 def is_network_error(exc: BaseException) -> bool:
@@ -62,6 +65,31 @@ def describe(exc: BaseException) -> str:
     if is_network_error(exc):
         return f"NAS injoignable ({exc})"
     return str(exc)
+
+
+def probe_quick(path, wait: float = 0.8) -> str:
+    """`probe`, sans attendre un NAS endormi : sans reponse dans `wait`
+    secondes, « ok ».
+
+    Chaque touche de tri (Suppr, une destination) posait la question sur le
+    fil de l'interface, et un NAS qui se reveille la figeait dix a vingt
+    secondes. Le transfert, en tache de fond, refait de toute facon ses
+    verifications : ce qui aurait disparu y echoue proprement, et le dit.
+    """
+    import threading
+    box: list = []
+    done = threading.Event()
+
+    def ask():
+        try:
+            box.append(probe(path))
+        except Exception:                                   # noqa: BLE001
+            box.append("ok")
+        done.set()
+    threading.Thread(target=ask, daemon=True, name="prisme-sonde").start()
+    if done.wait(wait) and box:
+        return box[0]
+    return "ok"
 
 
 def probe(path) -> str:
@@ -385,6 +413,11 @@ def move_to(src: Path, dest_dir: Path) -> Path:
     src = Path(src)
     dest_dir = Path(dest_dir)
     _require(src)
+    if os.path.normcase(os.path.abspath(dest_dir)) == os.path.normcase(
+            os.path.abspath(src.parent)):
+        # Deja la : « deplacer » la renommait « clip (2).mp4 » a cote d'elle-
+        # meme (touches du mur, menu du clic droit).
+        raise ActionError("Elle est déjà dans ce dossier.", retry=False)
     try:
         dest_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -541,6 +574,8 @@ def _forget_tree(path: Path) -> None:
 
 def undo(entry: HistoryEntry) -> Path:
     """Remet un élément à son emplacement d'origine. Rend l'endroit réel."""
+    if entry.action == "merge":
+        return _undo_merge(entry)
     if not entry.reversible or entry.dst is None:
         raise ActionError("Cette action ne peut pas être annulée depuis l'application.",
                           retry=False)
@@ -563,3 +598,24 @@ def undo(entry: HistoryEntry) -> Path:
     return target
 
 
+def _undo_merge(entry: HistoryEntry) -> Path:
+    """Defait un regroupement : chaque fichier (ou sous-dossier) repart dans
+    le dossier nouveau d'ou il venait, recree au besoin. Ce qui a disparu
+    entre-temps est passe ; une place reprise donne « (2) »."""
+    back = 0
+    for before, after in reversed(entry.moves):
+        before, after = Path(before), Path(after)
+        if not after.exists():
+            continue
+        try:
+            before.parent.mkdir(parents=True, exist_ok=True)
+            target = before if not before.exists() else unique_target(before.parent,
+                                                                       before.name)
+            _relocate(after, target)
+            back += 1
+        except (OSError, shutil.Error) as exc:
+            raise ActionError(f"Restauration impossible : {describe(exc)}") from exc
+    if not back and entry.moves:
+        raise ActionError("Plus rien à remettre : les fichiers ont été déplacés depuis.",
+                          retry=False)
+    return Path(entry.src)

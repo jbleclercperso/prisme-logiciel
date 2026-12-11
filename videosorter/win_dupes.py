@@ -742,12 +742,29 @@ class DupesMixin:
                 or self.sig_scan is not None or self.dupes is not None
                 or INDEX.db is None):
             return
+        from . import roots as _roots
+        from .tunnel import Chore
         try:
-            from . import roots as _roots
-            known = sum(INDEX.sig_count_under(m) for m in _roots.members(self.top_root()))
+            members = list(_roots.members(self.top_root()))
+            if self._collection_known():
+                total = sum(len(item.videos) for item in self._collection())
+            else:
+                total = int((self.cfg["collection"] or {}).get("videos") or 0)
         except Exception:                               # noqa: BLE001
             return
-        missing = self._sigs_missing()
+
+        # Le compte des empreintes hors du fil de l'interface : il parcourt
+        # toute la table, et attend le verrou de l'index qu'une analyse peut
+        # tenir -- trente-deux secondes de gel, huit secondes apres une relecture.
+        def work():
+            return sum(INDEX.sig_count_under(m) for m in members)
+        Chore(work, self, fallback=0,
+              then=lambda known: self._watch_counted(known, max(0, total - known))).start()
+
+    def _watch_counted(self, known: int, missing: int) -> None:
+        if (self._closing or self.root is None or self.sig_scan is not None
+                or self.dupes is not None):
+            return
         if not known or not missing or missing > self.WATCH_MAX:
             return
         places = list(getattr(self, "_touched_folders", None) or [])

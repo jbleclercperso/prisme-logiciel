@@ -30,6 +30,8 @@ GLYPHS = {
     "⊙": "focus",              # cette video seule, sur tout le mur
     "⏏": "app-window",         # revenir dans Prisme (le lecteur flottant)
     "⤮": "shuffle",            # une autre, au hasard (le mur)
+    "📌": "pin",               # le lecteur flottant devant tout, ou non
+    "🔊": "volume-2",          # le son (le lecteur flottant)
 }
 
 

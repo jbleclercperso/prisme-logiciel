@@ -179,6 +179,29 @@ def _safe_name(title: str) -> str:
     return re.sub(r"\s+", " ", name)[:150] or "video"
 
 
+
+def _drop_partials(names) -> None:
+    """Efface ce qu'un telechargement annule laisse : morceaux « .part »,
+    fragments, fichiers « .ytdl », pistes image et son pas encore
+    assemblees. Annuler un flux de deux gigaoctets les laissait tous dans le
+    dossier. (Pas a la fermeture de Prisme : la, ils servent a reprendre.)"""
+    import glob
+    import os
+    for name in names:
+        if not name:
+            continue
+        base = glob.escape(name)
+        doomed = {name}
+        for suffix in (".part*", ".ytdl", "*.part-Frag*"):
+            doomed.update(glob.glob(base + suffix))
+        for path in doomed:
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                pass
+
+
 class _Silent:
     """yt-dlp ecrit ses erreurs dans la console meme en mode discret ; elles
     reviennent de toute facon en exception, et on les dit a l'ecran."""
@@ -523,8 +546,12 @@ class Downloader(QObject):
         n'est rendu que si c'est bien une video."""
         import yt_dlp
         files: list = []
+        partial: set = set()
 
         def hook(state: dict) -> None:
+            for key in ("tmpfilename", "filename"):
+                if state.get(key):
+                    partial.add(state[key])
             if job in self._cancelled:
                 raise yt_dlp.utils.DownloadCancelled("annulé")
             status = state.get("status")
@@ -579,6 +606,7 @@ class Downloader(QObject):
                         or ydl.prepare_filename(info)
                 final = final or (files[-1] if files else "")
         except yt_dlp.utils.DownloadCancelled:
+            _drop_partials(partial | set(files))
             return "", "annulé"
         except Exception as exc:                        # noqa: BLE001
             return "", explain(str(exc))

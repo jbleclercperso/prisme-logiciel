@@ -101,12 +101,19 @@ CREATE TABLE IF NOT EXISTS meta(
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS arrivals(
+    path TEXT PRIMARY KEY,
+    at   REAL NOT NULL DEFAULT 0
+);
 """
 
 # Les tables dont chaque ligne parle d'un chemin : c'est ce qui doit suivre un
 # fichier qu'on range, et disparaitre avec celui qu'on detruit.
 _PATH_TABLES = (("probes", "path"), ("titles", "path"), ("scenes", "path"),
-                ("sigs", "path"), ("seen", "id"))
+                ("sigs", "path"), ("seen", "id"), ("arrivals", "path"))
+
+# Une video reste « nouvelle » ce nombre de jours apres son arrivee.
+ARRIVAL_DAYS = 14
 
 # Les seuls codes qui disent « le fichier est abime ». Tout le reste -- disque
 # plein, erreur d'entree-sortie, verrou, antivirus qui tient le journal -- est
@@ -1167,6 +1174,32 @@ class Index:
                 return
             self._touched()
 
+    # -- nouveautes -----------------------------------------------------
+    def add_arrivals(self, paths) -> None:
+        """Note ces videos comme arrivees maintenant (une relecture les a
+        trouvees alors que la collection etait deja connue)."""
+        if self.db is None or not paths:
+            return
+        now = time.time()
+        with self.lock:
+            try:
+                self.db.executemany(
+                    "INSERT OR REPLACE INTO arrivals(path, at) VALUES(?,?)",
+                    [(str(p), now) for p in paths])
+                # Au-dela de deux mois, plus personne n'y cherche une nouveaute.
+                self.db.execute("DELETE FROM arrivals WHERE at < ?",
+                                (now - 60 * 86400,))
+            except sqlite3.Error:
+                return
+            self._touched()
+
+    def recent_arrivals(self, days: int = ARRIVAL_DAYS) -> list:
+        """Les videos arrivees depuis `days` jours, les plus recentes d'abord."""
+        rows = self._fetch(
+            "SELECT path FROM arrivals WHERE at >= ? ORDER BY at DESC, path",
+            (time.time() - days * 86400,))
+        return [row[0] for row in rows]
+
     # -- petites notes --------------------------------------------------
     def _meta(self, key: str) -> str:
         rows = self._fetch("SELECT value FROM meta WHERE key = ?", (key,))
@@ -1197,7 +1230,7 @@ class Index:
                 pass
             self.pending = 0
 
-    def prune(self) -> None:
+    def prune(self, daily: bool = False) -> None:
         """Borne l'index, sans jamais oublier ce qu'une racine connue affiche.
 
         L'ancienne version gardait les soixante mille lignes les plus
@@ -1210,6 +1243,14 @@ class Index:
         """
         if self.db is None:
             return
+        if daily:
+            # A la fermeture : une fois par jour au plus.
+            try:
+                if time.time() - float(self._meta("pruned") or 0) < 86400:
+                    return
+            except ValueError:
+                pass
+            self._set_meta("pruned", str(int(time.time())))
         with self.lock:
             try:
                 count = self.db.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
@@ -1297,7 +1338,12 @@ class Index:
                     self.db.close()
                 except sqlite3.Error:
                     pass
-                self.db = None
+                # La connexion fermee reste en place, sans redevenir None : un
+                # fil d'analyse encore en vie (la fermeture ne l'attend que deux
+                # secondes) a pu voir l'index ouvert juste avant, puis prendre
+                # le verrou apres. Il recoit alors « base fermee », une
+                # sqlite3.Error que chaque acces rattrape, et non plus
+                # « 'NoneType' has no attribute 'execute' » (plantage du 31/10).
 
     def size_on_disk(self) -> int:
         try:

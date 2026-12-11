@@ -98,8 +98,8 @@ class _Tile:
                 self.player.setPosition(int(duration * random.uniform(0.1, 0.6)))
 
     def release(self) -> None:
-        self.player.stop()
-        self.player.setSource(QUrl())
+        from .widgets import unload
+        unload(self.player)
         self.video.hide()
         self.video.deleteLater()
         self.player.deleteLater()

@@ -1040,6 +1040,12 @@ class RefreshThread(QThread):
         self.known_ids = list(known_ids or [])
         self.reused = 0        # elements laisses tels quels
         self.rescanned = 0     # elements qu il a fallu reparcourir
+        # Ce que cette relecture a trouve de neuf dans une collection deja
+        # connue : dossiers entierement nouveaux, dossiers qui ont recu des
+        # videos, et le total de videos arrivees.
+        self.new_folders = 0
+        self.grown_folders = 0
+        self.new_videos = 0
         # Elements lus a moitie (sous-dossier illisible) ou pas du tout : leurs
         # comptes ne sont pas surs, l'index les relira au passage suivant.
         self.incomplete = 0
@@ -1188,12 +1194,17 @@ class RefreshThread(QThread):
             self.patch.emit([], [], gone)
         shown = set(self.known_ids) - set(gone)
 
+        # Une collection deja connue : seulement alors, ce qui apparait est une
+        # nouveaute. Le tout premier inventaire d'une racine n'en est pas une.
+        baseline = bool(self.known_ids) or bool(INDEX.signatures(ids[:200]))
+        capped: set = set()
         known_sigs = {} if cache is None else INDEX.signatures(ids)
         if known_sigs and mode == MODE_FOLDERS:
             # Un dossier retenu du temps du plafond — quatre cents videos
             # sur davantage — se relit une fois, en entier. Compte en SQL, et
             # plus du tout une fois qu'il n'en reste aucun.
-            for key in INDEX.capped_ids(OLD_CAP):
+            capped = set(INDEX.capped_ids(OLD_CAP))
+            for key in capped:
                 known_sigs.pop(key, None)
 
         # Premier tri, sans rien lire : qui peut rester en l'etat, qui doit etre
@@ -1290,6 +1301,8 @@ class RefreshThread(QThread):
                             added.append(old or item)
                             shown.add(key)
                         continue
+                    if baseline and key not in capped:
+                        self._note_arrivals(item, key, INDEX)
                     if self.use_cache:
                         if item.incomplete:
                             # Comptes trop bas : notes pour l'affichage, mais
@@ -1338,6 +1351,31 @@ class RefreshThread(QThread):
         INDEX.commit(force=True)
         self.progress.emit(total, total, "")
         self.finished_scan.emit(mode, total)
+
+    def _note_arrivals(self, item, key: str, index) -> None:
+        """Compare ce que le disque porte a ce que l'index savait : les
+        videos en plus sont des nouveautes, retenues avec leur date d'arrivee."""
+        try:
+            def norm(video) -> str:
+                return os.path.normcase(str(video))
+            old = index.folders([key]).get(key)
+            if old is None:
+                fresh = list(item.videos)
+                is_new = True
+            else:
+                had = {norm(video) for video in old.videos}
+                fresh = [video for video in item.videos if norm(video) not in had]
+                is_new = False
+            if not fresh:
+                return
+            index.add_arrivals(fresh)
+            self.new_videos += len(fresh)
+            if is_new:
+                self.new_folders += 1
+            else:
+                self.grown_folders += 1
+        except Exception:
+            return
 
     def _unreachable(self, mode: str, exc: Exception, index) -> None:
         """La racine n'a pas repondu : ne rien effacer, et le dire.

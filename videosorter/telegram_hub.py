@@ -1623,8 +1623,24 @@ class _SortItem(QTableWidgetItem):
         return self.text().lower() < other.text().lower()
 
 
+# Les bandes deja faites, par liste d'images : le tableau se remplit a chaque
+# lettre du filtre, et redecodait trois JPEG par ligne depuis le NAS.
+_STRIPS: dict = {}
+
+
 def _strip(paths: list[str]):
     """Les vignettes des trois derniers médias, côte à côte, en une icône."""
+    key = tuple(paths[:3])
+    if key in _STRIPS:
+        return _STRIPS[key]
+    icon = _make_strip(paths)
+    if len(_STRIPS) > 600:
+        _STRIPS.clear()
+    _STRIPS[key] = icon
+    return icon
+
+
+def _make_strip(paths: list[str]):
     from PySide6.QtGui import QColor, QPainter
     pixes = [QPixmap(p) for p in paths[:3]]
     pixes = [p for p in pixes if not p.isNull()]
@@ -1785,7 +1801,13 @@ class TelegramDialog(QDialog):
         self.group_filter = QLineEdit(page)
         self.group_filter.setPlaceholderText("Chercher dans mes groupes…")
         self.group_filter.setClearButtonEnabled(True)
-        self.group_filter.textChanged.connect(lambda _t: self._fill_groups())
+        # Un instant apres la derniere lettre : le tableau entier se refaisait
+        # a chaque touche.
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(220)
+        self._filter_timer.timeout.connect(self._fill_groups)
+        self.group_filter.textChanged.connect(lambda _t: self._filter_timer.start())
         bar.addWidget(self.group_filter, 1)
         self.only_followed = QCheckBox("Seulement ceux que je suis", page)
         self.only_followed.toggled.connect(lambda _on: self._fill_groups())

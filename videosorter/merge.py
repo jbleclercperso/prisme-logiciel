@@ -94,6 +94,7 @@ def merge_into(src: Path, ref: Path, report: dict | None = None) -> dict:
                 merge_into(source, target, report)
             else:
                 shutil.move(str(source), str(target))
+                report.setdefault("moves", []).append((str(source), str(target)))
                 report["moved"] += sum(len(files) for _r, _d, files in os.walk(target))
             continue
         if target.exists():
@@ -107,6 +108,7 @@ def merge_into(src: Path, ref: Path, report: dict | None = None) -> dict:
             target = _free_name(ref, entry.name)
             report["renamed"] += 1
         shutil.move(str(source), str(target))
+        report.setdefault("moves", []).append((str(source), str(target)))
         report["moved"] += 1
     try:
         src.rmdir()                          # vide : il disparaît ; sinon il reste

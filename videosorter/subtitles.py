@@ -48,9 +48,16 @@ def folder() -> Path:
 
 # -- ce qu'il faut sur la machine ------------------------------------------------------
 
+_AVAILABLE = [0.0, False]
+
+
 def available() -> bool:
-    """Les paquets du Labo IA (torch, transformers) sont-ils la ?"""
-    return voice.available()
+    """Les paquets du Labo IA (torch, transformers) sont-ils la ? La reponse
+    est gardee une demi-minute : chaque lecteur la demande toutes les 150 ms."""
+    now = time.monotonic()
+    if now - _AVAILABLE[0] > 30.0:
+        _AVAILABLE[:] = [now, voice.available()]
+    return _AVAILABLE[1]
 
 
 def translator_on_disk() -> bool:
@@ -237,13 +244,24 @@ class _Engine(QObject):
         self.error = ""
 
     # -- appele par l'interface ---------------------------------------------------------
-    def track(self, path: str) -> Track:
+    def known(self, path: str):
+        """La piste deja en memoire, ou None -- sans rien lire : l'interface
+        la demande toutes les 150 ms."""
         with self._lock:
-            track = self._tracks.get(path)
-            if track is None:
-                track = self._tracks[path] = Track(path)
-                if len(self._tracks) > 40:
-                    for old in list(self._tracks)[:10]:
+            return self._tracks.get(path)
+
+    def track(self, path: str) -> Track:
+        """La piste, lue au besoin -- hors du verrou : la lire touche au NAS
+        (date du fichier, cache partage), et l'interface attendait ce verrou."""
+        found = self.known(path)
+        if found is not None:
+            return found
+        fresh = Track(path)
+        with self._lock:
+            track = self._tracks.setdefault(path, fresh)
+            if len(self._tracks) > 40:
+                for old in list(self._tracks)[:10]:
+                    if old != path:
                         self._tracks.pop(old, None)
             return track
 
@@ -290,10 +308,9 @@ class _Engine(QObject):
                                             name="prisme-sous-titres")
             self._thread.start()
 
-    def _pick(self):
+    def _pick(self, wants: list):
         """(piste, travail, francais) le plus utile, ou None : la video qu'on
         regarde d'abord, puis le debut de la suivante."""
-        wants = list(self._wants.values())
         for path, position, french, _next in wants:
             if path:
                 track = self.track(path)
@@ -345,10 +362,12 @@ class _Engine(QObject):
                 except Exception as exc:                    # noqa: BLE001
                     self.error = str(exc)
             with self._lock:
-                picked = self._pick()
-                if picked is None:
+                wants = list(self._wants.values())
+            picked = self._pick(wants)
+            if picked is None:
+                with self._lock:
                     self._lock.wait(1.0)
-                    continue
+                continue
             track, job, french = picked
             self._busy = track.path
             try:
@@ -365,7 +384,7 @@ class _Engine(QObject):
                         for seg, text in zip(inside, french_texts):
                             seg[3] = text
                         chunk[3] = True
-                        track.save()
+                    track.save()
                 else:
                     _kind, start, length = job
                     result = self._ask("chunk", {
@@ -373,7 +392,7 @@ class _Engine(QObject):
                         "length": length, "language": track.language, "french": french})
                     with self._lock:
                         track.merge(result, french)
-                        track.save()
+                    track.save()
                 self.ready = True
                 failures = 0
                 self.updated.emit(track.path)
@@ -509,11 +528,12 @@ class Subtitles(QObject):
         spare = player.spare.path if player.spare.path != path else ""
         work = engine()
         work.want(self, path, position, french, spare)
-        track = work.track(path)
-        text = track.text_at(position, french)
+        # Jamais lue sur le fil de l'interface : le fil du calcul la lit.
+        track = work.known(path)
+        text = track.text_at(position, french) if track is not None else ""
         dim = False
-        if not text and not track.covered(position, french) and (
-                track.eof is None or position < track.eof):
+        if not text and (track is None or (not track.covered(position, french) and (
+                track.eof is None or position < track.eof))):
             text = ("Sous-titres en préparation…" if not work.error or work.ready
                     else f"Sous-titres impossibles : {work.error}")
             dim = True

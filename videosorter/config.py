@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -253,6 +254,10 @@ DEFAULTS = {
     # Le lecteur flottant : il prend le relais, toujours au premier plan, des
     # que Prisme est reduit ou recouvert pendant qu'une video joue.
     "float_auto": True,
+    # Le lecteur flottant en plein ecran : il s'y rouvre (floating.py).
+    "float_full": False,
+    # Le lecteur flottant devant toutes les fenetres (📌), ou non.
+    "float_on_top": True,
     "float_geometry": None,      # [x, y, largeur, hauteur] du lecteur flottant
     # Ou prendre l'image d'une carte : le reglage le plus cher de tous.
     # 0 = le plus rapide, 6 = des images plus parlantes et deux fois plus lentes.
@@ -565,8 +570,22 @@ class Config:
             self._timer = QTimer()
             self._timer.setSingleShot(True)
             self._timer.setInterval(500)
-            self._timer.timeout.connect(self.save)
+            self._timer.timeout.connect(self._save_behind)
         self._timer.start()
+
+    def _save_behind(self) -> None:
+        """La sauvegarde differee : le texte se prepare ici, l'ecriture (et
+        son vidage force sur le disque) se fait dans un fil a part. Sur le
+        fil de l'interface, elle a fige Prisme jusqu'a six secondes quand le
+        disque etait occupe."""
+        if self.read_only:
+            return
+        text = json.dumps(self.data, indent=2, ensure_ascii=False)
+
+        def noted(problem: str) -> None:
+            if problem:
+                self.problem = f"Réglages non enregistrés : {problem}"
+        WRITER.put(self.path, text, noted)
 
     def save(self) -> None:
         """Ecrit sur le disque pour de bon, ou ne touche a rien.
@@ -581,6 +600,8 @@ class Config:
             self._timer.stop()
         if self.read_only:
             return
+        # Une ecriture de fond plus ancienne ne doit pas passer apres celle-ci.
+        WRITER.drop(self.path)
         problem = _write_atomic(
             self.path, json.dumps(self.data, indent=2, ensure_ascii=False))
         if problem:
@@ -697,6 +718,60 @@ def _copy_quietly(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
     except OSError:
         pass
+
+
+class _Writer:
+    """Un seul fil d'ecriture pour les fichiers de reglages : la derniere
+    version de chaque fichier l'emporte, les precedentes ne s'ecrivent pas."""
+
+    def __init__(self):
+        self._lock = threading.Condition()
+        self._pending: dict = {}
+        self._busy = None
+        self._thread = None
+
+    def put(self, path: Path, text: str, done=None) -> None:
+        with self._lock:
+            self._pending[str(path)] = (Path(path), text, done)
+            self._lock.notify_all()
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._loop, daemon=True,
+                                                name="prisme-ecriture")
+                self._thread.start()
+
+    def drop(self, path: Path):
+        """Oublie l'ecriture en attente de ce fichier (et rend son texte, ou
+        None), apres celle qui est en cours : l'appelant ecrit lui-meme,
+        maintenant."""
+        key = str(path)
+        with self._lock:
+            waiting = self._pending.pop(key, None)
+            while self._busy == key:
+                self._lock.wait(0.1)
+        return waiting[1] if waiting else None
+
+    def _loop(self) -> None:
+        while True:
+            with self._lock:
+                while not self._pending:
+                    if not self._lock.wait(30.0):
+                        self._thread = None
+                        return
+                key = next(iter(self._pending))
+                path, text, done = self._pending.pop(key)
+                self._busy = key
+            problem = _write_atomic(path, text)
+            with self._lock:
+                self._busy = None
+                self._lock.notify_all()
+            if done is not None:
+                try:
+                    done(problem)
+                except Exception:                           # noqa: BLE001
+                    pass
+
+
+WRITER = _Writer()
 
 
 def _write_atomic(path: Path, text: str) -> str:

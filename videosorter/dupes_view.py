@@ -1104,7 +1104,8 @@ class CompareDialog(QDialog):
         self.slider.setRange(0, 1000)
         self.slider.sliderMoved.connect(self._seek)
         controls.addWidget(self.slider, 1)
-        hint = QLabel("Toutes les copies avancent ensemble · ← → groupes · Espace pause", self)
+        hint = QLabel("Toutes les copies avancent ensemble · Espace ou → groupe suivant · "
+                      "← précédent · clic ou Entrée : pause", self)
         hint.setObjectName("dupesDim")
         controls.addWidget(hint)
         lay.addLayout(controls)
@@ -1116,14 +1117,18 @@ class CompareDialog(QDialog):
         self._playing = True
         QShortcut(QKeySequence(Qt.Key_Right), self, lambda: self.show_group(self.at + 1))
         QShortcut(QKeySequence(Qt.Key_Left), self, lambda: self.show_group(self.at - 1))
-        QShortcut(QKeySequence(Qt.Key_Space), self, self._toggle)
+        # Espace : la suivante, comme partout dans Prisme ; la pause est au
+        # clic sur une image, ou sur Entree.
+        QShortcut(QKeySequence(Qt.Key_Space), self, lambda: self.show_group(self.at + 1))
+        QShortcut(QKeySequence(Qt.Key_Return), self, self._toggle)
+        QShortcut(QKeySequence(Qt.Key_Enter), self, self._toggle)
         self.show_group(self.at)
 
     def _clear(self) -> None:
         self.timer.stop()
+        from .widgets import unload
         for player, _a in self.players:
-            player.stop()
-            player.setSource(QUrl())
+            unload(player)
         self.players = []
         while self.stage_lay.count():
             item = self.stage_lay.takeAt(0)
@@ -1149,6 +1154,9 @@ class CompareDialog(QDialog):
             col.setContentsMargins(4, 0, 4, 0)
             video = QVideoWidget(column)
             video.setMinimumSize(300, 170)
+            # Le widget video natif avale les clics : on les lui prend.
+            video.mousePressEvent = lambda event: (
+                self._toggle() if event.button() == Qt.LeftButton else None)
             video.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             player = QMediaPlayer(column)
             audio = QAudioOutput(column)

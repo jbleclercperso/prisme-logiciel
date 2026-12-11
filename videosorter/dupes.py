@@ -459,8 +459,14 @@ def confirm_by_content(groups: list, should_stop=None) -> list:
                                  [group.sizes[i] for i in members],
                                  [group.durations[i] for i in members],
                                  sure=True, ranked=True))
-        rest = [at for at in range(len(group.paths))
-                if at not in placed and keys.get(str(group.paths[at])) is None]
+        unread = [at for at in range(len(group.paths))
+                  if at not in placed and keys.get(str(group.paths[at])) is None]
+        # Un membre illisible peut etre le jumeau de n'importe quel autre
+        # reste seul : ils restent ensemble « a comparer ». Une paire dont un
+        # exemplaire ne se lisait pas (NAS qui hoquette) disparaissait.
+        rest = unread + ([at for at in range(len(group.paths))
+                          if at not in placed and at not in unread] if unread else [])
+        rest.sort()
         if len(rest) > 1:
             out.append(DupeGroup([group.paths[i] for i in rest],
                                  [group.sizes[i] for i in rest],

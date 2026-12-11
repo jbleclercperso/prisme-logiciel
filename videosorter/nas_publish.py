@@ -376,6 +376,8 @@ def publish(library, root: Path, access: dict, tailnet: str = "",
             "duration": (human_duration(info["duration"])
                          if info.get("duration") else ""),
             "height": info.get("height") or 0,
+            # La forme d'une video : le mur de la tele choisit ses verticales.
+            "width": info.get("width") or 0,
         }
     # La cle d'abord : un nouveau lien doit marcher sur le NAS meme quand le
     # catalogue, lui, n'est pas pret.

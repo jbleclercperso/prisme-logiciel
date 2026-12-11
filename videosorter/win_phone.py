@@ -104,13 +104,20 @@ class PhoneMixin:
         from . import sondages
         from .config import PRIVATE_DIR
         from .tunnel import Chore
-        surveys = sondages.load(PRIVATE_DIR / sondages.FILE_NAME)
-        if not any(one["state"] in ("ouvert", "clos") for one in surveys):
-            return
+        local = PRIVATE_DIR / sondages.FILE_NAME
         sources = self._survey_sources()
+
+        def work():
+            # La liste des sondages se lit ici aussi : toutes les 30 s dans le
+            # fil de l'interface, le journal des gels l'a prise a 3 s.
+            surveys = sondages.load(local)
+            if not any(one["state"] in ("ouvert", "clos") for one in surveys):
+                return None, surveys
+            return sondages.reports(sources), surveys
+
         self._surveys_reading = True
-        Chore(lambda: sondages.reports(sources), self, fallback=None,
-              then=lambda found: self._surveys_read(found, surveys)).start()
+        Chore(work, self, fallback=(None, []),
+              then=lambda read: self._surveys_read(*read)).start()
 
     def _surveys_read(self, found, surveys) -> None:
         self._surveys_reading = False
@@ -245,13 +252,20 @@ class PhoneMixin:
         from . import missions
         from .config import PRIVATE_DIR
         from .tunnel import Chore
-        book = missions.load(PRIVATE_DIR / missions.FILE_NAME)
-        if not any(one["state"] in ("ouverte", "close") for one in book["missions"].values()):
-            return
+        local = PRIVATE_DIR / missions.FILE_NAME
         sources = self._mission_sources()
+
+        def work():
+            # Comme les sondages : le carnet se lit hors du fil de l'interface.
+            book = missions.load(local)
+            if not any(one["state"] in ("ouverte", "close")
+                       for one in book["missions"].values()):
+                return None, book
+            return missions.received(sources), book
+
         self._missions_reading = True
-        Chore(lambda: missions.received(sources), self, fallback=None,
-              then=lambda found: self._missions_read(found, book)).start()
+        Chore(work, self, fallback=(None, {"missions": {}, "verdicts": {}}),
+              then=lambda read: self._missions_read(*read)).start()
 
     def _missions_read(self, found, book) -> None:
         self._missions_reading = False
@@ -347,19 +361,35 @@ class PhoneMixin:
         if getattr(self, "_telegram_watch", None) is not None:
             return
         from .config import APP_DIR
-        try:
-            state = json.loads((APP_DIR / "telegram.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            state = {}
-        followed = any(c.get("alert") or c.get("auto") for c in state.get("channels") or []
-                       if isinstance(c, dict))
-        if not (state.get("api_id") and followed) and not getattr(self, "_telegram_dialog", None):
-            return
-        try:
-            from .telegram_hub import start_watch
-            start_watch(self)
-        except Exception:
-            pass
+        from .tunnel import Chore
+
+        # La lecture (le cache peut etre sur le NAS) et l'import hors du fil
+        # de l'interface : vingt-six secondes de gel, douze secondes apres le
+        # lancement, quand le NAS dormait.
+        def work():
+            try:
+                state = json.loads((APP_DIR / "telegram.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                state = {}
+            followed = any(c.get("alert") or c.get("auto") for c in state.get("channels") or []
+                           if isinstance(c, dict))
+            if not (state.get("api_id") and followed):
+                return False
+            import importlib
+            importlib.import_module(f"{__package__}.telegram_hub")
+            return True
+
+        def then(follow):
+            if self._closing or getattr(self, "_telegram_watch", None) is not None:
+                return
+            if not follow and not getattr(self, "_telegram_dialog", None):
+                return
+            try:
+                from .telegram_hub import start_watch
+                start_watch(self)
+            except Exception:
+                pass
+        Chore(work, self, fallback=False, then=then).start()
 
     def open_telegram(self, journal: bool = False) -> None:
         """Ses groupes, leurs alertes, la recherche ; `journal` : ouvrir sur
@@ -381,11 +411,39 @@ class PhoneMixin:
         """Les demandes reçues ; les ouvrir, c'est les avoir vues."""
         from . import demandes
         from .demandes_dialog import DemandesDialog
+        from .tunnel import Chore
         paths = self._demande_paths()
-        entries = demandes.read_all(paths)
-        self.cfg["demandes_vues"] = sorted({e["id"] for e in entries})
-        self.cfg.save_soon()
+        # La fenetre s'ouvre tout de suite sur ce que la relecture de fond
+        # (toutes les 30 s) sait deja ; le fichier du NAS est relu a part.
+        # Le lire ici, au clic, a fige l'interface 26 s un soir de NAS lent.
+        entries = list(self._asks)
+
+        def seen(found: list) -> None:
+            self.cfg["demandes_vues"] = sorted(
+                set(self.cfg["demandes_vues"] or []) | {e["id"] for e in found})
+            self.cfg.save_soon()
+
+        seen(entries)
         self.ask_badge.hide()
         dialog = DemandesDialog(self, entries, paths)
+
+        def fresh(found) -> None:
+            if found is None or not shiboken6.isValid(dialog) or not dialog.isVisible():
+                return
+            self._asks = found
+            seen(found)
+            # Seulement si rien n'a bouge dans la fenetre depuis l'ouverture :
+            # une demande qu'on vient d'y supprimer ne doit pas revenir.
+            if (dialog.entries == entries
+                    and [e["id"] for e in found] != [e["id"] for e in entries]):
+                picked = dialog._current()
+                dialog._fill(found)
+                if picked is not None:
+                    for row, entry in enumerate(dialog.entries):
+                        if entry["id"] == picked["id"]:
+                            dialog.view.setCurrentRow(row)
+                            break
+
+        Chore(lambda: demandes.read_all(paths), self, fallback=None, then=fresh).start()
         dialog.exec()
         self.setFocus()

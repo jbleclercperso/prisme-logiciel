@@ -122,7 +122,8 @@ class NasLibrary(web.Library):
         if mark in self.extras and path is not None:
             info = self.extras[mark][1]
             return {"id": mark, "name": path.name, "folder": path.parent.name,
-                    "duration": info.get("duration", ""), "height": info.get("height", 0)}
+                    "duration": info.get("duration", ""), "height": info.get("height", 0),
+                    "width": info.get("width", 0)}
         entry = self.entries.get(mark)
         if path is None or entry is None:
             return None
@@ -132,6 +133,7 @@ class NasLibrary(web.Library):
             "folder": path.parent.name,
             "duration": entry.get("duration", ""),
             "height": entry.get("height", 0),
+            "width": entry.get("width", 0),
         }
 
 

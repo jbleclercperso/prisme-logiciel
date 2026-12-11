@@ -180,11 +180,70 @@ class _Models:
             if self.device == "cuda":
                 batch = {k: v.to("cuda") for k, v in batch.items()}
             with torch.inference_mode():
-                ids = self.marian.generate(**batch, num_beams=2, max_new_tokens=160)
+                ids = self.marian.generate(**batch, num_beams=4, max_new_tokens=160,
+                                           no_repeat_ngram_size=4)
             for owner, french in zip(owners[at:at + 16],
                                      self.marian_tok.batch_decode(ids, skip_special_tokens=True)):
                 out[owner].append(french.strip())
         return [" ".join(parts) for parts in out]
+
+
+def sentence_groups(segments: list, max_gap: float = 1.2, max_parts: int = 4,
+                    max_chars: int = 280) -> list:
+    """Les segments de Whisper, regroupes en phrases entieres.
+
+    Whisper coupe souvent au milieu d'une phrase (« I was thinking that » /
+    « maybe we could go »). Traduits un a un, ces morceaux donnent un francais
+    sans queue ni tete : le modele n'a pas le sujet, ni le verbe. On les
+    traduit donc ensemble, tant que la phrase n'est pas finie.
+    """
+    groups, current = [], []
+    for seg in segments:
+        if current:
+            gap = seg[0] - current[-1][1]
+            chars = sum(len(s[2]) for s in current) + len(seg[2])
+            ended = re.search(r"[.!?…][\"')\]]*\s*$", current[-1][2])
+            if ended or gap > max_gap or len(current) >= max_parts or chars > max_chars:
+                groups.append(current)
+                current = []
+        current.append(seg)
+    if current:
+        groups.append(current)
+    return groups
+
+
+def split_french(french: str, parts: list) -> list:
+    """Repartit un texte francais entre les segments d'un groupe, au prorata de
+    la longueur de leur texte d'origine, en coupant entre deux mots."""
+    if len(parts) == 1:
+        return [french]
+    words = french.split()
+    if len(words) < len(parts):
+        # Trop court pour etre coupe : tout sur le premier, le reste suit.
+        return [french] + [""] * (len(parts) - 1)
+    weights = [max(1, len(text)) for text in parts]
+    total = sum(weights)
+    out, taken, acc = [], 0, 0
+    for index, weight in enumerate(weights):
+        acc += weight
+        if index == len(weights) - 1:
+            cut = len(words)
+        else:
+            cut = round(len(words) * acc / total)
+            # Au moins un mot pour ceux qui restent, et pour celui-ci.
+            cut = max(taken + 1, min(cut, len(words) - (len(weights) - 1 - index)))
+        out.append(" ".join(words[taken:cut]))
+        taken = cut
+    return out
+
+
+def translate_segments(models: _Models, segments: list) -> None:
+    """Ecrit la traduction de chaque segment (`seg[3]`), phrase par phrase."""
+    groups = sentence_groups(segments)
+    joined = [" ".join(s[2].strip() for s in group) for group in groups]
+    for group, french in zip(groups, models.translate(joined)):
+        for seg, text in zip(group, split_french(french, [s[2] for s in group])):
+            seg[3] = text
 
 
 def run_chunk(models: _Models, job: dict) -> dict:
@@ -220,8 +279,7 @@ def run_chunk(models: _Models, job: dict) -> dict:
             for seg in segments:
                 seg[3] = seg[2]
         else:
-            for seg, fr in zip(segments, models.translate([s[2] for s in segments])):
-                seg[3] = fr
+            translate_segments(models, segments)
     result.update(language=language, task=task, segments=segments)
     return result
 

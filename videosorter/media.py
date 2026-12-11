@@ -84,11 +84,40 @@ def is_network_path(path) -> bool:
     drive = os.path.splitdrive(os.path.abspath(text))[0]
     if not drive:
         return False
+    key = drive.upper()
+    known = _DRIVE_REMOTE.get(key)
+    if known is not None:
+        return known
     try:
         import ctypes
-        return ctypes.windll.kernel32.GetDriveTypeW(f"{drive}\\") == DRIVE_REMOTE
+        remote = ctypes.windll.kernel32.GetDriveTypeW(f"{drive}\\") == DRIVE_REMOTE
     except (OSError, AttributeError, ValueError):
         return False
+    _DRIVE_REMOTE[key] = remote
+    return remote
+
+
+# La nature d'un lecteur (« X: est un partage ») ne change pas pendant une
+# seance. Windows met jusqu'a vingt secondes a la redonner quand le NAS dort :
+# l'interface restait figee a l'ouverture (propositions des dossiers a une
+# seule video), a chaque question.
+_DRIVE_REMOTE: dict = {}
+
+
+def warm_drives(paths) -> None:
+    """Pose la question des lecteurs des le lancement, hors du fil de
+    l'interface : elle y trouvera la reponse prete."""
+    paths = [str(p) for p in paths or [] if p]
+    if not paths:
+        return
+
+    def work():
+        for path in paths:
+            try:
+                is_network_path(path)
+            except Exception:                               # noqa: BLE001
+                pass
+    threading.Thread(target=work, daemon=True, name="prisme-lecteurs").start()
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +251,31 @@ def close_all() -> None:
         victims = [proc for procs in _PROCS.values() for proc in procs]
     for proc in victims:
         _kill(proc)
+
+
+def adopt(proc, path) -> None:
+    """Un outil lance ailleurs (la reparation) que la fermeture doit
+    arreter aussi : il continuait de reencoder une heure, cache, en tenant
+    l'original ouvert sur le NAS."""
+    with _READING_LOCK:
+        _PROCS.setdefault(_norm_key(path), set()).add(proc)
+        doomed = CLOSING
+    if doomed:
+        _kill(proc)
+
+
+def forget(proc, path) -> None:
+    key = _norm_key(path)
+    with _READING_LOCK:
+        procs = _PROCS.get(key)
+        if procs is not None:
+            procs.discard(proc)
+            if not procs:
+                _PROCS.pop(key, None)
+
+
+def _norm_key(path) -> str:
+    return "reparation|" + os.path.normcase(str(path))
 
 
 def _held_until(key: str) -> float:
@@ -1827,14 +1881,27 @@ class PreviewManager(QObject):
                 old.deleteLater()
         self._retired = alive
 
-    def shutdown(self) -> None:
+    def shutdown(self, seconds: float = 2.0) -> None:
         self.stop_harvest()
         # A la fermeture, rien ne sert d'attendre la fin des images en cours.
         for old in self._retired:
             old.kill()
         self.cancel_all(kill=True)
-        for old in self._retired:
-            old.wait(2000)
-        self._reap()
-        self.quiesce(2000)
+        # Ce que l'index a appris s'ecrit d'abord : rien de ce qui suit n'y
+        # ajoute, et l'on n'attend plus avant d'ecrire.
         INDEX.commit(force=True)
+        # Une echeance pour tous, et non deux secondes par recolte, l'une
+        # apres l'autre : une trentaine de recoltes retirees, chacune coincee
+        # dans une lecture du partage, ont fige la fermeture 66 s (31/10).
+        deadline = time.monotonic() + seconds
+
+        def left() -> int:
+            return max(0, int((deadline - time.monotonic()) * 1000))
+
+        for old in self._retired:
+            if old.isRunning() and not old.wait(left()):
+                break
+        self._reap()
+        self.cancel_all()
+        self.lane.waitForDone(max(100, left()))
+        self.pool.waitForDone(max(100, left()))

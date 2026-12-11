@@ -137,6 +137,81 @@ def _fixed_closed(window, said: str) -> None:
         window.show_banner(said, "error")
 
 
+def _read_nas(top, known: dict, perso: bool) -> dict:
+    """Tout ce que la fenetre du partage lit sur le NAS, en un releve.
+
+    Bloquant : a lancer hors du fil de l'interface (voir `Chore`). Le journal
+    et les profils ne sont relus que si leur date a change depuis `known`, le
+    releve precedent ; le reste en est repris tel quel. La version vendue
+    (`perso` faux) n'a que ses favoris.
+    """
+    from . import profils
+    from .access import favorites_in, summary_in, views_in, visits_in
+    from .config import PRIVATE_DIR
+    from .nas_publish import FOLDER, share_root
+
+    def stamp_of(path):
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return None
+
+    seen = {"root": False, "catalogue_at": 0.0, "journal_stamp": None,
+            "visits": [], "views": [], "favorites": [], "summary": {},
+            "views_erased": False, "profiles_path": None, "profiles_stamp": None,
+            "profiles": {}}
+    root = share_root(top or "")
+    state = None
+    if root is not None:
+        seen["root"] = True
+        seen["catalogue_at"] = stamp_of(root / FOLDER / "catalogue.json") or 0.0
+        state = root / FOLDER / "etat"
+        journal = state / "acces.db"
+        stamp = seen["journal_stamp"] = stamp_of(journal)
+        if stamp is not None and stamp == known.get("journal_stamp"):
+            for key in ("visits", "views", "favorites", "summary"):
+                seen[key] = known.get(key) or seen[key]
+        elif stamp is not None:
+            seen["visits"], seen["views"] = visits_in(journal), views_in(journal)
+            seen["favorites"] = favorites_in(journal)
+            if perso:
+                seen["summary"] = summary_in(journal)
+        try:
+            seen["views_erased"] = (state / "effacer-vues").exists()
+        except OSError:
+            pass
+        if perso:
+            path = seen["profiles_path"] = state / profils.FILE_NAME
+            stamp = seen["profiles_stamp"] = stamp_of(path)
+            if stamp is not None and stamp == known.get("profiles_stamp"):
+                seen["profiles"] = known.get("profiles") or {}
+            elif stamp is not None:
+                seen["profiles"] = profils.read_all(path)
+    if perso:
+        # Sondages et missions : les memes sources que `window._survey_sources`
+        # et `_mission_sources`, lues ici pour ne rien demander au partage
+        # depuis le fil de l'interface.
+        from . import missions, sondages
+        surveys = {one["id"]: one for one in sondages.load(PRIVATE_DIR / sondages.FILE_NAME)
+                   if one["state"] != "supprime"}
+        seen["surveys"], seen["survey_reports"] = surveys, {}
+        if surveys:
+            sources = [("PC", PRIVATE_DIR / sondages.ANSWERS_NAME)]
+            if state is not None:
+                sources.append(("NAS", state / sondages.ANSWERS_NAME))
+            seen["survey_reports"] = sondages.reports(sources)
+        book = missions.load(PRIVATE_DIR / missions.FILE_NAME)
+        seen["book"], seen["mission_sends"] = book, []
+        if book["missions"]:
+            sources = [("PC", PRIVATE_DIR / missions.SENDS_NAME,
+                        PRIVATE_DIR / missions.FOLDER_NAME)]
+            if state is not None:
+                sources.append(("NAS", state / missions.SENDS_NAME,
+                                state / missions.FOLDER_NAME))
+            seen["mission_sends"] = missions.received(sources)
+    return seen
+
+
 def _open_link(result) -> None:
     link = result[0] if result else ""
     if link:
@@ -181,6 +256,9 @@ class ShareDialog(QDialog):
         self.resize(860, 640)
         self._busy = ""               # ce que Tailscale est en train de faire
         self._rows = (None, None)     # ce que les journaux montrent deja
+        self._nas_seen: dict = {}          # le dernier releve du NAS (`_read_nas`)
+        self._nas_reading = False     # une lecture du NAS est en cours
+        self._views_forgotten = False
 
         outer = QVBoxLayout(self)
         tabs = QTabWidget(self)
@@ -280,11 +358,13 @@ class ShareDialog(QDialog):
         """Choisit le lien : le NAS (partout, meme PC eteint), sinon l'adresse
         publique du PC, sinon le Wi-Fi de la maison. Appele apres
         `_refresh_pc` et `_refresh_nas`, dont il reprend les liens."""
-        from .nas_publish import PUBLISHER, share_root
+        from .nas_publish import PUBLISHER
         window = self.window
         on = bool(window.cfg["share"])
         top = window.top_root()
-        on_nas = bool(top is not None and share_root(top) is not None)
+        # D'apres le dernier releve du NAS. Tant qu'il n'est pas arrive (la
+        # premiere demi-seconde), on ne dit pas « le NAS n'est pas utilisé ».
+        on_nas = bool(top is not None and self._nas_seen.get("root", True))
         nas_link = self.nas_away["shown"] or ""
         away, home = self.pc_away["shown"] or "", self.pc_home["shown"] or ""
         address, how = "", ""
@@ -1031,10 +1111,8 @@ class ShareDialog(QDialog):
     def _fill_people(self) -> None:
         """Les fiches : profils et journaux du PC et du NAS reunis."""
         from . import profils
-        from .access import summary_in
         from .config import PRIVATE_DIR
         from .demandes import FILE_NAME
-        from .nas_publish import FOLDER, share_root
         from .visitors_view import gather
         pc_profiles = profils.path_for(PRIVATE_DIR / FILE_NAME)
         sources = [("PC",
@@ -1042,16 +1120,11 @@ class ShareDialog(QDialog):
                                         lambda _path: JOURNAL.summary()),
                     pc_profiles,
                     self._kept_by_stamp("pc-profiles", pc_profiles, profils.read_all))]
-        root = share_root(self.window.top_root() or "")
-        if root is not None:
-            state = root / FOLDER / "etat"
-            nas_profiles = state / profils.FILE_NAME
-            sources.append(("NAS",
-                            self._kept_by_stamp("nas-journal", state / "acces.db",
-                                                summary_in),
-                            nas_profiles,
-                            self._kept_by_stamp("nas-profiles", nas_profiles,
-                                                profils.read_all)))
+        seen = self._nas_seen
+        if seen.get("root"):
+            # Le NAS : d'apres le dernier releve, jamais lu d'ici.
+            sources.append(("NAS", seen.get("summary") or {},
+                            seen.get("profiles_path"), seen.get("profiles") or {}))
         aliases = dict(self.window.cfg["share_aliases"] or {})
         people = gather(sources, aliases, getattr(self.window, "viewers", []))
         self._add_surveys(people)
@@ -1060,13 +1133,11 @@ class ShareDialog(QDialog):
 
     def _add_missions(self, people: list) -> None:
         """Les videos de mission de chaque personne, la plus recente d'abord."""
-        from . import missions
-        from .config import PRIVATE_DIR
-        book = missions.load(PRIVATE_DIR / missions.FILE_NAME)
-        if not book["missions"]:
+        book = self._nas_seen.get("book")
+        if not book or not book["missions"]:
             return
         by_person: dict = {}
-        for send in missions.received(self.window._mission_sources()):
+        for send in self._nas_seen.get("mission_sends") or []:
             mission = book["missions"].get(send["mission"])
             if mission is None or not send["done_at"]:
                 continue
@@ -1080,14 +1151,11 @@ class ShareDialog(QDialog):
     def _add_surveys(self, people: list) -> None:
         """Les sondages de chaque personne (les plus recents d'abord), et les
         videos qu'ils lui valent dans le compteur du bon d'achat."""
-        from . import sondages
-        from .config import PRIVATE_DIR
-        surveys = {one["id"]: one for one in sondages.load(PRIVATE_DIR / sondages.FILE_NAME)
-                   if one["state"] != "supprime"}
+        surveys = self._nas_seen.get("surveys")
         if not surveys:
             return
         by_person: dict = {}
-        for survey_id, rows in sondages.reports(self.window._survey_sources()).items():
+        for survey_id, rows in (self._nas_seen.get("survey_reports") or {}).items():
             survey = surveys.get(survey_id)
             if survey is None:
                 continue
@@ -1171,7 +1239,8 @@ class ShareDialog(QDialog):
                 marker.write_text("oui", encoding="utf-8")
             except OSError:
                 pass
-        self._nas_kept = None
+        self._views_forgotten = True
+        self._nas_seen = dict(self._nas_seen, views_erased=True)
         self._rows = (None, None)
         self.refresh()
 
@@ -1304,8 +1373,9 @@ class ShareDialog(QDialog):
 
     # -- mise a jour ----------------------------------------------------------
     def refresh(self) -> None:
-        """Relit l'etat. Rien ici n'attend un programme exterieur : c'est
-        appele toutes les quatre secondes, dans le fil de l'interface."""
+        """Relit l'etat. Rien ici n'attend un programme exterieur ni le NAS
+        (lu a part, voir `_nas_ask`) : c'est appele toutes les quatre
+        secondes, dans le fil de l'interface."""
         kind = self.kind.currentData()
         server = self.window.share_server
         if (kind == "tailscale" and not self.window.tunnel_address
@@ -1336,6 +1406,7 @@ class ShareDialog(QDialog):
         self._refresh_nas()
         self._refresh_phone()
         self._fill_journals()
+        self._nas_ask()
 
     def _refresh_pc(self) -> None:
         window = self.window
@@ -1360,18 +1431,44 @@ class ShareDialog(QDialog):
 
     def _nas_catalogue_at(self) -> float:
         """Quand le PC a mis le NAS a jour pour la derniere fois (0 : jamais,
-        ou NAS injoignable). Relu au plus une fois par minute."""
-        from .nas_publish import FOLDER, share_root
-        kept = getattr(self, "_catalogue_seen", None)
-        if kept is not None and time.time() - kept[0] < 60:
-            return kept[1]
-        root = share_root(self.window.top_root() or "")
-        try:
-            at = (root / FOLDER / "catalogue.json").stat().st_mtime if root else 0.0
-        except OSError:
-            at = 0.0
-        self._catalogue_seen = (time.time(), at)
-        return at
+        NAS injoignable, ou pas encore lu)."""
+        return float(self._nas_seen.get("catalogue_at") or 0.0)
+
+    # -- le NAS, lu hors du fil de l'interface ----------------------------------
+    def _nas_ask(self) -> None:
+        """Lance une lecture du NAS, s'il n'y en a pas deja une en cours.
+
+        Le journal des gels accusait cette fenetre de 1 500 s : six allers et
+        retours vers le partage toutes les quatre secondes, dans le fil de
+        l'interface -- 2 s a chaque battement, 20 a 190 s quand le NAS
+        trainait. La fenetre ne peint plus que le dernier releve (`_nas_seen`) ;
+        un NAS muet laisse seulement l'ancien releve a l'ecran.
+        """
+        if self._nas_reading:
+            return
+        self._nas_reading = True
+        top, known, perso = self.window.top_root(), self._nas_seen, edition.perso()
+        # Enfant de la fenetre principale : la corvee survit a cette fenetre,
+        # et `_nas_read` verifie qu'elle est encore la avant d'y toucher.
+        Chore(lambda: _read_nas(top, known, perso), self.window,
+              fallback=None, then=self._nas_read).start()
+
+    def _nas_read(self, seen) -> None:
+        import shiboken6
+        if not shiboken6.isValid(self):
+            return
+        self._nas_reading = False
+        if seen is None or seen == self._nas_seen:
+            return
+        if self._views_forgotten and not seen.get("views_erased"):
+            # « Effacer » vient d'etre demande, et le NAS n'a pas encore vu le
+            # mot : ses visionnages ne reviennent pas en attendant.
+            seen = dict(seen, views_erased=True)
+        else:
+            self._views_forgotten = False
+        self._nas_seen = seen
+        self._refresh_phone()
+        self._fill_journals()
 
     def _refresh_nas(self) -> None:
         from .nas_publish import NAS_PORT, PUBLISHER
@@ -1389,29 +1486,12 @@ class ShareDialog(QDialog):
                           "fixe (Tailscale) du PC, dans « Réglages ».")
 
     def _nas_journal(self) -> tuple:
-        """(connexions, visionnages) notes par le serveur du NAS, relus
-        seulement quand son journal a change (on le recopie a chaque fois)."""
-        from .access import visits_in, views_in
-        from .nas_publish import FOLDER, share_root
-        root = share_root(self.window.top_root() or "")
-        if root is None:
-            return [], []
-        journal = root / FOLDER / "etat" / "acces.db"
-        try:
-            stamp = journal.stat().st_mtime
-        except OSError:
-            return [], []
-        kept = getattr(self, "_nas_kept", None)
-        if kept is None or kept[0] != stamp:
-            from .access import favorites_in
-            kept = (stamp, (visits_in(journal), views_in(journal)))
-            self._nas_favorites = favorites_in(journal)
-            self._nas_kept = kept
-        visits, views = kept[1]
+        """(connexions, visionnages) notes par le serveur du NAS, d'apres le
+        dernier releve (`_nas_ask`)."""
+        seen = self._nas_seen
         # Tant que le NAS n'a pas efface ses visionnages, ils ne reviennent pas.
-        if (journal.parent / "effacer-vues").exists():
-            views = []
-        return visits, views
+        views = [] if seen.get("views_erased") else seen.get("views") or []
+        return seen.get("visits") or [], views
 
     def _fill_journals(self) -> None:
         """Les journaux, refaits seulement s'ils ont change.
@@ -1420,7 +1500,7 @@ class ShareDialog(QDialog):
         perdait la ligne selectionnee, pour rien la plupart du temps.
         """
         nas_visits, nas_views = self._nas_journal()
-        self._fill_favorites(getattr(self, "_nas_favorites", []))
+        self._fill_favorites(self._nas_seen.get("favorites") or [])
         if not edition.perso():
             return              # la version vendue n'a que ses favoris
         self._fill_people()

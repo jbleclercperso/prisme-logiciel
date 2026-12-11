@@ -23,6 +23,10 @@ PINNED_UNREAD = "Noms sans aucun mot — partout"
 PINNED_LOOSE = "Noms sans aucun mot — en vrac"
 
 
+# Les videos que les dernieres relectures ont trouvees en plus.
+PINNED_NEW = "🆕 Nouveautés"
+
+
 class TagsMixin:
     """Une part de la fenetre principale : MainWindow en herite."""
 
@@ -53,7 +57,10 @@ class TagsMixin:
         self.crumbs.set_path(self.top_root(), self.root)
         self.crumbs.append_leaf(item.name)
         noun = "photo(s)" if photo_mode() else "vidéo(s)"
-        if item.path.name == PINNED_UNREAD:
+        if item.path.name == PINNED_NEW:
+            told = (f"🆕 {len(self.items)} {noun} arrivée(s) ces 14 derniers jours, "
+                    "les plus récentes d'abord")
+        elif item.path.name == PINNED_UNREAD:
             told = (f"{len(self.items)} {noun} dont le nom ne dit rien (8f7e6d5c4b, "
                     "IMG_2041…), où qu'elles soient : à regarder pour les ranger")
         elif item.path.name == PINNED_LOOSE:

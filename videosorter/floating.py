@@ -23,7 +23,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import QPoint, QRect, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QTimer, Qt, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -85,6 +85,17 @@ class FloatingPlayer(QWidget):
     ultraToggled = Signal(bool)       # ⚡ l'ultra tri
     stayToggled = Signal(bool)        # rester dans ce dossier
     similarToggled = Signal(bool)     # ✦ que des videos qui ressemblent
+    # La taille, la place ou le plein ecran choisis : Prisme les retient tout
+    # de suite. Retenus seulement a la fermeture, un lecteur referme puis
+    # rouvert tout seul (Prisme reduit, puis recouvert) reprenait l'ancienne
+    # taille -- on l'avait agrandi pour rien.
+    layoutChosen = Signal()
+    # 📌 : devant toutes les fenetres, ou une fenetre comme les autres.
+    onTopToggled = Signal(bool)
+    # 🔊 : couper ou rendre le son ; le volume voulu (0 a 100). Le meme son
+    # que Prisme : il n'y avait aucun moyen de le regler d'ici.
+    muteRequested = Signal()
+    volumeRequested = Signal(int)
 
     WATCH_MS = 120
     BORDER = 4                        # la marge ou l'on saisit un bord
@@ -133,6 +144,33 @@ class FloatingPlayer(QWidget):
         ):
             self.bar.add_gesture(text, tip, slot)
         self.bar.add_star(self._star)
+        # 📌 : toujours devant, ou pas. Le lecteur reste ouvert et joue ;
+        # epingle defait, les autres fenetres peuvent passer par-dessus -- il
+        # cachait ce sur quoi l'on travaillait, sans moyen de le faire passer
+        # derriere.
+        self.on_top = True
+        self.pin_button = self.bar.add_gesture("📌", "", self._toggle_on_top)
+        # Juste avant ✕, qui reste le dernier, comme partout.
+        self.bar.buttons.removeWidget(self.pin_button)
+        self.bar.buttons.insertWidget(
+            self.bar.buttons.indexOf(self.bar.by_glyph["✕"]), self.pin_button)
+        self._dress_pin()
+        # 🔊 : un clic coupe ou rend le son, la molette le regle, le survol
+        # montre le curseur -- comme le haut-parleur de Prisme. Prisme donne
+        # le volume (`volume_of`, `muted_of`).
+        self.volume_of = lambda: 100
+        self.muted_of = lambda: False
+        self.sound_button = self.bar.add_gesture("🔊", "", self.muteRequested.emit)
+        self.bar.buttons.removeWidget(self.sound_button)
+        self.bar.buttons.insertWidget(
+            self.bar.buttons.indexOf(self.pin_button), self.sound_button)
+        self.sound_button.installEventFilter(self)
+        from .volume import VolumeFlyout
+        self.volume_flyout = VolumeFlyout(
+            self.sound_button, lambda: self.volume_of(), lambda: self.muted_of(),
+            lambda value: self.volumeRequested.emit(int(value)), above=True)
+        self._sound_shown = None
+        self.refresh_sound()
         # Tout ce que porte le bandeau de la fiche : on trie aussi d'ici.
         self.bar.add_stay(
             "Rester dans ce dossier : ◂ ▸ ne sortent plus du dossier de la vidéo",
@@ -150,7 +188,7 @@ class FloatingPlayer(QWidget):
         # tri part juste avant ▸.
         glyphs = self.bar.by_glyph
         self.bar.spare = ([self.bar.similar, self.bar.stay]
-                          + [glyphs[g] for g in ("⌸", "⛶", "◂", "⏏", "☆")]
+                          + [glyphs[g] for g in ("⌸", "⛶", "◂", "⏏", "☆", "📌", "🔊")]
                           + [self.bar.ultra, glyphs["▸"]])
         self.bar.scrub_source = self.player.scrub_source
         self.bar.seekRequested.connect(self.player.seek_fraction)
@@ -181,14 +219,22 @@ class FloatingPlayer(QWidget):
         return self.isVisible() and bool(self.path)
 
     def open(self, path: str, name: str, start_ms: int = 0, muted: bool = True,
-             geometry=None) -> None:
-        """Montre la fenetre sur cette video, a cet instant."""
+             geometry=None, full: bool = False) -> None:
+        """Montre la fenetre sur cette video, a cet instant -- a la taille et
+        a la place retenues, en plein ecran s'il y etait."""
         if not self.isVisible():
+            self._opening = True
             self._place(geometry)
             # Ouvert tout seul, il ne prend pas le clavier : on est en train
             # de taper ailleurs. Demande (⧉, Ctrl+L), il le prend.
             self.setAttribute(Qt.WA_ShowWithoutActivating, self.auto)
-            self.show()
+            if full:
+                self.showFullScreen()
+            else:
+                self.show()
+            self._opening = False
+            if not self.on_top:
+                self._apply_on_top()
             if not self.auto:
                 self.raise_()
                 self.activateWindow()
@@ -304,8 +350,12 @@ class FloatingPlayer(QWidget):
         self.player.hide_tally()
         if self.note is not None:
             self.note.hide()
+        # Sortir du plein ecran pour se retirer n'est pas un choix : il ne
+        # s'oublie pas (`_chosen`).
+        self._opening = True
         if self.isFullScreen():
             self.showNormal()
+        self._opening = False
         self.player.release()
         self.path = ""
         self.auto = False
@@ -348,6 +398,8 @@ class FloatingPlayer(QWidget):
             note.setAttribute(Qt.WA_ShowWithoutActivating, True)
             note.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             note.setWordWrap(True)
+            if not self.on_top:
+                note.setWindowFlag(Qt.WindowStaysOnTopHint, False)
             self._note_timer = QTimer(self)
             self._note_timer.setSingleShot(True)
             self._note_timer.timeout.connect(note.hide)
@@ -376,6 +428,100 @@ class FloatingPlayer(QWidget):
         else:
             self.showFullScreen()
 
+    # -- le son -------------------------------------------------------------------
+    def refresh_sound(self) -> None:
+        """L'icone et l'infobulle du 🔊 d'apres le son de Prisme."""
+        from .icons import dress
+        volume, muted = int(self.volume_of()), bool(self.muted_of())
+        if self._sound_shown == (volume, muted):
+            return
+        self._sound_shown = (volume, muted)
+        silent = muted or volume <= 0
+        dress(self.sound_button, "volume-x" if silent else "volume-2", 20,
+              color="#ff8a8a" if silent else "#e6edf3")
+        self.sound_button.setToolTip(
+            ("Son coupé" if muted else f"Volume : {volume} %")
+            + " — clic : couper / rendre le son · molette : régler (Ctrl+M, ↑ ↓)")
+        if self.volume_flyout.isVisible():
+            self.volume_flyout.sync()
+
+    def eventFilter(self, watched, event):
+        if watched is getattr(self, "sound_button", None) and event.type() == QEvent.Wheel:
+            notches = event.angleDelta().y() / 120.0
+            if notches:
+                self.volumeRequested.emit(int(self.volume_of()) + int(round(notches * 5)))
+            return True
+        return super().eventFilter(watched, event)
+
+    # -- devant tout, ou non ----------------------------------------------------
+    def set_on_top(self, on: bool) -> None:
+        self.on_top = bool(on)
+        self._dress_pin()
+        self._apply_on_top()
+
+    def _toggle_on_top(self) -> None:
+        self.set_on_top(not self.on_top)
+        self.onTopToggled.emit(self.on_top)
+        self.say("📌 Toujours devant les autres fenêtres" if self.on_top else
+                 "Une fenêtre comme les autres : cliquez ailleurs pour passer devant elle",
+                 "#8fb4ff")
+
+    def _dress_pin(self) -> None:
+        from .icons import dress
+        dress(self.pin_button, "pin", 20, color="#f5c542" if self.on_top else "#5c6672")
+        self.pin_button.setToolTip(
+            "Toujours devant : activé — cliquer pour que les autres fenêtres "
+            "puissent passer par-dessus" if self.on_top else
+            "Toujours devant : désactivé — cliquer pour qu'il repasse devant tout")
+
+    def _apply_on_top(self) -> None:
+        """Le lecteur et ses petites fenetres (bandeau, titre, trait,
+        pastilles) devant tout, ou dans l'ordre ordinaire des fenetres."""
+        on = self.on_top
+        chips = (self.bar, self.title, self.note, self.player.marks,
+                 getattr(self.player.marks, "left", None), self.player.tally_chip)
+        for chip in chips:
+            if chip is None or bool(chip.windowFlags() & Qt.WindowStaysOnTopHint) == on:
+                continue
+            shown = chip.isVisible()
+            chip.setWindowFlag(Qt.WindowStaysOnTopHint, on)
+            if shown:
+                chip.show()
+        # La fenetre elle-meme par Windows, sans changer ses drapeaux Qt :
+        # les changer recree la fenetre, et l'image native passait au noir.
+        if sys.platform == "win32" and self.isVisible():
+            try:
+                import ctypes
+                topmost, normal = -1, -2
+                keep = 0x0001 | 0x0002 | 0x0010     # ni taille, ni place, ni focus
+                ctypes.windll.user32.SetWindowPos(
+                    ctypes.c_void_p(int(self.winId())),
+                    ctypes.c_void_p(topmost if on else normal), 0, 0, 0, 0, keep)
+            except (OSError, AttributeError, ValueError):
+                pass
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._chosen()
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._chosen()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowStateChange:
+            self._chosen()
+            if not self.on_top:
+                # Plein ecran ou retour : Qt le reposait devant tout.
+                QTimer.singleShot(0, self._apply_on_top)
+
+    def _chosen(self) -> None:
+        """La taille ou la place a change : a retenir, si c'est l'utilisateur
+        (et non la pose a l'ouverture, ou la fermeture)."""
+        if self.isVisible() and self.path and not getattr(self, "_opening", False):
+            self.layoutChosen.emit()
+
     def keyPressEvent(self, event):
         key = event.key()
         if key == Qt.Key_Escape:
@@ -401,6 +547,11 @@ class FloatingPlayer(QWidget):
             return
         if key == Qt.Key_F11:
             self.toggle_full()
+            return
+        if key == Qt.Key_Shift:
+            # Maj seule ouvre la mosaique de la fiche, que son relachement
+            # referme -- relachement qui n'arrive jamais jusqu'a Prisme :
+            # elle restait ouverte, cachee, et la fiche sans bandeau.
             return
         # Le reste (destinations, Suppr, notes, Ctrl+M…) : la fenetre de
         # Prisme sait deja quoi en faire, sur la meme video.
@@ -435,6 +586,7 @@ class FloatingPlayer(QWidget):
             self.player.marks.hide()
             self.bar.set_favorite(self.favorite_of(self.path))
             self.bar.set_position(self.position_text())
+            self.refresh_sound()
             self._sync_switches()
             wanted = "pause" if self.playing() else "play"
             button = self.bar.pause_button

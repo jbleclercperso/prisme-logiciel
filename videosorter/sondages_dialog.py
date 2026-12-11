@@ -30,7 +30,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QStackedWidget,
+    QCheckBox, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QStackedWidget,
     QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -116,7 +116,8 @@ SCALE_COLORS = {0: "#8b94a1", 1: "#e06c7c", 2: "#e0915f", 3: "#d8c05a", 4: "#8fd
 class QuestionDialog(QDialog):
     """Retoucher une question : son texte, et sa precision."""
 
-    def __init__(self, entry: dict, parent=None):
+    def __init__(self, entry: dict, parent=None, with_options: bool = False,
+                 survey: dict | None = None):
         super().__init__(parent)
         self.setWindowTitle("Modifier la question")
         self.setStyleSheet(STYLE + "QDialog { background: #0e1116; } QLabel { color: #b9c2cd; }")
@@ -128,10 +129,123 @@ class QuestionDialog(QDialog):
         self.detail.setMaxLength(sondages.DETAIL_MAX)
         form.addRow("Question", self.text)
         form.addRow("Précision", self.detail)
+        # Les reponses de cette question seule ; vide : celles du sondage.
+        self.options = QLineEdit(" / ".join(entry.get("options") or []), self)
+        self.options.setPlaceholderText("oui / non / parfois — vide : celles du sondage")
+        if with_options:
+            form.addRow("Réponses", self.options)
+        # Question conditionnelle : posee seulement selon une reponse precedente.
+        self.parent_box = QComboBox(self)
+        self.parent_box.addItem("Toujours posée", "")
+        self.checks: list = []
+        self._survey_ref = survey
+        self._parents: dict = {}
+        if with_options and survey is not None:
+            for earlier in survey["items"]:
+                if earlier["id"] == entry.get("id"):
+                    break
+                self._parents[earlier["id"]] = earlier
+                self.parent_box.addItem("Si « " + earlier["text"][:60] + " »", earlier["id"])
+            form.addRow("Poser", self.parent_box)
+            self.answers_row = QWidget(self)
+            row = QHBoxLayout(self.answers_row)
+            row.setContentsMargins(0, 0, 0, 0)
+            for _n in range(sondages.OPTIONS_MAX):
+                check = QCheckBox(self.answers_row)
+                check.hide()
+                row.addWidget(check)
+                self.checks.append(check)
+            row.addStretch(1)
+            form.addRow("… et que la réponse est", self.answers_row)
+            self.parent_box.currentIndexChanged.connect(lambda _i: self._parent_changed())
+            when = entry.get("when") or {}
+            at = self.parent_box.findData(when.get("item", ""))
+            if at > 0:
+                self.parent_box.setCurrentIndex(at)
+            self._parent_changed(when.get("in") or [])
         box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         form.addRow(box)
+
+
+def _parent_changed_impl(self, ticked=None) -> None:
+    parent = self._parents.get(self.parent_box.currentData() or "")
+    options = sondages.item_options(self._survey_ref, parent) if parent else []
+    ticked = ticked if ticked is not None else []
+    self.answers_row.setVisible(parent is not None)
+    for number, check in enumerate(self.checks):
+        check.setVisible(number < len(options))
+        if number < len(options):
+            check.setText(options[number])
+            if ticked is not None and ticked != "keep":
+                check.setChecked(number in ticked)
+
+
+def _when_impl(self):
+    parent = self.parent_box.currentData() or ""
+    chosen = [n for n, check in enumerate(self.checks) if check.isVisible() and check.isChecked()]
+    return {"item": parent, "in": chosen} if parent and chosen else None
+
+
+QuestionDialog._parent_changed = _parent_changed_impl
+QuestionDialog.when = _when_impl
+
+
+class ImportDialog(QDialog):
+    """Dicter ou coller toutes les questions d'un sondage."""
+
+    HELP = ("Une question par bloc ; ses réponses sur les lignes suivantes, ou après le "
+            "« ? » séparées par « / » ou des virgules. Exemple :\n"
+            "  Question 1 : Tu aimes le tajine ? Réponses : oui, non, parfois\n"
+            "  Question 2 : Quel plat préfères-tu ?\n  Paella\n  Raclette\n"
+            "À voix haute, dites « question suivante » entre deux questions. "
+            "Une ligne « Titre : … » donne son titre au sondage.")
+
+    def __init__(self, window, parent=None):
+        super().__init__(parent)
+        from . import voice
+        self.setWindowTitle("Dicter ou coller un sondage")
+        self.setStyleSheet(STYLE + "QDialog { background: #0e1116; } QLabel { color: #b9c2cd; }")
+        self.resize(640, 520)
+        lay = QVBoxLayout(self)
+        head = QHBoxLayout()
+        head.addWidget(_label("Toutes les questions, d'un coup", "sHead", self), 1)
+        self.text = QPlainTextEdit(self)
+
+        def spoken(said: str) -> None:
+            self.text.appendPlainText(said.strip())
+
+        def tell(said: str) -> None:
+            self.count.setText(said)
+        self.voice = voice.VoiceInput(self.text, spoken, tell, self)
+        head.addWidget(self.voice.button(self), 0)
+        lay.addLayout(head)
+        hint = _label(self.HELP, "sDim", self)
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        lay.addWidget(self.text, 1)
+        self.count = _label("", "sDim", self)
+        lay.addWidget(self.count)
+        self.box = QDialogButtonBox(self)
+        self.make = self.box.addButton("Créer le brouillon", QDialogButtonBox.AcceptRole)
+        self.box.addButton(QDialogButtonBox.Cancel)
+        self.box.accepted.connect(self.accept)
+        self.box.rejected.connect(self.reject)
+        lay.addWidget(self.box)
+        self.text.textChanged.connect(self._counted)
+        self._counted()
+
+    def _counted(self) -> None:
+        told = sondages.parse_draft(self.text.toPlainText())
+        found = told["items"]
+        own = sum(1 for one in found if one["options"])
+        self.make.setEnabled(bool(found))
+        self.count.setText(
+            f"{len(found)} question(s) trouvée(s)"
+            + (f", dont {own} avec leurs propres réponses" if own else "")
+            + (f" ; {told['cut']} de trop, écartée(s)" if told["cut"] else "") if found
+            else "Aucune question trouvée pour l'instant.")
 
 
 def stars(value) -> str:
@@ -268,6 +382,9 @@ class SurveysWindow(QWidget):
         self._paths = None               # (cle, {empreinte: chemin}, [(chemin, nom replie)])
         self._items_for: dict = {}       # chemin -> [elements a illustrer]
         self._reading = False
+        self._rows_digest = None
+        self._reach = None
+        self._where_base = ""
         self._syncing = False
         self._sync_again = False
         self._pending_pairs: dict = {}   # chemin -> [(paire a redessiner)]
@@ -325,6 +442,12 @@ class SurveysWindow(QWidget):
             button.clicked.connect(lambda _c=False, k=kind: self.create(k))
             grid.addWidget(button, place // 2, place % 2)
         lay.addLayout(grid)
+        paste = QPushButton("🎤  Dicter ou coller un sondage entier…", box)
+        paste.setObjectName("sNew")
+        paste.setToolTip("Vous dictez (ou collez) toutes les questions et leurs réponses : "
+                         "Prisme en fait un brouillon, il ne reste qu'à relire.")
+        paste.clicked.connect(self.import_text)
+        lay.addWidget(paste)
         self.list = QListWidget(box)
         self.list.setObjectName("sList")
         self.list.setSpacing(1)
@@ -643,8 +766,21 @@ class SurveysWindow(QWidget):
         self._edit(ends=[" ".join(self.low_edit.text().split()) or sondages.DEFAULT_ENDS[0],
                          " ".join(self.high_edit.text().split()) or sondages.DEFAULT_ENDS[1]])
 
+    @staticmethod
+    def _when_text(survey: dict, entry: dict) -> str:
+        """« ↳ seulement si … est … » : la condition d'une question."""
+        cond = entry["when"]
+        parent = next((one for one in survey["items"] if one["id"] == cond["item"]), None)
+        if parent is None:
+            return ""
+        options = sondages.item_options(survey, parent)
+        names = " ou ".join(options[n] for n in cond["in"] if n < len(options))
+        return f"\n      ↳ seulement si « {parent['text'][:40]} » = {names}"
+
     def _edit_question(self, entry: dict) -> None:
-        dialog = QuestionDialog(entry, self)
+        survey = self._survey()
+        dialog = QuestionDialog(entry, self, bool(survey and survey["kind"] == "choix"),
+                                survey)
         if dialog.exec() != QDialog.Accepted:
             return
         text = " ".join(dialog.text.text().split())
@@ -652,6 +788,17 @@ class SurveysWindow(QWidget):
             return
         entry["text"] = text
         entry["detail"] = " ".join(dialog.detail.text().split())
+        if survey and survey["kind"] == "choix":
+            own = sondages.clean_options(sondages.parse_options(dialog.options.text()))
+            if own:
+                entry["options"] = own
+            else:
+                entry.pop("options", None)
+            cond = dialog.when()
+            if cond:
+                entry["when"] = cond
+            else:
+                entry.pop("when", None)
         self._edit()
         self._fill_items()
 
@@ -790,9 +937,11 @@ class SurveysWindow(QWidget):
                 self.list.setCurrentItem(item)
         self.list.blockSignals(False)
         live = sum(1 for one in self.surveys if one["state"] == "ouvert")
-        self.where.setText(
-            (f"{live} sondage(s) en cours. " if live else "")
-            + "Les visiteurs les voient sur la page du PC comme sur celle du NAS.")
+        self._where_base = ((f"{live} sondage(s) en cours. " if live else "")
+                            + "Les visiteurs les voient sur la page du PC comme sur celle du NAS.")
+        self.where.setText(self._where_base)
+        if getattr(self, "_reach", None) is not None:
+            self._paint_reach()
 
     def _picked_survey(self, item, _previous=None) -> None:
         if item is not None:
@@ -964,7 +1113,10 @@ class SurveysWindow(QWidget):
                 item = QListWidgetItem(self.items)
                 item.setData(Qt.UserRole, entry["id"])
                 item.setText(f"{number}.  {entry['text']}"
-                             + (f"\n      {entry['detail']}" if entry["detail"] else ""))
+                             + (f"\n      {entry['detail']}" if entry["detail"] else "")
+                             + (f"\n      ▸ {' / '.join(entry['options'])}"
+                                if entry.get("options") else "")
+                             + (self._when_text(survey, entry) if entry.get("when") else ""))
                 item.setToolTip("Double-clic : la modifier. Glisser : changer l'ordre. "
                                 "Suppr ou clic droit : la retirer.")
         elif duel:
@@ -1059,7 +1211,7 @@ class SurveysWindow(QWidget):
         from .nas_publish import share_root, unc
         from .scan import under_veiled
         phone = telcache.Matcher(self.window.phone_hidden())
-        share = share_root(self.window.top_root() or "")
+        share = self._share()
         marks = ([entry["mark"] for entry in survey["items"]] if survey["kind"] == "notes"
                  else [entry[side]["mark"] for entry in survey["items"] for side in ("a", "b")])
         gone = away = veiled = 0
@@ -1394,6 +1546,23 @@ class SurveysWindow(QWidget):
         self.name.setFocus()
         self.name.selectAll()
 
+    def import_text(self) -> None:
+        """Un sondage dicte ou colle d'un bloc -> un brouillon a relire."""
+        dialog = ImportDialog(self.window, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        source = next((one["source"] for one in self.surveys if one["source"]), "")
+        survey = sondages.draft_from_text(dialog.text.toPlainText(), source)
+        if survey is None:
+            return
+        self.surveys.insert(0, survey)
+        self._save_now()
+        self._fill_list()
+        self.select(survey["id"])
+        self.tabs.setCurrentIndex(0)
+        self.saved.setText(f"Brouillon de {len(survey['items'])} question(s) : relisez-le "
+                           "(double-clic sur une question pour la corriger), puis envoyez-le.")
+
     def _edit(self, **changes) -> None:
         """Une retouche du brouillon : gardee tout de suite (un instant apres
         la derniere frappe)."""
@@ -1434,7 +1603,7 @@ class SurveysWindow(QWidget):
         repris ici), hors du fil de l'interface."""
         from .nas_publish import share_root
         from .tunnel import Chore
-        share = share_root(self.window.top_root() or "")
+        share = self._share()
         if share is None:
             return
         if self._syncing:
@@ -1452,7 +1621,11 @@ class SurveysWindow(QWidget):
             if (merged is not None and not self._sync_again
                     and not self._save_timer.isActive()):
                 joined = sondages.merge(self.surveys, merged)
-                if joined != self.surveys:
+                # Compare les dates de retouche, pas tous les dictionnaires :
+                # chaque sauvegarde repeignait toute la page pour rien.
+                def stamps(found):
+                    return {one["id"]: (one["updated"], one["state"]) for one in found}
+                if stamps(joined) != stamps(self.surveys):
                     keep = self.current_id
                     self.surveys = joined
                     self._fill_list()
@@ -1480,9 +1653,13 @@ class SurveysWindow(QWidget):
         what = {"duel": f"{len(survey['items'])} duel(s)",
                 "notes": f"{len(survey['items'])} vidéo(s) à noter"}.get(
             survey["kind"], f"{len(survey['items'])} question(s)")
+        share = self._share()
+        where = ("Il est copié sur le NAS : les réponses reçues par le NAS reviennent ici."
+                 if share is not None else
+                 "⚠ Aucun NAS trouvé : seule la page servie par ce PC le montrera.")
         if QMessageBox.question(
                 self, "Envoyer le sondage",
-                f"Envoyer « {survey['title'] or 'Sans titre'} » ({what}) à {who} ?\n\n"
+                f"Envoyer « {survey['title'] or 'Sans titre'} » ({what}) à {who} ?\n\n{where}\n\n"
                 "Il s'annoncera sur leur page — tout de suite pour ceux qui y sont, à la "
                 "prochaine ouverture pour les autres — et ne se modifiera plus.") \
                 != QMessageBox.Yes:
@@ -1551,10 +1728,37 @@ class SurveysWindow(QWidget):
             self.stack.setCurrentIndex(0)
 
     # -- les reponses ----------------------------------------------------------
+    def _share(self):
+        """Le partage du NAS, ou None. D'abord celui de la racine affichee ;
+        a defaut, n'importe quelle racine de Prisme qui est sur un partage :
+        un sondage ne doit pas rester sans NAS parce qu'on regarde, en ce
+        moment, un dossier du PC (ni ses reponses, rester invisibles)."""
+        from . import roots
+        from .nas_publish import share_root
+        found = share_root(self.window.top_root() or "")
+        if found is None:
+            for member in roots.roots():
+                found = share_root(member)
+                if found is not None:
+                    break
+        return found
+
+    def _paint_reach(self) -> None:
+        """Dit, sous la liste, d'ou les reponses sont lues, et si le NAS repond."""
+        reach = getattr(self, "_reach", None) or {}
+        notes = []
+        for where, ok in reach.items():
+            notes.append(f"{where} ✓" if ok else f"⚠ {where} injoignable : ses réponses "
+                         "ne s'affichent pas pour l'instant")
+        if not any(where == "NAS" for where in reach):
+            notes.append("⚠ aucun NAS trouvé : seules les réponses reçues par ce PC "
+                         "s'affichent")
+        self.where.setText(self._where_base + "  Réponses lues : " + " · ".join(notes))
+
     def _sources(self) -> list:
         from .nas_publish import FOLDER, share_root
         sources = [("PC", self.answers_pc)]
-        share = share_root(self.window.top_root() or "")
+        share = self._share()
         if share is not None:
             sources.append(("NAS", Path(share) / FOLDER / "etat" / sondages.ANSWERS_NAME))
         return sources
@@ -1565,7 +1769,7 @@ class SurveysWindow(QWidget):
         from .demandes import FILE_NAME
         from .nas_publish import FOLDER, share_root
         found = [("PC", profils.path_for(PRIVATE_DIR / FILE_NAME))]
-        share = share_root(self.window.top_root() or "")
+        share = self._share()
         if share is not None:
             found.append(("NAS", Path(share) / FOLDER / "etat" / profils.FILE_NAME))
         return found
@@ -1589,7 +1793,18 @@ class SurveysWindow(QWidget):
                                    "name": profile.get("name") or "Sans nom",
                                    "email": profile.get("email", "")})
             people.sort(key=lambda one: one["name"].casefold())
-            return rows, people
+            # Le dossier de chaque source repond-il ? (sur le fil de fond : un
+            # NAS eteint fait attendre.)
+            reach = {}
+            for where, path in sources:
+                try:
+                    reach[where] = Path(path).parent.exists()
+                except OSError:
+                    reach[where] = False
+            # Compare ici, hors du fil de l'interface : avec trente questions
+            # et des dizaines de participants, `repr(rows)` seul pesait une
+            # bonne partie de chaque battement de cinq secondes.
+            return rows, people, hash(repr(rows)), reach
 
         def then(result) -> None:
             if not shiboken6.isValid(self):
@@ -1597,14 +1812,17 @@ class SurveysWindow(QWidget):
             self._reading = False
             if result is None:
                 return
-            rows, people = result
-            changed = repr(rows) != repr(self.rows)
+            rows, people, digest, reach = result
+            self._reach = reach
+            changed = digest != self._rows_digest
+            self._rows_digest = digest
             self.rows, self.people = rows, people
             if changed:
                 self._fill_list()
                 if self.current_id:
                     self._fill_results(self._chosen_person())
             self._paint_to()
+            self._paint_reach()
         Chore(work, self, fallback=None, then=then).start()
 
     def _who(self, row: dict) -> str:
@@ -1645,7 +1863,9 @@ class SurveysWindow(QWidget):
         self.persons.clear()
         chosen = None
         for row in rows:
-            answered = sum(1 for entry in survey["items"] if entry["id"] in row["votes"])
+            active = sondages.active_items(survey["items"], row["votes"])
+            total = len(active)
+            answered = sum(1 for entry in active if entry["id"] in row["votes"])
             state = (f"✓ fini le {when(row['done_at'])}" if row["done_at"]
                      else f"en cours : {answered} / {total}")
             item = QListWidgetItem(f"{self._who(row)}\n{state}"
@@ -1737,9 +1957,9 @@ class SurveysWindow(QWidget):
             for column in (1, 2, 3):
                 header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
 
-    def _answer_text(self, survey: dict, value) -> str:
+    def _answer_text(self, survey: dict, value, entry: dict | None = None) -> str:
         if survey["kind"] == "choix":
-            options = survey.get("options") or []
+            options = sondages.item_options(survey, entry)
             return options[value] if isinstance(value, int) and 0 <= value < len(options) \
                 else "—"
         if value in sondages.SCALE:
@@ -1763,7 +1983,7 @@ class SurveysWindow(QWidget):
             value = vote["value"] if vote else None
             item = QTreeWidgetItem(self.report, [
                 entry["text"] + (f"  ({entry['detail']})" if entry["detail"] else ""),
-                self._answer_text(survey, value) if vote else "—",
+                self._answer_text(survey, value, entry) if vote else "—",
                 when(vote["at"]) if vote else ""])
             if vote and survey["kind"] == "echelle" and value in SCALE_COLORS:
                 item.setForeground(1, QColor(SCALE_COLORS[value]))
@@ -1778,6 +1998,25 @@ class SurveysWindow(QWidget):
     def _fill_text_synthesis(self, survey: dict, rows: list) -> None:
         by_item = sondages.summary(survey, rows)
         self.synthesis.setIconSize(QSize(0, 0))
+        if survey["kind"] == "choix" and any(one.get("options") for one in survey["items"]):
+            # Des reponses differentes d'une question a l'autre : pas de
+            # colonnes communes, une seule cellule qui les dit toutes.
+            self._headers(self.synthesis, ["Question", "Ce qu'on a répondu", "Réponses"])
+            for entry in survey["items"]:
+                options = sondages.item_options(survey, entry)
+                counts = by_item.get(entry["id"], [0] * len(options))
+                total = sum(counts)
+                cells = "   ·   ".join(f"{label} {n} ({round(100 * n / total)} %)"
+                                       for label, n in zip(options, counts) if n)
+                item = QTreeWidgetItem(self.synthesis, [
+                    entry["text"] + (f"  ({entry['detail']})" if entry["detail"] else ""),
+                    cells or "—", str(total)])
+                item.setTextAlignment(2, Qt.AlignCenter)
+            header = self.synthesis.header()
+            header.setSectionResizeMode(0, QHeaderView.Stretch)
+            header.setSectionResizeMode(1, QHeaderView.Stretch)
+            header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+            return
         if survey["kind"] == "choix":
             options = survey.get("options") or []
             self._headers(self.synthesis, ["Question"] + options + ["Réponses"])

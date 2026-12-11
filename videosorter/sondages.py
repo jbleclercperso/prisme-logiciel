@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -88,6 +89,41 @@ def _clean_video(told) -> dict | None:
     return {"mark": mark, "name": str(told.get("name") or "")[:300]}
 
 
+def clean_options(told) -> list:
+    """Des reponses proposees : nettoyees, de deux a six, sinon aucune."""
+    found = [" ".join(str(one or "").split())[:OPTION_MAX] for one in (told or [])]
+    found = [one for one in found if one][:OPTIONS_MAX]
+    return found if len(found) >= OPTIONS_MIN else []
+
+
+def parse_options(text: str) -> list:
+    """« oui / non / parfois » -> ["oui", "non", "parfois"]."""
+    return _options_of(str(text or ""))
+
+
+def active_items(items: list, votes: dict) -> list:
+    """Les questions a poser a cette personne : celles sans condition, et
+    celles dont la condition est remplie par ses reponses (`votes` :
+    {question: {"value": n}}). Une question n'est posee que si celle dont elle
+    depend l'est aussi."""
+    shown: set = set()
+    found = []
+    for item in items:
+        when = item.get("when")
+        if when:
+            given = (votes.get(when["item"]) or {}).get("value")
+            if when["item"] not in shown or given not in when["in"]:
+                continue
+        shown.add(item["id"])
+        found.append(item)
+    return found
+
+
+def item_options(survey: dict, item: dict | None) -> list:
+    """Les reponses de cette question : les siennes, ou celles du sondage."""
+    return (item or {}).get("options") or survey.get("options") or []
+
+
 def clean(survey: dict) -> dict | None:
     """Le sondage tel qu'on le garde : ce qui ne se lit pas est écarté."""
     if not isinstance(survey, dict):
@@ -107,9 +143,23 @@ def clean(survey: dict) -> dict | None:
             text = " ".join(str(told.get("text") or "").split())[:QUESTION_MAX]
             if not text:
                 continue
-            items.append({"id": item_id, "text": text,
-                          "detail": " ".join(str(told.get("detail") or "").split())
-                          [:DETAIL_MAX]})
+            entry = {"id": item_id, "text": text,
+                     "detail": " ".join(str(told.get("detail") or "").split())
+                     [:DETAIL_MAX]}
+            # Des reponses propres a cette question (de deux a six) ; sans
+            # elles, ce sont celles du sondage.
+            own = clean_options(told.get("options")) if kind == "choix" else []
+            if own:
+                entry["options"] = own
+            # Question conditionnelle : posee seulement si la reponse a une
+            # question precedente est l'une de celles-ci (des numeros).
+            told_when = told.get("when") if kind == "choix" else None
+            if isinstance(told_when, dict) and str(told_when.get("item") or "") in seen_ids:
+                allowed = sorted({int(n) for n in (told_when.get("in") or [])
+                                  if isinstance(n, int) and 0 <= n < OPTIONS_MAX})
+                if allowed:
+                    entry["when"] = {"item": str(told_when["item"]), "in": allowed}
+            items.append(entry)
         elif kind == "notes":
             video = _clean_video(told)
             if video is None:
@@ -157,6 +207,135 @@ def clean(survey: dict) -> dict | None:
         "options": options,
         "ends": ends,
     }
+
+
+# -- un sondage dicte ou colle : le texte devient un brouillon -------------------
+_NUMBER_WORDS = ("une", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit",
+                 "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze")
+_LEAD = re.compile(
+    r"^\s*(?:question\s*(?:n[°o]\s*)?(?:\d+|" + "|".join(_NUMBER_WORDS) + r")\s*[.):\-–—]*\s*"
+    r"|\d{1,3}\s*[.)\-–—:]\s+)", re.I)
+_BULLET = re.compile(r"^\s*(?:[-–—•*·▪►>]+|\(?[a-fA-F]\)|[a-fA-F][.)]|\d{1,2}[.)])\s+")
+_MARK = re.compile(r"\b(?:r[ée]ponses?|choix|options?|propositions?)\s*(?:possibles?)?\s*[:：]\s*",
+                   re.I)
+_TITLE = re.compile(r"^\s*(?:titre|sondage)\s*[:：]\s*(.+)$", re.I)
+_SPLIT = re.compile(r"\s*(?:\||/|;|,|\bou\b)\s*", re.I)
+
+
+def _options_of(text: str) -> list:
+    found = [one.strip(" .\t\"'«»") for one in _SPLIT.split(text)]
+    return [one for one in found if one]
+
+
+def _starts_block(line: str) -> bool:
+    return bool(re.match(r"^\s*question\b", line, re.I)) or bool(
+        re.match(r"^\s*\d{1,3}\s*[.)\-–—:]\s+\S", line))
+
+
+def parse_draft(text: str) -> dict:
+    """Un texte dicte ou colle -> {title, items, options}.
+
+    Une question par bloc (separes par une ligne vide, ou par « Question 2 »,
+    « 2) »…). La premiere ligne est la question ; les suivantes, ses reponses
+    (une par ligne, avec ou sans puce). Ou tout sur une ligne : « Aimez-vous le
+    tajine ? Réponses : oui, non, parfois » (ce qui suit le « ? » compte aussi).
+    Si toutes les questions ont les memes reponses, elles passent au sondage ;
+    sinon chaque question garde les siennes. Les questions sans reponses
+    prennent celles du sondage.
+    """
+    title = ""
+    blocks: list = []
+    current: list = []
+
+    def close() -> None:
+        nonlocal current
+        if current:
+            blocks.append(current)
+        current = []
+    for raw in str(text or "").replace("\r", "").split("\n"):
+        line = raw.strip()
+        if not line:
+            close()
+            continue
+        if re.match(r"^(?:question suivante|nouvelle question|suivante)\s*[.!]*$", line, re.I):
+            close()           # dit a voix haute : on passe a la question d'apres
+            continue
+        told = _TITLE.match(line)
+        if told and not blocks and not current:
+            title = " ".join(told.group(1).split())[:TITLE_MAX]
+            continue
+        if current and _starts_block(line):
+            close()
+        current.append(line)
+    close()
+    items: list = []
+    for block in blocks:
+        head = _LEAD.sub("", block[0], count=1).strip()
+        found: list = []
+        marked = _MARK.search(head)
+        if marked:
+            found = _options_of(head[marked.end():])
+            head = head[:marked.start()].strip(" -–—,;")
+        else:
+            cut = head.find("?")
+            if 0 <= cut < len(head) - 1 and head[cut + 1:].strip():
+                found = _options_of(head[cut + 1:])
+                head = head[:cut + 1]
+        needs: list = []
+        for line in block[1:]:
+            told_if = re.match(r"^(?:condition|seulement si|uniquement si)\s*[:：]\s*(.+)$",
+                               line, re.I)
+            if told_if:
+                needs = _options_of(told_if.group(1))
+                continue
+            line = _BULLET.sub("", line, count=1)
+            marked = _MARK.search(line)
+            if marked:
+                found += _options_of(line[marked.end():])
+            elif line.strip():
+                found.append(" ".join(line.split()).strip(" .\"'«»"))
+        head = " ".join(head.split())[:QUESTION_MAX]
+        if not head:
+            continue
+        items.append({"text": head, "options": clean_options(found), "needs": needs})
+    sets = {tuple(one["options"]) for one in items if one["options"]}
+    options: list = []
+    if len(sets) == 1 and all(one["options"] for one in items):
+        options = list(next(iter(sets)))
+        for one in items:
+            one["options"] = []
+    return {"title": title, "items": items[:MAX_ITEMS], "options": options,
+            "cut": max(0, len(items) - MAX_ITEMS)}
+
+
+def draft_from_text(text: str, source: str = "", reward: int = REWARD) -> dict | None:
+    """Le brouillon d'un sondage a choix, fait de ce texte ; None s'il n'y
+    trouve aucune question."""
+    told = parse_draft(text)
+    if not told["items"]:
+        return None
+    now = time.time()
+    items = []
+    parent = None          # la derniere question non conditionnelle
+    for one in told["items"]:
+        entry = {"id": new_id("i"), "text": one["text"], "detail": ""}
+        if one["options"]:
+            entry["options"] = one["options"]
+        if one.get("needs") and parent is not None:
+            shown = [text.casefold() for text in item_options(
+                {"options": told["options"] or DEFAULT_OPTIONS}, parent)]
+            at = [shown.index(want.casefold()) for want in one["needs"]
+                  if want.casefold() in shown]
+            if at:
+                entry["when"] = {"item": parent["id"], "in": at}
+        if "when" not in entry:
+            parent = entry
+        items.append(entry)
+    return clean({"id": new_id(), "kind": "choix", "state": "brouillon",
+                  "title": told["title"] or "Ça vous tente ?", "source": source,
+                  "reward": reward, "created": now, "updated": now,
+                  "options": told["options"], "items": items})
+
 
 
 def _order(surveys: list) -> list:
@@ -400,8 +579,9 @@ def vote(surveys_path, answers_path, me: str, label: str, name: str, told: dict,
             value = int(value)
         except (TypeError, ValueError):
             value = -1
+        mine = next((one for one in items if one.get("id") == item_id), None)
         allowed = {"notes": NOTES, "echelle": SCALE,
-                   "choix": range(len(survey["options"]))}[survey["kind"]]
+                   "choix": range(len(item_options(survey, mine)))}[survey["kind"]]
         if value not in allowed:
             return {"ok": False, "error": "Cette réponse n'est pas proposée."}
     elif value not in SIDES:
@@ -425,6 +605,7 @@ def vote(surveys_path, answers_path, me: str, label: str, name: str, told: dict,
             return {"ok": False, "error": "La réponse n'a pas pu être enregistrée."}
         votes = dict(state.get("votes") or {})
         votes[item_id] = {"value": value}
+        items = active_items(items, votes)
         answered = sum(1 for item in items if item["id"] in votes)
         done = answered >= len(items)
         if done:
@@ -454,12 +635,14 @@ def summary(survey: dict, rows: list) -> dict:
     participants. notes, echelle : {question: [valeurs]} ; duel : {question:
     {a: n, b: n}} ; choix : {question: [compte de chaque reponse]}."""
     by_item: dict = {}
+    entries = {one["id"]: one for one in survey.get("items") or []}
     for row in rows:
         for item_id, vote_ in (row.get("votes") or {}).items():
             value = vote_.get("value")
             if survey["kind"] == "choix":
-                if isinstance(value, int) and 0 <= value < len(survey["options"]):
-                    counts = by_item.setdefault(item_id, [0] * len(survey["options"]))
+                size = len(item_options(survey, entries.get(item_id)))
+                if isinstance(value, int) and 0 <= value < size:
+                    counts = by_item.setdefault(item_id, [0] * size)
                     counts[value] += 1
             elif survey["kind"] in ("notes", "echelle"):
                 if value in (NOTES if survey["kind"] == "notes" else SCALE):

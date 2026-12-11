@@ -209,6 +209,25 @@ class WebMixin:
         window.raise_()
         window.activateWindow()
 
+    def open_genre_search(self) -> None:
+        """« Du meme genre, sur le web » : des videos qui ressemblent a celle
+        qu'on regarde, trouvees sur la liste de sites de la recherche web --
+        des nouveautes, jamais ce que la bibliotheque a deja."""
+        source = ""
+        item = getattr(self, "current", None)
+        if item is not None and getattr(item, "videos", None):
+            source = str(item.videos[0])
+        window = getattr(self, "_genre_window", None)
+        if window is None or not shiboken6.isValid(window):
+            from .genre_dialog import GenreWindow
+            window = GenreWindow(self, source)
+            self._genre_window = window
+        elif source:
+            window.set_source(source)
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
     def _web_search_window(self, busy_cursor: bool = True):
         """La fenetre de recherche web, creee au premier besoin (cachee)."""
         window = getattr(self, "_web_window", None)

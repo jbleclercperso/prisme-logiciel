@@ -184,6 +184,27 @@ QProgressBar::chunk { background: #2f6fed; border-radius: 2px; }
 """
 
 
+def hush(player) -> None:
+    """Fait taire un lecteur sans rien decharger : une pause, s'il joue.
+
+    Jamais `stop()` : il defait le decodage en attendant ses fils, verrou de
+    Python garde (PySide ne le relache que pour `setSource`). Sur un fichier
+    du partage, c'est l'interface ET tous les fils de fond qui s'arretent, le
+    temps que le NAS reponde -- et le mur l'a vu ne jamais rendre la main
+    (`SplitPane.clear`). Un lecteur qui ne joue pas n'est pas touche : une
+    pause le rechargerait pour montrer sa premiere image.
+    """
+    if player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+        player.pause()
+
+
+def unload(player) -> None:
+    """Rend le fichier d'un lecteur : une pause, puis la source videe. Vider
+    la source libere le fichier tout autant que `stop()`, sans son attente."""
+    hush(player)
+    player.setSource(QUrl())
+
+
 def elide(text: str, width: int = 34) -> str:
     return text if len(text) <= width else text[: width - 1] + "…"
 
@@ -651,7 +672,7 @@ class PreviewGrid(QWidget):
         if tile.video and self.player.source() != QUrl.fromLocalFile(tile.video):
             # L'extrait quitte ne se lit plus pour personne : il n'a pas a
             # continuer de tirer sur le partage pendant l'attente.
-            self.player.pause()
+            hush(self.player)
             self.settle_timer.start()
         else:
             self.settle_timer.stop()
@@ -785,7 +806,9 @@ class PreviewGrid(QWidget):
 
     def stop(self) -> None:
         self.settle_timer.stop()
-        self.player.stop()
+        # Une pause, pas un arret (voir `hush`) : le fichier reste charge, et
+        # `_release_media` le rend avant toute operation sur le disque.
+        hush(self.player)
         self._blank()
         self.marks.clear()
         for tile in self.tiles:
@@ -2096,8 +2119,7 @@ class _Deck:
         self.path_shown = False  # la surface a deja montre une video
 
     def clear(self) -> None:
-        self.player.stop()
-        self.player.setSource(QUrl())
+        unload(self.player)
         self.video.hide()
         self.path = ""
         self.primed = False
@@ -2119,6 +2141,10 @@ class SinglePlayer(QWidget):
     nextRequested = Signal()     # clic molette : la suivante, comme Espace
     # ⏯, Entree ou un clic sur une photo : le diaporama demarre, ou s'arrete.
     slideshowToggled = Signal()
+    # La video affichee ne se lit pas (abimee, partage coupe) : son chemin.
+    # Sans lui, l'ecran restait noir sans un mot, et ce qui s'enchaine tout
+    # seul (hasard, ultra tri) s'arretait dessus.
+    unreadable = Signal(str)
     slideshow_on = False
 
     # Cinq reperes suffisent a se reperer dans une video : un cinquieme, deux
@@ -2261,6 +2287,8 @@ class SinglePlayer(QWidget):
             self._watch_frames(deck)
             deck.player.mediaStatusChanged.connect(
                 lambda status, d=deck: self._on_status(d, status))
+            deck.player.errorOccurred.connect(
+                lambda *_a, d=deck: self._on_unreadable(d))
             deck.player.positionChanged.connect(
                 lambda pos, d=deck: self._on_deck_position(d, pos))
             deck.player.durationChanged.connect(
@@ -2720,6 +2748,9 @@ class SinglePlayer(QWidget):
             self.still.set_image(None)
 
     def set_item(self, path: str, message: str = "…") -> None:
+        self._unreadable_path = ""
+        if self.position_label.text() == "Vidéo illisible":
+            self.position_label.hide()
         for tile in self.tiles:
             tile.reset()
             tile.placeholder.setText(message)
@@ -2851,7 +2882,31 @@ class SinglePlayer(QWidget):
         if 0 <= slot < len(self.tiles):
             self.tiles[slot].set_failed()
 
+    def _on_unreadable(self, deck) -> None:
+        """Un fichier qui ne se lit pas : la reserve l'oublie (la fiche le
+        rechargera, et le dira) ; la video affichee le dit sur l'image."""
+        if deck is not self.decks[self._active]:
+            if deck.path:
+                deck.path = ""
+                deck.primed = False
+            return
+        if not deck.path or deck.path == getattr(self, "_unreadable_path", ""):
+            return
+        self._unreadable_path = deck.path
+        self.blackout_timer.stop()
+        self.position_timer.stop()
+        self.position_label.setText("Vidéo illisible")
+        self.position_label.adjustSize()
+        area = self.video_area.geometry()
+        self.position_label.move(area.center().x() - self.position_label.width() // 2,
+                                 area.center().y() - self.position_label.height() // 2)
+        self.position_label.raise_()
+        self.position_label.show()
+        self.unreadable.emit(deck.path)
+
     def _on_status(self, deck, status) -> None:
+        if status == QMediaPlayer.MediaStatus.InvalidMedia:
+            return self._on_unreadable(deck)
         if deck is not self.decks[self._active]:
             return
         if status == QMediaPlayer.MediaStatus.EndOfMedia:
@@ -3050,7 +3105,8 @@ class SinglePlayer(QWidget):
             flags = (Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
                      | Qt.WindowTransparentForInput)
             owner = self.window()
-            if owner.windowFlags() & Qt.WindowStaysOnTopHint:
+            if (owner.windowFlags() & Qt.WindowStaysOnTopHint
+                    and getattr(owner, "on_top", True)):
                 # Le lecteur flottant est devant tout : sa pastille aussi.
                 flags |= Qt.WindowStaysOnTopHint
             chip = self.tally_chip = GuardedLabel("", owner, flags)

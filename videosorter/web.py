@@ -32,6 +32,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 from http import HTTPStatus
@@ -378,10 +379,13 @@ class Library:
     def _folded_names(self) -> list:
         """[(empreinte, nom replie)] des videos, replies une fois par catalogue."""
         with self._lock:
-            version, videos, kept = self.version, self.videos, self._folded
+            # Une copie : un telechargement du telephone qui se termine
+            # ajoute au catalogue pendant qu'on le parcourt (« dictionary
+            # changed size »), et la recherche du visiteur mourait sans reponse.
+            version, videos, kept = self.version, list(self.videos.items()), self._folded
         if kept is not None and kept[0] == version:
             return kept[1]
-        names = [(mark, fold(path.name)) for mark, path in videos.items()]
+        names = [(mark, fold(path.name)) for mark, path in videos]
         with self._lock:
             if self.version == version:
                 self._folded = (version, names)
@@ -403,7 +407,7 @@ class Library:
             if info.get("duration") or info.get("height"):
                 return {"id": mark, "name": path.name, "folder": path.parent.name,
                         "duration": info.get("duration", ""),
-                        "height": info.get("height", 0)}
+                        "height": info.get("height", 0), "width": info.get("width", 0)}
         info = INDEX.probe(path) or {}
         return {
             "id": mark,
@@ -411,24 +415,101 @@ class Library:
             "folder": path.parent.name,
             "duration": human_duration(info["duration"]) if info.get("duration") else "",
             "height": info.get("height") or 0,
+            "width": info.get("width") or 0,
         }
 
-    def videos_page(self, start: int, count: int) -> tuple:
+    SORTS = ("taille", "duree", "recent", "nom")
+
+    def videos_page(self, start: int, count: int, sort: str = "") -> tuple:
         """(version, total, videos de `start` a `start + count`), rangees par
-        dossier puis par nom : l'onglet « Vidéos » de la page distante."""
+        dossier puis par nom : l'onglet « Vidéos » de la page distante.
+
+        `sort` (le bouton « Trier » de la tele) : « taille » et « duree » les
+        plus grosses ou longues d'abord, « recent » les plus neuves d'abord,
+        « nom » de A a Z. L'ordre est calcule une fois par version et par tri."""
+        sort = sort if sort in self.SORTS else ""
         with self._lock:
             version, folders, by_folder = self.version, self.folders, self.by_folder
-            order = self._order if getattr(self, "_order_of", None) == version else None
+            kept = getattr(self, "_orders", {})
+            order = kept.get(sort) if getattr(self, "_order_of", None) == version else None
         if order is None:
             order = [mark for folder in folders for mark in by_folder.get(folder["id"], [])]
-            with self._lock:
-                if self.version == version:
-                    self._order, self._order_of = order, version
+            if sort:
+                # Sur le NAS, interroger 40 000 fichiers prend des minutes :
+                # le tri se calcule a part, et l'ordre par dossier sert en
+                # attendant (avant, l'onglet restait noir).
+                self._sort_later(version, list(order), sort)
+            else:
+                with self._lock:
+                    if self.version == version:
+                        if getattr(self, "_order_of", None) != version:
+                            self._orders, self._order_of = {}, version
+                        self._orders[sort] = order
         start = max(0, start)
         page = [entry for entry in (self.video_entry(mark)
                                     for mark in order[start:start + max(0, count)])
                 if entry]
         return version, len(order), page
+
+    def _sort_later(self, version: str, order: list, sort: str) -> None:
+        busy = getattr(self, "_sorting", None)
+        if busy is None:
+            busy = self._sorting = set()
+        key = (version, sort)
+        if key in busy:
+            return
+        busy.add(key)
+
+        def run():
+            try:
+                done = self._sorted(order, sort)
+            except Exception:                              # noqa: BLE001
+                done = order
+            with self._lock:
+                if self.version == version:
+                    if getattr(self, "_order_of", None) != version:
+                        self._orders, self._order_of = {}, version
+                    self._orders[sort] = done
+            busy.discard(key)
+
+        threading.Thread(target=run, name="prisme-tri", daemon=True).start()
+
+    def _sorted(self, order: list, sort: str) -> list:
+        videos = self.videos
+        entries = getattr(self, "entries", None) or {}
+
+        def seconds(text: str) -> int:
+            total = 0
+            for part in str(text or "").split(":"):
+                total = total * 60 + (int(part) if part.isdigit() else 0)
+            return total
+
+        def stat(mark):
+            try:
+                return videos[mark].stat()
+            except (OSError, KeyError):
+                return None
+
+        if sort == "nom":
+            return sorted(order, key=lambda m: fold(videos[m].name) if m in videos else "")
+        if sort == "duree" and entries:
+            # Le NAS : la duree est deja dans le catalogue.
+            return sorted(order, key=lambda m: seconds((entries.get(m) or {}).get("duration")),
+                          reverse=True)
+        if sort == "duree":
+            from .index import INDEX
+
+            def length(mark):
+                if mark in self.extras:
+                    raw = self.extras[mark][1].get("seconds")
+                    if raw:
+                        return raw
+                path = videos.get(mark)
+                info = (INDEX.probe(path) or {}) if path else {}
+                return info.get("duration") or 0
+            return sorted(order, key=length, reverse=True)
+        field = "st_size" if sort == "taille" else "st_mtime"
+        return sorted(order, key=lambda m: getattr(stat(m), field, 0), reverse=True)
 
     def search_folders(self, text: str, limit: int = 60) -> list:
         """Les dossiers dont le nom repond a la recherche."""
@@ -439,16 +520,33 @@ class Library:
             folders = self.folders
         return [f for f in folders if test(fold(f["name"]))][:limit]
 
-    def random(self, count: int = 1) -> list:
-        """Quelques videos au hasard, dans toute la bibliotheque."""
+    def random(self, count: int = 1, shape: str = "", folder: str = "") -> list:
+        """Quelques videos au hasard, dans toute la bibliotheque ou un dossier.
+
+        `shape` : « vertical » ou « horizontal », pour le mur de la tele ; une
+        video dont on ignore la forme n'y entre pas. On tire dans le vivier
+        jusqu'a en avoir assez, sans le parcourir tout entier."""
         import random
+        count = min(max(1, count), 50)
         with self._lock:
-            marks = list(self.videos)
+            marks = list(self.by_folder.get(folder, ()) if folder else self.videos)
+        if not shape:
+            picked = random.sample(marks, min(count, len(marks)))
+        else:
+            random.shuffle(marks)
+            picked = marks[:600]
         found = []
-        for mark in random.sample(marks, min(max(1, count), 50, len(marks))):
+        for mark in picked:
             entry = self.video_entry(mark)
-            if entry:
-                found.append(entry)
+            if not entry:
+                continue
+            if shape:
+                width, height = entry.get("width") or 0, entry.get("height") or 0
+                if not (width and height) or (height > width) != (shape == "vertical"):
+                    continue
+            found.append(entry)
+            if len(found) >= count:
+                break
         return found
 
     def for_likes(self, likes: list, limit: int = 60) -> list:
@@ -722,6 +820,41 @@ class _Listener(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, exclusive, 1)
         super().server_bind()
 
+    # Les connexions ouvertes : arreter le partage les coupe. Fermer la seule
+    # ecoute laissait un telephone deja connecte (HTTP/1.1 garde la ligne)
+    # continuer a parcourir et a lire -- partage decoche, ou mot de passe
+    # change.
+    def process_request(self, request, client_address):
+        with self._open_lock:
+            self._open.add(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request):
+        with self._open_lock:
+            self._open.discard(request)
+        super().shutdown_request(request)
+
+    def handle_error(self, request, client_address) -> None:
+        # Une ligne coupee (telephone parti, partage arrete, delai depasse)
+        # n'est pas une erreur a imprimer.
+        if isinstance(sys.exc_info()[1], (OSError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+    def cut_all(self) -> None:
+        with self._open_lock:
+            open_now, self._open = list(self._open), set()
+        for request in open_now:
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def __init__(self, *args, **kwargs):
+        self._open = set()
+        self._open_lock = threading.Lock()
+        super().__init__(*args, **kwargs)
+
 
 class Server:
     """Le serveur, et ce qu'il faut pour le démarrer et l'arrêter proprement."""
@@ -855,6 +988,7 @@ class Server:
         if self.httpd is not None:
             self.httpd.shutdown()
             self.httpd.server_close()
+            self.httpd.cut_all()
             self.httpd = None
         self.thread = None
 
@@ -885,6 +1019,9 @@ def _make_handler(server: Server):
         server_version = "Prisme"
         sys_version = ""
         protocol_version = "HTTP/1.1"
+        # Un telephone parti sans fermer (veille, reseau perdu) libere sa
+        # ligne au bout de deux minutes : elle retenait un fil pour toujours.
+        timeout = 120
 
         # -- plomberie ---------------------------------------------------
         def log_message(self, *_args) -> None:
@@ -1156,7 +1293,7 @@ def _make_handler(server: Server):
                 except ValueError:
                     start, count = 0, PAGE
                 version, total, page = server.library.videos_page(
-                    start, max(0, min(count, PAGE_MAX)))
+                    start, max(0, min(count, PAGE_MAX)), query.get("tri", [""])[0])
                 return self._json({"videos": page, "total": total,
                                    "version": version})
             if route == "/api/favorites":
@@ -1181,7 +1318,10 @@ def _make_handler(server: Server):
                     count = int(query.get("n", ["1"])[0] or 1)
                 except ValueError:
                     count = 1
-                return self._json({"videos": server.library.random(count)})
+                shape = query.get("forme", [""])[0]
+                return self._json({"videos": server.library.random(
+                    count, shape if shape in ("vertical", "horizontal") else "",
+                    query.get("dossier", [""])[0])})
             if route.startswith("/thumb/"):
                 return self._thumb(route[len("/thumb/"):])
             if route.startswith("/video/"):
@@ -1433,8 +1573,13 @@ def _make_handler(server: Server):
                 items = []
                 for item in entry["items"]:
                     if survey["kind"] in sondages.TEXT_KINDS:
-                        items.append({"id": item["id"], "text": item["text"],
-                                      "detail": item["detail"]})
+                        told = {"id": item["id"], "text": item["text"],
+                                "detail": item["detail"]}
+                        if item.get("options"):
+                            told["options"] = item["options"]
+                        if item.get("when"):
+                            told["when"] = item["when"]
+                        items.append(told)
                     elif survey["kind"] == "notes":
                         one = shelf.video_entry(item["mark"])
                         if one:
@@ -2491,8 +2636,12 @@ const $ = (id) => document.getElementById(id);
 // La version vendue n'a pas de visiteurs (edition.py) : ni accueil, ni
 // recompenses, ni code, ni sondages, ni missions, ni presence ; la page
 // cache ce qui va avec (SOLO_STYLE).
-const VISITORS = /*VISITEURS*/true;
+// Prisme TV (Android TV, Fire TV) ouvre cette page en se nommant « PrismeTV » :
+// c'est la page de son seul proprietaire, conduite a la telecommande.
+const tv = /PrismeTV/.test(navigator.userAgent);
+const VISITORS = /*VISITEURS*/true && !tv;
 if (!VISITORS) document.documentElement.classList.add('solo');
+if (tv) document.documentElement.classList.add('tv');
 const crumb = $('crumb'), shelf = $('folders'), grid = $('grid');
 const hits = $('hits'), hitsHead = $('hitsHead'), videosHead = $('videosHead');
 const empty = $('empty'), more = $('more'), player = $('player');
@@ -2635,24 +2784,29 @@ function card(c) {
     el.appendChild(note);
   }
   el.onclick = c.go;
+  if (tv) {
+    el.tabIndex = 0;
+    if (c.preview) el.dataset.preview = c.preview;
+  }
   return el;
 }
 
 function folderCard(f) {
   if (f.rayon) {
     return {shot: f.cover ? '/thumb/' + f.cover : '', title: f.name,
-            badge: String(f.count),
-            note: f.folders + ' dossier(s) · ' + f.count + ' vidéo(s)',
+            badge: String(f.count), preview: f.cover,
+            note: tv ? '' : f.folders + ' dossier(s) · ' + f.count + ' vidéo(s)',
             go: () => openShelf(f.name, true)};
   }
   return {shot: f.cover ? '/thumb/' + f.cover : '', title: f.name,
-          badge: String(f.count),
-          note: f.count + ' vidéo(s) · ' + f.size,
+          badge: String(f.count), preview: f.cover,
+          // La tele : le titre seul, le nombre est deja sur la vignette.
+          note: tv ? '' : f.count + ' vidéo(s) · ' + f.size,
           go: () => openFolder(f.id, f.name, true)};
 }
 
 function videoCard(v, list, index) {
-  return {shot: '/thumb/' + v.id, title: v.name, badge: v.duration || '',
+  return {shot: '/thumb/' + v.id, title: v.name, badge: v.duration || '', preview: v.id,
           note: [v.folder, v.height ? v.height + 'p' : ''].filter(Boolean).join(' · '),
           go: () => play(list, index)};
 }
@@ -2744,7 +2898,8 @@ async function nextFolders() {
   folders.total = d.total;
   const list = d.folders || [];
   folders.loaded = start + list.length;
-  for (const f of list) views.folders.pending.push(folderCard(f));
+  // Les videos arrivees du telephone : pas sur la tele.
+  for (const f of list) if (!(tv && f.id === 'telecharges')) views.folders.pending.push(folderCard(f));
   if (!list.length || folders.loaded >= folders.total) views.folders.more = null;
   views.folders.where = folders.total + ' dossier(s)';
   if (view === views.folders) crumb.textContent = views.folders.where;
@@ -3256,10 +3411,11 @@ function mark(tab) {
 $('tabFavs').onclick = () => showFavorites(shown.v !== 'favs');
 
 // -- toutes les videos : par pages, au fil du defilement ---------------------
-const every = {loaded: 0, total: -1, version: '', round: 0, list: []};
+const every = {loaded: 0, total: -1, version: '', round: 0, list: [], sort: ''};
 async function nextVideos() {
   const round = every.round, start = every.loaded;
-  const d = await getJSON('/api/videos?start=' + start + '&count=' + PAGE);
+  const d = await getJSON('/api/videos?start=' + start + '&count=' + PAGE
+    + (every.sort ? '&tri=' + every.sort : ''));
   if (!d || round !== every.round) return false;
   every.total = d.total;
   const list = d.videos || [];
@@ -3479,7 +3635,7 @@ async function doInstall(ui) {
 
 function askInstall() {
   // Deja une application, pas encore de cle, ou « ne plus demander » : rien.
-  if (installed || !key) return;
+  if (installed || !key || tv) return;
   let said = '';
   try { said = localStorage.getItem('prisme-icone') || ''; } catch (_) {}
   if ((said === 'jamais' || said === 'posee') && !cameToInstall) return;
@@ -4351,6 +4507,18 @@ let pollsLoaded = false, pollsLoading = false, toastTimer = null, toastWait = nu
 // a chaque ouverture de Prisme, et pour chaque sondage arrive entre-temps.
 const announced = new Set();
 
+// Les questions conditionnelles : une question « when » ne se pose que si la
+// reponse a la question qu'elle cite est l'une de celles attendues.
+function applyWhen(p) {
+  if (!p.all) p.all = p.items;
+  const shown = new Set();
+  p.items = p.all.filter((it) => {
+    const w = it.when;
+    if (w && !(shown.has(w.item) && w.in.includes(p.answers[w.item]))) return false;
+    shown.add(it.id);
+    return true;
+  });
+}
 function pollAnswered(p) { return p.items.filter((it) => it.id in p.answers).length; }
 function pollWhat(p) {
   const n = p.items.length, many = n > 1 ? 's' : '';
@@ -4372,6 +4540,7 @@ async function loadPolls(announce) {
     const same = polls.find((p) => p.id === poll.id);
     if (same) Object.assign(same.answers, poll.answers);
   }
+  polls.forEach(applyWhen);
   paintPollLine();
   if (announce) announcePolls();
 }
@@ -4496,6 +4665,8 @@ function showPollIntro() {
   const made = p.source ? 'Sondage réalisé pour ' + p.source + '. ' : '';
   const steps = p.kind === 'choix' ? [
     'Une question à la fois : une idée, une envie, une expérience…',
+    p.items.some((x) => x.options) ? 'Touchez la réponse qui vous correspond : la ' +
+      'suivante arrive aussitôt.' :
     'Touchez la réponse qui vous correspond (« ' + p.options.join(' », « ') +
       ' ») : la suivante arrive aussitôt.',
     made + 'Vos réponses restent gardées si vous vous arrêtez.',
@@ -4656,7 +4827,7 @@ function showItem() {
     if (choice) {
       const box = $('textOpts');
       box.replaceChildren();
-      p.options.forEach((label, i) => {
+      (it.options || p.options).forEach((label, i) => {
         const b = document.createElement('button');
         b.dataset.v = String(i);
         const n = document.createElement('i');
@@ -4748,6 +4919,7 @@ async function answerPoll(value) {
     return;
   }
   p.answers[it.id] = value;
+  applyWhen(p);
   paintPollHead();
   if (d.done) { setTimeout(() => { if (poll === p) finishPoll(d); }, 500); return; }
   setTimeout(() => {
@@ -4821,7 +4993,7 @@ addEventListener('keydown', (e) => {
   if (!$('pollText').hidden && poll.kind === 'echelle' && e.key >= '0' && e.key <= '5') {
     answerPoll(Number(e.key));
   } else if (!$('pollText').hidden && poll.kind === 'choix' && e.key >= '1' &&
-             Number(e.key) <= poll.options.length) {
+             Number(e.key) <= (poll.items[pollIndex].options || poll.options).length) {
     answerPoll(Number(e.key) - 1);
   } else if (!$('pollRate').hidden && e.key >= '1' && e.key <= '5') answerPoll(Number(e.key));
   else if (!$('pollDuel').hidden && (e.key === 'a' || e.key === 'b')) answerPoll(e.key);
@@ -5188,6 +5360,752 @@ async function welcome() {
   setTimeout(askInstall, cameToInstall ? 300 : 1200);
 }
 welcome();
+
+// -- la tele : une telecommande, pas de doigt ------------------------------
+// Les fleches vont a la carte voisine dans leur direction ; OK ouvre ; dans
+// le lecteur, OK met en pause, gauche et droite reculent ou avancent de dix
+// secondes, haut montre la barre. « Retour » est pose par l'application
+// Android, qui appelle prismeBack() : vrai si la page a su revenir en arriere.
+if (tv) {
+  video.tabIndex = -1;
+  // Le nombre de vignettes par ligne (1 a 5) et le mur : gardes par la tele.
+  const kept = (name, fallback) => {
+    try { return localStorage.getItem(name) || fallback; } catch (_) { return fallback; }
+  };
+  const keep = (name, value) => { try { localStorage.setItem(name, value); } catch (_) {} };
+  const MAX_COLS = 10;
+  let cols = Math.min(MAX_COLS, Math.max(1, parseInt(kept('prisme-tv-colonnes', '3'), 10) || 3));
+  // Une barre compacte : des icones plutot que des mots (le de rouge du PC
+  // pour le hasard), et le logo seul a la place du lettrage PRISME.
+  const ICON = (path) => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" '
+    + 'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+    + 'aria-hidden="true">' + path + '</svg>';
+  const tvBar = document.createElement('div');
+  tvBar.id = 'tvBar';
+  tvBar.innerHTML = '<button id="tvLess" aria-label="Moins par ligne">−</button>'
+    + '<span class="cols" id="tvCols"></span>'
+    + '<button id="tvMore" aria-label="Plus par ligne">+</button>'
+    + '<button id="tvRang" aria-label="Affichage en rangées">'
+    + ICON('<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/>')
+    + '</button>'
+    + '<button id="tvMur" aria-label="Mur">'
+    + ICON('<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/>'
+           + '<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>')
+    + '</button>'
+    + '<button id="tvHasard" aria-label="Hasard" class="de"><svg viewBox="0 0 24 24" width="24" '
+    + 'height="24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" fill="#e5484d"/>'
+    + '<circle cx="8" cy="8" r="1.9" fill="#fff"/><circle cx="16" cy="8" r="1.9" fill="#fff"/>'
+    + '<circle cx="12" cy="12" r="1.9" fill="#fff"/><circle cx="8" cy="16" r="1.9" fill="#fff"/>'
+    + '<circle cx="16" cy="16" r="1.9" fill="#fff"/></svg></button>'
+    + '<button id="tvTri"></button>';
+  document.querySelector('header').appendChild(tvBar);
+  const logo = document.querySelector('#home img');
+  if (logo) { logo.src = '/icon-192.png'; logo.className = 'tvlogo'; }
+  // « Hasard » : des videos tirees dans toute la bibliotheque ; ⏩ en tire d'autres.
+  $('tvHasard').onclick = async () => {
+    const d = await getJSON('/api/random?n=20');
+    const list = (d && d.videos) || [];
+    if (list.length) play(list, 0, true);
+  };
+  // « Tri » : chaque appui passe a l'ordre suivant, dans l'onglet Vidéos.
+  const SORTS = [['', 'par dossier'], ['taille', 'par taille'], ['duree', 'par durée'],
+                 ['recent', 'récentes'], ['nom', 'par nom']];
+  let sortAt = Math.max(0, SORTS.findIndex(([s]) => s === kept('prisme-tv-tri', '')));
+  const paintSort = () => { $('tvTri').textContent = '⇅ ' + SORTS[sortAt][1]; };
+  every.sort = SORTS[sortAt][0];
+  paintSort();
+  $('tvTri').onclick = () => {
+    sortAt = (sortAt + 1) % SORTS.length;
+    every.sort = SORTS[sortAt][0];
+    keep('prisme-tv-tri', every.sort);
+    paintSort();
+    showAllVideos(true);
+  };
+  function paintLayout() {
+    document.documentElement.dataset.cols = String(cols);
+    $('tvCols').textContent = String(cols);
+    document.documentElement.style.setProperty('--cols', String(cols));
+    $('tvLess').disabled = cols <= 1;
+    $('tvMore').disabled = cols >= MAX_COLS;
+    const here = document.activeElement;
+    if (here && here.matches('main .card')) here.scrollIntoView({block: 'nearest'});
+    refreshPeeks();
+  }
+  function setCols(n) {
+    cols = Math.min(MAX_COLS, Math.max(1, n));
+    keep('prisme-tv-colonnes', String(cols));
+    paintLayout();
+  }
+  $('tvLess').onclick = () => setCols(cols - 1);
+  $('tvMore').onclick = () => setCols(cols + 1);
+  // « tvMur », pas « tvWall » : c'est l'id du mur lui-même, et son style plein
+  // écran s'appliquait au bouton, qui recouvrait toute la page de la télé.
+  $('tvMur').onclick = () => openWall();
+
+  // L'affichage en rangées, comme Netflix : un dossier par ligne, son nom puis
+  // ses videos qu'on fait defiler vers la droite. Le bouton bascule.
+  // Trois vues des dossiers, au bouton : la grille ; « Prime Video » (la video
+  // choisie en grand en haut, les rangees dessous) ; « Lignes » (un dossier par
+  // ligne, quatre lignes par ecran, sans titres sous les vignettes).
+  const MODES = ['', 'prime', 'lignes'];
+  let rowsMode = kept('prisme-tv-rangees', '');
+  if (rowsMode === '1') rowsMode = 'prime';
+  if (rowsMode === 'netflix') rowsMode = 'lignes';
+  if (!MODES.includes(rowsMode)) rowsMode = '';
+  const rowsOnNow = () => rowsMode !== '';
+  const rowsBox = document.createElement('div');
+  rowsBox.id = 'tvRows';
+  rowsBox.hidden = true;
+  shelf.after(rowsBox);
+  const watcher = new IntersectionObserver((seen) => {
+    for (const s of seen) {
+      if (!s.isIntersecting) continue;
+      watcher.unobserve(s.target);
+      fillRow(s.target);
+    }
+  }, {rootMargin: '600px 0px'});
+  async function fillRow(row) {
+    const f = row._folder, strip = row.querySelector('.strip');
+    if (f.rayon) {
+      const d = await getJSON('/api/folders?rayon=' + encodeURIComponent(f.name) + '&start=0&count=40');
+      for (const g of (d && d.folders) || []) strip.appendChild(card(folderCard(g)));
+    } else {
+      const d = await getJSON('/api/folder?id=' + encodeURIComponent(f.id));
+      const all = (d && d.videos) || [];
+      const list = all.slice(0, 40);
+      list.forEach((v, i) => strip.appendChild(card(videoCard(v, list, i))));
+      if (all.length > list.length) {
+        strip.appendChild(card({shot: '', title: 'Tout voir', badge: '…',
+          note: f.count + ' vidéo(s)', go: () => openFolder(f.id, f.name, true)}));
+      }
+    }
+  }
+  async function buildRows() {
+    rowsBox.replaceChildren();
+    const d = await getJSON('/api/folders?start=0&count=2000');
+    for (const f of (d && d.folders) || []) {
+      if (f.id === 'telecharges') continue;
+      const row = document.createElement('section');
+      row.className = 'row';
+      row._folder = f;
+      const h = document.createElement('h3');
+      h.textContent = f.name + '  ·  ' + f.count;
+      const strip = document.createElement('div');
+      strip.className = 'strip';
+      row.append(h, strip);
+      rowsBox.appendChild(row);
+      watcher.observe(row);
+    }
+  }
+  // En haut, la video choisie en grand : son image, puis apres deux secondes
+  // et demie son apercu qui joue (sans le son), comme une bande-annonce.
+  const hero = document.createElement('div');
+  hero.id = 'tvHero';
+  hero.hidden = true;
+  hero.innerHTML = '<img alt=""><video muted loop playsinline></video>'
+    + '<div class="txt"><h2></h2><p></p></div>';
+  document.body.appendChild(hero);
+  const heroImg = hero.querySelector('img'), heroVid = hero.querySelector('video');
+  const info = document.createElement('div');
+  info.id = 'tvInfo';
+  info.hidden = true;
+  info.innerHTML = '<h2></h2><p></p>';
+  document.body.appendChild(info);
+  heroVid.disableRemotePlayback = true;
+  let heroTimer = 0, heroId = '';
+  // Les infos d'une carte, rangees : dossier · duree · definition.
+  function details(el) {
+    const row = el.closest('.row');
+    const note = ((el.querySelector('.note') || {}).textContent || '').split(' · ');
+    const quality = note.find((x) => /[0-9]+p$/.test(x)) || '';
+    return [row ? row._folder.name : '', (el.querySelector('.badge') || {}).textContent || '',
+            quality].filter(Boolean).join('   •   ');
+  }
+  function heroShow(el) {
+    const id = el.dataset.preview;
+    hero.querySelector('h2').textContent = (el.querySelector('.label') || {}).textContent || '';
+    hero.querySelector('p').textContent = details(el);
+    if (id === heroId) return;
+    heroId = id;
+    clearTimeout(heroTimer);
+    heroVid.classList.remove('on');
+    heroVid.pause(); heroVid.removeAttribute('src'); heroVid.load();
+    heroImg.src = id ? withKey('/thumb/' + id) : '';
+    if (!id) return;
+    heroTimer = setTimeout(() => {
+      heroVid.onloadedmetadata = () => {
+        // Un moment pris au hasard dans la video, pas son generique.
+        if (heroVid.duration > 30) heroVid.currentTime = heroVid.duration * (0.15 + Math.random() * 0.6);
+        heroVid.play().catch(() => {});
+      };
+      heroVid.onplaying = () => heroVid.classList.add('on');
+      heroVid.src = withKey('/video/' + id);
+    }, 250);
+  }
+  function heroStop() {
+    clearTimeout(heroTimer);
+    heroId = '';
+    heroVid.pause(); heroVid.removeAttribute('src'); heroVid.load();
+    heroVid.classList.remove('on');
+  }
+  addEventListener('focusin', () => {
+    const here = document.activeElement;
+    const inRows = rowsMode === 'prime' && view === views.folders && here && here.closest('#tvRows .card');
+    const html = document.documentElement;
+    html.classList.toggle('immerse', !!inRows);
+    html.classList.toggle('nfx', !!inRows && rowsMode === 'netflix');
+    hero.hidden = !inRows;
+    if (!inRows) { heroStop(); info.hidden = true; rowsBox.style.transform = ''; return; }
+    heroShow(here);
+    const row = here.closest('.row');
+    if (rowsMode === 'netflix') {
+      // Netflix : la rangee choisie en haut, la video choisie en grande carte
+      // a gauche (son apercu y joue), les suivantes en affiches ; dessous, son
+      // titre ; en bas, le debut de la rangee suivante.
+      hero.hidden = true; heroStop();
+      for (const r of rowsBox.children) {
+        r.classList.toggle('cur', r === row);
+        r.classList.toggle('next', r === row.nextElementSibling);
+      }
+      for (const c of rowsBox.querySelectorAll('.card.big')) if (c !== here) c.classList.remove('big');
+      here.classList.add('big');
+      const strip = here.closest('.strip');
+      requestAnimationFrame(() => {
+        strip.scrollTo({left: here.offsetLeft - strip.offsetLeft - 6, behavior: 'smooth'});
+        rowsBox.style.transform = 'translateY(' + Math.round(innerHeight * 0.1 - row.offsetTop) + 'px)';
+      });
+      info.querySelector('h2').textContent = (here.querySelector('.label') || {}).textContent || '';
+      info.querySelector('p').textContent = details(here);
+      info.hidden = false;
+    } else {
+      info.hidden = true;
+      rowsBox.style.transform = '';
+      // Prime Video : la rangee choisie se cale juste sous l'image du haut.
+      setTimeout(() => scrollTo({top: Math.max(0, row.offsetTop - innerHeight * 0.7 - 4),
+                                 behavior: 'smooth'}), 0);
+    }
+  });
+  function applyRows() {
+    const on = rowsOnNow() && view === views.folders;
+    if (on) shelf.hidden = true;
+    rowsBox.hidden = !on;
+    document.documentElement.classList.toggle('lignes', on && rowsMode === 'lignes');
+    if (!on) {
+      hero.hidden = true; heroStop(); info.hidden = true; rowsBox.style.transform = '';
+      document.documentElement.classList.remove('immerse', 'nfx');
+    }
+    $('tvRang').classList.toggle('on', rowsOnNow());
+    $('tvRang').innerHTML = rowsMode === 'lignes'
+      ? ICON('<line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/>'
+             + '<line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="20" x2="21" y2="20"/>')
+      : rowsMode === 'prime'
+        ? ICON('<rect x="3" y="3" width="18" height="8" rx="1.5"/><rect x="3" y="13" width="18" height="3" rx="1"/>'
+               + '<rect x="3" y="18" width="18" height="3" rx="1"/>')
+        : ICON('<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/>');
+    $('tvRang').setAttribute('aria-label', rowsMode === 'lignes' ? 'Vue en lignes'
+      : rowsMode === 'prime' ? 'Vue Prime Video' : 'Vue en grille');
+    if (on && !rowsBox.childElementCount) buildRows();
+  }
+  const baseReveal = reveal;
+  reveal = (target) => { baseReveal(target); applyRows(); };
+  $('tvRang').onclick = () => {
+    rowsMode = MODES[(MODES.indexOf(rowsMode) + 1) % MODES.length];
+    keep('prisme-tv-rangees', rowsMode);
+    if (rowsOnNow() && view !== views.folders) showFolders(true);
+    else { shelf.hidden = rowsOnNow() ? true : view !== views.folders; applyRows(); }
+  };
+  applyRows();
+
+  // Comme sur le PC : une fine barre de progression toujours en bas de
+  // l'image, et le temps restant en bas a droite.
+  const tvLine = document.createElement('div');
+  tvLine.id = 'tvLine';
+  tvLine.innerHTML = '<span></span>';
+  const tvLeft = document.createElement('div');
+  tvLeft.id = 'tvLeft';
+  player.append(tvLine, tvLeft);
+  const paintLine = () => {
+    const d = video.duration || 0;
+    tvLine.firstChild.style.width = (d ? 100 * video.currentTime / d : 0) + '%';
+    tvLeft.textContent = d ? '−' + clock(Math.max(0, d - video.currentTime)) : '';
+  };
+  video.addEventListener('timeupdate', paintLine);
+  video.addEventListener('loadedmetadata', paintLine);
+  video.addEventListener('emptied', paintLine);
+
+  // -- le mur : N videos en tout, comme sur le PC ---------------------------
+  // Chaque case est independante : sa video, ses precedentes, sa suivante.
+  // Elles viennent du dossier ouvert, sinon de toute la bibliotheque, tirees
+  // sans remise. La case choisie a le son et un cadre blanc.
+  const SHAPES = [['vertical', 'Verticales'], ['horizontal', 'Horizontales'], ['', 'Toutes']];
+  let wallN = Math.min(5, Math.max(2, parseInt(kept('prisme-tv-mur-n', '3'), 10) || 3));
+  let wallShape = kept('prisme-tv-mur-forme', 'vertical');
+  if (!SHAPES.some(([s]) => s === wallShape)) wallShape = 'vertical';
+  let wallFolder = '', wallPanes = [], wallAt = 0, wallQueue = [], wallSeen = new Set();
+  let wallAsking = null, wallPaused = false, wallRound = 0;
+  const tvWall = document.createElement('div');
+  tvWall.id = 'tvWall';
+  tvWall.hidden = true;
+  document.body.appendChild(tvWall);
+  const wallBar = document.createElement('div');
+  wallBar.className = 'bar';
+  wallBar.hidden = true;
+  wallBar.innerHTML = '<button data-a="less" aria-label="Moins de vidéos">−</button>'
+    + '<span class="n"></span><button data-a="more" aria-label="Plus de vidéos">+</button>'
+    + '<button data-a="shape"></button><button data-a="close">Fermer</button>';
+  wallBar.querySelector('[data-a=less]').onclick = () => setWallN(wallN - 1);
+  wallBar.querySelector('[data-a=more]').onclick = () => setWallN(wallN + 1);
+  wallBar.querySelector('[data-a=shape]').onclick = () => {
+    const at = SHAPES.findIndex(([s]) => s === wallShape);
+    wallShape = SHAPES[(at + 1) % SHAPES.length][0];
+    keep('prisme-tv-mur-forme', wallShape);
+    restartWall();
+  };
+  wallBar.querySelector('[data-a=close]').onclick = () => closeWall();
+  const wallOpen = () => !tvWall.hidden;
+  function paintWallBar() {
+    wallBar.querySelector('.n').textContent = wallN + ' vidéos';
+    wallBar.querySelector('[data-a=less]').disabled = wallN <= 2;
+    wallBar.querySelector('[data-a=more]').disabled = wallN >= 5;
+    wallBar.querySelector('[data-a=shape]').textContent =
+      SHAPES.find(([s]) => s === wallShape)[1];
+  }
+  function wallGrid() {
+    // Des verticales, ou peu de videos : une seule rangee. Des horizontales a
+    // quatre ou cinq : deux rangees, sinon elles seraient minuscules.
+    const rows = wallShape === 'horizontal' && wallN >= 4 ? 2 : 1;
+    const per = Math.ceil(wallN / rows);
+    tvWall.style.gridTemplateColumns = 'repeat(' + per + ', 1fr)';
+    tvWall.style.gridTemplateRows = 'repeat(' + rows + ', 1fr)';
+  }
+  async function wallNext() {
+    // La reserve : vingt videos d'avance, jamais deux fois la meme.
+    if (!wallQueue.length) {
+      if (!wallAsking) {
+        const round = wallRound;
+        wallAsking = getJSON('/api/random?n=20&forme=' + encodeURIComponent(wallShape)
+          + (wallFolder ? '&dossier=' + encodeURIComponent(wallFolder) : ''))
+          .then((d) => {
+            if (round !== wallRound) return;
+            let fresh = ((d && d.videos) || []).filter((v) => !wallSeen.has(v.id));
+            // Un petit dossier, tout vu : on recommence un tour.
+            if (!fresh.length && d && d.videos && d.videos.length) {
+              wallSeen = new Set();
+              fresh = d.videos;
+            }
+            for (const v of fresh) { wallSeen.add(v.id); wallQueue.push(v); }
+          })
+          .finally(() => { wallAsking = null; });
+      }
+      await wallAsking;
+    }
+    return wallQueue.shift() || null;
+  }
+  function paneLoad(pane, entry) {
+    const v = pane.video;
+    pane.entry = entry;
+    pane.name.textContent = entry ? entry.name : '';
+    if (!entry) { v.removeAttribute('src'); v.load(); return; }
+    v.src = withKey('/video/' + entry.id);
+    v.muted = pane !== wallPanes[wallAt];
+    v.addEventListener('loadedmetadata', () => {
+      if (v.duration > 60) v.currentTime = v.duration * 0.1;
+      // Une télé qui refuse le son sans geste : la case part en muet plutôt
+      // que de rester figée.
+      if (!wallPaused) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+    }, {once: true});
+  }
+  async function paneForward(pane) {
+    // Une case avance : la suivante de son historique, sinon une nouvelle.
+    if (pane.at < pane.history.length - 1) {
+      pane.at += 1;
+      paneLoad(pane, pane.history[pane.at]);
+      return;
+    }
+    const round = wallRound;
+    const entry = await wallNext();
+    if (round !== wallRound || !entry) return;
+    pane.history.push(entry);
+    pane.at = pane.history.length - 1;
+    paneLoad(pane, entry);
+  }
+  function paneBack(pane) {
+    if (pane.at <= 0) return;
+    pane.at -= 1;
+    paneLoad(pane, pane.history[pane.at]);
+  }
+  function makePane() {
+    const el = document.createElement('div');
+    el.className = 'pane';
+    const v = document.createElement('video');
+    v.playsInline = true; v.preload = 'metadata'; v.disableRemotePlayback = true;
+    const name = document.createElement('div');
+    name.className = 'name';
+    el.append(v, name);
+    const pane = {el, video: v, name, history: [], at: -1, entry: null, misses: 0};
+    v.addEventListener('ended', () => paneForward(pane));
+    v.addEventListener('playing', () => { pane.misses = 0; });
+    // Une video illisible ici : la suivante, sans s'acharner.
+    v.addEventListener('error', () => { if (++pane.misses < 4) paneForward(pane); });
+    return pane;
+  }
+  function selectPane(i) {
+    wallAt = Math.max(0, Math.min(wallPanes.length - 1, i));
+    wallPanes.forEach((p, k) => {
+      p.el.classList.toggle('on', k === wallAt);
+      p.video.muted = k !== wallAt;
+    });
+    tellNames();
+  }
+  let namesTimer = 0;
+  function tellNames() {
+    tvWall.classList.add('told');
+    clearTimeout(namesTimer);
+    namesTimer = setTimeout(() => tvWall.classList.remove('told'), 2500);
+  }
+  function stopPanes() {
+    for (const p of wallPanes) {
+      p.video.pause(); p.video.removeAttribute('src'); p.video.load();
+    }
+  }
+  function restartWall() {
+    // Nouveau nombre, nouvelle forme : on garde les cases qui restent.
+    wallRound += 1;
+    wallQueue = [];
+    wallAsking = null;
+    const keepN = wallShape === tvWall.dataset.shape ? Math.min(wallN, wallPanes.length) : 0;
+    for (const p of wallPanes.slice(keepN)) {
+      p.video.pause(); p.video.removeAttribute('src'); p.video.load(); p.el.remove();
+    }
+    wallPanes = wallPanes.slice(0, keepN);
+    tvWall.dataset.shape = wallShape;
+    const gone = tvWall.querySelector('.empty');
+    if (gone) gone.remove();
+    while (wallPanes.length < wallN) {
+      const pane = makePane();
+      tvWall.insertBefore(pane.el, wallBar);
+      wallPanes.push(pane);
+    }
+    wallGrid();
+    paintWallBar();
+    selectPane(Math.min(wallAt, wallN - 1));
+    const round = wallRound;
+    // Les cases demarrent l'une apres l'autre : six ouvertures a la fois
+    // figeaient le partage, sur le PC deja.
+    (async () => {
+      for (const p of wallPanes) {
+        if (round !== wallRound) return;
+        if (!p.entry) await paneForward(p);
+        await new Promise((done) => setTimeout(done, 300));
+      }
+      if (round === wallRound && wallPanes.every((p) => !p.entry)) {
+        const none = document.createElement('div');
+        none.className = 'empty';
+        none.textContent = 'Aucune vidéo de cette forme ici. ↑ pour en choisir une autre.';
+        tvWall.insertBefore(none, wallBar);
+      }
+    })();
+  }
+  function setWallN(n) {
+    wallN = Math.min(5, Math.max(2, n));
+    keep('prisme-tv-mur-n', String(wallN));
+    restartWall();
+  }
+  function openWall() {
+    if (wallOpen()) return;
+    wallFolder = shown.v === 'folder' ? shown.id : '';
+    wallSeen = new Set();
+    wallPaused = false;
+    for (const p of wallPanes) p.el.remove();
+    wallPanes = [];
+    wallAt = 0;
+    delete tvWall.dataset.shape;
+    tvWall.hidden = false;
+    if (!wallBar.isConnected) tvWall.appendChild(wallBar);
+    restartWall();
+    refreshPeeks();
+  }
+  function closeWall() {
+    if (!wallOpen()) return;
+    wallRound += 1;
+    stopPanes();
+    for (const p of wallPanes) p.el.remove();
+    wallPanes = [];
+    wallBar.hidden = true;
+    tvWall.hidden = true;
+    const first = firstCard();
+    if (first) first.focus({preventScroll: true});
+    refreshPeeks();
+  }
+  let wallBarTimer = 0;
+  function showWallBar() {
+    wallBar.hidden = false;
+    const here = document.activeElement;
+    if (!wallBar.contains(here)) {
+      const b = Array.from(wallBar.querySelectorAll('button')).find((x) => !x.disabled);
+      if (b) b.focus();
+    }
+    clearTimeout(wallBarTimer);
+    wallBarTimer = setTimeout(hideWallBar, 6000);
+  }
+  function hideWallBar() {
+    clearTimeout(wallBarTimer);
+    wallBar.hidden = true;
+    if (wallBar.contains(document.activeElement)) document.activeElement.blur();
+  }
+  function wallKey(e) {
+    // Rend vrai si la touche a servi au mur.
+    const k = e.key, here = document.activeElement;
+    if (!wallBar.hidden && wallBar.contains(here)) {
+      clearTimeout(wallBarTimer);
+      wallBarTimer = setTimeout(hideWallBar, 6000);
+      if (k === 'ArrowLeft' || k === 'ArrowRight') {
+        const all = Array.from(wallBar.querySelectorAll('button')).filter((b) => !b.disabled);
+        const next = nearest(here, all, k);
+        if (next) next.focus();
+        return true;
+      }
+      if (k === 'ArrowDown' || k === 'ArrowUp') { hideWallBar(); return true; }
+      if (k === 'Enter') { here.click(); return true; }
+      return false;
+    }
+    const pane = wallPanes[wallAt];
+    if (k === 'ArrowLeft') selectPane(wallAt - 1);
+    else if (k === 'ArrowRight') selectPane(wallAt + 1);
+    else if (k === 'ArrowUp') showWallBar();
+    else if (k === 'ArrowDown' || k === 'MediaFastForward' || k === 'MediaTrackNext') {
+      if (pane) { paneForward(pane); tellNames(); }
+    } else if (k === 'MediaRewind' || k === 'MediaTrackPrevious') {
+      if (pane) { paneBack(pane); tellNames(); }
+    } else if (k === 'MediaPlayPause') {
+      wallPaused = !wallPaused;
+      for (const p of wallPanes) {
+        if (wallPaused) p.video.pause();
+        else if (p.entry) p.video.play().catch(() => {});
+      }
+      flash(wallPaused ? '❚❚' : '▶');
+    } else if (k === 'Enter') {
+      // Cette video en grand ; « Retour » rend le mur.
+      if (pane && pane.entry) {
+        for (const p of wallPanes) p.video.pause();
+        const at = pane.video.currentTime;
+        tvWall.hidden = true;
+        play([pane.entry], 0);
+        video.addEventListener('loadedmetadata', () => { video.currentTime = at; },
+                               {once: true});
+      }
+    } else return false;
+    return true;
+  }
+  // Le lecteur se ferme sur le mur : celui-ci reprend.
+  new MutationObserver(() => {
+    if (player.style.display === 'block' || !wallPanes.length || !tvWall.hidden) return;
+    tvWall.hidden = false;
+    if (!wallPaused) for (const p of wallPanes) if (p.entry) p.video.play().catch(() => {});
+  }).observe(player, {attributes: true, attributeFilter: ['style']});
+
+  // -- les apercus : la video sous la vignette, muette, en boucle -----------
+  // Seule la vignette choisie s'anime, apres un instant : on ne lance rien en
+  // defilant.
+  const peeking = new Set();
+  function peekOn(card) {
+    if (peeking.has(card) || !card.dataset.preview || !card.isConnected) return;
+    const frame = card.querySelector('.frame');
+    if (!frame) return;
+    peeking.add(card);
+    const v = document.createElement('video');
+    v.className = 'peek';
+    v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'metadata';
+    // Sans quoi la WebView pose son icone « caster » sur chaque apercu.
+    v.disableRemotePlayback = true;
+    v.addEventListener('loadedmetadata', () => {
+      // Le debut est souvent un generique : on part du cinquieme.
+      if (v.duration > 30) v.currentTime = v.duration * 0.2;
+      v.play().catch(() => {});
+    }, {once: true});
+    v.addEventListener('playing', () => v.classList.add('on'), {once: true});
+    v.addEventListener('error', () => peekOff(card), {once: true});
+    v.src = withKey('/video/' + card.dataset.preview);
+    frame.appendChild(v);
+  }
+  function peekOff(card) {
+    if (!peeking.delete(card)) return;
+    const v = card.querySelector('video.peek');
+    if (!v) return;
+    v.pause(); v.removeAttribute('src'); v.load(); v.remove();
+  }
+  let peekTimer = 0;
+  function refreshPeeks() {
+    clearTimeout(peekTimer);
+    const quick = document.documentElement.classList.contains('nfx');
+    peekTimer = setTimeout(() => {
+      const here = document.activeElement;
+      let want = [];
+      if (player.style.display !== 'block' && !layer() && !document.hidden && !wallOpen()
+          && here && here.matches('main .card[data-preview]')
+          && (!here.closest('#tvRows') || document.documentElement.classList.contains('nfx'))) {
+        want = [here];
+      }
+      for (const c of Array.from(peeking)) if (!want.includes(c)) peekOff(c);
+      for (const c of want) peekOn(c);
+    }, quick ? 120 : 500);
+  }
+  addEventListener('focusin', refreshPeeks);
+  addEventListener('scroll', refreshPeeks, {passive: true});
+  document.addEventListener('visibilitychange', refreshPeeks);
+  // Le lecteur s'ouvre ou se ferme : les apercus s'arretent, ou reprennent.
+  new MutationObserver(refreshPeeks).observe(player, {attributes: true,
+                                                      attributeFilter: ['style']});
+  const visible = (el) => el.offsetParent !== null;
+  // Ce qui est par-dessus tout prend la telecommande : le code, une feuille.
+  const layer = () => (!$('lock').hidden ? $('lock')
+    : SHEETS.map($).find((el) => !el.hidden) || null);
+  const browsing = () => {
+    const top = layer();
+    return Array.from(top ? top.querySelectorAll('button, input, textarea')
+      : document.querySelectorAll('header button, #q, main .card, main button'))
+      .filter((el) => visible(el) && !el.disabled);
+  };
+  const barButtons = () => Array.from($('obot').querySelectorAll('button')).filter(visible);
+  // La premiere carte a l'ecran : la grille des dossiers, cachee, garde les
+  // siennes pour le retour.
+  const firstCard = () => Array.from(document.querySelectorAll('main .card')).find(visible);
+  function nearest(from, all, dir) {
+    const a = from.getBoundingClientRect();
+    const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    let best = null, bestScore = Infinity;
+    for (const el of all) {
+      if (el === from) continue;
+      const b = el.getBoundingClientRect();
+      const dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay;
+      let ahead, aside;
+      if (dir === 'ArrowRight') { if (b.left < a.right - 4) continue; ahead = dx; aside = dy; }
+      else if (dir === 'ArrowLeft') { if (b.right > a.left + 4) continue; ahead = -dx; aside = dy; }
+      else if (dir === 'ArrowDown') { if (b.top < a.bottom - 4) continue; ahead = dy; aside = dx; }
+      else { if (b.bottom > a.top + 4) continue; ahead = -dy; aside = dx; }
+      const score = ahead + Math.abs(aside) * 2;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    return best;
+  }
+  function go(el) {
+    if (!el) return;
+    el.focus({preventScroll: true});
+    el.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    if (el.matches('main .card')) topUp();
+  }
+  let barTimer = 0;
+  function showBar() {
+    player.classList.add('tvbar');
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => {
+      if (!$('obot').contains(document.activeElement)) player.classList.remove('tvbar');
+    }, 4000);
+  }
+  const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  let lastMediaKey = 0;
+  addEventListener('keydown', (e) => {
+    const k = e.key, here = document.activeElement;
+    if (player.style.display === 'block' && $('lock').hidden) {
+      showBar();
+      const inBar = $('obot').contains(here);
+      if (k.startsWith('Media')) {
+        const now = Date.now();
+        if (e.repeat || now - lastMediaKey < 400) {
+          e.preventDefault(); e.stopImmediatePropagation(); return;
+        }
+        lastMediaKey = now;
+      }
+      let done = true;
+      if (k === 'MediaPlayPause' || (k === 'Enter' && !inBar)) toggle();
+      else if (k === 'MediaFastForward' || k === 'MediaTrackNext' || k === 'ChannelUp') step(1);
+      else if (k === 'MediaRewind' || k === 'MediaTrackPrevious' || k === 'ChannelDown') step(-1);
+      // La touche verte : en favori (ou plus), sans passer par la barre.
+      else if (k === 'ColorF1Green') $('fav').click();
+      else if (k === 'ArrowUp' && !inBar) go($('next'));
+      else if (k === 'ArrowDown' && inBar) { here.blur(); video.focus(); }
+      else if ((k === 'ArrowLeft' || k === 'ArrowRight') && inBar) go(nearest(here, barButtons(), k));
+      else if (k === 'ArrowLeft') seek(-10);
+      else if (k === 'ArrowRight') seek(10);
+      else if (k !== 'ArrowDown') done = false;
+      if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
+      return;
+    }
+    if (wallOpen() && $('lock').hidden) {
+      if (k.startsWith('Media')) {
+        const now = Date.now();
+        if (e.repeat || now - lastMediaKey < 400) {
+          e.preventDefault(); e.stopImmediatePropagation(); return;
+        }
+        lastMediaKey = now;
+      }
+      if (wallKey(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      return;
+    }
+    if (!layer() && (k === 'MediaRewind' || k === 'MediaFastForward' || k === 'MediaPlayPause')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      // Le Fire TV livre la meme touche plusieurs fois par appui : un pas par
+      // appui (un seul ⏪ passait de 5 a 1 par ligne).
+      const now = Date.now();
+      if (e.repeat || now - lastMediaKey < 400) return;
+      lastMediaKey = now;
+      if (k === 'MediaRewind') setCols(cols - 1);
+      else if (k === 'MediaFastForward') setCols(cols + 1);
+      else openWall();
+      return;
+    }
+    if (here === $('q') && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
+    if (ARROWS.includes(k)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const all = browsing();
+      if (!all.includes(here)) go(layer() ? all[0] : firstCard() || all[0]);
+      else go(nearest(here, all, k));
+    } else if (k === 'Enter' && here && here.matches('main .card')) {
+      e.preventDefault();
+      here.click();
+    }
+  }, true);
+  // Une nouvelle grille, ou une feuille qui se ferme : le focus revient a la
+  // premiere carte.
+  new MutationObserver(() => {
+    const here = document.activeElement;
+    if (player.style.display === 'block' || layer()) return;
+    if (!here || here === document.body || !here.isConnected || !visible(here)) {
+      const first = firstCard();
+      if (first) first.focus({preventScroll: true});
+    }
+  }).observe(document.body, {childList: true, subtree: true, attributes: true,
+                             attributeFilter: ['hidden']});
+  window.prismeBack = () => {
+    if (!$('lock').hidden) return false;
+    const deep = document.activeElement;
+    if (player.style.display !== 'block' && !layer() && !wallOpen() && deep
+        && deep.matches('main .card') && (scrollY > 40 || document.documentElement.classList.contains('immerse'))) {
+      // Retour, depuis le milieu d'une liste : droit au menu du haut.
+      document.documentElement.classList.remove('immerse', 'nfx');
+      if ($('tvRows')) $('tvRows').style.transform = '';
+      $('tvRows') && ($('tvRows').scrollTop = 0);
+      scrollTo(0, 0);
+      const tab = document.querySelector('header .tab.on') || $('tabFolders');
+      tab.focus({preventScroll: true});
+      return true;
+    }
+    if (player.style.display === 'block') { history.back(); return true; }
+    if (wallOpen()) {
+      if (!wallBar.hidden) hideWallBar(); else closeWall();
+      return true;
+    }
+    if (document.activeElement === $('q') && $('q').value) {
+      $('q').value = ''; $('q').blur(); return true;
+    }
+    const s = history.state;
+    if (s && s.v && s.v !== 'folders') { history.back(); return true; }
+    return false;
+  };
+  paintLayout();
+}
 """
 
 
@@ -5206,9 +6124,167 @@ html.solo #forYou, html.solo #few, html.solo #perks, html.solo #hello,
 html.solo #coach, html.solo #poll, html.solo #jobs, html.solo #toast,
 html.solo #askKinds { display: none !important; }
 """
+# Prisme TV : lu de loin, conduit a la telecommande. Ce qui a le focus se
+# voit du canape ; la barre du lecteur s'efface quand on ne s'en sert pas.
+# Ni icone a poser, ni plein ecran (l'application l'est), ni demande a taper.
+TV_STYLE = """
+html.tv body { font-size: 17px; }
+html.tv header { flex-direction: row; align-items: center; gap: 18px;
+  padding: 14px 40px; }
+html.tv .top { flex: 1; gap: 14px; }
+html.tv .wordmark { height: 20px; }
+html.tv .tab { font-size: 16px; }
+html.tv .searchrow { display: none !important; }
+html.tv main { padding: 20px 40px 40px; }
+html.tv .grid { grid-template-columns: repeat(3, 1fr); gap: 18px; }
+html.tv[data-cols="1"] .grid { grid-template-columns: 1fr; }
+html.tv[data-cols="2"] .grid { grid-template-columns: repeat(2, 1fr); }
+html.tv[data-cols="4"] .grid { grid-template-columns: repeat(4, 1fr); }
+html.tv[data-cols="5"] .grid { grid-template-columns: repeat(5, 1fr); }
+html.tv[data-cols="6"] .grid { grid-template-columns: repeat(6, 1fr); }
+html.tv[data-cols="7"] .grid { grid-template-columns: repeat(7, 1fr); }
+html.tv[data-cols="8"] .grid { grid-template-columns: repeat(8, 1fr); }
+html.tv[data-cols="9"] .grid { grid-template-columns: repeat(9, 1fr); }
+html.tv[data-cols="10"] .grid { grid-template-columns: repeat(10, 1fr); }
+html.tv[data-cols="6"] .label, html.tv[data-cols="7"] .label, html.tv[data-cols="8"] .label,
+html.tv[data-cols="9"] .label, html.tv[data-cols="10"] .label { font-size: 13px; }
+html.tv[data-cols="9"] .note, html.tv[data-cols="10"] .note { display: none; }
+/* Les rangees : un dossier par ligne, ses videos defilent vers la droite. */
+#tvRows .row h3 { font-size: 19px; font-weight: 600; margin: 22px 4px 8px; color: var(--ink); }
+#tvRows .strip { display: flex; gap: 16px; overflow-x: auto; padding: 8px 6px 16px;
+  scrollbar-width: none; scroll-behavior: smooth; }
+#tvRows .strip::-webkit-scrollbar { display: none; }
+#tvRows .strip .card { flex: 0 0 calc((100% - (var(--cols, 5) - 1) * 16px) / var(--cols, 5)); }
+html.tv .tvlogo { height: 34px; width: 34px; border-radius: 8px; display: block; }
+/* Lignes : un dossier par ligne, quatre lignes par ecran, l'image seule. */
+html.tv.lignes main .crumb { display: none; }
+html.tv.lignes #tvRows .row h3 { margin: 6px 4px 2px; font-size: 15px; font-weight: 600; }
+html.tv.lignes #tvRows .strip { padding: 6px 6px 8px; gap: 12px; }
+html.tv.lignes #tvRows .card .label, html.tv.lignes #tvRows .card .note { display: none; }
+html.tv.lignes #tvRows .card { flex: 0 0 calc(((100vh - 120px) / 4 - 46px) * 1.778); }
+html.tv.lignes #tvRows .card .frame { height: calc((100vh - 120px) / 4 - 46px); aspect-ratio: auto; }
+html.tv.lignes #tvRows .card .shot { height: 100%; object-fit: cover; }
+/* Le mode Netflix : le menu part, la video choisie en grand en haut. */
+#tvHero { position: fixed; left: 0; right: 0; top: 0; height: 70vh; z-index: 5; background: #000;
+  overflow: hidden; }
+#tvHero[hidden] { display: none; }
+#tvHero img, #tvHero video { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; }
+#tvHero video { opacity: 0; transition: opacity .8s; }
+#tvHero video.on { opacity: 1; }
+#tvHero::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(0,0,0,.85) 0%, rgba(0,0,0,.35) 45%, transparent 70%),
+              linear-gradient(0deg, #0b0d10 0%, transparent 35%); }
+#tvHero .txt { position: absolute; left: 40px; top: 28px; z-index: 1; max-width: 42%; }
+#tvHero h2 { margin: 0; font-size: 20px; font-weight: 600; color: #fff; text-shadow: 0 2px 8px #000;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#tvHero p { margin: 6px 0 0; font-size: 14px; color: #cfd6df; text-shadow: 0 1px 6px #000; }
+html.tv.immerse header { visibility: hidden; height: 0; padding: 0; overflow: hidden; }
+html.tv.immerse #tvRows { padding-top: 70vh; }
+/* Prime Video : les vignettes sans titre (il est en haut), donc plus basses. */
+html.tv.immerse:not(.nfx) #tvRows .card .label, html.tv.immerse:not(.nfx) #tvRows .card .note {
+  display: none; }
+html.tv.immerse:not(.nfx) #tvRows .row h3 { margin: 10px 4px 4px; font-size: 16px; }
+html.tv.immerse main .crumb { display: none; }
+/* Netflix, comme le vrai : la rangee choisie en haut, sa video en grande carte
+   a gauche, les autres en affiches ; le titre dessous ; la suivante en bas. */
+html.tv.nfx header { visibility: visible; height: auto; padding: 10px 40px; }
+html.tv.nfx #tvRows { position: fixed; left: 0; right: 0; top: 0; padding: 0 40px; z-index: 6;
+  transition: transform .35s ease; }
+html.tv.nfx #tvRows .row { opacity: 0; transition: opacity .3s; }
+html.tv.nfx #tvRows .row.cur, html.tv.nfx #tvRows .row.next { opacity: 1; }
+html.tv.nfx #tvRows .row.cur .strip { height: 46vh; align-items: stretch; }
+/* La grande carte, puis juste trois affiches a droite. */
+html.tv.nfx #tvRows .row.cur .card { flex: 0 0 calc((100vw - 80px - 46vh * 1.78 - 64px) / 3);
+  transition: flex-basis .35s ease, transform .2s; }
+html.tv.nfx #tvRows .row.cur .card.big { flex-basis: calc(46vh * 1.78); }
+html.tv.nfx #tvRows .row.cur .card .frame { height: 100%; aspect-ratio: auto; }
+html.tv.nfx #tvRows .row.cur .card .shot, html.tv.nfx #tvRows .row.cur .card video.peek {
+  object-fit: cover; height: 100%; }
+html.tv.nfx #tvRows .row.cur .card .label, html.tv.nfx #tvRows .row.cur .card .note { display: none; }
+html.tv.nfx #tvRows .row.next { margin-top: 22vh; }
+html.tv.nfx #tvRows .row.next .card .label, html.tv.nfx #tvRows .row.next .card .note { display: none; }
+#tvInfo { position: fixed; left: 40px; top: 64vh; z-index: 7; max-width: 55%; }
+#tvInfo[hidden] { display: none; }
+#tvInfo h2 { margin: 0; font-size: 18px; font-weight: 600; color: #fff; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+#tvInfo p { margin: 6px 0 0; font-size: 14px; color: #aeb7c2; }
+html.tv[data-cols="1"] .card:focus, html.tv[data-cols="2"] .card:focus { transform: none; }
+/* Les reglages de la tele, a la place de la recherche. */
+#tvBar { display: flex; align-items: center; gap: 10px; }
+#tvBar button { font-size: 16px; padding: 10px 16px; border-radius: 10px; border: 1px solid #263040;
+  background: #141a22; color: var(--ink); }
+#tvBar button.on { background: #1d2a40; border-color: var(--accent); }
+#tvBar .cols { min-width: 28px; text-align: center; color: var(--dim); font-size: 16px; }
+#tvBar button { padding: 8px 12px; line-height: 0; }
+#tvBar #tvTri { line-height: normal; }
+#tvBar button.de { padding: 6px 8px; }
+/* L'apercu : la video de la vignette, par-dessus son image, une fois partie. */
+.card .frame video.peek { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; background: #000; opacity: 0; transition: opacity .3s; }
+.card .frame video.peek.on { opacity: 1; }
+/* Le mur, comme sur le PC : N videos en tout, qui se partagent l'ecran. Des
+   verticales a trois font trois bandes cote a cote. */
+#tvWall { position: fixed; inset: 0; z-index: 30; background: #000; display: grid;
+  gap: 4px; }
+#tvWall[hidden] { display: none; }
+#tvWall .pane { position: relative; overflow: hidden; background: #000; min-width: 0;
+  min-height: 0; }
+#tvWall .pane video { width: 100%; height: 100%; object-fit: contain; display: block; }
+#tvWall .pane.on::after { content: ''; position: absolute; inset: 0;
+  box-shadow: inset 0 0 0 4px #fff; pointer-events: none; }
+#tvWall .pane .name { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 14px 10px;
+  font-size: 15px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75));
+  opacity: 0; transition: opacity .3s; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+#tvWall.told .pane .name { opacity: 1; }
+#tvWall .bar { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%);
+  display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: 14px;
+  background: rgba(14,17,22,.92); border: 1px solid #263040; z-index: 2; }
+#tvWall .bar[hidden] { display: none; }
+#tvWall .bar button { font-size: 16px; padding: 10px 16px; border-radius: 10px;
+  border: 1px solid #263040; background: #141a22; color: var(--ink); }
+#tvWall .bar button:focus { background: #fff; color: #0b0d10; border-color: #fff; outline: none; }
+#tvWall .bar .n { min-width: 96px; text-align: center; color: var(--dim); font-size: 15px; }
+#tvWall .empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--dim);
+  font-size: 18px; }
+html.tv .card { outline: none; transition: transform .15s, box-shadow .15s, border-color .15s; }
+/* Ce qui est choisi : en blanc plein, rien d'autre ne l'est. L'onglet ouvert
+   et le mur allume, eux, n'ont qu'un texte bleu souligne : avec la meme
+   bordure bleue, on ne savait plus ou l'on etait. */
+html.tv .card:focus { transform: scale(1.06); border-color: #fff; position: relative;
+  z-index: 1; box-shadow: 0 0 0 4px #fff, 0 12px 30px rgba(0,0,0,.6); }
+html.tv header button { border: 2px solid transparent; }
+html.tv .tab.on, html.tv #tvBar button.on { border-color: transparent; background: transparent;
+  color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+html.tv header button:focus, html.tv #tvBar button:focus { background: #fff; color: #0b0d10;
+  border-color: #fff; box-shadow: none; outline: none; }
+html.tv .label { font-size: 16px; }
+html.tv .crumb { font-size: 15px; }
+html.tv button:focus, html.tv #q:focus { outline: 3px solid #fff; outline-offset: 2px; }
+html.tv #full, html.tv #install, html.tv #outApp, html.tv #askBtn,
+html.tv #ask { display: none !important; }
+html.tv #obot { font-size: 15px; gap: 8px; padding: 12px 28px 20px; opacity: 0;
+  transition: opacity .3s; }
+html.tv #player.tvbar #obot { opacity: 1; }
+#tvLine, #tvLeft { display: none; }
+html.tv #tvLine { display: block; position: absolute; left: 0; right: 0; bottom: 0; height: 5px;
+  background: rgba(255,255,255,.22); z-index: 3; pointer-events: none; transition: opacity .2s; }
+html.tv #tvLine span { display: block; height: 100%; width: 0; background: #fff; }
+html.tv #tvLeft { display: block; position: absolute; right: 28px; bottom: 16px; z-index: 3;
+  font-size: 20px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.8); pointer-events: none;
+  font-variant-numeric: tabular-nums; transition: opacity .2s; }
+html.tv #player.tvbar #tvLine, html.tv #player.tvbar #tvLeft { opacity: 0; }
+html.tv .ic { width: 50px; height: 50px; }
+html.tv .ic svg { width: 28px; height: 28px; }
+html.tv .ic:focus { background: #fff; color: #0b0d10; outline: none; }
+html.tv #video:focus { outline: none; }
+html.tv #pad button:focus { background: #fff; color: #0b0d10; outline: none; }
+"""
+# La tele prend la page du proprietaire (html.solo), meme dans la version perso.
+STYLE += SOLO_STYLE + TV_STYLE
 if not VISITORS:
     APP_SCRIPT = APP_SCRIPT.replace("/*VISITEURS*/true", "false")
-    STYLE += SOLO_STYLE
 
 # L'application sur l'ecran d'accueil : un nom, des icones, plein ecran.
 MANIFEST = {

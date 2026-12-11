@@ -68,6 +68,32 @@ class _Signals(QObject):
     done = Signal(object)
 
 
+def _move_once(src, dest):
+    """`actions.move_to`, qu'on peut refaire sans dommage.
+
+    Sur le NAS, un renommage peut aboutir et repondre quand meme une erreur
+    reseau. L'essai suivant ne trouvait plus la video -- « Introuvable »,
+    abandon --, alors qu'elle etait deja rangee : ni historique, ni Ctrl+Z,
+    et la fiche la redisait a trier. Disparue de sa place mais la, a la
+    meme taille, dans la destination : c'est fait."""
+    import os
+    try:
+        size = os.path.getsize(src)
+    except OSError:
+        size = None
+
+    def attempt(src, dest):
+        try:
+            return actions.move_to(src, dest)
+        except actions.ActionError:
+            landed = Path(dest) / Path(src).name
+            if (size is not None and not os.path.exists(src)
+                    and landed.is_file() and landed.stat().st_size == size):
+                return landed
+            raise
+    return attempt
+
+
 class _Runner(QRunnable):
     def __init__(self, signals: _Signals, transfer: Transfer):
         super().__init__()
@@ -84,7 +110,7 @@ class _Runner(QRunnable):
         try:
             if job.kind == "move":
                 job.result = actions.retry(
-                    actions.move_to, job.src, job.dest,
+                    _move_once(job.src, job.dest), job.src, job.dest,
                     attempts=RETRY_ATTEMPTS, delay=RETRY_DELAY,
                 )
                 job.reversible = True
@@ -114,7 +140,7 @@ class _Runner(QRunnable):
                     actions.undo, job.entry,
                     attempts=RETRY_ATTEMPTS, delay=RETRY_DELAY,
                 )
-                if getattr(job.entry, "dst", None):
+                if getattr(job.entry, "dst", None) and job.entry.action != "merge":
                     _carry_thumbs(job.entry.dst, job.result)
             job.state = "done"
         except actions.PartialMove as exc:

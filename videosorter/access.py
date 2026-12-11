@@ -353,14 +353,8 @@ def summarize(con) -> dict:
 def summary_in(path: Path) -> dict:
     """Le meme resume, tire d'un autre journal -- celui du NAS -- par une
     copie (voir `_rows_in`)."""
-    import os
-    import shutil
-    import tempfile
-    try:
-        handle, copy = tempfile.mkstemp(suffix=".db", prefix="prisme-nas-")
-        os.close(handle)
-        shutil.copyfile(path, copy)
-    except OSError:
+    copy = _local_copy(path)
+    if copy is None:
         return {}
     try:
         con = sqlite3.connect(copy)
@@ -370,25 +364,14 @@ def summary_in(path: Path) -> dict:
             con.close()
     except sqlite3.Error:
         return {}
-    finally:
-        try:
-            os.remove(copy)
-        except OSError:
-            pass
 
 
 def _rows_in(path: Path, sql: str, limit: int) -> list:
     """Des lignes d'un autre journal, lues dans une copie : ouvrir en direct,
     par le reseau, une base que le serveur du NAS est en train d'ecrire
     risquait de la verrouiller sous lui."""
-    import os
-    import shutil
-    import tempfile
-    try:
-        handle, copy = tempfile.mkstemp(suffix=".db", prefix="prisme-nas-")
-        os.close(handle)
-        shutil.copyfile(path, copy)
-    except OSError:
+    copy = _local_copy(path)
+    if copy is None:
         return []
     try:
         con = sqlite3.connect(copy)
@@ -398,11 +381,47 @@ def _rows_in(path: Path, sql: str, limit: int) -> list:
             con.close()
     except sqlite3.Error:
         return []
-    finally:
+
+
+# La copie locale du journal du NAS, gardee tant qu'il ne change pas : la
+# fenetre du partage le recopiait quatre fois toutes les quatre secondes
+# (visites, vues, favoris, resume), par le reseau.
+_COPIES: dict = {}
+_COPIES_LOCK = __import__("threading").Lock()
+
+
+def _local_copy(path: Path):
+    """Une copie locale a jour de `path`, ou None s'il ne se lit pas."""
+    with _COPIES_LOCK:
+        return _local_copy_locked(path)
+
+
+def _local_copy_locked(path: Path):
+    import os
+    import shutil
+    import tempfile
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    key = str(path)
+    stamp = (info.st_size, info.st_mtime_ns)
+    kept = _COPIES.get(key)
+    if kept is not None and kept[0] == stamp and os.path.exists(kept[1]):
+        return kept[1]
+    try:
+        handle, copy = tempfile.mkstemp(suffix=".db", prefix="prisme-nas-")
+        os.close(handle)
+        shutil.copyfile(path, copy)
+    except OSError:
+        return None
+    if kept is not None:
         try:
-            os.remove(copy)
+            os.remove(kept[1])
         except OSError:
             pass
+    _COPIES[key] = (stamp, copy)
+    return copy
 
 
 def when(moment: float) -> str:

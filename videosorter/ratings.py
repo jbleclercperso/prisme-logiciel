@@ -209,10 +209,33 @@ class Ratings(QObject):
             self._timer = QTimer(self)
             self._timer.setSingleShot(True)
             self._timer.setInterval(FLUSH_DELAY_MS)
-            self._timer.timeout.connect(self.flush)
+            self._timer.timeout.connect(self._flush_behind)
         self._timer.start()
 
+    def _flush_behind(self) -> None:
+        """L'ecriture differee, dans le fil d'ecriture (`config.WRITER`) :
+        une etoile ne fige plus l'interface le temps du vidage sur le disque."""
+        if not self.dirty or self.read_only:
+            return
+        from .config import WRITER
+        text = json.dumps(self.data, separators=(",", ":"))
+        self.dirty = False
+
+        def noted(problem: str) -> None:
+            if problem:
+                self.problem = f"Favoris non enregistrés : {problem}"
+                self.dirty = True
+        WRITER.put(self.path, text, noted)
+
     def flush(self) -> None:
+        from .config import WRITER
+        waiting = WRITER.drop(self.path)
+        if waiting is not None and not self.dirty and not self.read_only:
+            # Deja preparee pour le fil d'ecriture : elle s'ecrit ici.
+            problem = _write_atomic(self.path, waiting)
+            if problem:
+                self.problem = f"Favoris non enregistrés : {problem}"
+            return
         if not self.dirty or self.read_only:
             return
         if self._timer is not None:
