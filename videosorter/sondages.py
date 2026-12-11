@@ -45,6 +45,8 @@ OPTIONS_MIN, OPTIONS_MAX, OPTION_MAX = 2, 6, 40
 DEFAULT_ENDS = ["Pas du tout intéressé·e", "Carrément intéressé·e"]
 SCALE = (0, 1, 2, 3, 4, 5)
 QUESTION_MAX = 200
+# Une reponse precisee par ecrit.
+NOTE_MAX = 300
 DETAIL_MAX = 400
 STATES = {"brouillon": "Brouillon", "ouvert": "Envoyé", "clos": "Clos",
           # Gardé effacé : un autre PC qui l'aurait encore ne le ramène pas.
@@ -151,6 +153,12 @@ def clean(survey: dict) -> dict | None:
             own = clean_options(told.get("options")) if kind == "choix" else []
             if own:
                 entry["options"] = own
+            # Les reponses qu'il faut preciser par ecrit (leurs numeros).
+            size = len(own) if own else OPTIONS_MAX
+            precise = sorted({int(n) for n in (told.get("precise") or [])
+                              if isinstance(n, int) and 0 <= n < size})                 if kind == "choix" else []
+            if precise:
+                entry["precise"] = precise
             # Question conditionnelle : posee seulement si la reponse a une
             # question precedente est l'une de celles-ci (des numeros).
             told_when = told.get("when") if kind == "choix" else None
@@ -467,6 +475,8 @@ def _fold_line(state: dict, entry: dict) -> None:
     if item:
         one["votes"][item] = {"value": entry.get("value"), "at": at,
                               "seconds": float(entry.get("seconds") or 0.0)}
+        if entry.get("note"):
+            one["votes"][item]["note"] = str(entry["note"])
 
 
 def answers(path) -> dict:
@@ -584,6 +594,9 @@ def vote(surveys_path, answers_path, me: str, label: str, name: str, told: dict,
                    "choix": range(len(item_options(survey, mine)))}[survey["kind"]]
         if value not in allowed:
             return {"ok": False, "error": "Cette réponse n'est pas proposée."}
+        note = " ".join(str(told.get("note") or "").split())[:NOTE_MAX]
+        if value in ((mine or {}).get("precise") or []) and not note:
+            return {"ok": False, "error": "Précisez votre réponse pour la valider."}
     elif value not in SIDES:
         return {"ok": False, "error": "Choisissez A ou B."}
     try:
@@ -601,6 +614,8 @@ def vote(surveys_path, answers_path, me: str, label: str, name: str, told: dict,
         entry = {"at": now, "survey": survey_id, "me": me, "label": str(label or "")[:80],
                  "name": str(name or "")[:40], "item": item_id, "value": value,
                  "seconds": round(seconds, 1)}
+        if survey["kind"] == "choix" and note:
+            entry["note"] = note
         if not _append(answers_path, entry):
             return {"ok": False, "error": "La réponse n'a pas pu être enregistrée."}
         votes = dict(state.get("votes") or {})

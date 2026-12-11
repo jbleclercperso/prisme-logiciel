@@ -396,6 +396,60 @@ class Library:
         from .media import BLIND_START, thumb_path
         return thumb_path(path, BLIND_START, self.width)
 
+    # La telé agrandit les vignettes (1 a 3 colonnes, grande image du haut) :
+    # 480 px y sont floues. Une version large est fabriquee a la demande, une a
+    # la fois, en arriere-plan ; en attendant, la petite sert.
+    LARGE = 960
+    _large_busy: set = set()
+    _large_pool = None
+
+    def _large_ready(self, path: Path, mark: str):
+        try:
+            from .media import BLIND_START, cached_thumb
+            return cached_thumb(path, BLIND_START, self.LARGE)
+        except Exception:
+            return None
+
+    def _large_make(self, path: Path, mark: str) -> None:
+        from .media import BLIND_START, extract_thumb
+        extract_thumb(path, BLIND_START, self.LARGE)
+
+    def large_thumb(self, path: Path, mark: str = ""):
+        """La vignette large de cette video si elle existe ; sinon la fait faire
+        sans attendre et rend None."""
+        found = self._large_ready(path, mark)
+        if found is not None:
+            return found
+        key = mark or str(path)
+        with self._lock:
+            if key in self._large_busy:
+                return None
+            if Library._large_pool is None:
+                from concurrent.futures import ThreadPoolExecutor
+                Library._large_pool = ThreadPoolExecutor(max_workers=1)
+            self._large_busy.add(key)
+
+        def make():
+            try:
+                self._large_make(path, mark)
+            except Exception:
+                pass
+            finally:
+                with self._lock:
+                    self._large_busy.discard(key)
+        Library._large_pool.submit(make)
+        return None
+
+    def folder_id(self, mark: str) -> str:
+        """L'empreinte du dossier de cette video (« Rester dans le dossier »)."""
+        # Sans verrou : video_entry est appelee sous verrou ici et la ; au pire
+        # la table se refait deux fois.
+        by_folder = self.by_folder
+        if getattr(self, "_fid_of", None) is not by_folder:
+            self._fid_map = {one: key for key, marks in list(by_folder.items()) for one in marks}
+            self._fid_of = by_folder
+        return self._fid_map.get(mark, "")
+
     def video_entry(self, mark: str) -> dict | None:
         from .index import INDEX
         from .scan import human_duration
@@ -406,6 +460,7 @@ class Library:
             info = self.extras[mark][1]
             if info.get("duration") or info.get("height"):
                 return {"id": mark, "name": path.name, "folder": path.parent.name,
+                        "fid": self.folder_id(mark),
                         "duration": info.get("duration", ""),
                         "height": info.get("height", 0), "width": info.get("width", 0)}
         info = INDEX.probe(path) or {}
@@ -413,6 +468,7 @@ class Library:
             "id": mark,
             "name": path.name,
             "folder": path.parent.name,
+            "fid": self.folder_id(mark),
             "duration": human_duration(info["duration"]) if info.get("duration") else "",
             "height": info.get("height") or 0,
             "width": info.get("width") or 0,
@@ -864,6 +920,9 @@ class Server:
                  invite: str = "", library=None):
         # Celle du PC, tiree de l'index ; ou celle qu'on donne (le NAS).
         self.library = library if library is not None else Library(root, expand, width)
+        # Les photos (le NAS seulement, `nas/serveur.py`) : une autre bibliotheque, que
+        # la page demande avec « kind=photo » ; None, ce serveur n'en a pas.
+        self.photos = None
         self.salt, self.digest = salt, digest
         # La cle du lien d'invitation (`INVITE_PATH`), ou "" : pas de lien.
         self.invite = invite
@@ -1272,6 +1331,9 @@ def _make_handler(server: Server):
                     return self._json({"videos": []})
                 return self._json({"videos": server.library.search(
                     profils.like_query(like))})
+            if route == "/api/photos":
+                # Ce serveur montre-t-il des photos ? La page n'offre le mode photo que si oui.
+                return self._json({"photos": server.photos is not None})
             if route == "/api/folders":
                 return self._folders(query)
             if route == "/api/folder":
@@ -1283,8 +1345,9 @@ def _make_handler(server: Server):
                 also = list(dict.fromkeys(
                     word for group in parse(text, translate=False)[0]
                     for term in group for word in translations(term)))
-                return self._json({"videos": server.library.search(text),
-                                   "folders": server.library.search_folders(text),
+                lib = self._lib(query)
+                return self._json({"videos": lib.search(text),
+                                   "folders": lib.search_folders(text),
                                    "also": also})
             if route == "/api/videos":
                 try:
@@ -1292,7 +1355,7 @@ def _make_handler(server: Server):
                     count = int(query.get("count", [str(PAGE)])[0] or PAGE)
                 except ValueError:
                     start, count = 0, PAGE
-                version, total, page = server.library.videos_page(
+                version, total, page = self._lib(query).videos_page(
                     start, max(0, min(count, PAGE_MAX)), query.get("tri", [""])[0])
                 return self._json({"videos": page, "total": total,
                                    "version": version})
@@ -1309,7 +1372,7 @@ def _make_handler(server: Server):
                 return self._json({"videos": [v for v in found if v]})
             if route == "/api/video":
                 # Une seule video, celle d'un lien partage.
-                found = server.library.video_entry(query.get("id", [""])[0])
+                found = self._lib(query).video_entry(query.get("id", [""])[0])
                 if found is None:
                     return self._json({"error": "introuvable"}, HTTPStatus.NOT_FOUND)
                 return self._json({"video": found})
@@ -1319,11 +1382,12 @@ def _make_handler(server: Server):
                 except ValueError:
                     count = 1
                 shape = query.get("forme", [""])[0]
-                return self._json({"videos": server.library.random(
+                return self._json({"videos": self._lib(query).random(
                     count, shape if shape in ("vertical", "horizontal") else "",
                     query.get("dossier", [""])[0])})
             if route.startswith("/thumb/"):
-                return self._thumb(route[len("/thumb/"):])
+                return self._thumb(route[len("/thumb/"):],
+                                   query.get("l", [""])[0] == "1")
             if route.startswith("/video/"):
                 return self._video(route[len("/video/"):])
             if route == "/logout":
@@ -1453,6 +1517,10 @@ def _make_handler(server: Server):
             shared = ((query or {}).get("video") or [""])[0]
             if re.fullmatch(r"[0-9a-f]{16}", shared):
                 where += "&video=" + shared
+            # La tablette : la page de la tele, au doigt (« tv=0 » l'oublie).
+            tv = ((query or {}).get("tv") or [""])[0]
+            if tv in ("0", "1"):
+                where += "&tv=" + tv
             return self._enter(label, where)
 
         def _watching(self, body: bytes = b"") -> None:
@@ -1579,6 +1647,8 @@ def _make_handler(server: Server):
                             told["options"] = item["options"]
                         if item.get("when"):
                             told["when"] = item["when"]
+                        if item.get("precise"):
+                            told["precise"] = item["precise"]
                         items.append(told)
                     elif survey["kind"] == "notes":
                         one = shelf.video_entry(item["mark"])
@@ -1819,13 +1889,22 @@ def _make_handler(server: Server):
             self._json(done)
 
         # -- contenus ----------------------------------------------------
+        def _lib(self, query=None):
+            """La bibliotheque de ce que la page regarde : les photos si elle les
+            demande (`kind=photo`) et que ce serveur en a, sinon les videos."""
+            if query is None:
+                query = parse_qs(urlparse(self.path).query)
+            if query.get("kind", [""])[0] == "photo" and server.photos is not None:
+                return server.photos
+            return server.library
+
         def _folders(self, query: dict) -> None:
             """Le catalogue des dossiers : par pages, ou d'un bloc sans `start`.
 
             La page distante demande la suite au fil du defilement ; le bloc
             entier reste pour qui ne pagine pas, fait une fois par catalogue.
             """
-            shelf = server.library
+            shelf = self._lib(query)
             asked = query.get("start", [""])[0]
             if not asked:
                 version, body, packed = shelf.whole()
@@ -1843,18 +1922,23 @@ def _make_handler(server: Server):
                        tag=f'"{version}.{start}.{count}"')
 
         def _folder(self, mark: str) -> None:
-            inside = server.library.by_folder.get(mark)
+            lib = self._lib()
+            inside = lib.by_folder.get(mark)
             if inside is None:
                 return self._json({"error": "dossier inconnu"},
                                   HTTPStatus.NOT_FOUND)
-            found = [server.library.video_entry(one) for one in inside]
+            found = [lib.video_entry(one) for one in inside]
             self._json({"videos": [entry for entry in found if entry]})
 
-        def _thumb(self, mark: str) -> None:
-            path = server.library.videos.get(mark)
+        def _thumb(self, mark: str, large: bool = False) -> None:
+            lib = self._lib()
+            path = lib.videos.get(mark)
             if path is None:
                 return self._send(HTTPStatus.NOT_FOUND, b"", "image/jpeg")
-            image = server.library.thumb_file(path, mark)
+            image = lib.large_thumb(path, mark) if large else None
+            waiting = large and image is None
+            if image is None:
+                image = lib.thumb_file(path, mark)
             if not image.exists():
                 # Pas encore fabriquee : le navigateur affichera son cadre.
                 return self._send(HTTPStatus.NOT_FOUND, b"", "image/jpeg")
@@ -1862,8 +1946,9 @@ def _make_handler(server: Server):
                 body = image.read_bytes()
             except OSError:
                 return self._send(HTTPStatus.NOT_FOUND, b"", "image/jpeg")
+            # La petite en attendant la large : a redemander bientot.
             self._send(HTTPStatus.OK, body, "image/jpeg",
-                       {"Cache-Control": "private, max-age=86400"})
+                       {"Cache-Control": "private, max-age=" + ("30" if waiting else "86400")})
 
         def _video(self, mark: str) -> None:
             """Sert la vidéo en morceaux, pour qu'on puisse y sauter.
@@ -1871,7 +1956,7 @@ def _make_handler(server: Server):
             Sans les « Range », un téléphone télécharge le fichier entier
             avant la première image, et déplacer le curseur recommence tout.
             """
-            path = server.library.videos.get(mark)
+            path = self._lib().videos.get(mark)
             if path is None:
                 return self._send(HTTPStatus.NOT_FOUND, "Vidéo introuvable.")
             try:
@@ -2033,9 +2118,13 @@ main { padding: 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   overflow: hidden; cursor: pointer; }
 .card:active { border-color: #3a4452; }
-.frame { position: relative; }
+.frame { position: relative; background: #05070a; }
 .shot { width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #05070a;
   display: block; }
+/* La vignette arrive en fondu (opacite seule : rien ne bouge autour). */
+img.shot { opacity: 0; transition: opacity .25s ease-out; }
+img.shot.in { opacity: 1; }
+img.shot.now { transition: none; }
 .badge { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.75);
   color: #fff; font-size: 12px; font-weight: 600; padding: 2px 6px;
   border-radius: 6px; font-variant-numeric: tabular-nums; }
@@ -2045,11 +2134,20 @@ main { padding: 12px; }
 .dim { color: var(--dim); font-size: 12px; }
 .note { padding: 0 9px 8px; }
 #more { height: 1px; }
+/* D'un ecran a l'autre (dossiers, videos, rangees) : un fondu bref plutot
+   qu'une coupe. L'opacite seule : rien ne se recalcule pendant. */
+#folders:not([hidden]), #grid:not([hidden]), #tvRows:not([hidden]) {
+  animation: vue .2s ease-out backwards; }
+@keyframes vue { from { opacity: 0; } }
 .empty { color: #6f7885; padding: 40px 12px; text-align: center; line-height: 1.5; }
 #player { position: fixed; inset: 0; background: #000; display: none; z-index: 10; }
 #stage { position: absolute; inset: 0; background: #000; overflow: hidden; }
 #stage video { width: 100%; height: 100%; object-fit: contain; background: #000;
   display: block; }
+#stage img#photo { width: 100%; height: 100%; object-fit: contain; background: #000;
+  display: block; }
+#stage.photo #mute, #stage.photo #seek, #stage.photo #now, #stage.photo #total,
+#stage.photo #fav, #stage.photo #share { display: none; }
 /* Une seule barre, fine, toujours la, posee sur le bas de l'image. */
 #obot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
   display: flex; align-items: center; gap: 2px;
@@ -2062,6 +2160,7 @@ main { padding: 12px; }
 .ic:active { background: rgba(255,255,255,.18); }
 .ic svg { width: 20px; height: 20px; fill: currentColor; }
 .ic:disabled { opacity: .3; }
+.ic.on { color: #ffb347; }
 #iStarOn { fill: #f5c542; }
 /* Le plein ecran tourne a la main : un quart de tour, tout l'ecran. */
 #stage.turned { position: fixed; inset: auto; top: 0; left: 0; z-index: 20;
@@ -2391,6 +2490,13 @@ a.btn { background: #252c36; color: #e9eef4; margin-top: 8px; }
 .pmsg { color: #cfd7e1; font-size: 15px; line-height: 1.5; margin: 0 0 16px;
   padding: 12px 14px; border-left: 3px solid #4f8bf0; background: #10151d;
   border-radius: 0 10px 10px 0; }
+.ppick { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
+.ppick > small { color: #8b96a5; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
+.ppick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  width: 100%; padding: 11px 14px; border-radius: 12px; background: #131922; color: #e6ebf1;
+  border: 1px solid #242d3a; font-size: 15px; }
+.ppick button small { color: #8b96a5; font-size: 12.5px; }
+.ppick button.on { border-color: #2f6fed; background: rgba(47,111,237,.14); }
 .pfacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
 .pfacts span { background: #131922; border: 1px solid #242d3a; border-radius: 999px;
   padding: 7px 12px; font-size: 13px; color: #cfd7e1; }
@@ -2511,6 +2617,13 @@ a.btn { background: #252c36; color: #e9eef4; margin-top: 8px; }
   word-break: break-word; }
 .pcard p { color: #aeb8c5; font-size: 15px; line-height: 1.5; margin: 12px 0 0; }
 .popts { display: flex; flex-direction: column; gap: 10px; }
+.pnote { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.pnote b { font-size: 15px; }
+.pnote textarea { width: 100%; box-sizing: border-box; background: #0b0e12; color: #fff;
+  border: 1px solid #2b3542; border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 16px; }
+.pnote textarea:focus { outline: none; border-color: #4f8bf0; }
+.pnote button { padding: 13px; border-radius: 13px; border: 0; background: #2f6fed; color: #fff;
+  font-size: 16px; font-weight: 600; }
 .popts button { position: relative; display: flex; align-items: center; gap: 12px;
   min-height: 56px; padding: 12px 16px; border-radius: 15px; border: 1px solid
   rgba(255,255,255,.08); background: var(--c); color: #fff; font-size: 16px;
@@ -2638,7 +2751,22 @@ const $ = (id) => document.getElementById(id);
 // cache ce qui va avec (SOLO_STYLE).
 // Prisme TV (Android TV, Fire TV) ouvre cette page en se nommant « PrismeTV » :
 // c'est la page de son seul proprietaire, conduite a la telecommande.
-const tv = /PrismeTV/.test(navigator.userAgent);
+// La tablette (Fully Kiosk, au doigt) prend la meme page de la tele : son
+// lien porte « tv=1 », garde ensuite par l'appareil ; « tv=0 » l'oublie.
+const tvByLink = /[#&]tv=([01])/.exec(location.hash);
+if (tvByLink) {
+  try {
+    if (tvByLink[1] === '1') localStorage.setItem('prisme-tv', '1');
+    else localStorage.removeItem('prisme-tv');
+  } catch (_) {}
+}
+const tvApp = /PrismeTV/.test(navigator.userAgent);
+let tvKept = false;
+try { tvKept = localStorage.getItem('prisme-tv') === '1'; } catch (_) {}
+const tv = tvApp || tvKept;
+// Sans telecommande : on touche ce qu'on veut, et des boutons « Retour ».
+const tactile = tv && !tvApp;
+if (tactile) document.documentElement.classList.add('tactile');
 const VISITORS = /*VISITEURS*/true && !tv;
 if (!VISITORS) document.documentElement.classList.add('solo');
 if (tv) document.documentElement.classList.add('tv');
@@ -2647,6 +2775,21 @@ const hits = $('hits'), hitsHead = $('hitsHead'), videosHead = $('videosHead');
 const empty = $('empty'), more = $('more'), player = $('player');
 const video = $('video');
 const PAGE = 300;
+// Ce que la page regarde : des videos, ou des photos (la tele : le P de Prisme
+// bascule). Les adresses du catalogue portent alors « kind=photo ».
+let kind = 'video';
+try { kind = localStorage.getItem('prisme-kind') === 'photo' ? 'photo' : 'video'; } catch (_) {}
+function kinded(url) {
+  if (kind !== 'photo') return url;
+  const route = url.split('?')[0];
+  const ok = route.startsWith('/thumb/') || route.startsWith('/video/')
+    || ['/api/folders', '/api/folder', '/api/search', '/api/videos', '/api/random',
+        '/api/video'].includes(route);
+  return ok ? url + (url.includes('?') ? '&' : '?') + 'kind=photo' : url;
+}
+const noun = (n) => n + (kind === 'photo' ? ' photo(s)' : ' vidéo(s)');
+const photoEl = $('photo');
+let slide = false, slideTimer = 0;
 
 // -- la cle du lien : gardee par le telephone, jointe a chaque demande -------
 // Le lien d'invitation mene ici avec « #cle=… » : on la retient, et l'adresse
@@ -2698,6 +2841,7 @@ if (key && location.hash !== selfHash()) {
   history.replaceState(null, '', '/' + selfHash());
 }
 function withKey(url) {
+  url = kinded(url);
   // L'identifiant aussi : une image, une video comptent pour la bonne personne.
   return key ? url + (url.includes('?') ? '&' : '?') + 'cle=' + encodeURIComponent(key) +
     '&moi=' + me : url;
@@ -2730,7 +2874,7 @@ function denied(password) {
 
 async function getJSON(url, signal) {
   try {
-    const r = await fetch(url, {signal, headers: headers()});
+    const r = await fetch(kinded(url), {signal, headers: headers()});
     if (r.status === 401) {
       let told = {};
       try { told = await r.json(); } catch (_) {}
@@ -2759,9 +2903,17 @@ function card(c) {
     const img = document.createElement('img');
     img.className = 'shot';
     img.loading = 'lazy';
+    // Decodee hors du fil de la page : le defilement ne s'arrete pas pour elle.
+    img.decoding = 'async';
     img.alt = '';
     img.onerror = () => img.replaceWith(blank());
-    img.src = withKey(c.shot);
+    // L'image arrive en fondu, jamais d'un coup ; deja en memoire, tout de suite.
+    img.onload = () => img.classList.add('in');
+    // Grandes vignettes seulement quand les cartes sont grandes (1 ou 2 colonnes) :
+    // a 5 colonnes la petite suffit, et la grande alourdit la tele (memoire, decodage).
+    const wide = tv && Number(document.documentElement.dataset.cols || 5) <= 2;
+    img.src = withKey(wide && c.shot.startsWith('/thumb/') ? c.shot + '?l=1' : c.shot);
+    if (img.complete && img.naturalWidth) img.classList.add('in', 'now');
     frame.appendChild(img);
   } else {
     frame.appendChild(blank());
@@ -2795,18 +2947,18 @@ function folderCard(f) {
   if (f.rayon) {
     return {shot: f.cover ? '/thumb/' + f.cover : '', title: f.name,
             badge: String(f.count), preview: f.cover,
-            note: tv ? '' : f.folders + ' dossier(s) · ' + f.count + ' vidéo(s)',
+            note: tv ? '' : f.folders + ' dossier(s) · ' + noun(f.count),
             go: () => openShelf(f.name, true)};
   }
   return {shot: f.cover ? '/thumb/' + f.cover : '', title: f.name,
           badge: String(f.count), preview: f.cover,
           // La tele : le titre seul, le nombre est deja sur la vignette.
-          note: tv ? '' : f.count + ' vidéo(s) · ' + f.size,
+          note: tv ? '' : noun(f.count) + (f.size ? ' · ' + f.size : ''),
           go: () => openFolder(f.id, f.name, true)};
 }
 
 function videoCard(v, list, index) {
-  return {shot: '/thumb/' + v.id, title: v.name, badge: v.duration || '', preview: v.id,
+  return {shot: '/thumb/' + v.id, title: v.name, badge: kind === 'photo' ? '' : (v.duration || ''), preview: v.id,
           note: [v.folder, v.height ? v.height + 'p' : ''].filter(Boolean).join(' · '),
           go: () => play(list, index)};
 }
@@ -3039,7 +3191,7 @@ async function openFolder(id, name, push) {
   const d = await getJSON('/api/folder?id=' + encodeURIComponent(id));
   if (ticket !== nav) return;
   const list = (d && d.videos) || [];
-  showVideos(list, name + ' — ' + list.length + ' vidéo(s)');
+  showVideos(list, name + ' — ' + noun(list.length));
 }
 
 // -- la recherche : dossiers et videos, la derniere frappe gagne ------------
@@ -3091,7 +3243,7 @@ $('qGo').onclick = searchNow;
 
 // -- le lecteur : une seule barre, fine, toujours affichee -----------------
 let watching = null, lastBeat = 0;
-let queue = [], index = -1, shuffle = false;
+let queue = [], index = -1, shuffle = false, sameFolder = false;
 const stage = $('stage'), seekBar = $('seek');
 let dragging = false;
 
@@ -3144,6 +3296,9 @@ function dress() {
   shows('iStarOn', favs.has(watching));
   $('prev').disabled = !shuffle && index <= 0;
   $('next').disabled = !shuffle && index >= queue.length - 1;
+  $('same').classList.toggle('on', sameFolder);
+  $('same').title = sameFolder ? 'Les suivantes restent dans ce dossier (toucher pour tout rouvrir)'
+                               : 'Rester dans le dossier de cette vidéo';
 }
 
 function paintSeek() {
@@ -3153,7 +3308,28 @@ function paintSeek() {
   $('total').textContent = d ? clock(d) : '0:00';
 }
 
+// Une photo : l'image prend la place de la video. En diaporama (hasard), elle
+// passe seule a la suivante ; sinon, c'est la telecommande.
+function armSlide() {
+  clearTimeout(slideTimer);
+  if (kind !== 'photo' || !slide || player.style.display !== 'block') return;
+  slideTimer = setTimeout(() => step(1), 6000);
+}
+function showPhoto(v) {
+  if (watching) beat(false);
+  watching = null;
+  document.title = v.name + ' — Prisme';
+  try { video.pause(); video.removeAttribute('src'); video.load(); } catch (_) {}
+  photoEl.onerror = () => { if (slide) setTimeout(() => step(1), 800); };
+  photoEl.src = withKey('/video/' + v.id);
+  dress(); armSlide();
+}
+
 function load(v) {
+  stage.classList.toggle('photo', kind === 'photo');
+  photoEl.hidden = kind !== 'photo';
+  video.hidden = kind === 'photo';
+  if (kind === 'photo') return showPhoto(v);
   if (watching) beat(false);
   document.title = v.name + ' — Prisme';
   video.src = withKey('/video/' + v.id);
@@ -3163,7 +3339,8 @@ function load(v) {
 }
 
 function play(list, i, random) {
-  queue = list; index = i; shuffle = !!random;
+  queue = list; index = i; shuffle = !!random; sameFolder = false;
+  slide = kind === 'photo' && !!random;
   readyShareBase();
   if (player.style.display !== 'block') {
     player.style.display = 'block';
@@ -3176,8 +3353,13 @@ function play(list, i, random) {
 
 async function step(delta) {
   if (shuffle && delta > 0 && index >= queue.length - 1) {
-    const d = await getJSON('/api/random?n=20');
-    const more = (d && d.videos) || [];
+    const here = queue[index];
+    const inFolder = sameFolder && here && here.fid;
+    const d = await getJSON('/api/random?n=20' + (inFolder ? '&dossier=' + encodeURIComponent(here.fid) : ''));
+    let more = (d && d.videos) || [];
+    // Un petit dossier : pas deux fois la meme de suite, sauf s'il n'y a qu'elle.
+    const fresh = more.filter((v) => !queue.some((q) => q.id === v.id));
+    if (fresh.length) more = fresh;
     if (!more.length) return;
     queue = queue.concat(more);
   }
@@ -3187,7 +3369,31 @@ async function step(delta) {
   load(queue[index]);
 }
 
+// « Rester dans le dossier » : les suivantes viennent du dossier de la video en
+// cours, plus de toute la bibliotheque (le hasard, un resultat de recherche...).
+async function keepFolder(on) {
+  const here = queue[index];
+  sameFolder = !!on;
+  dress();
+  if (!on) {
+    // Les videos deja tirees dans l'autre dossier sont oubliees : on repart au hasard.
+    if (shuffle) queue = queue.slice(0, index + 1);
+    flash('Tous les dossiers');
+    return;
+  }
+  if (!here || !here.fid) { sameFolder = false; dress(); flash('Dossier inconnu'); return; }
+  flash('Dans « ' + here.folder + ' »');
+  if (shuffle) { queue = queue.slice(0, index + 1); return; }
+  const d = await getJSON('/api/folder?id=' + encodeURIComponent(here.fid));
+  const all = (d && d.videos) || [];
+  if (!all.length || queue[index] !== here) return;
+  const at = all.findIndex((v) => v.id === here.id);
+  if (at < 0) { queue = [here].concat(all); index = 0; } else { queue = all; index = at; }
+  dress();
+}
+
 function seek(by) {
+  if (kind === 'photo') { step(by > 0 ? 1 : -1); return; }
   const d = video.duration || 0;
   if (!d) return;
   video.currentTime = Math.max(0, Math.min(d - 0.5, video.currentTime + by));
@@ -3195,6 +3401,7 @@ function seek(by) {
 }
 
 function toggle() {
+  if (kind === 'photo') { slide = !slide; armSlide(); flash(slide ? '▶ Diaporama' : '❚❚'); return; }
   if (video.paused) { video.play().catch(() => {}); flash('▶'); }
   else { video.pause(); flash('❚❚'); }
 }
@@ -3246,6 +3453,7 @@ document.addEventListener('fullscreenchange', () => {
 
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
+$('same').onclick = () => keepFolder(!sameFolder);
 $('fav').onclick = async () => {
   if (!watching) return;
   const id = watching, on = !favs.has(id);
@@ -3340,6 +3548,7 @@ addEventListener('keydown', (e) => {
 function closePlayer() {
   if (player.style.display !== 'block') return;
   beat(false); watching = null;
+  clearTimeout(slideTimer); photoEl.removeAttribute('src');
   video.pause(); video.removeAttribute('src'); video.load();
   if (isFull()) leaveFull();
   player.style.display = 'none';
@@ -3425,7 +3634,7 @@ async function nextVideos() {
   every.list.push(...list);
   list.forEach((v, i) => views.videos.pending.push(videoCard(v, every.list, base + i)));
   if (!list.length || every.loaded >= every.total) views.videos.more = null;
-  views.videos.where = every.total + ' vidéo(s)';
+  views.videos.where = noun(every.total);
   if (view === views.videos) crumb.textContent = views.videos.where;
   return true;
 }
@@ -4638,6 +4847,27 @@ function openPoll(id) {
 function showPollIntro() {
   const p = poll, duel = p.kind === 'duel', text = isText(p);
   pollSection('pollIntro');
+  // Plusieurs sondages : on les voit tous, on choisit celui qu'on fait.
+  const pick = $('pollPick');
+  pick.replaceChildren();
+  pick.hidden = polls.length < 2;
+  if (polls.length > 1) {
+    const head = document.createElement('small');
+    head.textContent = polls.length + ' sondages disponibles';
+    pick.appendChild(head);
+    polls.forEach((one, i) => {
+      const b = document.createElement('button');
+      b.className = one.id === p.id ? 'on' : '';
+      const t = document.createElement('b');
+      t.textContent = (i + 1) + '. ' + (one.title || 'Sondage');
+      const sub = document.createElement('small');
+      const got = pollAnswered(one);
+      sub.textContent = pollWhat(one) + (got ? ' · ' + got + ' / ' + one.items.length + ' faits' : '');
+      b.append(t, sub);
+      b.onclick = () => { poll = one; showPollIntro(); };
+      pick.appendChild(b);
+    });
+  }
   // Sans video, pas de son a regler.
   $('pollMute').hidden = text;
   $('pollCount').textContent = duel ? 'Duels' : 'Sondage';
@@ -4810,6 +5040,8 @@ function showItem() {
   $('duelErr').textContent = '';
   const given = p.answers[it.id];
   $('textErr').textContent = '';
+  $('textNote').hidden = true;
+  noteFor = null;
   if (isText(p)) {
     pollSection('pollText');
     $('textNum').textContent = 'Question ' + (pollIndex + 1) + ' sur ' + p.items.length;
@@ -4833,7 +5065,7 @@ function showItem() {
         const n = document.createElement('i');
         n.textContent = String(i + 1);
         b.append(n, label);
-        b.onclick = () => answerPoll(i);
+        b.onclick = () => ((it.precise || []).includes(i) ? askNote(i) : answerPoll(i));
         box.appendChild(b);
       });
     } else {
@@ -4879,7 +5111,24 @@ function showItem() {
     $('duelBack').disabled = pollIndex === 0;
   }
 }
-async function answerPoll(value) {
+// Une reponse a preciser : la case de texte s'ouvre, l'envoi attend le texte.
+let noteFor = null;
+function askNote(i) {
+  noteFor = i;
+  const box = $('textOpts');
+  box.classList.add('picked');
+  box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === i));
+  $('textErr').textContent = '';
+  $('textNoteIn').value = '';
+  $('textNote').hidden = false;
+  $('textNoteIn').focus();
+}
+$('textNoteGo').onclick = () => {
+  const note = $('textNoteIn').value.trim();
+  if (!note) { $('textErr').textContent = 'Précisez votre réponse pour la valider.'; return; }
+  if (noteFor !== null) answerPoll(noteFor, note);
+};
+async function answerPoll(value, note) {
   if (pollSending || !poll) return;
   const p = poll, it = p.items[pollIndex], duel = p.kind === 'duel', text = isText(p);
   const err = duel ? $('duelErr') : text ? $('textErr') : $('rateErr');
@@ -4898,7 +5147,7 @@ async function answerPoll(value) {
   try {
     const r = await fetch('/api/sondage', {method: 'POST',
       headers: headers({'Content-Type': 'application/json'}),
-      body: JSON.stringify({survey: p.id, item: it.id, value,
+      body: JSON.stringify({survey: p.id, item: it.id, value, note: note || '',
                             seconds: (Date.now() - pollShownAt) / 1000})});
     d = await r.json().catch(() => ({}));
     if (!r.ok) d.ok = false;
@@ -5397,10 +5646,33 @@ if (tv) {
     + '<circle cx="8" cy="8" r="1.9" fill="#fff"/><circle cx="16" cy="8" r="1.9" fill="#fff"/>'
     + '<circle cx="12" cy="12" r="1.9" fill="#fff"/><circle cx="8" cy="16" r="1.9" fill="#fff"/>'
     + '<circle cx="16" cy="16" r="1.9" fill="#fff"/></svg></button>'
-    + '<button id="tvTri"></button>';
+    + '<button id="tvTri"></button><span id="tvKind"></span>';
   document.querySelector('header').appendChild(tvBar);
   const logo = document.querySelector('#home img');
   if (logo) { logo.src = '/icon-192.png'; logo.className = 'tvlogo'; }
+  // Le P de Prisme : photos <-> videos, comme sur le PC. On arrive sur les dossiers
+  // de l'autre collection ; « Retour » et l'onglet Dossiers gardent leur sens.
+  function paintKind() {
+    $('tvKind').textContent = kind === 'photo' ? '🖼  Photos' : '🎬  Vidéos';
+    $('tabVideos').textContent = kind === 'photo' ? 'Photos' : 'Vidéos';
+    $('tvMur').hidden = kind === 'photo';
+    $('tvTri').hidden = kind === 'photo';
+    document.documentElement.dataset.kind = kind;
+  }
+  $('home').onclick = async () => {
+    const d = await getJSON('/api/photos');
+    if (!d || !d.photos) { crumb.textContent = 'Pas de photos sur ce serveur.'; return; }
+    kind = kind === 'photo' ? 'video' : 'photo';
+    try { localStorage.setItem('prisme-kind', kind); } catch (_) {}
+    paintKind();
+    resetFolders();
+    every.round += 1;
+    Object.assign(every, {loaded: 0, total: -1, list: []});
+    rowsBox.replaceChildren();
+    grid.replaceChildren();
+    showFolders(true);
+  };
+  paintKind();
   // « Hasard » : des videos tirees dans toute la bibliotheque ; ⏩ en tire d'autres.
   $('tvHasard').onclick = async () => {
     const d = await getJSON('/api/random?n=20');
@@ -5447,7 +5719,9 @@ if (tv) {
   // Trois vues des dossiers, au bouton : la grille ; « Prime Video » (la video
   // choisie en grand en haut, les rangees dessous) ; « Lignes » (un dossier par
   // ligne, quatre lignes par ecran, sans titres sous les vignettes).
-  const MODES = ['', 'prime', 'lignes'];
+  // Au doigt, pas de « Prime Video » : sa grande image suit le focus, qu'un
+  // toucher ne promene pas (il ouvre la video).
+  const MODES = tactile ? ['', 'lignes'] : ['', 'prime', 'lignes'];
   let rowsMode = kept('prisme-tv-rangees', '');
   if (rowsMode === '1') rowsMode = 'prime';
   if (rowsMode === 'netflix') rowsMode = 'lignes';
@@ -5502,10 +5776,33 @@ if (tv) {
   const hero = document.createElement('div');
   hero.id = 'tvHero';
   hero.hidden = true;
-  hero.innerHTML = '<img alt=""><video muted loop playsinline></video>'
-    + '<div class="txt"><h2></h2><p></p></div>';
+  // Deux images : la nouvelle se pose en fondu sur l'ancienne, qui ne s'efface
+  // qu'ensuite (pas de passage au noir d'une video a l'autre).
+  hero.innerHTML = '<img alt="" decoding="async"><img alt="" decoding="async">'
+    + '<video muted loop playsinline></video><div class="txt"><h2></h2><p></p></div>';
   document.body.appendChild(hero);
-  const heroImg = hero.querySelector('img'), heroVid = hero.querySelector('video');
+  const heroImgs = Array.from(hero.querySelectorAll('img')), heroVid = hero.querySelector('video');
+  let heroPic = 0;
+  function heroPicture(url) {
+    heroPic += 1;
+    const ticket = heroPic;
+    const cur = hero.querySelector('img.on');
+    const next = heroImgs.find((x) => x !== cur) || heroImgs[0];
+    if (!url) { for (const x of heroImgs) x.classList.remove('on'); return; }
+    const show = () => {
+      if (ticket !== heroPic) return;
+      // La derniere arrivee passe devant (avant la video, qui reste dessus).
+      hero.insertBefore(next, heroVid);
+      next.classList.add('on');
+      for (const x of heroImgs) if (x !== next) x.classList.remove('on');
+    };
+    next.classList.remove('on');
+    next.onerror = () => { if (ticket === heroPic) for (const x of heroImgs) x.classList.remove('on'); };
+    next.onload = show;
+    next.src = url;
+    // Deja en memoire : le chargement est fini avant meme d'etre attendu.
+    if (next.complete && next.naturalWidth) show();
+  }
   const info = document.createElement('div');
   info.id = 'tvInfo';
   info.hidden = true;
@@ -5528,11 +5825,17 @@ if (tv) {
     if (id === heroId) return;
     heroId = id;
     clearTimeout(heroTimer);
+    // L'apercu en cours s'arrete sur son image et s'efface en fondu ; sa source
+    // ne part qu'au lancement du suivant. Ses rappels sont coupes : une video
+    // encore en chargement ne doit pas repartir par-dessus la nouvelle carte.
+    heroVid.onloadedmetadata = null;
+    heroVid.onplaying = null;
     heroVid.classList.remove('on');
-    heroVid.pause(); heroVid.removeAttribute('src'); heroVid.load();
-    heroImg.src = id ? withKey('/thumb/' + id) : '';
-    if (!id) return;
+    heroVid.pause();
+    heroPicture(id ? withKey('/thumb/' + id + '?l=1') : '');
+    if (!id) { heroVid.removeAttribute('src'); heroVid.load(); return; }
     heroTimer = setTimeout(() => {
+      if (kind === 'photo') return;
       heroVid.onloadedmetadata = () => {
         // Un moment pris au hasard dans la video, pas son generique.
         if (heroVid.duration > 30) heroVid.currentTime = heroVid.duration * (0.15 + Math.random() * 0.6);
@@ -5632,6 +5935,16 @@ if (tv) {
   video.addEventListener('timeupdate', paintLine);
   video.addEventListener('loadedmetadata', paintLine);
   video.addEventListener('emptied', paintLine);
+  // Au doigt : un bouton « Retour » en haut a gauche (le mur, ou la liste), et
+  // chaque toucher montre la barre quelques secondes.
+  if (tactile) {
+    const back = document.createElement('button');
+    back.className = 'tvBack';
+    back.textContent = '← Retour';
+    back.onclick = (e) => { e.stopPropagation(); history.back(); };
+    player.appendChild(back);
+    player.addEventListener('pointerdown', () => showBar(), true);
+  }
 
   // -- le mur : N videos en tout, comme sur le PC ---------------------------
   // Chaque case est independante : sa video, ses precedentes, sa suivante.
@@ -5652,7 +5965,7 @@ if (tv) {
   wallBar.hidden = true;
   wallBar.innerHTML = '<button data-a="less" aria-label="Moins de vidéos">−</button>'
     + '<span class="n"></span><button data-a="more" aria-label="Plus de vidéos">+</button>'
-    + '<button data-a="shape"></button><button data-a="close">Fermer</button>';
+    + '<button data-a="shape"></button><button data-a="folder"></button><button data-a="close">Fermer</button>';
   wallBar.querySelector('[data-a=less]').onclick = () => setWallN(wallN - 1);
   wallBar.querySelector('[data-a=more]').onclick = () => setWallN(wallN + 1);
   wallBar.querySelector('[data-a=shape]').onclick = () => {
@@ -5661,14 +5974,31 @@ if (tv) {
     keep('prisme-tv-mur-forme', wallShape);
     restartWall();
   };
+  // « Dossier » : les prochaines videos du mur viennent du dossier de la case
+  // choisie ; un second appui rend toute la bibliotheque.
+  wallBar.querySelector('[data-a=folder]').onclick = () => {
+    const pane = wallPanes[wallAt];
+    if (wallFolder) wallFolder = '';
+    else if (pane && pane.entry && pane.entry.fid) wallFolder = pane.entry.fid;
+    else { flash('Dossier inconnu'); return; }
+    wallRound += 1;
+    wallQueue = [];
+    wallAsking = null;
+    wallSeen = new Set(pane && pane.entry ? [pane.entry.id] : []);
+    paintWallBar();
+    flash(wallFolder ? 'Dans ce dossier' : 'Tous les dossiers');
+  };
   wallBar.querySelector('[data-a=close]').onclick = () => closeWall();
   const wallOpen = () => !tvWall.hidden;
   function paintWallBar() {
-    wallBar.querySelector('.n').textContent = wallN + ' vidéos';
+    wallBar.querySelector('.n').textContent = String(wallN);
     wallBar.querySelector('[data-a=less]').disabled = wallN <= 2;
     wallBar.querySelector('[data-a=more]').disabled = wallN >= 5;
+    wallBar.querySelector('[data-a=folder]').setAttribute('aria-pressed', wallFolder ? 'true' : 'false');
     wallBar.querySelector('[data-a=shape]').textContent =
       SHAPES.find(([s]) => s === wallShape)[1];
+    wallBar.querySelector('[data-a=folder]').textContent =
+      wallFolder ? '📁 Même dossier ✓' : '📁 Même dossier';
   }
   function wallGrid() {
     // Des verticales, ou peu de videos : une seule rangee. Des horizontales a
@@ -5747,6 +6077,17 @@ if (tv) {
     v.addEventListener('playing', () => { pane.misses = 0; });
     // Une video illisible ici : la suivante, sans s'acharner.
     v.addEventListener('error', () => { if (++pane.misses < 4) paneForward(pane); });
+    if (tactile) {
+      el.addEventListener('click', () => paneBig(pane));
+      const ctl = document.createElement('div');
+      ctl.className = 'ctl';
+      ctl.innerHTML = '<button data-a="sound" aria-label="Le son ici">🔊</button>'
+        + '<button data-a="next" aria-label="Suivante dans cette case">⏭</button>';
+      ctl.addEventListener('click', (e) => e.stopPropagation());
+      ctl.querySelector('[data-a=sound]').onclick = () => selectPane(wallPanes.indexOf(pane));
+      ctl.querySelector('[data-a=next]').onclick = () => { paneForward(pane); tellNames(); };
+      el.appendChild(ctl);
+    }
     return pane;
   }
   function selectPane(i) {
@@ -5801,7 +6142,8 @@ if (tv) {
       if (round === wallRound && wallPanes.every((p) => !p.entry)) {
         const none = document.createElement('div');
         none.className = 'empty';
-        none.textContent = 'Aucune vidéo de cette forme ici. ↑ pour en choisir une autre.';
+        none.textContent = 'Aucune vidéo de cette forme ici. ' + (tactile ? '☰' : '↑')
+          + ' pour en choisir une autre.';
         tvWall.insertBefore(none, wallBar);
       }
     })();
@@ -5822,6 +6164,7 @@ if (tv) {
     delete tvWall.dataset.shape;
     tvWall.hidden = false;
     if (!wallBar.isConnected) tvWall.appendChild(wallBar);
+    if (tactile) history.pushState(Object.assign({}, shown, {wall: 1}), '');
     restartWall();
     refreshPeeks();
   }
@@ -5838,15 +6181,17 @@ if (tv) {
     refreshPeeks();
   }
   let wallBarTimer = 0;
+  // Au doigt, le temps de lire et de toucher : la barre reste plus longtemps.
+  const wallBarMs = tactile ? 15000 : 6000;
   function showWallBar() {
     wallBar.hidden = false;
     const here = document.activeElement;
-    if (!wallBar.contains(here)) {
+    if (!tactile && !wallBar.contains(here)) {
       const b = Array.from(wallBar.querySelectorAll('button')).find((x) => !x.disabled);
       if (b) b.focus();
     }
     clearTimeout(wallBarTimer);
-    wallBarTimer = setTimeout(hideWallBar, 6000);
+    wallBarTimer = setTimeout(hideWallBar, wallBarMs);
   }
   function hideWallBar() {
     clearTimeout(wallBarTimer);
@@ -5858,7 +6203,7 @@ if (tv) {
     const k = e.key, here = document.activeElement;
     if (!wallBar.hidden && wallBar.contains(here)) {
       clearTimeout(wallBarTimer);
-      wallBarTimer = setTimeout(hideWallBar, 6000);
+      wallBarTimer = setTimeout(hideWallBar, wallBarMs);
       if (k === 'ArrowLeft' || k === 'ArrowRight') {
         const all = Array.from(wallBar.querySelectorAll('button')).filter((b) => !b.disabled);
         const next = nearest(here, all, k);
@@ -5885,17 +6230,50 @@ if (tv) {
       }
       flash(wallPaused ? '❚❚' : '▶');
     } else if (k === 'Enter') {
-      // Cette video en grand ; « Retour » rend le mur.
-      if (pane && pane.entry) {
-        for (const p of wallPanes) p.video.pause();
-        const at = pane.video.currentTime;
-        tvWall.hidden = true;
-        play([pane.entry], 0);
-        video.addEventListener('loadedmetadata', () => { video.currentTime = at; },
-                               {once: true});
-      }
+      paneBig(pane);
     } else return false;
     return true;
+  }
+  function paneBig(pane) {
+    // Cette video en grand ; « Retour » rend le mur.
+    if (!pane || !pane.entry) return;
+    for (const p of wallPanes) p.video.pause();
+    const at = pane.video.currentTime;
+    tvWall.hidden = true;
+    // Hasard : la suivante existe (⏭), et reste dans le dossier si le mur y est.
+    play([pane.entry], 0, true);
+    if (wallFolder) keepFolder(true);
+    video.addEventListener('loadedmetadata', () => { video.currentTime = at; },
+                           {once: true});
+  }
+  // Au doigt : toucher une case la met en grand ; sur chaque case, 🔊 (le son
+  // ici) et ⏭ (la suivante dans cette case) ; en haut, « Retour » et ☰ (la
+  // barre du mur). Le mur prend une place dans l'historique : le bouton
+  // retour de la tablette le ferme, sans quitter Prisme.
+  function leaveWall() {
+    if (history.state && history.state.wall) history.back();
+    else closeWall();
+  }
+  if (tactile) {
+    const top = document.createElement('div');
+    top.className = 'wtop';
+    top.innerHTML = '<button data-a="back">← Retour</button><button data-a="menu" aria-label="Réglages du mur">☰</button>';
+    top.querySelector('[data-a=back]').onclick = () => leaveWall();
+    top.querySelector('[data-a=menu]').onclick = () => {
+      if (wallBar.hidden) showWallBar(); else hideWallBar();
+    };
+    tvWall.appendChild(top);
+    wallBar.querySelector('[data-a=close]').onclick = () => leaveWall();
+    wallBar.addEventListener('pointerdown', () => {
+      clearTimeout(wallBarTimer);
+      wallBarTimer = setTimeout(hideWallBar, wallBarMs);
+    });
+    addEventListener('popstate', (e) => {
+      if (e.state && e.state.wall) return;
+      if (!wallOpen() && !wallPanes.length) return;
+      tvWall.hidden = false;
+      closeWall();
+    });
   }
   // Le lecteur se ferme sur le mur : celui-ci reprend.
   new MutationObserver(() => {
@@ -5909,7 +6287,7 @@ if (tv) {
   // defilant.
   const peeking = new Set();
   function peekOn(card) {
-    if (peeking.has(card) || !card.dataset.preview || !card.isConnected) return;
+    if (kind === 'photo' || peeking.has(card) || !card.dataset.preview || !card.isConnected) return;
     const frame = card.querySelector('.frame');
     if (!frame) return;
     peeking.add(card);
@@ -5941,7 +6319,8 @@ if (tv) {
     peekTimer = setTimeout(() => {
       const here = document.activeElement;
       let want = [];
-      if (player.style.display !== 'block' && !layer() && !document.hidden && !wallOpen()
+      // Au doigt, rien n'est « choisi » : pas d'apercu (toucher ouvre la video).
+      if (!tactile && player.style.display !== 'block' && !layer() && !document.hidden && !wallOpen()
           && here && here.matches('main .card[data-preview]')
           && (!here.closest('#tvRows') || document.documentElement.classList.contains('nfx'))) {
         want = [here];
@@ -5988,10 +6367,14 @@ if (tv) {
     }
     return best;
   }
-  function go(el) {
+  // Un appui : la page glisse jusqu'a la carte. Touche maintenue : on suit sans
+  // glisser (chaque glissade repartirait de zero et la page resterait en retard).
+  function go(el, held) {
     if (!el) return;
     el.focus({preventScroll: true});
-    el.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({block: 'nearest', inline: 'nearest',
+                       behavior: held || calm ? 'auto' : 'smooth'});
     if (el.matches('main .card')) topUp();
   }
   let barTimer = 0;
@@ -5999,7 +6382,8 @@ if (tv) {
     player.classList.add('tvbar');
     clearTimeout(barTimer);
     barTimer = setTimeout(() => {
-      if (!$('obot').contains(document.activeElement)) player.classList.remove('tvbar');
+      // Au doigt, le bouton touche garde le focus : la barre part quand meme.
+      if (tactile || !$('obot').contains(document.activeElement)) player.classList.remove('tvbar');
     }, 4000);
   }
   const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -6022,11 +6406,12 @@ if (tv) {
       else if (k === 'MediaRewind' || k === 'MediaTrackPrevious' || k === 'ChannelDown') step(-1);
       // La touche verte : en favori (ou plus), sans passer par la barre.
       else if (k === 'ColorF1Green') $('fav').click();
+      else if (k === 'ColorF3Blue') $('same').click();
       else if (k === 'ArrowUp' && !inBar) go($('next'));
       else if (k === 'ArrowDown' && inBar) { here.blur(); video.focus(); }
       else if ((k === 'ArrowLeft' || k === 'ArrowRight') && inBar) go(nearest(here, barButtons(), k));
-      else if (k === 'ArrowLeft') seek(-10);
-      else if (k === 'ArrowRight') seek(10);
+      else if (k === 'ArrowLeft') seek(-20);
+      else if (k === 'ArrowRight') seek(20);
       else if (k !== 'ArrowDown') done = false;
       if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
       return;
@@ -6061,7 +6446,7 @@ if (tv) {
       e.stopImmediatePropagation();
       const all = browsing();
       if (!all.includes(here)) go(layer() ? all[0] : firstCard() || all[0]);
-      else go(nearest(here, all, k));
+      else go(nearest(here, all, k), e.repeat);
     } else if (k === 'Enter' && here && here.matches('main .card')) {
       e.preventDefault();
       here.click();
@@ -6156,6 +6541,8 @@ html.tv[data-cols="9"] .note, html.tv[data-cols="10"] .note { display: none; }
 #tvRows .strip::-webkit-scrollbar { display: none; }
 #tvRows .strip .card { flex: 0 0 calc((100% - (var(--cols, 5) - 1) * 16px) / var(--cols, 5)); }
 html.tv .tvlogo { height: 34px; width: 34px; border-radius: 8px; display: block; }
+html.tv #tvKind { color: #fff; font-size: 14px; font-weight: 600; padding: 4px 10px;
+  border-radius: 999px; background: rgba(255,255,255,.14); white-space: nowrap; }
 /* Lignes : un dossier par ligne, quatre lignes par ecran, l'image seule. */
 html.tv.lignes main .crumb { display: none; }
 html.tv.lignes #tvRows .row h3 { margin: 6px 4px 2px; font-size: 15px; font-weight: 600; }
@@ -6170,8 +6557,12 @@ html.tv.lignes #tvRows .card .shot { height: 100%; object-fit: cover; }
 #tvHero[hidden] { display: none; }
 #tvHero img, #tvHero video { position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: contain; }
-#tvHero video { opacity: 0; transition: opacity .8s; }
-#tvHero video.on { opacity: 1; }
+/* Les images en fondu enchaine : la nouvelle apparait (.3s), l'ancienne ne
+   s'efface qu'apres. L'apercu part en .22s : avant que le suivant le remplace. */
+#tvHero img { opacity: 0; transition: opacity .3s ease-out .3s; }
+#tvHero img.on { opacity: 1; transition: opacity .3s ease-out; }
+#tvHero video { opacity: 0; transition: opacity .22s ease-out; }
+#tvHero video.on { opacity: 1; transition: opacity .8s; }
 #tvHero::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(90deg, rgba(0,0,0,.85) 0%, rgba(0,0,0,.35) 45%, transparent 70%),
               linear-gradient(0deg, #0b0d10 0%, transparent 35%); }
@@ -6248,11 +6639,16 @@ html.tv[data-cols="1"] .card:focus, html.tv[data-cols="2"] .card:focus { transfo
 #tvWall .bar .n { min-width: 96px; text-align: center; color: var(--dim); font-size: 15px; }
 #tvWall .empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--dim);
   font-size: 18px; }
-html.tv .card { outline: none; transition: transform .15s, box-shadow .15s, border-color .15s; }
+/* Seul l'agrandissement s'anime (la carte graphique s'en charge) ; l'anneau
+   et l'ombre se posent d'un coup : redessiner une ombre floue a chaque image
+   faisait sauter des images a la tele. Pas de will-change : le texte agrandi
+   serait flou au repos. position: relative des le repos, pas au focus : le
+   focus ne recalcule plus la mise en page. */
+html.tv .card { outline: none; position: relative; transition: transform .16s ease-out; }
 /* Ce qui est choisi : en blanc plein, rien d'autre ne l'est. L'onglet ouvert
    et le mur allume, eux, n'ont qu'un texte bleu souligne : avec la meme
    bordure bleue, on ne savait plus ou l'on etait. */
-html.tv .card:focus { transform: scale(1.06); border-color: #fff; position: relative;
+html.tv .card:focus { transform: scale(1.06); border-color: #fff;
   z-index: 1; box-shadow: 0 0 0 4px #fff, 0 12px 30px rgba(0,0,0,.6); }
 html.tv header button { border: 2px solid transparent; }
 html.tv .tab.on, html.tv #tvBar button.on { border-color: transparent; background: transparent;
@@ -6280,6 +6676,43 @@ html.tv .ic svg { width: 28px; height: 28px; }
 html.tv .ic:focus { background: #fff; color: #0b0d10; outline: none; }
 html.tv #video:focus { outline: none; }
 html.tv #pad button:focus { background: #fff; color: #0b0d10; outline: none; }
+/* La tablette : la page de la tele, au doigt. Rien ne garde le blanc du focus
+   apres un toucher ; des boutons « Retour » et de quoi toucher le mur. */
+html.tactile .card:focus { transform: none; box-shadow: none; border-color: var(--line); }
+html.tactile header button:focus, html.tactile #tvBar button:focus, html.tactile .ic:focus,
+html.tactile #tvWall .bar button:focus { background: #141a22; color: var(--ink);
+  border-color: #263040; outline: none; }
+html.tactile header button:focus { background: transparent; border-color: transparent; }
+html.tactile .ic:focus { background: none; color: #fff; }
+html.tactile button:focus { outline: none; }
+html.tactile #tvBar button, html.tactile header .tab { min-height: 44px; }
+html.tactile #player:not(.tvbar) #obot { pointer-events: none; }
+html.tactile #obot { padding: 12px 20px 18px; }
+html.tactile #obot input[type=range] { height: 32px; }
+.tvBack, #tvWall .wtop button { position: absolute; z-index: 4; font-size: 17px; font-weight: 600;
+  padding: 12px 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,.25);
+  background: rgba(14,17,22,.72); color: #fff; }
+.tvBack { left: 16px; top: 16px; opacity: .55; transition: opacity .3s; }
+html.tactile #player.tvbar .tvBack { opacity: 1; }
+#tvWall .wtop { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 3; }
+#tvWall .wtop [data-a=back] { left: 16px; top: 16px; }
+#tvWall .wtop [data-a=menu] { right: 16px; top: 16px; font-size: 20px; padding: 10px 16px; }
+#tvWall .pane .ctl { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: flex;
+  gap: 8px; }
+#tvWall .pane .ctl button { width: 48px; height: 48px; border-radius: 50%; font-size: 20px;
+  border: 1px solid rgba(255,255,255,.25); background: rgba(14,17,22,.6); color: #fff;
+  padding: 0; line-height: 1; }
+#tvWall .pane.on .ctl [data-a=sound] { background: #fff; }
+html.tactile #tvWall .pane .name { padding-right: 130px; }
+html.tactile #tvWall .bar { bottom: 84px; }
+/* Animations reduites demandees par l'appareil : les fondus et rebonds se
+   posent tout de suite, le defilement saute au lieu de glisser. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important; animation-delay: 0s !important;
+    transition-duration: .01ms !important; transition-delay: 0s !important;
+    scroll-behavior: auto !important; }
+}
 """
 # La tele prend la page du proprietaire (html.solo), meme dans la version perso.
 STYLE += SOLO_STYLE + TV_STYLE
@@ -6591,13 +7024,14 @@ APP_PAGE = f"""<!doctype html><html lang="fr"><meta charset="utf-8">
     <button class="ic snd" id="pollMute" title="Son : toucher pour couper, appui long pour le volume"><svg viewBox="0 0 24 24" class="on" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg><svg viewBox="0 0 24 24" class="off" aria-hidden="true"><path d="M16.5 12A4.5 4.5 0 0 0 14 8v2.2l2.4 2.4c.1-.2.1-.4.1-.6zM19 12c0 .9-.2 1.8-.5 2.6l1.5 1.5A9 9 0 0 0 14 3.2v2.1A7 7 0 0 1 19 12zM4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.3 4.3a7 7 0 0 1-2.3 1.2v2.1a9 9 0 0 0 3.7-1.8l2 2 1.3-1.3L4.3 3zM12 4 9.9 6.1 12 8.2V4z"/></svg></button>
   </div>
   <section id="pollIntro"><div class="pintro">
+    <div class="ppick" id="pollPick" hidden></div>
     <span class="pkind" id="pollKind"></span>
     <h2 id="pollTitle"></h2>
     <p class="pmsg" id="pollMsg" hidden></p>
     <div class="pfacts" id="pollFacts"></div>
     <div class="phow" id="pollHow"></div>
     <div class="row">
-      <button class="quiet" id="pollLater">Plus tard</button>
+      <button class="quiet" id="pollLater" hidden>Plus tard</button>
       <button class="go" id="pollStart">Commencer</button>
     </div>
   </div></section>
@@ -6655,6 +7089,9 @@ APP_PAGE = f"""<!doctype html><html lang="fr"><meta charset="utf-8">
     <div class="pcard" id="textCard"><span class="pnum" id="textNum"></span>
       <h2 id="textQ"></h2><p id="textDetail" hidden></p></div>
     <div class="popts" id="textOpts" hidden></div>
+    <div class="pnote" id="textNote" hidden><b>Précisez :</b>
+      <textarea id="textNoteIn" maxlength="300" rows="3"></textarea>
+      <button id="textNoteGo">Valider</button></div>
     <div id="textScaleBox" hidden><div class="pscale" id="textScale"><button
       data-v="0">0</button><button data-v="1">1</button><button data-v="2">2</button><button
       data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button></div>
@@ -6704,6 +7141,7 @@ APP_PAGE = f"""<!doctype html><html lang="fr"><meta charset="utf-8">
   id="volPct">100 %</span></div>
 <div id="player">
   <div id="stage">
+    <img id="photo" alt="" hidden>
     <video id="video" playsinline preload="metadata" disablepictureinpicture
            controlslist="nodownload noplaybackrate"></video>
     <div id="obot">
@@ -6714,6 +7152,7 @@ APP_PAGE = f"""<!doctype html><html lang="fr"><meta charset="utf-8">
              aria-label="Avancer dans la vidéo">
       <span id="total">0:00</span>
       <button class="ic" id="next" title="Suivante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+      <button class="ic" id="same" title="Rester dans le dossier de cette vidéo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg></button>
       <button class="ic" id="fav" title="Favori"><svg viewBox='0 0 24 24' id='iStar' aria-hidden='true'><path d="m22 9.2-7.2-.6L12 2 9.2 8.6 2 9.2 7.4 14l-1.6 7L12 17.3 18.2 21l-1.6-7L22 9.2zM12 15.4l-3.8 2.3 1-4.3-3.3-2.9 4.4-.4L12 6.1l1.7 4 4.4.4-3.3 2.9 1 4.3-3.8-2.3z"/></svg><svg viewBox='0 0 24 24' id='iStarOn' aria-hidden='true'><path d="M12 17.3 18.2 21l-1.6-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2 7.4 14l-1.6 7z"/></svg></button>
       <button class="ic" id="share" title="Partager cette vidéo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.1c-.8 0-1.4.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7L16 7.2c.5.5 1.2.8 2 .8 1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3c0 .2 0 .5.1.7L8 9.8C7.5 9.3 6.8 9 6 9c-1.7 0-3 1.3-3 3s1.3 3 3 3c.8 0 1.5-.3 2-.8l7.1 4.2c-.1.2-.1.4-.1.6 0 1.6 1.3 2.9 2.9 2.9s2.9-1.3 2.9-2.9-1.2-2.9-2.8-2.9z"/></svg></button>
       <button class="ic" id="full" title="Plein écran"><svg viewBox="0 0 24 24" id="iFull" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg><svg viewBox="0 0 24 24" id="iUnfull" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg></button>

@@ -33,6 +33,8 @@ PORT = int(os.environ.get("PRISME_PORT", "8714"))
 CATALOGUE = SHARE / "catalogue.json"
 ACCESS = SHARE / "acces.json"
 THUMBS = SHARE / "vignettes"
+# Les vignettes larges de la tele (960 px), faites ici au premier besoin.
+THUMBS_LARGE = SHARE / "vignettes-grandes"
 # Qui regarde quoi, en ce moment : Prisme, sur le PC, le lit pour son compteur.
 LIVE = SHARE / "etat" / "en-direct.json"
 # Le journal des visites vit a cote, et nulle part ailleurs (voir config.py).
@@ -117,11 +119,42 @@ class NasLibrary(web.Library):
         # Deposee par Prisme sous l'empreinte de la video.
         return THUMBS / f"{mark}.jpg"
 
+    def _large_ready(self, path: Path, mark: str):
+        out = THUMBS_LARGE / f"{mark}.jpg"
+        try:
+            return out if out.stat().st_size > 0 else None
+        except OSError:
+            return None
+
+    def _large_make(self, path: Path, mark: str) -> None:
+        ffmpeg = _ffmpeg()
+        if not ffmpeg or not mark:
+            return
+        THUMBS_LARGE.mkdir(parents=True, exist_ok=True)
+        out = THUMBS_LARGE / f"{mark}.jpg"
+        part = THUMBS_LARGE / f"{mark}.part.jpg"
+        # Vingt secondes de la video (pas son generique), sinon son debut.
+        for start in ("20", "0"):
+            try:
+                # Doucement : une seule voie et la derniere priorite, pour ne jamais
+                # gener la lecture d'une video en cours.
+                nice = [shutil.which("nice"), "-n", "19"] if shutil.which("nice") else []
+                subprocess.run([*nice, ffmpeg, "-y", "-v", "error", "-threads", "1", "-ss", start, "-i", str(path),
+                                "-frames:v", "1", "-vf", f"scale={self.LARGE}:-2",
+                                "-q:v", "3", str(part)], timeout=60, check=False)
+                if part.exists() and part.stat().st_size > 0:
+                    part.replace(out)
+                    time.sleep(1.5)
+                    return
+            except (OSError, subprocess.SubprocessError):
+                pass
+
     def video_entry(self, mark: str) -> dict | None:
         path = self.videos.get(mark)
         if mark in self.extras and path is not None:
             info = self.extras[mark][1]
             return {"id": mark, "name": path.name, "folder": path.parent.name,
+                    "fid": self.folder_id(mark),
                     "duration": info.get("duration", ""), "height": info.get("height", 0),
                     "width": info.get("width", 0)}
         entry = self.entries.get(mark)
@@ -131,10 +164,127 @@ class NasLibrary(web.Library):
             "id": mark,
             "name": path.name,
             "folder": path.parent.name,
+            "fid": self.folder_id(mark),
             "duration": entry.get("duration", ""),
             "height": entry.get("height", 0),
             "width": entry.get("width", 0),
         }
+
+
+# -- les photos -----------------------------------------------------------------
+# Le dossier de photos du partage (celui du mode photo de Prisme sur le PC) : lu ici,
+# sur le disque du NAS, sans rien attendre du PC. Les vignettes se font a la demande.
+PHOTO_DIR = os.environ.get("PRISME_PHOTOS", "PICS OK")
+PHOTO_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
+PHOTO_THUMBS = SHARE / "photos-vignettes"
+PHOTO_LARGE = SHARE / "photos-grandes"
+PHOTO_SKIP = frozenset({"bin", "@eadir", "#recycle", "$recycle.bin", ".prisme-partage"})
+
+
+class PhotoLibrary(web.Library):
+    """Les photos du NAS, rangees par dossier comme les videos : la page les
+    demande avec « kind=photo » et y retrouve les memes gestes (dossiers, hasard,
+    plus ou moins par ligne, plein ecran)."""
+
+    def __init__(self):
+        self._scanned = False
+        self._gate = threading.Semaphore(2)
+        super().__init__(LIBRARY_ROOT / PHOTO_DIR, True, 480)
+
+    def refresh(self) -> None:
+        if not self._scanned:
+            return                      # le premier appel (construction) : vide, la lecture suit
+        folders, photos, by_folder = [], {}, {}
+        try:
+            for here, dirs, files in os.walk(self.root):
+                dirs[:] = sorted(d for d in dirs
+                                 if d.casefold() not in PHOTO_SKIP and not d.startswith("."))
+                names = sorted(f for f in files if not f.startswith(".")
+                               and os.path.splitext(f)[1].lower() in PHOTO_EXTS)
+                if not names:
+                    continue
+                folder = Path(here)
+                key = self.mark(folder)
+                marks = []
+                for name in names:
+                    path = folder / name
+                    mark = self.mark(path)
+                    photos[mark] = path
+                    marks.append(mark)
+                by_folder[key] = marks
+                folders.append({"id": key, "name": folder.name or str(folder),
+                                "count": len(marks), "size": "", "cover": marks[0],
+                                "shelf": ""})
+        except OSError as trouble:
+            print(f"photos illisibles : {trouble}", flush=True)
+            return
+        folders.sort(key=lambda entry: entry["name"].lower())
+        with self._lock:
+            self.folders, self.videos, self.by_folder = folders, photos, by_folder
+            self.built_at = time.time()
+            self.version = f"{time.time_ns():x}"
+            self._whole = None
+            self._folded = None
+        print(f"photos chargées : {len(folders)} dossiers, {len(photos)} photos", flush=True)
+
+    def rescan(self) -> None:
+        self._scanned = True
+        self.refresh()
+
+    def video_entry(self, mark: str) -> dict | None:
+        path = self.videos.get(mark)
+        if path is None:
+            return None
+        return {"id": mark, "name": path.name, "folder": path.parent.name,
+                "fid": self.folder_id(mark), "duration": "", "height": 0, "width": 0}
+
+    def _make(self, path: Path, out: Path, width: int) -> None:
+        ffmpeg = _ffmpeg()
+        if not ffmpeg:
+            return
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_name(out.stem + ".part.jpg")
+        with self._gate:
+            try:
+                nice = [shutil.which("nice"), "-n", "19"] if shutil.which("nice") else []
+                subprocess.run([*nice, ffmpeg, "-y", "-v", "error", "-threads", "1",
+                                "-i", str(path), "-frames:v", "1",
+                                "-vf", f"scale={width}:-2", "-q:v", "4", str(part)],
+                               timeout=60, check=False)
+                if part.exists() and part.stat().st_size > 0:
+                    part.replace(out)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+    def thumb_file(self, path: Path, mark: str = "") -> Path:
+        out = PHOTO_THUMBS / f"{mark}.jpg"
+        try:
+            if out.stat().st_size > 0:
+                return out
+        except OSError:
+            pass
+        self._make(path, out, 480)
+        return out
+
+    def _large_ready(self, path: Path, mark: str):
+        out = PHOTO_LARGE / f"{mark}.jpg"
+        try:
+            return out if out.stat().st_size > 0 else None
+        except OSError:
+            return None
+
+    def _large_make(self, path: Path, mark: str) -> None:
+        self._make(path, PHOTO_LARGE / f"{mark}.jpg", 1280)
+
+
+def _photo_loop(photos: PhotoLibrary) -> None:
+    """Relit le dossier de photos au demarrage, puis toutes les demi-heures."""
+    while True:
+        try:
+            photos.rescan()
+        except Exception as trouble:                    # noqa: BLE001
+            print(f"photos : {trouble}", flush=True)
+        time.sleep(1800)
 
 
 # -- les liens envoyes du telephone -------------------------------------------
@@ -399,6 +549,11 @@ def main() -> None:
                         port=PORT, host="0.0.0.0", invite=access.get("invite", ""),
                         library=library)
     server.secure = access.get("secure", "")
+    # Les photos : seulement si le dossier existe sur ce partage.
+    if (LIBRARY_ROOT / PHOTO_DIR).is_dir():
+        server.photos = PhotoLibrary()
+        threading.Thread(target=_photo_loop, args=(server.photos,), name="photos",
+                         daemon=True).start()
     # Les demandes envoyees du telephone : dans le partage, ou Prisme les lit.
     server.requests_path = SHARE / "etat" / "demandes.jsonl"
     # Les liens envoyes du telephone : le NAS les telecharge lui-meme, PC
