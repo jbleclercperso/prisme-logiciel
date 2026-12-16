@@ -61,11 +61,34 @@ Mis à jour : 16/12/2026.
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
-0. **Demande de JB du 16/12 (en cours, session « Jarvis — audit vitesse, mémoire, mobile »)** : refaire un scan
-   complet de Jarvis maintenant qu'il a le nouveau PC ; dire ce qu'on peut ajouter pour le rendre plus efficace
-   et surtout plus rapide (il cite un produit qui vient de sortir, entendu « Skydive » : nom à identifier) ; un
-   outil rapide, complet, avec mémoire, « un vrai Jarvis » ; à terme sur son mobile (commander, bloc-notes,
-   envoyer des mails), si possible sans application à installer, et très rapide.
+0. **Plan « vitesse, mémoire, mobile » (audit du 16/12 rendu à JB ; rien de codé, attendre son accord lot par lot).**
+   « Skydive » = produit d'OpenAI sorti le 14/12/2026 : pilotage du Mac à la voix dans l'appli ChatGPT, annoncé
+   17 à 26 fois plus rapide que leur ancien pilotage ; forfait Pro, pas en Europe, pas encore sous Windows
+   (articles non lus en entier : sites hors réseau de la session ; mécanismes internes non vérifiés).
+   Où part le temps aujourd'hui (estimé d'après le code, réglages d'origine, jamais mesuré chez lui) : fin de
+   phrase 1,3 s (`silence_fin`) + Whisper `small` sur processeur, faisceau 5 : 1,5 à 3 s + cerveau sonnet avec
+   80 outils (environ 12 000 jetons), réponse attendue en entier avant de parler : 3 à 8 s, plus à chaque
+   outil + première phrase Edge par Internet : 0,5 à 1 s. Total 6 à 13 s. Cible : ordre simple sous 1 s,
+   premiers mots d'une réponse vers 2 s.
+   Lots, dans l'ordre recommandé :
+   - V1 Écoute sur la carte graphique : `whisper_device: cuda`, modèle `large-v3-turbo`, faisceau 1 pour les
+     phrases courtes, fin de phrase par détecteur de voix (0,5 s au lieu de 1,3), chronomètre par étape écrit
+     dans `console.log` (pour mesurer chez lui). Gain 2 à 4 s. Petit.
+   - V3 Ordres directs sans IA : phrases connues (volume, pause, ouvre tel logiciel, heure, minuteur, note,
+     procédures apprises) reconnues sur place et envoyées droit à l'outil. 5 à 10 s → moins d'1 s. Moyen.
+   - V2 Flux continu : dire la première phrase pendant que Claude écrit la suite (`include_partial_messages`
+     de l'Agent SDK ; aujourd'hui `_ask` attend tout). Gain 1 à 4 s ressenti. Moyen.
+   - M1 Mobile = Telegram enrichi (déjà là, messages vocaux déjà transcrits, rien à installer d'autre, marche
+     hors de chez lui sans ouvrir le PC sur Internet) : commandes courtes (/note, /mail, /rappel), réponse en
+     vocal, bloc-notes commun avec le PC. Petit à moyen. Plus tard si besoin : page web installable servie
+     par le PC (par Tailscale), plus jolie mais plus lourde à mettre en place. Le PC doit rester allumé.
+   - K1 Mémoire « vrai Jarvis » : rappel automatique avant chaque demande (recherche dans les faits, résumés
+     et index selon la phrase, glissée dans la demande ; aujourd'hui seuls 80 faits sont dans la consigne et
+     le reste dépend de l'outil `se_souvenir`), bloc-notes commun, rappels spontanés. Et surtout éprouver
+     les lots a à d chez lui (zip 0.28).
+   - V4 Voix locale (Piper ou Kokoro) : 0,5 à 1 s gagnée et hors ligne ; qualité de la voix à juger par JB.
+   - V5 Petit modèle local pour les demandes simples (mode `mixte` déjà codé, Ollama sur la carte) : à comparer
+     sur son PC ; partage la mémoire de la carte avec ComfyUI. Réglage immédiat possible : `modele_forfait: haiku`.
 1. Corriger d'après ses journaux dès qu'il les envoie.
 2. **Deuxième cerveau** (voulu par JB le 16/12 : Jarvis doit tout connaître et tout gérer ; reprendre le
    meilleur de Hermes Agent sans changer de base). Par lots, dans cet ordre :
