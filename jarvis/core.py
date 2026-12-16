@@ -46,7 +46,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "volume": "Je règle le volume", "media": "Je pilote la lecture", "executer_powershell": "J'exécute une commande",
     "logiciels": "Je m'occupe du logiciel", "reglage_windows": "Je change le réglage", "infos_systeme": "Je regarde l'état du PC",
     "agenda": "Je regarde l'agenda", "contacts": "Je regarde les contacts", "taches": "Je regarde tes tâches",
-    "memoriser": "Je le retiens", "historique": "Je cherche dans l'historique", "lancer_mission": "Je lance la mission",
+    "memoriser": "Je le retiens", "se_souvenir": "Je cherche dans ma mémoire", "historique": "Je cherche dans l'historique", "lancer_mission": "Je lance la mission",
     "planifier": "Je le programme", "minuteur": "Je lance le minuteur", "rappel": "Je note le rappel",
     "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire",
@@ -117,6 +117,10 @@ class Core:
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
                 self.emit("jarvis", answer)
+                try:                                # mis de côté : les faits durables seront retenus au calme
+                    tools.souvenirs.note(text, answer)
+                except Exception:
+                    pass
                 return answer
             finally:
                 self.emit("etat", "repos")

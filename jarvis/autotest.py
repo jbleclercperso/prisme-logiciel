@@ -628,6 +628,23 @@ def t_interface():
     return f"page servie, commande reçue, accès sans jeton refusé ; fenêtre via {browser}"
 
 
+def t_memoire():
+    from .tools import souvenirs
+    mark = f"Autotest : le code du portail est {int(time.time())}"
+    assert call("memoriser", information=mark, categorie="autre") == "Mémorisé."
+    try:
+        assert call("memoriser", information=mark) == "Je le savais déjà."
+        found = call("se_souvenir", recherche="code portail autotest")
+        assert mark in found, found
+    finally:
+        call("oublier", texte=mark)
+    assert mark not in call("lire_memoire")
+    facts, summary = souvenirs.parse('Réponse : {"faits": [{"texte": "Il préfère le thé vert", "categorie": '
+                                     '"preference"}], "resume": "Essai."}')
+    assert facts[0]["categorie"] == "preference" and summary == "Essai."
+    return "fait retenu, retrouvé par recherche, oublié"
+
+
 def run(config: dict, audio: bool = True) -> int:
     tools.runtime.config = config
     print(f"Autotest Jarvis {__version__} — Python {sys.version.split()[0]} sur {sys.platform}\n")
@@ -647,6 +664,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Volume et touches multimédia", t_volume)
     step("Annuler ce qui vient d'être fait", t_annuler)
     step("Agenda", t_perso)
+    step("Mémoire longue (retenir, retrouver, oublier)", t_memoire)
     step("Taille des dossiers et fiche visuelle", t_fiche)
     step("Réseau", t_reseau)
     step("Météo (Internet)", t_meteo, optional=True)

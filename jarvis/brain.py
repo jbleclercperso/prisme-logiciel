@@ -8,6 +8,7 @@ from . import tools
 from .tools.extras import load_memory
 
 MAX_STEPS = 25          # appels d'outils enchaînés au maximum pour une demande
+MAX_MEMORY = 80         # faits glissés dans la consigne ; au-delà, les plus anciens passent par se_souvenir
 MAX_MESSAGES = 80       # au-delà, la conversation repart d'un résumé
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
@@ -24,6 +25,10 @@ TONS = {
 def system_prompt(config: dict) -> str:
     a = config["assistant"]
     memory = load_memory()
+    if len(memory) > MAX_MEMORY:        # les leçons et le plus récent ; le reste se retrouve avec se_souvenir
+        old = memory[:-MAX_MEMORY]
+        memory = [m for m in old if m.startswith("Leçon")] + memory[-MAX_MEMORY:] + [
+            f"(et {len(old)} informations plus anciennes : outil se_souvenir)"]
     mem = "\n".join(f"- {m}" for m in memory) if memory else "(rien pour l'instant)"
     who = "une assistante : parle de toi au féminin" if a.get("genre", "feminin") == "feminin" else "un assistant"
     address = "tu le tutoies" if a.get("tutoiement", True) else "tu le vouvoies"
@@ -76,9 +81,12 @@ S'il parle de « cette photo » sans chemin, prends l'image la plus récente de 
 Téléchargements, ou celle du presse-papiers.
 
 Tu tiens son agenda, ses contacts et ses tâches avec les outils du même nom. Avant d'écrire à quelqu'un \
-dont il ne donne que le prénom, cherche l'adresse dans les contacts. Pour une référence à un échange passé \
-dont tu n'as pas le souvenir, consulte l'outil historique. Quand il te donne une information durable sur \
-lui (préférence, contact, dossier de travail) ou définit une routine, enregistre-la avec memoriser.
+dont il ne donne que le prénom, cherche l'adresse dans les contacts. Tu es sa mémoire : tout ce qu'il te dit de \
+durable est retenu, et chaque journée est résumée. Avant de répondre que tu ne sais pas, ou pour toute \
+question sur lui, ses proches, ses projets, ses décisions ou un échange passé, consulte l'outil se_souvenir \
+(toute ta mémoire, sans limite de date) ; l'outil historique donne le mot à mot des derniers jours. Quand il \
+te donne une information durable sur lui (préférence, contact, projet, décision) ou définit une routine, \
+enregistre-la tout de suite avec memoriser.
 
 Ce que tu sais déjà sur lui :
 {mem}"""
@@ -103,6 +111,11 @@ class Brain:
 
     def reload_tools(self) -> None:
         """Appelé quand la liste des outils a changé (extension ajoutée ou retirée)."""
+
+    def side(self, prompt: str, system: str = "") -> str:
+        """Question courte posée à part : sans outil, sans toucher à la conversation en cours.
+        Sert à la mémoire automatique. Renvoie une chaîne vide si ce cerveau ne sait pas le faire."""
+        return ""
 
 
 # --------------------------------------------------------------------------- Claude
@@ -130,6 +143,12 @@ class ClaudeBrain(Brain):
     def reload_tools(self) -> None:
         extra = [t for t in self.tools if t.get("name") == "web_search"]
         self.tools = tools.anthropic_tools() + extra
+
+    def side(self, prompt: str, system: str = "") -> str:
+        r = self.client.beta.messages.create(
+            model=self.model, max_tokens=1500, system=system or "Réponds brièvement.",
+            messages=[{"role": "user", "content": prompt}])
+        return "".join(getattr(b, "text", "") for b in r.content if getattr(b, "type", "") == "text").strip()
 
     def _create(self):
         kwargs = dict(
@@ -250,6 +269,14 @@ class OllamaBrain(Brain):
 
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
+
+    def side(self, prompt: str, system: str = "") -> str:
+        import requests
+        r = requests.post(self.url, timeout=180, json={
+            "model": self.model, "stream": False, "format": "json",
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
+        r.raise_for_status()
+        return (r.json()["message"].get("content") or "").strip()
 
     def release(self) -> bool:
         """Décharge le modèle de la carte graphique, pour laisser toute la mémoire à un autre programme
@@ -421,6 +448,24 @@ class ForfaitBrain(Brain):
     def _run(self, coro, timeout=None):
         return self.asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
 
+    async def _side(self, prompt: str, system: str) -> str:
+        sdk = self.sdk
+        options = sdk.ClaudeAgentOptions(
+            system_prompt=system or "Réponds brièvement.",
+            model=self.config["cerveau"].get("modele_memoire", "haiku"),   # petit modèle : consomme peu du forfait
+            tools=[], allowed_tools=[], setting_sources=[], max_turns=1, cwd=os.path.expanduser("~"))
+        parts, final = [], ""
+        async for msg in sdk.query(prompt=prompt, options=options):
+            if isinstance(msg, sdk.AssistantMessage):
+                parts += [b.text for b in msg.content if isinstance(b, sdk.TextBlock)]
+            elif isinstance(msg, sdk.ResultMessage) and not msg.is_error:
+                final = msg.result or ""
+        return (final or " ".join(parts)).strip()
+
+    def side(self, prompt: str, system: str = "") -> str:
+        """Appel à part, dans une conversation jetable : celle de Jarvis n'est pas touchée."""
+        return self._run(self._side(prompt, system), timeout=120)
+
     async def _ask(self, text: str) -> str:
         sdk = self.sdk
         if self.client is None:
@@ -564,6 +609,16 @@ class MixteBrain(Brain):
                 answer = self._strong.ask(prompt)
                 self.last_route = "claude"
         self.recent = (self.recent + [(text, answer[:300])])[-6:]
+        return answer
+
+    def side(self, prompt: str, system: str = "") -> str:
+        """Le modèle local d'abord (gratuit) ; Claude seulement s'il a déjà été appelé en renfort."""
+        try:
+            answer = self.local.side(prompt, system)
+        except Exception:
+            answer = ""
+        if not answer and self._strong is not None and self.renfort():
+            answer = self._strong.side(prompt, system)
         return answer
 
     def reset(self) -> None:

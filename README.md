@@ -163,6 +163,13 @@ le garde. « Quelles voix as-tu ? » en donne la liste.
 NapBuild), Jarvis le met en plein écran et clique en se repérant dans sa fenêtre. Comme une fenêtre en plein
 écran a toujours la même disposition, ces clics peuvent être enregistrés dans une procédure et rejoués.
 
+**La mémoire longue.** Après chaque discussion, une fois le calme revenu, Jarvis relit les derniers échanges
+et retient seule ce qui restera vrai : les personnes de ton entourage, tes projets, tes préférences, tes
+décisions. Elle tient aussi un résumé daté de chaque journée (`data/resumes`). Tout se retrouve à la voix :
+« qu'est-ce que tu sais sur Claire », « qu'est-ce qu'on a fait mardi », « où en est le projet bateau ». Cette
+relecture passe par le petit modèle (haiku), à part de la conversation, pour consommer peu du forfait.
+« Oublie ce que tu sais sur… » efface. Désactivable avec `memoire_automatique: false`.
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

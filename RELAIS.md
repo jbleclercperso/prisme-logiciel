@@ -3,10 +3,15 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 02/12/2026.
+Mis à jour : 16/12/2026.
 
 ## État
-- Jarvis : version 0.24, branche `ccr-4ebd9c8f-428bf3`, zip envoyé à JB. Banc Windows : 30/30.
+- Jarvis : version 0.25 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
+- 0.25 = lot a du « deuxième cerveau », mémoire longue automatique (`jarvis/tools/souvenirs.py`) :
+  faits datés et classés dans `data/memoire.json` (ancien format relu tel quel, doublons refusés) ; après 90 s
+  de calme, les échanges sont relus par un appel à part (`Brain.side`, haiku sur le forfait) qui retient les
+  faits durables et écrit le résumé du jour dans `data/resumes/` ; outil `se_souvenir` (faits, résumés, bilans,
+  contacts, agenda, tâches, procédures, journal complet, ou une journée). Réglage `memoire_automatique`.
 - JB n'a encore installé aucune version après la 0.19. Il a deux PC d'attente (8 Go, et 16 Go avec grand
   écran et mise à l'échelle) ; le nouveau PC (RTX 5070 Ti) arrive bientôt.
 
@@ -15,6 +20,8 @@ Mis à jour : 02/12/2026.
   reste à la coller dans le `.env` de son PC. Ne jamais la mettre dans le dépôt.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- Mémoire longue (0.25) : l'appel à part par le forfait a été essayé ici (Linux), pas sur son PC ; qualité du
+  tri à juger sur ses vraies discussions (`data/memoire.json`, `data/resumes/`).
 - Réveil rapide avec sa voix (0.22), voix phrase par phrase (0.23).
 - Taille de la forme avec mise à l'échelle, fenêtre noire du moteur Claude masquée (0.24).
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
@@ -23,8 +30,7 @@ Mis à jour : 02/12/2026.
 1. Corriger d'après ses journaux dès qu'il les envoie.
 2. **Deuxième cerveau** (voulu par JB le 16/12 : Jarvis doit tout connaître et tout gérer ; reprendre le
    meilleur de Hermes Agent sans changer de base). Par lots, dans cet ordre :
-   a. Mémoire longue automatique : après chaque échange, Jarvis retient seul les faits durables (personnes,
-      projets, préférences, décisions), garde un résumé daté, et retrouve tout par recherche.
+   a. Mémoire longue automatique : FAIT (0.25).
    b. Compétences qu'il s'écrit seul : après une tâche réussie en plusieurs étapes, il propose de la garder
       (s'appuie sur `apprendre_procedure` / `refaire` déjà présents).
    c. Index du PC, des documents et des mails, interrogeable à la voix.

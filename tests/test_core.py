@@ -1156,6 +1156,80 @@ def test_display_scaling_and_hidden_engine_console():
     assert seen == [0x08000000, 0x08000000, 0, 0], seen
 
 
+
+def test_long_memory():
+    import datetime as dt
+    import json
+    import time
+    from jarvis.brain import system_prompt
+    from jarvis.core import journal
+    from jarvis.tools import souvenirs
+    cfgmod.DATA = _coremod.DATA = tmp / "data"
+    extras.MEMORY_FILE = tmp / "data" / "memoire.json"
+    extras.MEMORY_FILE.write_text(json.dumps(["Il aime le café serré"]), encoding="utf-8")     # ancien format
+    souvenirs._write_pending([])
+    assert extras.load_facts()[0]["source"] == "dit" and extras.load_memory() == ["Il aime le café serré"]
+    assert tools.execute("memoriser", {"information": "il aime le cafe serré."}) == "Je le savais déjà."
+    # un échange est mis de côté, puis relu au calme par un appel à part
+    core, asked = make_core(), []
+    reply = ('Voici : {"faits": [{"texte": "Sa sœur Léa habite à Rennes, anniversaire le 3 mai", "categorie": '
+             '"personne"}, {"texte": "Il aime le café serré", "categorie": "preference"}, {"texte": "x"}], '
+             '"resume": "Il a parlé de sa sœur Léa."}')
+    core.brain.side = lambda prompt, system="": asked.append(prompt) or reply
+    core.ask("Ma sœur Léa habite à Rennes et son anniversaire est le 3 mai")
+    core.ask("[Instruction planifiée « x »] fais le point")               # demande interne : pas retenue
+    assert len(souvenirs._pending()) == 1
+    assert not souvenirs.due() and souvenirs.due(time.time() + souvenirs.IDLE + 1)
+    assert souvenirs.run(core) == ["Sa sœur Léa habite à Rennes, anniversaire le 3 mai"]
+    assert "Ma sœur Léa" in asked[0] and "café serré" in asked[0] and "Instruction planifiée" not in asked[0]
+    fact = extras.load_facts()[-1]
+    assert fact["source"] == "auto" and fact["categorie"] == "personne" and fact["date"] == dt.date.today().isoformat()
+    assert len(extras.load_facts()) == 2 and souvenirs._pending() == [] and not souvenirs.due()
+    today = tmp / "data" / "resumes" / f"{dt.date.today().isoformat()}.md"
+    assert "Il a parlé de sa sœur Léa." in today.read_text(encoding="utf-8")
+    assert "[memoire] retenu : Sa sœur Léa" in (tmp / "data" / "journal.log").read_text(encoding="utf-8")
+    # que des ordres brefs : aucun appel ; cerveau en panne : rien n'est perdu ; cerveau sans appel à part : vidé
+    asked.clear()
+    souvenirs.note("monte le volume", "C'est fait.")
+    assert souvenirs.run(core) == [] and not asked and souvenirs._pending() == []
+    core.brain.side = lambda prompt, system="": 1 / 0
+    souvenirs.note("Je pars en vacances en Bretagne tout le mois d'août", "Noté.")
+    assert souvenirs.run(core) == [] and len(souvenirs._pending()) == 1 and not souvenirs.due()
+    del core.brain.side
+    assert souvenirs.run(core) == [] and souvenirs._pending() == []
+    CONFIG["memoire_automatique"] = False
+    souvenirs.note("Mon médecin est le docteur Martin à Granville", "Noté.")
+    assert souvenirs._pending() == []
+    CONFIG["memoire_automatique"] = True
+    assert souvenirs.parse("n'importe quoi") == ([], "") and souvenirs.parse('{"faits": "non", "resume": 3}')[0] == []
+    # recherche dans toute la mémoire, sans accents ni limite de date
+    tools.execute("contacts", {"action": "ajouter", "nom": "Paul Durand", "email": "paul@exemple.fr"})
+    with open(tmp / "data" / "journal.log", "a", encoding="utf-8") as f:
+        f.write("2024-03-02 10:00:00 [vous] range les factures du bateau dans Documents/Bateau\n")
+    out = tools.execute("se_souvenir", {"recherche": "anniversaire de lea"})
+    assert out.startswith("[retenu le") and "3 mai" in out.splitlines()[0], out
+    assert "paul@exemple.fr" in tools.execute("se_souvenir", {"recherche": "Durand"})
+    assert "[lui, le 2024-03-02 à 10:00]" in tools.execute("se_souvenir", {"recherche": "factures bateau"})
+    assert "résumé du" in tools.execute("se_souvenir", {"recherche": "soeur"})
+    assert tools.execute("se_souvenir", {"recherche": "zanzibar"}).startswith("Rien trouvé")
+    assert "Il a parlé de sa sœur" in tools.execute("se_souvenir", {"jour": "aujourd'hui"})
+    assert "ses demandes ce jour-là" in tools.execute("se_souvenir", {"jour": "2024-03-02"})
+    assert tools.execute("se_souvenir", {"jour": "2001-01-01"}).startswith("Rien en mémoire")
+    assert "Léa" in tools.execute("se_souvenir", {})
+    # la consigne ne grossit pas sans fin : les leçons et le plus récent, le reste par se_souvenir
+    extras._save_memory(["Leçon : vérifier avant d'affirmer"] + [f"fait numéro {i}" for i in range(120)])
+    prompt = system_prompt(CONFIG)
+    assert "Leçon : vérifier" in prompt and "fait numéro 119" in prompt and "- fait numéro 5\n" not in prompt
+    assert "41 informations plus anciennes" in prompt and "se_souvenir" in prompt
+    # appel à part des cerveaux : sans outil, sans toucher à la conversation
+    client = FakeClient([B(content=[B(type="text", text='{"faits": []}')])])
+    brain = ClaudeBrain(CONFIG, client=client)
+    assert brain.side("question", "système") == '{"faits": []}' and brain.messages == []
+    assert "tools" not in client.calls[0] and client.calls[0]["system"] == "système"
+    extras._save_memory([])
+    tools.execute("contacts", {"action": "supprimer", "nom": "Paul Durand"})
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

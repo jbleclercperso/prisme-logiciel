@@ -140,37 +140,87 @@ def lire_page_web(url: str) -> str:
 MEMORY_FILE = DATA / "memoire.json"
 
 
-def load_memory() -> list[str]:
+def _plain(text: str) -> str:
+    import unicodedata
+    text = str(text).lower().replace("œ", "oe").replace("æ", "ae")
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+
+
+def load_facts() -> list[dict]:
+    """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »).
+    Les anciennes mémoires, de simples textes, sont lues telles quelles."""
     try:
-        return json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+        raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
+    facts = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, str) and item.strip():
+            facts.append({"texte": item.strip(), "categorie": "", "date": "", "source": "dit"})
+        elif isinstance(item, dict) and str(item.get("texte", "")).strip():
+            facts.append({"texte": str(item["texte"]).strip(), "categorie": str(item.get("categorie", "")),
+                          "date": str(item.get("date", "")), "source": str(item.get("source", "dit"))})
+    return facts
 
 
-def _save_memory(items: list[str]) -> None:
+def load_memory() -> list[str]:
+    return [f["texte"] for f in load_facts()]
+
+
+def _save_memory(items: list) -> None:
     MEMORY_FILE.parent.mkdir(exist_ok=True)
     MEMORY_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9@]+(?:[.-][a-z0-9]+)*", _plain(text)) if len(w) > 1}
+
+
+def known(text: str, facts: list[dict] | None = None) -> bool:
+    """Vrai si ce fait est déjà en mémoire, mot pour mot ou presque."""
+    mine = _words(text)
+    for f in load_facts() if facts is None else facts:
+        other = _words(f["texte"])
+        if mine == other or (mine and other and len(mine & other) / len(mine | other) >= 0.8):
+            return True
+    return False
+
+
+def add_fact(text: str, categorie: str = "", source: str = "dit") -> bool:
+    """Ajoute un fait daté à la mémoire, sauf s'il y est déjà. Renvoie vrai s'il a été ajouté."""
+    text = " ".join(str(text).split())
+    facts = load_facts()
+    if not text or known(text, facts):
+        return False
+    facts.append({"texte": text, "categorie": categorie, "date": dt.date.today().isoformat(), "source": source})
+    _save_memory(facts)
+    return True
+
+
+def forget_exact(text: str) -> None:
+    _save_memory([f for f in load_facts() if f["texte"] != text])
+
+
 @tool("memoriser",
       "Retient durablement une information sur l'utilisateur (préférence, contact, adresse e-mail d'un proche, "
-      "habitude...). Elle sera connue aux prochains démarrages.",
-      {"information": {"type": "string"}}, ["information"])
-def memoriser(information: str) -> str:
-    items = load_memory()
-    items.append(information.strip())
-    _save_memory(items)
+      "habitude, projet, décision...). Elle sera connue aux prochains démarrages.",
+      {"information": {"type": "string"},
+       "categorie": {"type": "string", "enum": ["personne", "projet", "preference", "decision", "autre"]}},
+      ["information"])
+def memoriser(information: str, categorie: str = "") -> str:
+    text = " ".join(information.split())
+    if not add_fact(text, categorie):
+        return "Je le savais déjà."
     from . import annulation
-    annulation.record(f"mémorisation « {information.strip()[:50]} »",
-                      lambda: _save_memory([i for i in load_memory() if i != information.strip()]))
+    annulation.record(f"mémorisation « {text[:50]} »", lambda: forget_exact(text))
     return "Mémorisé."
 
 
 @tool("oublier", "Supprime de la mémoire les informations contenant un texte donné.",
       {"texte": {"type": "string"}}, ["texte"])
 def oublier(texte: str) -> str:
-    items = load_memory()
-    kept = [i for i in items if texte.lower() not in i.lower()]
+    items = load_facts()
+    kept = [f for f in items if texte.lower() not in f["texte"].lower()]
     _save_memory(kept)
     return f"{len(items) - len(kept)} information(s) oubliée(s)."
 

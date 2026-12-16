@@ -83,6 +83,8 @@ def boot(config: dict) -> Core:
         print(f"[!] {err}")
     core = Core(config)
     planning.start(core)
+    from .tools import souvenirs
+    souvenirs.start(core)
     if telegram.start(core):
         print("Telegram : bot actif, Jarvis est joignable depuis le téléphone.")
     return core

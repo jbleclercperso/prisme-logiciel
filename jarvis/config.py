@@ -42,6 +42,7 @@ DEFAULTS = {
     "navigateur": {"canal": "msedge", "invisible": False},
     "surveillance": True,
     "bilan_automatique": True,
+    "memoire_automatique": True,
     "rapport_matin": "08:30",
     "ville": "",
     "port": "",
