@@ -7,7 +7,7 @@ Mis à jour : 16/12/2026.
 
 ## État
 - Jarvis : version 0.26 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows : en attente du verdict pour la 0.26 (31/31 pour la 0.25).
+  Banc Windows 0.26 : 31 étapes OK, 0 échec, 1 ignorée (« Claude répond » : pas de forfait sur le banc).
 - 0.26 = lot b, compétences proposées (`jarvis/tools/competences.py`) : le registre relève les appels d'outils
   de chaque demande (`runtime.suivi`) ; une demande à 2 outils ou plus, sans erreur, non couverte, est mise de
   côté (`data/a_apprendre.json`) ; au calme, `Brain.side` juge si elle vaut d'être gardée, la nomme et désigne
