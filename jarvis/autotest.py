@@ -494,6 +494,7 @@ def t_flux_voix():
             time.sleep(0.02)
         time.sleep(1.5)                              # Claude réfléchit encore, ou un outil travaille
         marks["suite"] = time.time()
+        marks["avant_suite"] = len(feed.pieces)
         feed.feed(second + "\n\nSources : https://exemple.fr")
         feed.close()
     threading.Thread(target=writer, daemon=True).start()
@@ -503,10 +504,12 @@ def t_flux_voix():
         raise RuntimeError(f"voix en flux impossible : {e}")
     if n != 2 or len(feed.pieces) != 2:
         raise RuntimeError(f"{n} phrases dites, {len(feed.pieces)} reçues (attendu : 2, sans les sources)")
-    if marks.get("premiere", 1e18) > marks.get("suite", 0):
-        raise RuntimeError("la première phrase n'a pas été dite avant la fin de l'écriture")
-    return (f"première phrase prête {marks['premiere'] - marks['debut']:.2f} s après le premier mot, avant la fin "
-            f"de la réponse ; sources non lues ; voix {'Windows' if 'sapi' in marks else 'Edge'}")
+    if marks.get("avant_suite") != 1:
+        raise RuntimeError("la première phrase n'est pas partie à la voix avant la fin de l'écriture")
+    early = marks["premiere"] < marks["suite"]
+    return (f"première phrase confiée à la voix avant la fin de la réponse, dite {marks['premiere'] - marks['debut']:.2f} s "
+            f"après le premier mot{'' if early else ' (après la suite : la voix Edge a mis du temps à répondre)'} ; "
+            f"sources non lues ; voix {'Windows' if 'sapi' in marks else 'Edge'}")
 
 
 def t_voix_locale():
@@ -605,6 +608,9 @@ def t_ecoute_rapide():
             raise RuntimeError(f"transcription inattendue (faisceau {beam}) : {text!r}")
     detail.append(f"{len(audio) / SR:.1f} s d'audio : faisceau 1 en {times[1]:.2f} s, faisceau 5 en {times[5]:.2f} s")
     pcm = (audio * 32768).astype("int16")
+    loud = np.nonzero(np.abs(pcm) > 600)[0]
+    if len(loud):
+        pcm = pcm[:loud[-1] + 1]                          # le MP3 finit par un silence : on le retire
     tail = np.concatenate([pcm, np.zeros(int(0.7 * SR), "int16")])
     frames = [tail[i:i + FRAME] for i in range(0, len(tail) - FRAME + 1, FRAME)]
     if not det.ended(frames):

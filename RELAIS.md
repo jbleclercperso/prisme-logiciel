@@ -3,11 +3,26 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 16/12/2026.
+Mis à jour : 16/12/2026 (soir, session « Jarvis 0.29 — vitesse »).
 
 ## État
-- Jarvis : version 0.28 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows 0.28 : 34 étapes, 33 OK, 0 échec, 1 ignorée (« Claude répond » : pas de forfait sur le banc) ; étape « Travaux longs » OK.
+- Jarvis : version 0.29 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
+  Banc Windows 0.29 : BANC_029.
+- 0.29 = plan vitesse (lots V1, V3, V2, K1, V4, V5), détail dans `SUITE.md` (« Version 0.29 ») et le README
+  (« Vitesse : où part le temps »). Tout ce qui dépend du matériel a un repli ; les PC d'attente gardent
+  Whisper `small` sur le processeur et la voix Edge.
+  - V1 : `whisper_device: auto` → carte NVIDIA avec `large-v3-turbo` (essai de transcription au chargement,
+    repli processeur si CUDA manque) ; `requirements-carte.txt` (cuBLAS, cuDNN 9) installé par install.bat /
+    Mise-a-jour.bat si `nvidia-smi` répond ; faisceau 1 sous 6 s ; fin de phrase par Silero après 0,5 s
+    (`fin_vad`, repli `silence_fin` 1,3 s) ; ligne `[chrono]` par demande dans `data/console.log`.
+  - V3 : `jarvis/direct.py`, ordres directs sans IA (volume, lecture, heure, date, minuteur, « retiens que »,
+    liste, logiciel connu par son nom exact, procédure apprise sans paramètre, « encore ») ; doute ou échec →
+    cerveau ; le cerveau est mis au courant à la demande suivante. Réglage `ordres_directs`.
+  - V2 : réponse dite en flux (`include_partial_messages`, `SentenceFeed`, `Speaker.say_stream`), réglage
+    `voix.flux`. Marche aussi quand Claude prend le relais en mode mixte.
+  - K1 : rappel automatique avant chaque demande au cerveau (`souvenirs.recall_block`), réglage `rappel_automatique`.
+  - V4 : voix locale Piper au choix (`voix.tts: piper`, repli Edge puis Windows), `requirements-voix-locale.txt`.
+  - V5 : mode mixte avec aiguillage (le riche droit à Claude), Ollama gardé chargé, sans réflexion cachée, fenêtre 16 k.
 - 0.28 = lot d, travaux longs (`jarvis/tools/travaux.py`) : plan en étapes numérotées (12 au plus) gardé dans
   `data/travaux.json` ; fil discret (60 s après le lancement, puis toutes les 15 s) qui exécute une étape à la
   fois par `core.ask(..., note=False)` quand Jarvis est au calme (45 s sans demande) ; chaque étape finit par un
@@ -44,6 +59,13 @@ Mis à jour : 16/12/2026.
   reste à la coller dans le `.env` de son PC. Ne jamais la mettre dans le dépôt.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- Vitesse 0.29 (rien n'est mesurable ici sur sa carte) : Whisper sur la RTX 5070 Ti (Blackwell : les paquets
+  CUDA de CTranslate2 peuvent ne pas la connaître → repli processeur, visible dans la ligne « Écoute » du
+  diagnostic et dans console.log) ; fin de phrase à 0,5 s (risque de couper s'il marque des pauses : monter
+  `fin_vad` à 0,7) ; faisceau 1 (précision des phrases courtes) ; flux continu avec le vrai Claude (jamais
+  essayé avec le vrai cerveau : seulement des événements simulés) ; voix Piper (modèle non téléchargeable ici,
+  essayée seulement sur le banc) ; Ollama (absent ici et sur le banc). Les lignes `[chrono]` de son
+  console.log diront où part le temps.
 - Travaux longs (0.28) : jamais essayés avec le vrai cerveau (faux cerveau dans les tests et l'autotest). À voir
   chez lui : le cerveau pense-t-il à `lancer_travail`, écrit-il des étapes vérifiables, termine-t-il bien par la
   ligne de verdict, demande-t-il l'accord au bon moment. Limites connues : pendant une étape (une à deux
@@ -61,7 +83,8 @@ Mis à jour : 16/12/2026.
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
-0. **Plan « vitesse, mémoire, mobile » (audit du 16/12).** Accord de JB le 16/12 : avancer tout de suite sur les
+0. **Plan « vitesse, mémoire, mobile » (audit du 16/12) : V1, V3, V2, K1, V4, V5 FAITS (0.29).** Reste : M1 en note ; « bloc-notes commun » et « rappels spontanés » de K1 ; mesurer chez JB (lignes `[chrono]`) et régler.
+   Rappel du plan d'origine : Accord de JB le 16/12 : avancer tout de suite sur les
    gains de vitesse (V1, V3, V2, puis K1, V4, V5), le maximum prêt pour la mise en service du nouveau PC ; session
    « Jarvis 0.29 — vitesse » (Opus 5.5, effort élevé, à sa demande). Le mobile attend.
    « Skydive » = produit d'OpenAI sorti le 14/12/2026 : pilotage du Mac à la voix dans l'appli ChatGPT, annoncé
