@@ -7,7 +7,7 @@ Mis à jour : 16/12/2026.
 
 ## État
 - Jarvis : version 0.27 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows 0.27 : BANC_A_COMPLETER
+  Banc Windows 0.27 : 32 étapes OK, 0 échec, 1 ignorée (« Claude répond » : pas de forfait sur le banc) ; étape « Index du PC » OK avec FTS5.
 - 0.27 = lot c, index du PC (`jarvis/tools/index.py`) : base locale `data/index.db` (SQLite FTS5, recherche
   simple de secours si FTS5 manque) ; fichiers des dossiers suivis (nom toujours, texte des txt, md, csv, pdf,
   docx, xlsx, odt par extrait de 12 000 caractères) et e-mails de la boîte de réception (180 jours, 400 par
