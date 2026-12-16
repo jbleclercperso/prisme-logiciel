@@ -6,7 +6,7 @@ import threading
 import time
 import unicodedata
 
-from . import chrono, tools
+from . import chrono, direct, tools
 from .brain import make_brain
 from .config import DATA
 from .tools import registry
@@ -77,6 +77,7 @@ class Core:
         self.extra_notifiers: list = []         # ex. Telegram : reçoit aussi les notifications
         self.last = time.time()                 # fin de la dernière demande (les travaux longs attendent le calme)
         self.trace: list = []                   # appels d'outils de la dernière demande
+        self.aside: list[str] = []              # ordres directs exécutés sans le cerveau, à lui raconter ensuite
         tools.runtime.config = config
         tools.runtime.core = self
         tools.runtime.log = journal
@@ -115,12 +116,22 @@ class Core:
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
             try:
                 self.emit("vous", text)
+                if note and self.config.get("ordres_directs", True):
+                    answer = self._direct(text)
+                    if answer is not None:
+                        self.emit("jarvis", answer)
+                        return answer
                 self.emit("etat", "réfléchit")
                 if registry.dirty:
                     registry.dirty = False
                     self.brain.reload_tools()
+                asked = text
+                if self.aside:                  # le cerveau apprend ce qui a été fait sans lui
+                    asked = ("[Fait directement depuis ta dernière réponse, sans toi : " + " ; ".join(self.aside)
+                             + "]\n" + text)
+                    self.aside = []
                 t0 = time.monotonic()
-                answer = self.brain.ask(text)
+                answer = self.brain.ask(asked)
                 if chrono.current is not None:
                     chrono.current.mesure("cerveau", time.monotonic() - t0)
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
@@ -139,6 +150,33 @@ class Core:
                 self.last = time.time()
                 self.emit("etat", "repos")
                 self.channel = None
+
+    def _direct(self, text: str) -> str | None:
+        """Ordre simple reconnu sur place : exécuté sans le cerveau. None = au cerveau (doute ou échec)."""
+        try:
+            order = direct.match(text, self.config)
+        except Exception as e:
+            print(f"[direct] {type(e).__name__}: {e}")
+            return None
+        if order is None:
+            return None
+        t0 = time.monotonic()
+        if order.tool:
+            self._on_tool(order.tool, order.args)
+        try:
+            answer = direct.run(order, tools.execute)
+        except Exception as e:
+            answer = None
+            print(f"[direct] {type(e).__name__}: {e}")
+        if answer is None:
+            journal("direct", f"échec, le cerveau prend la suite : {text}")
+            return None
+        if chrono.current is not None:
+            chrono.current.voie = "direct"
+            chrono.current.mesure("direct", time.monotonic() - t0)
+        journal("direct", f"{order.kind} en {(time.monotonic() - t0) * 1000:.0f} ms")
+        self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
+        return answer
 
     def cancel(self) -> bool:
         """Interrompt la demande en cours (menu « Annuler »)."""

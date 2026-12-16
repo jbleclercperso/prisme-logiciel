@@ -1,0 +1,317 @@
+"""Ordres directs : les phrases simples et connues sont exécutées sur place, sans appeler le cerveau.
+
+« Monte le volume », « pause », « ouvre Chrome », « quelle heure est-il », « minuteur de 5 minutes »,
+« retiens que… », « ajoute … à ma liste », « refais <procédure apprise> ». La phrase entière doit
+correspondre à un modèle connu ; au moindre doute (phrase composée, logiciel inconnu, procédure à
+paramètres, première personne à reformuler, erreur de l'outil), on renvoie None et le cerveau s'en occupe
+comme avant. Le cerveau est mis au courant de ce qui a été fait sans lui, à sa demande suivante.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+import unicodedata
+from dataclasses import dataclass, field
+
+# --------------------------------------------------------------------------- texte
+_SPECIAL = {"’": "'", "‘": "'", "«": '"', "»": '"', "-": " ", "œ": "o", "æ": "a", "\u00a0": " "}
+
+
+def fold(text: str) -> str:
+    """Minuscules sans accents, caractère pour caractère (même longueur : les positions restent valables)."""
+    out = []
+    for c in text:
+        c = _SPECIAL.get(c, c)
+        base = unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode()[:1]
+        out.append((base or c).lower())
+    return "".join(out)
+
+
+UNITS = {"zero": 0, "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7,
+         "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "treize": 13, "quatorze": 14, "quinze": 15,
+         "seize": 16, "vingt": 20, "vingts": 20, "trente": 30, "quarante": 40, "cinquante": 50, "soixante": 60,
+         "cent": 100}
+_WORD = "|".join(sorted(UNITS, key=len, reverse=True))
+NUM = rf"(?:\d+|(?:{_WORD})(?:\s+(?:et\s+)?(?:{_WORD}))*)"
+
+
+def key(text: str) -> str:
+    """Nom comparable : sans accents, ponctuation ni tirets (« Bloc-notes » = « bloc notes »)."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", fold(text)).split())
+
+
+def number(text: str) -> int | None:
+    text = text.strip()
+    if text.isdigit():
+        return int(text)
+    total = 0
+    for w in text.split():
+        if w == "et":
+            continue
+        v = UNITS.get(w)
+        if v is None:
+            return None
+        if v == 100:
+            total = max(total, 1) * 100
+        elif v == 20 and total % 20 == 4:           # quatre-vingt(s)
+            total = total - 4 + 80
+        else:
+            total += v
+    return total
+
+
+UNIT = r"(?:secondes?|sec|s|minutes?|min|mn|heures?|h)"
+DURATION = (rf"(?:une demi heure|un quart d'heure|trois quarts d'heure|"
+            rf"{NUM}\s*{UNIT}(?:\s+(?:et\s+)?{NUM}(?:\s*{UNIT})?)?(?:\s+et\s+demie?)?)")
+
+
+def seconds(text: str) -> int | None:
+    text = " ".join(text.split())
+    fixed = {"une demi heure": 1800, "un quart d'heure": 900, "trois quarts d'heure": 2700}
+    if text in fixed:
+        return fixed[text]
+    m = re.fullmatch(rf"({NUM})\s*({UNIT})(?:\s+(?:et\s+)?({NUM})(?:\s*({UNIT}))?)?(\s+et\s+demie?)?", text)
+    if not m:
+        return None
+    size = {"s": 1, "m": 60, "h": 3600}
+
+    def unit(u):
+        return size["h"] if u.startswith("h") else size["m"] if u.startswith("m") else size["s"]
+    n1, u1 = number(m.group(1)), unit(m.group(2))
+    if n1 is None:
+        return None
+    total = n1 * u1
+    if m.group(3):
+        n2 = number(m.group(3))
+        if n2 is None:
+            return None
+        u2 = unit(m.group(4)) if m.group(4) else (60 if u1 == 3600 else 1 if u1 == 60 else None)
+        if u2 is None or u2 >= u1:
+            return None
+        total += n2 * u2
+    if m.group(5):
+        total += u1 // 2
+    return total
+
+
+# --------------------------------------------------------------------------- modèles de phrases
+VERBS = {"mets": "mettre", "monte": "monter", "baisse": "baisser", "augmente": "augmenter", "diminue": "diminuer",
+         "coupe": "couper", "remets": "remettre", "regle": "regler", "ouvre": "ouvrir", "lance": "lancer",
+         "demarre": "demarrer", "fais": "faire", "refais": "refaire", "relance": "relancer", "reprends": "reprendre",
+         "passe": "passer", "programme": "programmer", "ajoute": "ajouter", "retiens": "retenir", "note": "noter",
+         "previens": "prevenir", "rappelle": "rappeler", "execute": "executer", "arrete": "arreter",
+         "retablis": "retablir", "reduis": "reduire", "fixe": "fixer", "donne": "donner", "dis": "dire"}
+
+
+def v(*names: str) -> str:
+    return "(?:" + "|".join(f"{n}|{VERBS.get(n, n)}" for n in names) + ")"
+
+
+PRE = r"(?:(?:est ce que )?(?:tu peux|tu pourrais|peux tu|pourrais tu|tu veux bien|vas y|allez|stp|s'il te plait)(?: me| m')?\s+)?"
+SUF = r"(?:\s*,?\s*(?:s'il te plait|s'il vous plait|stp|svp|merci|jarvis|please))*"
+
+
+def full(core: str) -> re.Pattern:
+    return re.compile(rf"^\W*(?:(?:dis |hey |ok )?jarvis\W*)?{PRE}(?:{core}){SUF}[\s.!?]*$")
+
+
+LOUDER = r"(?: un peu| encore| un peu plus| un cran)?"
+RULES = [
+    ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?plus fort")),
+    ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?moins fort")),
+    ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse')} )?(?:le )?(?:volume|son) a (?P<n>{NUM})(?: ?%| pour ?cent)?")),
+    ("muet", full(rf"{v('coupe')} (?:le son|le volume)|{v('mets')} (?:le son )?en sourdine|sourdine|"
+                  rf"{v('remets', 'retablis')} le son")),
+    ("pause", full(rf"(?:{v('mets')} )?(?:la musique |la video |la lecture )?(?:en )?pause|pause (?:la musique|la video)|"
+                   rf"{v('reprends', 'relance', 'remets')} (?:la lecture|la musique|la video)")),
+    ("stop", full(rf"{v('arrete', 'coupe')} la musique")),
+    ("suivant", full(rf"(?:{v('passe')} (?:a la |au )?|{v('mets')} la )?(?:chanson |musique |piste |morceau |titre |video )?suivante?|"
+                     rf"{v('passe')} (?:a la suivante|au suivant)")),
+    ("precedent", full(rf"(?:{v('mets', 'remets')} la )?(?:chanson |musique |piste |morceau |titre |video )?precedente?")),
+    ("heure", full(r"quelle heure (?:est il|il est|qu'il est)|il est quelle heure|(?:tu as |tu peux me donner |"
+                   rf"{v('donne', 'dis')} moi )?l'heure|quelle heure")),
+    ("date", full(r"(?:on est|nous sommes|c'est) quel jour(?: aujourd'hui)?|quel jour (?:on est|sommes nous|est on|nous sommes)"
+                  r"(?: aujourd'hui)?|quelle est la date(?: d'aujourd'hui)?|quelle date (?:on est|sommes nous)|"
+                  r"on est le combien")),
+    ("minuteur", full(rf"(?:{v('mets', 'lance', 'programme', 'demarre', 'regle', 'fais')} (?:moi )?)?un (?:minuteur|chrono|compte a rebours|timer) "
+                      rf"(?:de |d'|pour |sur )?(?P<d>{DURATION})(?: (?:pour|de|d') ?(?P<m>.+))?|"
+                      rf"minuteur (?:de |d')?(?P<d2>{DURATION})(?: (?:pour|de|d') ?(?P<m2>.+))?|"
+                      rf"{v('previens', 'rappelle')} moi dans (?P<d3>{DURATION})(?: (?:pour|de|d'|qu') ?(?P<m3>.+))?")),
+    ("retenir", full(rf"{v('retiens', 'note')} (?:bien )?(?:que|qu') ?(?P<x>.+)|souviens toi (?:que|qu') ?(?P<x2>.+)")),
+    ("tache", full(rf"{v('ajoute', 'note', 'mets')} (?P<x>.+?) (?:a|dans|sur) (?:ma|la|mes) "
+                   r"(?:liste(?: de choses a faire| des taches| de taches| de trucs a faire)?|taches|choses a faire|todo)")),
+    ("encore", full(r"encore(?: une fois| un peu| un coup| plus)?|(?:une )?autre fois")),
+]
+PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
+OPEN = full(rf"{v('ouvre', 'lance', 'demarre')}(?: moi)?(?: le| la| l'| les| un| une| mon| ma| mes)?\s*(?P<x>[^,]+?)")
+FIRST_PERSON = re.compile(r"\b(?:je|j'|me|m'|moi|mon|ma|mes)\b")
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+        "novembre", "décembre"]
+
+
+@dataclass
+class Order:
+    kind: str
+    tool: str = ""                      # "" : réponse sans outil (heure, date)
+    args: dict = field(default_factory=dict)
+    reply: str = ""                     # ce qui est dit si l'outil réussit
+    background: bool = False            # lancé à part : on répond sans attendre la fin (ouverture d'un logiciel)
+
+
+# --------------------------------------------------------------------------- reconnaissance
+_apps_cache: dict = {"t": 0.0, "noms": {}}
+_last: dict = {"order": None, "t": 0.0}
+REPEATABLE = {"volume_haut", "volume_bas", "suivant", "precedent"}
+
+
+def _known_apps(config: dict, shortcuts=None) -> dict[str, str]:
+    """Noms de logiciels sûrs : ceux de config.yaml (applications) et les raccourcis du menu Démarrer, par
+    leur nom exact. Rien d'approchant : un nom inconnu part au cerveau."""
+    from .tools import system
+    names = {key(k): str(k) for k in (config.get("applications") or {})}
+    if shortcuts is None:
+        if time.time() - _apps_cache["t"] > 600:
+            try:
+                _apps_cache["noms"] = {key(p.stem): p.stem for p in system._start_menu_shortcuts().values()}
+            except Exception:
+                _apps_cache["noms"] = {}
+            _apps_cache["t"] = time.time()
+        shortcuts = _apps_cache["noms"]
+    for k, stem in shortcuts.items():
+        names.setdefault(k, stem)
+    return names
+
+
+def _procedures() -> dict[str, dict]:
+    try:
+        from .tools import savoir
+        return {key(p["nom"].replace("_", " ")): p for p in savoir.load() if p.get("nom")}
+    except Exception:
+        return {}
+
+
+def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
+    """L'ordre direct reconnu dans cette phrase, ou None (le cerveau s'en chargera)."""
+    orig = " ".join(str(text or "").replace("’", "'").split())
+    if not orig or len(orig) > 160:
+        return None
+    f = fold(orig)
+    for kind, rule in RULES:
+        m = rule.match(f)
+        if not m:
+            continue
+        g = {k: orig[m.start(k):m.end(k)].strip(" .!?,") for k, val in m.groupdict().items() if val}
+        order = _build(kind, g, f, m, now)
+        if order is not None:
+            return order
+        return None                                         # reconnu mais douteux : au cerveau
+    procs = _procedures()
+    m = PROC.match(f)
+    if m and procs:
+        name = key(m.group("x"))
+        proc = procs.get(name) or procs.get(re.sub(r"^(?:le|la|l|les|ma|mon|mes) ", "", name))
+        if proc is not None:
+            if proc.get("parametres"):
+                return None                                 # il faut des valeurs : le cerveau les demandera
+            return Order("procedure", "refaire", {"nom": proc["nom"]}, f"C'est fait : {proc['nom'].replace('_', ' ')}.")
+    m = OPEN.match(f)
+    if m:
+        wanted = key(m.group("x"))
+        apps = _known_apps(config, shortcuts)
+        if wanted in apps:
+            label = orig[m.start("x"):m.end("x")].strip(" .!?,")
+            return Order("ouvrir", "ouvrir_application", {"nom": apps[wanted]}, f"J'ouvre {label}.", background=True)
+    return None
+
+
+def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
+    if kind == "volume_haut":
+        return Order(kind, "volume", {"action": "monter"}, "Volume monté.")
+    if kind == "volume_bas":
+        return Order(kind, "volume", {"action": "baisser"}, "Volume baissé.")
+    if kind == "volume_niveau":
+        n = number(fold(g.get("n", "")))
+        if n is None or not 0 <= n <= 100:
+            return None
+        return Order(kind, "volume", {"action": "niveau", "niveau": n}, f"Volume à {n} %.")
+    if kind == "muet":
+        return Order(kind, "volume", {"action": "muet"}, "C'est fait.")
+    if kind == "pause":
+        return Order(kind, "media", {"action": "lecture_pause"}, "C'est fait.")
+    if kind == "stop":
+        return Order(kind, "media", {"action": "stop"}, "Musique arrêtée.")
+    if kind in ("suivant", "precedent"):
+        return Order(kind, "media", {"action": kind}, "Suivant." if kind == "suivant" else "Précédent.")
+    if kind == "heure":
+        t = now or time.localtime()
+        return Order(kind, reply=f"Il est {t.tm_hour} h {t.tm_min:02d}." if t.tm_min else f"Il est {t.tm_hour} heures.")
+    if kind == "date":
+        t = now or time.localtime()
+        day = "1er" if t.tm_mday == 1 else str(t.tm_mday)
+        return Order(kind, reply=f"Nous sommes le {JOURS[t.tm_wday]} {day} {MOIS[t.tm_mon - 1]}.")
+    if kind == "minuteur":
+        d = g.get("d") or g.get("d2") or g.get("d3") or ""
+        total = seconds(fold(d))
+        if not total or total > 24 * 3600:
+            return None
+        what = g.get("m") or g.get("m2") or g.get("m3") or ""
+        if what and (len(what) > 80 or FIRST_PERSON.search(fold(what))):
+            return None                                     # message à reformuler : le cerveau le fera mieux
+        message = f"Le minuteur de {_say_duration(total)} est terminé" + (f" : {what}." if what else ".")
+        return Order(kind, "minuteur", {"secondes": total, "message": message},
+                     f"Minuteur de {_say_duration(total)} lancé.")
+    if kind == "retenir":
+        x = g.get("x") or g.get("x2") or ""
+        if not x or FIRST_PERSON.search(fold(x)) or len(x) > 140:
+            return None                                     # « je », « mon »… : à reformuler par le cerveau
+        return Order(kind, "memoriser", {"information": x[0].upper() + x[1:]}, "C'est noté.")
+    if kind == "tache":
+        x = g.get("x", "")
+        if not x or len(x) > 100 or re.search(r"\b(?:et|puis)\b", fold(x)):
+            return None
+        return Order(kind, "taches", {"action": "ajouter", "texte": x}, "Ajouté à ta liste.")
+    if kind == "encore":
+        last = _last["order"]
+        if last is None or last.kind not in REPEATABLE or time.time() - _last["t"] > 90:
+            return None
+        return Order(last.kind, last.tool, dict(last.args), last.reply)
+    return None
+
+
+def _say_duration(total: int) -> str:
+    h, rest = divmod(total, 3600)
+    mn, s = divmod(rest, 60)
+    parts = []
+    if h:
+        parts.append(f"{h} heure" + ("s" if h > 1 else ""))
+    if mn:
+        parts.append(f"{mn} minute" + ("s" if mn > 1 else ""))
+    if s:
+        parts.append(f"{s} seconde" + ("s" if s > 1 else ""))
+    return " et ".join(parts) if len(parts) <= 2 else f"{parts[0]}, {parts[1]} et {parts[2]}"
+
+
+# --------------------------------------------------------------------------- exécution
+def run(order: Order, execute, wait: float = 1.0) -> str | None:
+    """Exécute l'ordre. Renvoie la phrase à dire, ou None si l'outil a échoué (le cerveau prend la suite)."""
+    if not order.tool:
+        result = ""
+    elif order.background:
+        box: dict = {}
+        worker = threading.Thread(target=lambda: box.setdefault("r", execute(order.tool, order.args)), daemon=True)
+        worker.start()
+        worker.join(wait)
+        result = box.get("r", "")                           # encore en cours (vérification de la fenêtre) : lancé
+    else:
+        result = execute(order.tool, order.args)
+    text = result.get("text", "") if isinstance(result, dict) else str(result or "")
+    if text.startswith("ERREUR"):
+        return None
+    if text.startswith("Action annulée"):
+        return "D'accord, j'annule."
+    if order.kind == "procedure" and not text.startswith("Procédure"):
+        return text[:200] or order.reply
+    _last.update(order=order, t=time.time())
+    return order.reply or "C'est fait."

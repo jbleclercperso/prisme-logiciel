@@ -1618,6 +1618,89 @@ def test_gpu_listening_and_stopwatch():
     assert chrono.finish(write=lines.append) == "" and len(lines) == 1
 
 
+def test_direct_orders_without_brain():
+    """V3 : phrases simples reconnues sur place ; au moindre doute, le cerveau comme avant."""
+    import json
+    import time as _t
+    from jarvis import chrono, direct
+    from jarvis.tools import registry
+    now = _t.strptime("2026-12-16 09:05", "%Y-%m-%d %H:%M")
+    apps = {"spotify": "Spotify"}
+    m = lambda t: direct.match(t, CONFIG, shortcuts=apps, now=now)
+    expect = {
+        "Monte le volume.": ("volume", {"action": "monter"}),
+        "Baisse un peu le son s'il te plaît": ("volume", {"action": "baisser"}),
+        "Mets le volume à 30 %": ("volume", {"action": "niveau", "niveau": 30}),
+        "volume à cinquante": ("volume", {"action": "niveau", "niveau": 50}),
+        "Coupe le son": ("volume", {"action": "muet"}),
+        "Mets la musique en pause": ("media", {"action": "lecture_pause"}),
+        "Chanson suivante": ("media", {"action": "suivant"}),
+        "Quelle heure est-il ?": ("", {}),
+        "Jarvis, on est quel jour ?": ("", {}),
+        "Tu peux me mettre un minuteur de 3 minutes ?": ("minuteur", {"secondes": 180, "message": "Le minuteur de 3 minutes est terminé."}),
+        "Un minuteur d’une demi-heure": ("minuteur", {"secondes": 1800, "message": "Le minuteur de 30 minutes est terminé."}),
+        "Minuteur de 1 h 30 pour le rôti": ("minuteur", {"secondes": 5400, "message": "Le minuteur de 1 heure et 30 minutes est terminé : le rôti."}),
+        "Lance un minuteur de vingt-cinq minutes": ("minuteur", {"secondes": 1500, "message": "Le minuteur de 25 minutes est terminé."}),
+        "Retiens que Paul préfère le thé.": ("memoriser", {"information": "Paul préfère le thé"}),
+        "Ajoute du pain à ma liste": ("taches", {"action": "ajouter", "texte": "du pain"}),
+        "Ouvre Chrome.": ("ouvrir_application", {"nom": "chrome"}),
+        "Ouvre le bloc-notes": ("ouvrir_application", {"nom": "bloc-notes"}),
+        "Lance Spotify s'il te plaît": ("ouvrir_application", {"nom": "Spotify"}),
+    }
+    for text, (tool, args) in expect.items():
+        o = m(text)
+        assert o is not None and (o.tool, o.args) == (tool, args), (text, o)
+    assert m("Quelle heure est-il ?").reply == "Il est 9 h 05."
+    assert m("On est quel jour ?").reply == "Nous sommes le mercredi 16 décembre."
+    for doubt in ("Ouvre Chrome et cherche la météo", "Ouvre le fichier facture", "Monte le volume et ouvre Chrome",
+                  "Quelle heure est-il à New York ?", "Note que je dois appeler Marc", "Ouvre Photoshop",
+                  "Mets le volume à 300", "Encore", "Minuteur de 5 minutes pour que je pense au four",
+                  "Pourquoi le volume est si bas ?", "Monte le volume de la télé", ""):
+        assert m(doubt) is None, doubt
+    assert direct.number("quatre vingt dix") == 90 and direct.number("soixante et onze") == 71
+    assert direct.seconds("4 minutes et demie") == 270 and direct.seconds("2 h 15") == 8100
+
+    # dans le coeur : l'outil est appelé, pas le cerveau ; le cerveau est mis au courant ensuite
+    core = make_core()
+    calls, saved = [], {n: registry.TOOLS[n].func for n in ("volume", "ouvrir_application")}
+    registry.TOOLS["volume"].func = lambda action, niveau=50: (calls.append((action, niveau)), f"Volume : {action}.")[1]
+    registry.TOOLS["ouvrir_application"].func = lambda nom, arguments="": "ERREUR : application introuvable"
+    try:
+        c = chrono.begin({})
+        assert core.ask("Monte le volume.") == "Volume monté." and calls == [("monter", 50)] and not core.brain.asked
+        assert c.voie == "direct" and c.nb_outils == 1
+        chrono.finish(write=lambda line: None)
+        assert core.ask("Encore un peu") == "Volume monté." and len(calls) == 2      # répète le dernier ordre
+        assert core.ask("Ouvre Chrome") == "réponse à " + core.brain.asked[-1]      # échec de l'outil : au cerveau
+        first = core.brain.asked[-1]
+        assert first.startswith("[Fait directement") and "« Monte le volume. » → Volume monté." in first
+        assert first.endswith("\nOuvre Chrome") and not core.aside
+        core.ask("Merci")
+        assert core.brain.asked[-1] == "Merci"                                     # raconté une seule fois
+        core.config["ordres_directs"] = False
+        core.ask("Monte le volume")
+        assert core.brain.asked[-1] == "Monte le volume" and len(calls) == 2
+    finally:
+        core.config["ordres_directs"] = True
+        for n, f in saved.items():
+            registry.TOOLS[n].func = f
+
+    # procédure apprise sans paramètres : rejouée directement ; avec paramètres : au cerveau
+    folder = cfgmod.DATA
+    folder.mkdir(exist_ok=True)
+    (folder / "savoir_faire.json").write_text(json.dumps([
+        {"nom": "sauvegarde_photos", "description": "x", "etapes": [{"outil": "lire_memoire", "arguments": {}}]},
+        {"nom": "ecrire_a", "description": "x", "parametres": {"qui": "nom"},
+         "etapes": [{"outil": "lire_memoire", "arguments": {}}]}]), encoding="utf-8")
+    try:
+        o = m("Refais la sauvegarde photos")
+        assert o and o.tool == "refaire" and o.args == {"nom": "sauvegarde_photos"}
+        assert m("sauvegarde photos").tool == "refaire" and m("lance écrire à") is None
+        assert core.ask("Refais la sauvegarde photos") == "C'est fait : sauvegarde photos."
+    finally:
+        (folder / "savoir_faire.json").unlink()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

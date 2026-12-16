@@ -250,6 +250,8 @@ SETTINGS = {
                      "grande (pris en compte au prochain lancement)"),
     "ton": ("assistant", "ton", "sobre, familier ou cru (façon de parler ; pris en compte au prochain lancement)"),
     "confirmations": ("securite", "confirmations", "oui ou non"),
+    "ordres_directs": (None, "ordres_directs", "oui ou non : ordres simples (volume, pause, heure, minuteur, ouvrir un "
+                       "logiciel connu…) exécutés tout de suite, sans passer par le cerveau"),
     "rapport_du_matin": (None, "rapport_matin", "heure HH:MM, ou vide pour le couper"),
     "ville": (None, "ville", "ta ville, pour la météo"),
     "cerveau": ("cerveau", "fournisseur", "forfait, mixte ou ollama (pris en compte au prochain lancement)"),
@@ -287,7 +289,7 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
         value = f"{n:+d}%"
     elif reglage in ("ecoute_apres_reponse", "pause_fin_de_phrase"):
         value = max(0.0, min(30.0, float(valeur.replace(",", "."))))
-    elif reglage == "confirmations":
+    elif reglage in ("confirmations", "ordres_directs"):
         value = valeur.strip().lower() in ("oui", "true", "1", "on", "vrai")
     elif reglage == "taille_forme":
         value = max(0.6, min(3.0, float(valeur.replace(",", "."))))

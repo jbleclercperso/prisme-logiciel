@@ -242,6 +242,14 @@ dans la bulle.
 - Fin de phrase : un détecteur de voix (Silero, livré avec Whisper) clôt la phrase après `fin_vad` (0,5 s)
   de silence ; `silence_fin` (1,3 s) reste le repli. La dictée longue garde ses pauses de 2,5 s.
 - Transcription : faisceau 1 pour les phrases de moins de `phrase_courte` secondes (`faisceau_court`), 5 au-delà.
+- Ordres directs (`ordres_directs: true`) : les phrases simples sont exécutées sur place, sans appeler
+  le cerveau, en une fraction de seconde : volume (« monte le volume », « volume à 30 % », « coupe le son »),
+  lecture (« pause », « chanson suivante »), « quelle heure est-il », « on est quel jour », « minuteur de
+  5 minutes (pour les pâtes) », « retiens que Paul préfère le thé », « ajoute du pain à ma liste »,
+  « ouvre Chrome » (logiciels de `applications` ou du menu Démarrer, nom exact), « refais <procédure apprise
+  sans paramètre> », « encore » (répète le dernier réglage de volume ou de piste). Toute autre phrase, une
+  phrase composée (« … et … »), un logiciel inconnu ou un échec de l'outil passent par le cerveau comme avant ;
+  le cerveau est mis au courant de ce qui a été fait sans lui. Se coupe à la voix (« coupe les ordres directs »).
 - Chronomètre : après chaque demande à la voix, une ligne `[chrono]` dans `data/console.log` donne la durée
   de la parole, de la fin de phrase, de la transcription (modèle et appareil), du cerveau, des outils, et
   l'instant des premiers mots. C'est elle qu'il faut regarder pour savoir quoi régler.

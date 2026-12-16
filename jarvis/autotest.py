@@ -410,6 +410,37 @@ def t_whisper():
     return f"modèle {name} chargé en {load:.0f}s ; {len(audio) / 16000:.1f}s d'audio transcrites en {dur:.1f}s : {text!r}"
 
 
+def t_ordres_directs():
+    """V3 : phrases simples reconnues sur place et envoyées droit à l'outil (outil simulé : rien ne bouge)."""
+    from . import direct
+    config = tools.runtime.config
+    t0 = time.time()
+    apps = direct._known_apps(config)
+    scan = time.time() - t0
+    done = []
+
+    def fake(name, args):
+        done.append((name, args))
+        return "ok"
+    phrases = {"Monte le volume.": "volume", "Mets la musique en pause": "media", "Quelle heure est-il ?": "",
+               "Mets un minuteur de 5 minutes": "minuteur", "Ouvre le bloc-notes": "ouvrir_application"}
+    slowest = 0.0
+    for text, tool in phrases.items():
+        t0 = time.time()
+        order = direct.match(text, config)
+        slowest = max(slowest, time.time() - t0)
+        if order is None or order.tool != tool:
+            raise RuntimeError(f"« {text} » non reconnu ({order})")
+        if not direct.run(order, fake):
+            raise RuntimeError(f"« {text} » : pas de réponse")
+    for text in ("Ouvre Chrome et cherche la météo", "Quelle heure est-il à Tokyo ?", "Note que je dois appeler Marc"):
+        if direct.match(text, config) is not None:
+            raise RuntimeError(f"« {text} » aurait dû partir au cerveau")
+    direct._last.update(order=None, t=0.0)
+    return (f"{len(phrases)} ordres reconnus (le plus lent en {slowest * 1000:.0f} ms), 3 phrases douteuses laissées "
+            f"au cerveau ; {len(apps)} logiciels connus par leur nom (lus en {scan:.1f} s)")
+
+
 def t_ecoute_rapide():
     """V1 : carte graphique (ou repli sur le processeur), faisceau court, détecteur de fin de phrase. Sans IA."""
     import numpy as np
@@ -872,6 +903,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Météo (Internet)", t_meteo, optional=True)
     step("Recherche Internet de Jarvis", t_recherche, optional=True)
     step("Minuteur", t_rappels)
+    step("Ordres directs sans IA (volume, pause, heure, minuteur, logiciel)", t_ordres_directs)
     step("Extensions (outil créé à chaud)", t_extension)
     step("Interface (forme animée)", t_widget)
     step("Interface tableau", t_interface)
