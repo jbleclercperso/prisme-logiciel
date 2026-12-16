@@ -1835,6 +1835,53 @@ def test_automatic_recall_before_each_request():
             extras.MEMORY_FILE.write_text(saved, encoding="utf-8")
 
 
+def test_local_voice_piper_with_fallback():
+    """V4 : voix locale Piper (hors ligne), avec repli sur Edge si elle manque."""
+    import wave
+    from jarvis import voice as v
+    folder = tmp / "voix_locales"
+    got = []
+
+    class Resp:
+        def __init__(self, url): self.url = url
+        def raise_for_status(self): pass
+        def iter_content(self, n): yield (b"x" * 2_000_000 if self.url.split("?")[0].endswith(".onnx") else b"{}")
+    model, conf = v.download_piper("fr_FR-siwis-medium", folder, get=lambda url, **kw: (got.append(url), Resp(url))[1])
+    assert model.stat().st_size == 2_000_000 and conf.read_bytes() == b"{}"
+    assert got[1] == ("https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/"
+                      "fr_FR-siwis-medium.onnx?download=true")
+    v.download_piper("fr_FR-siwis-medium", folder, get=lambda *a, **k: 1 / 0)          # déjà là : rien à refaire
+
+    class Voice:
+        def synthesize_wav(self, text, wav, syn_config=None):
+            got.append(syn_config.length_scale)
+            wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(22050)
+            wav.writeframes(b"\0\0" * 22050)
+    try:
+        import piper_tts  # noqa: F401
+        out = str(tmp / "phrase.wav")
+        v.piper_to_wav(Voice(), "Bonjour", out, "+25%")
+        assert abs(got[-1] - 0.8) < 1e-6 and wave.open(out).getnframes() == 22050
+    except ImportError:
+        pass
+    sp = v.Speaker({"tts": "piper", "tts_vitesse": "+0%"})
+    sp._piper = types.SimpleNamespace()
+    v.piper_to_wav, saved = (lambda voice, text, path, rate="+0%": open(path, "wb").write(b"R" * 600)), v.piper_to_wav
+    try:
+        path, temporary = sp._clip("Une phrase assez longue pour ne pas être gardée en cache, voilà.")
+        assert path.endswith(".wav") and temporary and os.path.getsize(path) == 600
+        os.remove(path)
+        sp._edge_clip = lambda text: ("edge.mp3", False)
+        v.piper_to_wav = lambda *a, **k: 1 / 0                                  # Piper en panne : Edge prend le relais
+        assert sp._clip("Phrase de secours un peu longue, encore une fois, pour le test.") == ("edge.mp3", False)
+        assert sp._engine() == "edge"
+    finally:
+        v.piper_to_wav = saved
+    assert v.Speaker({"tts": "sapi"})._engine() == "sapi" and v.Speaker({})._engine() == "edge"
+    assert "piper" in tools.execute("reglages", {"action": "changer", "reglage": "moteur_voix", "valeur": "locale"})
+    tools.execute("reglages", {"action": "changer", "reglage": "moteur_voix", "valeur": "edge"})
+
+
 def make_brain_options():
     from jarvis.brain import ForfaitBrain
     import claude_agent_sdk as sdk

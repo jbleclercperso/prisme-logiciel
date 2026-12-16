@@ -258,6 +258,11 @@ dans la bulle.
   place, sans IA, ce qu'elle sait déjà du sujet (faits retenus, résumés et bilans du jour, contacts, agenda,
   tâches, procédures, et documents ou e-mails de l'index quand la phrase est précise) et le glisse devant la
   demande, quatre ou cinq lignes au plus. Rien n'est glissé si rien ne correspond vraiment.
+- Voix locale (`voix.tts: piper`) : Piper fabrique la voix sur le PC, sans Internet, en une fraction de
+  seconde par phrase (voix `tts_voix_locale`, `fr_FR-siwis-medium` par défaut, téléchargée une fois, une
+  soixantaine de Mo, dans `data/voix_locales`). Si Piper manque ou échoue, Edge reprend, puis la voix
+  Windows. Se change à la voix (« passe sur la voix locale »). Qualité à juger à l'oreille : Edge reste
+  la voix par défaut.
 - Chronomètre : après chaque demande à la voix, une ligne `[chrono]` dans `data/console.log` donne la durée
   de la parole, de la fin de phrase, de la transcription (modèle et appareil), du cerveau, des outils, et
   l'instant des premiers mots. C'est elle qu'il faut regarder pour savoir quoi régler.

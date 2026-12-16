@@ -242,6 +242,8 @@ VOICES = {"denise": "fr-FR-DeniseNeural", "eloise": "fr-FR-EloiseNeural", "vivie
 SETTINGS = {
     "voix": ("voix", "tts_voix", "prénom de la voix : " + ", ".join(sorted(VOICES))),
     "vitesse_voix": ("voix", "tts_vitesse", "de -30 à +50 (pourcentage, ex. +15)"),
+    "moteur_voix": ("voix", "tts", "edge (voix par Internet, la plus naturelle), piper (voix locale, hors ligne, "
+                    "plus rapide) ou sapi (voix Windows)"),
     "ecoute_apres_reponse": ("voix", "suivi_secondes", "secondes d'écoute après une réponse, 0 pour couper"),
     "pause_fin_de_phrase": ("voix", "silence_fin", "secondes de silence qui terminent ta phrase, ex. 1.5"),
     "mot_de_reveil": ("voix", "mot_reveil", "jarvis ou hey_jarvis"),
@@ -284,6 +286,11 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
         if key not in VOICES:
             return f"ERREUR : voix inconnue. Voix possibles : {', '.join(sorted(VOICES))}."
         value = VOICES[key]
+    elif reglage == "moteur_voix":
+        value = valeur.strip().lower()
+        value = {"locale": "piper", "local": "piper", "internet": "edge", "windows": "sapi"}.get(value, value)
+        if value not in ("edge", "piper", "sapi"):
+            return "ERREUR : moteurs possibles : edge, piper, sapi."
     elif reglage == "vitesse_voix":
         n = max(-30, min(50, int(float(valeur.replace("%", "").replace("+", "") or 0))))
         value = f"{n:+d}%"

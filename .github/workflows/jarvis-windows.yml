@@ -25,6 +25,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -r requirements-voix.txt
+          pip install -r requirements-voix-locale.txt
       - name: Raccourci du Bureau
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File outils\raccourci.ps1

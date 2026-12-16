@@ -29,7 +29,8 @@ voix:
   whisper_modele_carte: large-v3-turbo   # modele utilise quand Whisper tourne sur la carte graphique
   faisceau_court: 1            # phrases courtes (moins de phrase_courte s) : 1 = le plus rapide ; 5 = plus prudent
   phrase_courte: 6
-  tts: edge                    # edge (voix neuronale, Internet) | sapi (voix Windows hors-ligne)
+  tts: edge                    # edge (voix neuronale, Internet) | piper (voix locale, hors ligne, rapide) | sapi (voix Windows)
+  tts_voix_locale: fr_FR-siwis-medium   # voix Piper (femme) ; autres : fr_FR-upmc-medium, fr_FR-tom-medium (homme)
   tts_voix: fr-FR-DeniseNeural # voix de femme ; autres : fr-FR-VivienneMultilingualNeural, fr-FR-EloiseNeural, fr-FR-HenriNeural (homme)
   tts_vitesse: "+8%"
   suivi_secondes: 5            # apres une reponse, Jarvis ecoute encore X s sans mot de reveil (0 = jamais)

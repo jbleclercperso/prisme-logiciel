@@ -9,6 +9,7 @@ call .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
 pip install -r requirements.txt || (echo Echec installation du coeur & pause & exit /b 1)
 pip install -r requirements-voix.txt || echo [!] Une partie de la voix n'a pas pu s'installer : le mode texte fonctionnera quand meme.
+pip install -r requirements-voix-locale.txt || echo [!] Voix locale Piper non installee : la voix Edge reste en service.
 where nvidia-smi >nul 2>nul && (echo Carte NVIDIA detectee : bibliotheques CUDA pour l'ecoute rapide... & pip install -r requirements-carte.txt || echo [!] CUDA non installe : l'ecoute restera sur le processeur.)
 if not exist .env copy .env.example .env >nul
 echo.

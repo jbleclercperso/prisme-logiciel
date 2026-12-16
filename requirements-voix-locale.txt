@@ -1,0 +1,2 @@
+# Voix locale (facultatif) : Piper, hors ligne. Installee a part : si elle echoue, le reste de la voix marche.
+piper-tts>=1.3

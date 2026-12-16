@@ -161,7 +161,50 @@ class Speaker:
         self._sapi = None
         self._mixer = None
 
+    def _engine(self) -> str:
+        """Voix en service : piper (locale) tant qu'elle marche, sinon edge, sinon sapi (voix Windows)."""
+        want = str(self.cfg.get("tts", "edge") or "edge").lower()
+        if want == "piper" and getattr(self, "_piper_broken", False):
+            return "edge"
+        return want if want in ("edge", "piper") else "sapi"
+
+    def _piper_clip(self, text: str) -> tuple[str, bool]:
+        """Phrase dite par Piper, sur ce PC, sans Internet. Fichier WAV ; phrases courtes gardées en cache."""
+        if getattr(self, "_piper", None) is None:
+            self._piper = load_piper(self.cfg)
+        voice, rate = str(self.cfg.get("tts_voix_locale", PIPER_VOICE)), self.cfg.get("tts_vitesse", "+0%")
+        keep = len(text) <= 60
+        if keep:
+            from . import config as _config
+            folder = _config.DATA / "voix_cache"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = str(folder / (hashlib.sha1(f"piper|{voice}|{rate}|{text}".encode()).hexdigest()[:20] + ".wav"))
+            if os.path.exists(path) and os.path.getsize(path) > 500:
+                return path, False
+        else:
+            fd, path = tempfile.mkstemp(suffix=".wav")
+            os.close(fd)
+        try:
+            piper_to_wav(self._piper, text, path, rate)
+        except BaseException:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            raise
+        return path, not keep
+
     def _clip(self, text: str) -> tuple[str, bool]:
+        """Fichier son d'une phrase (Piper si la voix locale est choisie et marche, sinon Edge)."""
+        if self._engine() == "piper":
+            try:
+                return self._piper_clip(text)
+            except Exception as e:
+                self._piper_broken = True
+                print(f"[voix] voix locale Piper indisponible ({type(e).__name__}: {e}) : repli sur Edge.")
+        return self._edge_clip(text)
+
+    def _edge_clip(self, text: str) -> tuple[str, bool]:
         """Fichier son d'une phrase. Les phrases courtes (« C'est fait. ») sont gardées sur le disque : la
         fois suivante elles partent tout de suite, sans passer par Internet. Renvoie (chemin, à effacer)."""
         import edge_tts
@@ -265,7 +308,7 @@ class Speaker:
             self.stop.clear()
             self.speaking.set()
             try:
-                if self.cfg.get("tts", "edge") == "edge":
+                if self._engine() != "sapi":
                     try:
                         self._edge(text)
                         return
@@ -287,7 +330,7 @@ class Speaker:
         ready: queue.Queue = queue.Queue()
 
         def prepare() -> None:
-            broken = self.cfg.get("tts", "edge") != "edge"
+            broken = self._engine() == "sapi"
             for piece in pieces:
                 text = clean_for_speech(piece)
                 if not text or self.stop.is_set():
@@ -621,6 +664,74 @@ class Listener:
     def close(self) -> None:
         self.stream.stop()
         self.stream.close()
+
+
+# --------------------------------------------------------------------------- voix locale (Piper)
+PIPER_VOICE = "fr_FR-siwis-medium"
+PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{fam}/{code}/{name}/{quality}/{voice}{ext}?download=true"
+
+
+def piper_files(voice: str, folder=None):
+    """Chemins du modèle Piper (.onnx et .onnx.json) dans data/voix_locales."""
+    from pathlib import Path
+    if folder is None:
+        from . import config as _config
+        folder = _config.DATA / "voix_locales"
+    folder = Path(folder)
+    return folder / f"{voice}.onnx", folder / f"{voice}.onnx.json"
+
+
+def download_piper(voice: str, folder=None, get=None) -> tuple:
+    """Télécharge la voix (une soixantaine de Mo, une seule fois) depuis le dépôt officiel des voix Piper."""
+    m = re.fullmatch(r"(?P<fam>[a-z]+)_(?P<reg>[A-Z]+)-(?P<name>[^-]+)-(?P<quality>.+)", voice)
+    if not m:
+        raise ValueError(f"nom de voix Piper inattendu : {voice}")
+    model, conf = piper_files(voice, folder)
+    if model.exists() and conf.exists() and model.stat().st_size > 1_000_000:
+        return model, conf
+    if get is None:
+        import requests
+        get = requests.get
+    model.parent.mkdir(parents=True, exist_ok=True)
+    for path, ext in ((conf, ".onnx.json"), (model, ".onnx")):
+        url = PIPER_URL.format(fam=m["fam"], code=f"{m['fam']}_{m['reg']}", name=m["name"], quality=m["quality"],
+                               voice=voice, ext=ext)
+        print(f"[voix] téléchargement de la voix locale {voice}{ext}...")
+        r = get(url, timeout=300, stream=True)
+        r.raise_for_status()
+        part = path.with_suffix(path.suffix + ".part")
+        with open(part, "wb") as f:
+            for chunk in r.iter_content(1 << 20):
+                f.write(chunk)
+        os.replace(part, path)
+    return model, conf
+
+
+def load_piper(cfg: dict, folder=None):
+    try:
+        from piper_tts import PiperVoice
+    except ImportError:
+        from piper import PiperVoice                    # anciennes versions
+    model, conf = download_piper(str(cfg.get("tts_voix_locale", PIPER_VOICE)), folder)
+    return PiperVoice.load(str(model), config_path=str(conf))
+
+
+def piper_to_wav(voice, text: str, path: str, rate: str = "+0%") -> None:
+    import wave
+    try:
+        speed = 1.0 + float(str(rate).replace("%", "").replace("+", "") or 0) / 100.0
+    except ValueError:
+        speed = 1.0
+    length = 1.0 / max(0.5, min(2.0, speed))
+    with wave.open(path, "wb") as wav:
+        if hasattr(voice, "synthesize_wav"):
+            try:
+                from piper_tts import SynthesisConfig
+            except ImportError:
+                from piper import SynthesisConfig
+            voice.synthesize_wav(text, wav, syn_config=SynthesisConfig(length_scale=length))
+        else:
+            voice.synthesize(text, wav, length_scale=length)
 
 
 # --------------------------------------------------------------------------- carte graphique et détecteur de voix

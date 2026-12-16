@@ -36,6 +36,7 @@ DEFAULTS = {
         "flux": True,
         "tts": "edge",
         "tts_voix": "fr-FR-DeniseNeural",
+        "tts_voix_locale": "fr_FR-siwis-medium",
         "tts_vitesse": "+8%",
         "suivi_secondes": 5,
         "silence_fin": 1.3,

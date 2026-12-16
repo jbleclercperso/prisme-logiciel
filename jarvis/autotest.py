@@ -509,6 +509,41 @@ def t_flux_voix():
             f"de la réponse ; sources non lues ; voix {'Windows' if 'sapi' in marks else 'Edge'}")
 
 
+def t_voix_locale():
+    """V4 : voix Piper, sur ce PC, sans Internet une fois la voix téléchargée. Rien n'est joué ni gardé."""
+    import wave
+    from .voice import PIPER_VOICE, load_piper, piper_files, piper_to_wav
+    try:
+        try:
+            import piper_tts  # noqa: F401
+        except ImportError:
+            import piper  # noqa: F401
+    except ImportError:
+        raise Skip("Piper non installé (requirements-voix-locale.txt) : la voix Edge reste en service")
+    cfg = dict(tools.runtime.config["voix"])
+    voice = str(cfg.get("tts_voix_locale", PIPER_VOICE))
+    folder = None if piper_files(voice)[0].exists() else Path(tempfile.mkdtemp(prefix="jarvis_piper_"))
+    out = Path(tempfile.mkdtemp(prefix="jarvis_piper_wav_")) / "phrase.wav"
+    try:
+        t0 = time.time()
+        model = load_piper(cfg, folder)
+        load = time.time() - t0
+        t0 = time.time()
+        piper_to_wav(model, "Bonjour JB, je suis prête. Le volume est réglé à trente pour cent.", str(out),
+                     cfg.get("tts_vitesse", "+0%"))
+        took = time.time() - t0
+        with wave.open(str(out)) as w:
+            seconds = w.getnframes() / float(w.getframerate())
+        if seconds < 1.5:
+            raise RuntimeError(f"son trop court ({seconds:.1f} s)")
+    finally:
+        shutil.rmtree(out.parent, ignore_errors=True)
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+    return (f"voix {voice} chargée en {load:.1f} s{' (téléchargée pour l’essai, puis effacée)' if folder else ''} ; "
+            f"{seconds:.1f} s de parole fabriquées en {took:.2f} s")
+
+
 def t_ecoute_rapide():
     """V1 : carte graphique (ou repli sur le processeur), faisceau court, détecteur de fin de phrase. Sans IA."""
     import numpy as np
@@ -979,6 +1014,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Navigateur piloté (formulaire)", t_navigateur)
     step("Synthèse vocale (fichier)", t_tts_fichier)
     step("Voix en flux (première phrase avant la fin de la réponse)", t_flux_voix)
+    step("Voix locale Piper (hors ligne)", t_voix_locale, optional=True)
     step("Reconnaissance vocale Whisper", t_whisper)
     step("Écoute rapide (carte graphique, faisceau court, fin de phrase)", t_ecoute_rapide)
     step("Mot de réveil « Hey Jarvis »", t_reveil)
