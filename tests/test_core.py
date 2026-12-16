@@ -386,8 +386,8 @@ def test_telegram_bot():
     bot.chat_id = "42"
     bot.handle({"chat": {"id": 999}, "text": "intrus"})                   # inconnu : ignoré
     assert core.brain.asked == []
-    bot._answer("ouvre chrome")
-    assert core.brain.asked == ["ouvre chrome"] and sent[-1][1]["text"] == "réponse à ouvre chrome"
+    bot._answer("cherche la météo de demain")
+    assert core.brain.asked == ["cherche la météo de demain"] and sent[-1][1]["text"] == "réponse à cherche la météo de demain"
     import threading
     res = []
     t = threading.Thread(target=lambda: res.append(bot.confirm("Supprimer ?")))
