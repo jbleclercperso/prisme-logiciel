@@ -64,8 +64,21 @@ def diagnostic(config: dict) -> None:
     print(f"  E-mail : {'configuré' if os.environ.get('JARVIS_EMAIL_PASSWORD') else 'non configuré (brouillons mailto)'}")
     print(f"  Telegram : {'configuré' if os.environ.get('JARVIS_TELEGRAM_TOKEN') else 'non configuré'}")
     print(f"  Outils disponibles : {len(tools.TOOLS)}")
+    try:
+        from .voice import cuda_devices, whisper_plan
+        v = config["voix"]
+        plan = whisper_plan(v)
+        cards = cuda_devices() if plan[0][0] == "cuda" else 0
+        where = (f"Whisper '{plan[0][1]}' sur la carte graphique ({cards} carte NVIDIA vue), repli : '{plan[-1][1]}' "
+                 "sur le processeur") if plan[0][0] == "cuda" else f"Whisper '{plan[0][1]}' sur le processeur"
+        print(f"  Écoute : {where} ; fin de phrase {v.get('fin_vad', 0.5)} s (détecteur de voix)")
+        print(f"  Voix : {v.get('tts', 'edge')}{' (flux continu)' if v.get('flux', True) else ''} ; ordres directs : "
+              f"{'oui' if config.get('ordres_directs', True) else 'non'} ; rappel automatique : "
+              f"{'oui' if config.get('rappel_automatique', True) else 'non'}")
+    except Exception as e:
+        print(f"  Écoute : {type(e).__name__}: {e}")
     mods = ["claude_agent_sdk", "psutil", "pyautogui", "pyperclip", "PIL", "pygetwindow", "send2trash", "pypdf",
-            "playwright", "sounddevice", "faster_whisper", "openwakeword", "edge_tts", "pygame", "pyttsx3", "keyboard"]
+            "playwright", "sounddevice", "faster_whisper", "openwakeword", "edge_tts", "pygame", "pyttsx3", "keyboard", "piper_tts"]
     for m in mods:
         try:
             importlib.import_module(m)

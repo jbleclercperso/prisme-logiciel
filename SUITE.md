@@ -149,3 +149,25 @@ Jarvis depuis les enceintes.
   s'il est mauvais sur les outils, prévoir deux modèles (un pour agir, un pour bavarder).
 - Reste à faire côté création : une petite fenêtre « atelier » (déposer une ou deux photos, écrire la
   consigne, voir le résultat et l'historique) posée sur ce même outil.
+
+## Version 0.29 — vitesse (16/12/2026)
+
+Lots V1, V3, V2, K1, V4, V5 du plan « vitesse, mémoire, mobile ». Tout ce qui dépend du matériel a un repli ;
+les deux PC d'attente gardent leur comportement (Whisper `small` sur le processeur, voix Edge).
+- V1 : `whisper_device: auto` (carte NVIDIA → `large-v3-turbo`, sinon processeur), essai de transcription au
+  chargement pour révéler les bibliothèques CUDA manquantes, `requirements-carte.txt` installé si `nvidia-smi`
+  répond ; faisceau 1 sous 6 s ; fin de phrase par Silero (`fin_vad` 0,5 s) ; ligne `[chrono]` par demande
+  dans `data/console.log` (`jarvis/chrono.py`).
+- V3 : `jarvis/direct.py`, ordres simples sans cerveau ; au moindre doute ou échec, le cerveau ; il est mis au
+  courant à sa demande suivante (`Core.aside`).
+- V2 : `include_partial_messages` de l'Agent SDK → `SentenceFeed` → `Speaker.say_stream` ; micro rouvert entre
+  deux phrases (question oui / non possible) ; réponse finale redite seulement si elle diffère (erreur).
+- K1 : `souvenirs.recall_block`, glissé devant chaque demande au cerveau (faits, résumés, bilans, contacts,
+  agenda, tâches, procédures, index en recherche stricte).
+- V4 : `tts: piper` (voix `fr_FR-siwis-medium` téléchargée dans `data/voix_locales`), repli Edge puis SAPI ;
+  `requirements-voix-locale.txt` installé à part.
+- V5 : mode `mixte` avec `aiguillage` (le riche droit à Claude), Ollama `keep_alive`, `think: false`, `num_ctx`.
+
+Réglages à faire sur le nouveau PC : rien d'obligatoire (tout est en `auto`). Lire la ligne « Écoute » du
+diagnostic et les lignes `[chrono]` ; essayer `tts: piper` à l'oreille ; essayer `fournisseur: mixte` avec
+`ollama_modele: qwen3:8b` une fois Ollama installé.
