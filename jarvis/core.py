@@ -127,9 +127,21 @@ class Core:
                     registry.dirty = False
                     self.brain.reload_tools()
                 asked = text
+                if note and self.config.get("rappel_automatique", True):
+                    t1 = time.monotonic()
+                    try:                        # ce qu'elle sait déjà sur le sujet, glissé devant la demande
+                        block = tools.souvenirs.recall_block(text, getattr(self.brain, "system", ""))
+                    except Exception as e:
+                        block = ""
+                        print(f"[rappel] {type(e).__name__}: {e}")
+                    if block:
+                        asked = block + asked
+                        journal("rappel", f"{block.count(chr(10) + '- ')} souvenir(s) glissé(s)")
+                    if chrono.current is not None:
+                        chrono.current.mesure("rappel", time.monotonic() - t1)
                 if self.aside:                  # le cerveau apprend ce qui a été fait sans lui
                     asked = ("[Fait directement depuis ta dernière réponse, sans toi : " + " ; ".join(self.aside)
-                             + "]\n" + text)
+                             + "]\n" + asked)
                     self.aside = []
                 t0 = time.monotonic()
                 self.brain.on_text = stream

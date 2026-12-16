@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -408,6 +409,32 @@ def t_whisper():
     if not ("bloc" in low and "volume" in low):
         raise RuntimeError(f"transcription inattendue : {text!r}")
     return f"modèle {name} chargé en {load:.0f}s ; {len(audio) / 16000:.1f}s d'audio transcrites en {dur:.1f}s : {text!r}"
+
+
+def t_rappel():
+    """K1 : rappel automatique avant chaque demande, sur une mémoire d'essai (dossier temporaire, effacé)."""
+    from . import config as _config
+    from .tools import extras, souvenirs
+    folder = Path(tempfile.mkdtemp(prefix="jarvis_rappel_"))
+    saved = _config.DATA, extras.MEMORY_FILE
+    try:
+        _config.DATA, extras.MEMORY_FILE = folder, folder / "memoire.json"
+        extras.add_fact("Le garagiste s'appelle Martin, garage du Port à Granville.", "personne")
+        (folder / "resumes").mkdir()
+        (folder / "resumes" / "2026-12-10.md").write_text("- Révision de la Clio prévue chez Martin le 20 décembre.\n",
+                                                          encoding="utf-8")
+        t0 = time.time()
+        block = souvenirs.recall_block("Appelle le garagiste Martin pour la révision")
+        took = time.time() - t0
+        if "garage du Port" not in block or "Révision de la Clio" not in block:
+            raise RuntimeError(f"souvenirs non retrouvés : {block!r}")
+        if souvenirs.recall_block("Quel temps fera-t-il demain ?"):
+            raise RuntimeError("souvenir glissé hors sujet")
+    finally:
+        _config.DATA, extras.MEMORY_FILE = saved
+        shutil.rmtree(folder, ignore_errors=True)
+    assert not folder.exists()
+    return f"2 souvenirs retrouvés en {took * 1000:.0f} ms, rien de glissé hors sujet, mémoire d'essai effacée"
 
 
 def t_ordres_directs():
@@ -936,6 +963,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Annuler ce qui vient d'être fait", t_annuler)
     step("Agenda", t_perso)
     step("Mémoire longue (retenir, retrouver, oublier)", t_memoire)
+    step("Rappel automatique avant chaque demande", t_rappel)
     step("Compétences proposées (relever, proposer, garder, rejouer)", t_competences)
     step("Index du PC (documents retrouvés par leur contenu)", t_index)
     step("Travaux longs (plan, contrôle, accord, reprise)", t_travaux)

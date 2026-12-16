@@ -381,7 +381,8 @@ def clear() -> None:
 
 
 # --- recherche ----------------------------------------------------------------
-def search(query: str, genre: str = "", limit: int = 8) -> list[dict]:
+def search(query: str, genre: str = "", limit: int = 8, strict: bool = False) -> list[dict]:
+    """strict : tous les mots doivent y être (rappel automatique) ; sinon, à défaut, l'un d'eux suffit."""
     from .souvenirs import _terms
     terms = [t for t in _terms(query) if t not in ("mail", "mails", "email", "e-mail", "document", "documents",
                                                    "fichier", "fichiers", "retrouve", "cherche", "trouve")] \
@@ -394,7 +395,7 @@ def search(query: str, genre: str = "", limit: int = 8) -> list[dict]:
         rows = []
         if conn.fts:
             quoted = [f'"{t}" *' for t in terms]
-            for expr in dict.fromkeys((" AND ".join(quoted), " OR ".join(quoted))):
+            for expr in dict.fromkeys((" AND ".join(quoted),) + (() if strict else (" OR ".join(quoted),))):
                 try:
                     rows = conn.execute(
                         "SELECT d.genre, d.ref, d.titre, d.qui, d.jour, "
@@ -407,7 +408,7 @@ def search(query: str, genre: str = "", limit: int = 8) -> list[dict]:
                 if rows:
                     break
         else:
-            like = " OR ".join("(t.titre || ' ' || t.qui || ' ' || t.corps) LIKE ?" for _ in terms)
+            like = (" AND " if strict else " OR ").join("(t.titre || ' ' || t.qui || ' ' || t.corps) LIKE ?" for _ in terms)
             found = conn.execute(
                 "SELECT d.genre, d.ref, d.titre, d.qui, d.jour, t.titre, t.corps "
                 f"FROM texte t JOIN docs d ON d.id = t.rowid WHERE ({like}) {where}",

@@ -278,6 +278,51 @@ def search(query: str, limit: int = 25) -> list[str]:
     return kept[:limit]
 
 
+# --- rappel automatique avant chaque demande (K1) -----------------------------
+GENERIC = set("fais faire peux veux voudrais besoin truc chose choses aujourd demain hier matin soir quoi rien "
+              "bien merci bonjour salut jarvis peu tres trop encore aussi alors donc mais voir regarde dis donne "
+              "met mets mettre ouvre ouvrir lance lancer cherche chercher trouve trouver appelle appeler envoie envoyer "
+              "ecris ecrire prends prendre rappelle raconte combien pourquoi".split())
+
+
+def recall(text: str, known: str = "", limit: int = 4, documents: bool = True) -> list[str]:
+    """Ce que Jarvis sait déjà et qui touche cette demande : faits, résumés, bilans, contacts, agenda, tâches,
+    procédures, et (si la phrase est précise) documents et e-mails de l'index. Recherche locale, sans IA, en
+    quelques millisecondes. Exigeant : mieux vaut ne rien glisser qu'un souvenir hors sujet. `known` : texte
+    déjà fourni au cerveau (sa consigne) ; ce qui s'y trouve n'est pas répété."""
+    terms = [t for t in _terms(text) if t not in GENERIC and len(t) > 3]
+    if not terms:
+        return []
+    need = len(terms) if len(terms) <= 2 else max(2, -(-len(terms) // 2))
+    flat_known = extras._plain(known)
+    hits = []
+    for label, day, item in _sources():
+        flat = extras._plain(item)
+        score = sum(1 for t in terms if re.search(rf"\b{re.escape(t)}", flat))
+        if score >= need and flat[:120] not in flat_known:
+            hits.append((-score, [-ord(c) for c in day], f"[{label}] {item[:220]}"))
+    hits.sort()
+    out = list(dict.fromkeys(line for *_, line in hits))[:limit]
+    if documents and len(terms) >= 2:
+        try:
+            from . import index
+            for doc in index.search(" ".join(terms), limit=2, strict=True):
+                where = f"de {doc['qui']}, " if doc.get("qui") else ""
+                out.append(f"[{'e-mail' if doc['genre'] == 'mail' else 'document'} {where}{doc.get('jour', '')}] "
+                           f"{doc['titre']} : {doc['extrait'][:160]} ({doc['ref']})")
+        except Exception:
+            pass
+    return out
+
+
+def recall_block(text: str, known: str = "") -> str:
+    lines = recall(text, known)
+    if not lines:
+        return ""
+    return ("[Rappel automatique de ta mémoire, peut-être utile (ne le cite que s'il sert) :\n"
+            + "\n".join(f"- {ln}" for ln in lines) + "]\n")
+
+
 def day_summary(day: dt.date) -> str:
     path = _summaries() / f"{day.isoformat()}.md"
     try:

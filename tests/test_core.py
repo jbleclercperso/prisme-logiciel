@@ -1798,6 +1798,43 @@ def test_streamed_answer_spoken_while_written():
 
 
 
+def test_automatic_recall_before_each_request():
+    """K1 : ce que Jarvis sait du sujet est retrouvé sur place et glissé devant la demande."""
+    from jarvis.tools import extras, souvenirs
+    saved = extras.MEMORY_FILE.read_text(encoding="utf-8") if extras.MEMORY_FILE.exists() else None
+    summaries = cfgmod.DATA / "resumes"
+    summaries.mkdir(parents=True, exist_ok=True)
+    day = summaries / "2026-12-10.md"
+    try:
+        extras.add_fact("Le garagiste de JB s'appelle Martin, garage du Port à Granville.", "personne")
+        extras.add_fact("JB préfère le thé vert le matin.", "preference")
+        day.write_text("- Révision de la Clio prévue chez Martin le 20 décembre.\n", encoding="utf-8")
+        found = souvenirs.recall("Appelle le garagiste Martin pour la révision")
+        assert any("Martin, garage du Port" in ln for ln in found), found
+        assert any("Révision de la Clio" in ln and "résumé du 2026-12-10" in ln for ln in found), found
+        assert souvenirs.recall("Quel temps fera-t-il demain ?") == []
+        assert souvenirs.recall("Mets un peu de musique") == []
+        known = "- Le garagiste de JB s'appelle Martin, garage du Port à Granville."
+        assert not any("garage du Port" in ln for ln in souvenirs.recall("garagiste Martin", known))
+        core = make_core()
+        core.ask("Prends rendez-vous chez le garagiste Martin")
+        asked = core.brain.asked[-1]
+        assert asked.startswith("[Rappel automatique") and "garage du Port" in asked
+        assert asked.endswith("]\nPrends rendez-vous chez le garagiste Martin")
+        core.ask("Raconte une blague")
+        assert core.brain.asked[-1] == "Raconte une blague"
+        core.config["rappel_automatique"] = False
+        core.ask("Prends rendez-vous chez le garagiste Martin")
+        assert core.brain.asked[-1] == "Prends rendez-vous chez le garagiste Martin"
+    finally:
+        core.config["rappel_automatique"] = True
+        day.unlink()
+        if saved is None:
+            extras.MEMORY_FILE.unlink()
+        else:
+            extras.MEMORY_FILE.write_text(saved, encoding="utf-8")
+
+
 def make_brain_options():
     from jarvis.brain import ForfaitBrain
     import claude_agent_sdk as sdk
