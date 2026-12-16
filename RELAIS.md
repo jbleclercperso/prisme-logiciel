@@ -7,7 +7,7 @@ Mis à jour : 16/12/2026.
 
 ## État
 - Jarvis : version 0.28 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows 0.28 : BANC_A_LIRE.
+  Banc Windows 0.28 : 34 étapes, 33 OK, 0 échec, 1 ignorée (« Claude répond » : pas de forfait sur le banc) ; étape « Travaux longs » OK.
 - 0.28 = lot d, travaux longs (`jarvis/tools/travaux.py`) : plan en étapes numérotées (12 au plus) gardé dans
   `data/travaux.json` ; fil discret (60 s après le lancement, puis toutes les 15 s) qui exécute une étape à la
   fois par `core.ask(..., note=False)` quand Jarvis est au calme (45 s sans demande) ; chaque étape finit par un
