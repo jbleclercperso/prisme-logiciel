@@ -1420,6 +1420,115 @@ def test_index_pc():
             index.clear()
 
 
+def test_long_tasks():
+    import json
+    import time
+    from jarvis.core import Channel
+    from jarvis.tools import registry, souvenirs, travaux
+    cfgmod.DATA = _coremod.DATA = tmp / "data"
+    (tmp / "data" / "travaux.json").unlink(missing_ok=True)
+    core, said, seen = make_core(), [], []
+
+    class Chan(Channel):
+        def notify(self, message): said.append(message)
+        def confirm(self, question): return True
+    core.default = Chan()
+    folder = tmp / "bateau"
+    folder.mkdir(exist_ok=True)
+    (folder / "brouillon.txt").write_text("vieux", encoding="utf-8")
+    replies = {3: ["Voilà, c'est en ordre.", "ÉTAPE ÉCHOUÉE : le tableau est introuvable",
+                   "Tout y est.\nÉTAPE RÉUSSIE : dossier complet, trois pièces rangées."]}
+
+    def brain(text):
+        seen.append(text)
+        n = int(re.search(r"étape (\d+) sur", text).group(1))
+        if n == 1:
+            tools.execute("ecrire_fichier", {"chemin": str(folder / "note.txt"), "contenu": "devis reçu"})
+            assert "ne s'utilise pas" in tools.execute("lancer_mission", {"nom": "x", "description": "y"})
+            return "J'ai écrit la note.\nÉtape réussie : note écrite dans le dossier du bateau"
+        if n == 2:
+            out = tools.execute("supprimer", {"chemin": str(folder / "brouillon.txt")})
+            if out.startswith("Action annulée"):
+                return "ACCORD NÉCESSAIRE : mettre brouillon.txt à la corbeille"
+            return "ÉTAPE RÉUSSIE : brouillon supprimé"
+        return replies[3].pop(0)
+    core.brain.ask = brain
+    # le plan : refusé s'il est vide ou trop long, enregistré sinon, numéros retirés
+    assert travaux.verdict("bla\nÉTAPE RÉUSSIE : fait.") == ("reussie", "fait.")
+    assert travaux.verdict("- étape échouée — rien")[0] == "echouee" and travaux.verdict("rien de clair")[0] == ""
+    assert tools.execute("lancer_travail", {"nom": "x", "objectif": "y", "etapes": []}).startswith("ERREUR")
+    assert "limite" in tools.execute("lancer_travail", {"nom": "x", "objectif": "y", "etapes": ["a"] * 13})
+    out = tools.execute("lancer_travail", {"nom": "Dossier bateau", "objectif": "Préparer le dossier du bateau.",
+                                           "etapes": ["1. Écrire la note du devis", "Étape 2 : supprimer le brouillon",
+                                                      "Vérifier que le dossier est complet"]})
+    assert "3 étapes" in out, out
+    assert "existe déjà" in tools.execute("lancer_travail", {"nom": "dossier bateau", "objectif": "y", "etapes": ["a"]})
+    saved = json.loads((tmp / "data" / "travaux.json").read_text(encoding="utf-8"))
+    assert [e["texte"] for e in saved["travaux"][0]["etapes"]][:2] == ["Écrire la note du devis", "supprimer le brouillon"]
+    # au calme seulement ; une étape à la fois, état écrit après chacune
+    core.last = time.time()
+    assert not travaux.due(core) and travaux.due(core, time.time() + 60)
+    calm = lambda: setattr(core, 'last', 0) or travaux.due(core)
+    assert calm()
+    pending = len(souvenirs._pending())
+    assert travaux.advance(core) == "Dossier bateau, étape 1 : reussie"
+    assert (folder / "note.txt").exists() and registry.runtime.garde is None and core.channel is None
+    assert len(souvenirs._pending()) == pending                 # une étape n'est pas une discussion à retenir
+    assert "étape 1 sur 3" in seen[0] and "Restera ensuite" in seen[0] and "Déjà fait" not in seen[0]
+    assert "en cours, 1 étapes sur 3 traitées ; prochaine : 2. supprimer" in tools.execute("travaux", {"action": "etat"})
+    # l'irréversible attend son accord : rien n'est supprimé, la question est posée une fois
+    assert travaux.advance(core).endswith("accord") and (folder / "brouillon.txt").exists()
+    assert len(said) == 1 and "ton accord pour mettre brouillon.txt à la corbeille" in said[0]
+    assert "Déjà fait :\n1. Écrire la note du devis — note écrite" in seen[1]
+    assert not calm() and travaux.advance(core) == ""
+    assert "attend son accord" in tools.execute("travaux", {"action": "reprendre"})
+    assert "Accord noté" in tools.execute("travaux", {"action": "accord"})
+    assert travaux.advance(core).endswith("reussie") and not (folder / "brouillon.txt").exists()
+    assert "Il a donné son accord pour : mettre brouillon.txt" in seen[2]
+    # arrêt du PC en pleine étape : repris à la même étape, avec la mise en garde
+    data = travaux.load()
+    data["travaux"][0]["en_route"] = True
+    travaux.save(data)
+    assert travaux.recover() == ["Je reprends le travail « Dossier bateau » à l'étape 3 sur 3."]
+    # contrôle : pas de verdict = essai raté ; deux ratés = bloqué et annoncé ; puis reprise et compte rendu
+    assert travaux.advance(core).endswith("sans verdict") and len(said) == 1
+    assert "peut-être été commencée avant un arrêt" in seen[3] and "dernière étape" in seen[3]
+    assert travaux.advance(core).endswith("echouee") and "bloqué à l'étape 3 sur 3" in said[1]
+    assert "essai précédent" in seen[4] and "avant un arrêt" not in seen[4]
+    assert not calm() and "blocage : le tableau est introuvable" in tools.execute("travaux", {"action": "etat"})
+    assert "relancé à l'étape 3" in tools.execute("travaux", {"action": "reprendre", "nom": "bateau"})
+    assert travaux.advance(core) == "Dossier bateau : terminé"
+    assert "terminé, 3 étapes faites. dossier complet" in said[2] and len(said) == 3
+    detail = tools.execute("travaux", {"action": "etat", "nom": "dossier bateau"})
+    assert "terminé" in detail and "2. [faite] supprimer le brouillon — brouillon supprimé" in detail
+    assert tools.execute("travaux", {"action": "pause"}) == "Aucun travail ouvert."
+    # pause, étape passée, annulation, limite du jour, réglage coupé
+    travaux.create("Tri", "Trier.", ["un", "deux"])
+    travaux.create("Autre", "Autre chose.", ["seule"])
+    assert "précise le travail (Tri, Autre)" in tools.execute("travaux", {"action": "pause"})
+    assert "en pause" in tools.execute("travaux", {"action": "pause", "nom": "tri"})
+    assert travaux._current(travaux.load())["nom"] == "Autre"
+    assert "annulé" in tools.execute("travaux", {"action": "annuler", "nom": "Autre"}) and not calm()
+    assert "Étape 1 passée" in tools.execute("travaux", {"action": "passer", "nom": "tri"}) and calm()
+    data = travaux.load()
+    data.update(jour=travaux._today(), etapes_jour=40)
+    travaux.save(data)
+    assert not calm() and travaux.advance(core) == "" and travaux.advance(core) == ""
+    assert len(said) == 4 and "limite de 40 étapes" in said[3] and len(seen) == 6
+    CONFIG["travaux"]["etapes_par_jour"] = 50
+    assert calm()
+    assert "coupés" in tools.execute("travaux", {"action": "couper"}) and not calm()
+    assert CONFIG["travaux"]["actif"] is False
+    assert "coupés" in tools.execute("lancer_travail", {"nom": "z", "objectif": "y", "etapes": ["a"]})
+    tools.execute("travaux", {"action": "activer"})
+    core.brain.ask = lambda text: (_ for _ in ()).throw(RuntimeError("panne"))
+    assert travaux.advance(core).endswith("echouee") and registry.runtime.garde is None
+    assert "panne" in travaux.load()["travaux"][-2]["motif"]
+    CONFIG["travaux"]["etapes_par_jour"] = 40
+    (tmp / "data" / "travaux.json").unlink(missing_ok=True)
+    (tmp / "data" / "reglages_voix.json").unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

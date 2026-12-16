@@ -745,6 +745,62 @@ def t_index():
             "secrets écartés, mise à jour faite, tout effacé")
 
 
+def t_travaux():
+    """Sans IA : un plan de trois étapes exécuté par un faux cerveau, arrêté, repris, puis tout est effacé."""
+    import re
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from .tools import registry, travaux
+    folder = Path(tempfile.mkdtemp(prefix="jarvis_autotest_"))
+    saved, travaux.FILE = travaux.FILE, folder / "etat" / "travaux.json"
+    said: list = []
+
+    class FakeCore:
+        channel, last, trace = None, 0, []
+
+        def notify(self, message):
+            said.append(message)
+
+        def ask(self, text, channel=None, note=True):
+            n = int(re.search(r"étape (\d+) sur", text).group(1))
+            self.trace = registry.runtime.suivi = []
+            try:
+                if n == 1:
+                    tools.execute("ecrire_fichier", {"chemin": str(folder / "liste.txt"), "contenu": "pain, lait"})
+                    return "ÉTAPE RÉUSSIE : liste écrite"
+                if n == 2:
+                    out = tools.execute("supprimer", {"chemin": str(folder / "liste.txt")})
+                    return "ACCORD NÉCESSAIRE : supprimer la liste" if out.startswith("Action annulée") else "raté"
+                return "ÉTAPE RÉUSSIE : tout est vérifié"
+            finally:
+                registry.runtime.suivi = None
+
+    core = FakeCore()
+    try:
+        out = travaux.create("essai autotest", "Vérifier les travaux longs.",
+                             ["Écrire la liste", "Supprimer la liste", "Vérifier"])
+        assert "3 étapes" in out, out
+        assert travaux.due(core) and travaux.advance(core).endswith("reussie")
+        assert (folder / "liste.txt").read_text(encoding="utf-8") == "pain, lait"
+        assert travaux.advance(core).endswith("accord") and (folder / "liste.txt").exists()     # rien sans accord
+        assert not travaux.due(core) and len(said) == 1 and "accord" in said[0]
+        data = travaux.load()                               # comme après un arrêt du PC : tout est sur le disque
+        assert [e["etat"] for e in data["travaux"][0]["etapes"]] == ["faite", "a_faire", "a_faire"]
+        assert "passée" in call("travaux", action="passer", nom="essai autotest")
+        data = travaux.load()
+        data["travaux"][0]["en_route"] = True
+        travaux.save(data)
+        assert travaux.recover() == ["Je reprends le travail « essai autotest » à l'étape 3 sur 3."]
+        assert travaux.advance(core).endswith("terminé") and "terminé, 2 étapes faites, 1 passées" in said[-1]
+        assert not travaux.due(core) and registry.runtime.garde is None
+    finally:
+        travaux.FILE = saved
+        shutil.rmtree(folder, ignore_errors=True)
+    assert not folder.exists()
+    return "plan de 3 étapes : exécuté, arrêté avant l'irréversible, repris après un arrêt, terminé, tout effacé"
+
+
 def run(config: dict, audio: bool = True) -> int:
     tools.runtime.config = config
     print(f"Autotest Jarvis {__version__} — Python {sys.version.split()[0]} sur {sys.platform}\n")
@@ -767,6 +823,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Mémoire longue (retenir, retrouver, oublier)", t_memoire)
     step("Compétences proposées (relever, proposer, garder, rejouer)", t_competences)
     step("Index du PC (documents retrouvés par leur contenu)", t_index)
+    step("Travaux longs (plan, contrôle, accord, reprise)", t_travaux)
     step("Taille des dossiers et fiche visuelle", t_fiche)
     step("Réseau", t_reseau)
     step("Météo (Internet)", t_meteo, optional=True)

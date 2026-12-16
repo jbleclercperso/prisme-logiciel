@@ -89,6 +89,16 @@ rapport ». Un second Claude travaille seul dans `Documents/Jarvis/missions/<nom
 écriture de fichiers), Jarvis reste disponible et annonce la fin. `missions.terminal: true` l'autorise en
 plus à lancer des commandes.
 
+**Travaux longs.** « Trie mes factures de l'année et fais-moi le tableau », « prépare le dossier complet du
+bateau ». Jarvis écrit un plan en étapes numérotées (12 au plus), le garde dans `data/travaux.json` et
+l'exécute une étape à la fois quand elle est au calme, avec ses outils habituels. Chaque étape est contrôlée
+(deux essais, puis elle prévient) et l'état est enregistré : après un arrêt de Jarvis ou du PC, le travail
+reprend à l'étape où il en était. Rien d'irréversible n'y est fait seul : pour supprimer, envoyer un e-mail,
+lancer une commande ou fermer un logiciel, le travail s'arrête et demande ton accord. « Où en est le
+travail », « mets-le en pause », « reprends », « passe cette étape », « annule-le », « coupe les travaux ».
+Limites dans la section `travaux` de `config.yaml` (40 étapes par jour pour ménager le forfait). Pendant
+qu'une étape s'exécute, Jarvis ne répond pas à une autre demande : elle passe juste après.
+
 **Planning.** « Tous les matins de semaine à 8 h, donne-moi la météo, mes mails non lus et mes tâches. »
 « À 18 h, ferme Outlook et lance Spotify. » Jarvis exécute l'instruction à l'heure dite.
 

@@ -67,7 +67,14 @@ navigateur:                    # navigateur pilote par Jarvis (profil a part, se
   canal: msedge                # msedge | chrome
   invisible: false
 
-missions:                      # travaux longs confies a un agent de fond
+travaux:                       # travaux longs en plusieurs temps : plan par etapes, controle, reprise apres un arret
+  actif: true                  # false = plus aucune etape executee (se coupe aussi a la voix)
+  etapes_max: 12               # nombre maximal d'etapes d'un plan
+  essais: 2                    # essais d'une etape avant de bloquer et de prevenir
+  etapes_par_jour: 40          # limite de consommation du forfait : au-dela, la suite attend le lendemain
+  calme: 45                    # secondes sans demande avant de lancer une etape
+
+missions:                      # recherches et programmes confies a un second agent, dans un dossier
   modele: sonnet               # sonnet | opus | haiku
   terminal: false              # true = l'agent peut aussi lancer des commandes (plus puissant, moins encadre)
   etapes_max: 80

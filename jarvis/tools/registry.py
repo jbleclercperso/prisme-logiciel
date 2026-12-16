@@ -27,6 +27,7 @@ class Runtime:
     demande: int = 0                # numéro de la demande en cours (regroupe les actions à annuler)
     notify: Callable[[str], None] = print
     suivi: list | None = None       # appels d'outils de la demande en cours : {outil, arguments, ok}
+    garde: Callable[[str, dict], str] | None = None    # pendant une étape de travail long : refuse (texte) ou laisse passer ('')
 
 
 RETRY = {"meteo", "chercher_web", "lire_page_web", "lire_emails", "emails_a_traiter", "reseau"}
@@ -117,6 +118,10 @@ def _execute(name: str, args: dict | None) -> Any:
     missing = [r for r in t.required if r not in args]
     if missing:
         return f"ERREUR : paramètres manquants : {', '.join(missing)}."
+    if runtime.garde is not None:
+        refusal = runtime.garde(name, args)
+        if refusal:
+            return refusal
     try:
         if t.confirm and (t.always or runtime.config.get("securite", {}).get("confirmations", False)):
             question = t.confirm(args)

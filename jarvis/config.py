@@ -53,6 +53,7 @@ DEFAULTS = {
     "tele": {"adresse": "", "adb": ""},
     "creation": {"comfyui_url": "http://127.0.0.1:8188", "dossier": "", "recettes": "", "largeur": 1024,
                  "hauteur": 1024, "delai_max": 1800},
+    "travaux": {"actif": True, "etapes_max": 12, "essais": 2, "etapes_par_jour": 40, "calme": 45},
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
     "applications": {},
 }

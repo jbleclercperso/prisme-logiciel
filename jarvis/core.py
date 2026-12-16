@@ -51,6 +51,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "planifier": "Je le programme", "minuteur": "Je lance le minuteur", "rappel": "Je note le rappel",
     "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire", "proposition_procedure": "Je m'occupe de la procédure",
+    "lancer_travail": "Je prépare le travail", "travaux": "Je regarde les travaux",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
 }
 
@@ -74,6 +75,8 @@ class Core:
         self.channel: Channel | None = None     # canal de la demande en cours
         self.observers: list = []               # fonctions(kind, text) : interface, journal...
         self.extra_notifiers: list = []         # ex. Telegram : reçoit aussi les notifications
+        self.last = time.time()                 # fin de la dernière demande (les travaux longs attendent le calme)
+        self.trace: list = []                   # appels d'outils de la dernière demande
         tools.runtime.config = config
         tools.runtime.core = self
         tools.runtime.log = journal
@@ -104,11 +107,12 @@ class Core:
         self.emit("etat", "agit")
 
     # --- demandes ---------------------------------------------------------
-    def ask(self, text: str, channel: Channel | None = None) -> str:
+    def ask(self, text: str, channel: Channel | None = None, note: bool = True) -> str:
+        """note=False : demande interne (étape d'un travail long), ni retenue ni proposée en procédure."""
         with self.lock:
             self.channel = channel or self.default
             tools.runtime.demande += 1
-            trace = tools.runtime.suivi = []    # appels d'outils de cette demande
+            trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
             try:
                 self.emit("vous", text)
                 self.emit("etat", "réfléchit")
@@ -120,6 +124,8 @@ class Core:
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
                 self.emit("jarvis", answer)
                 try:                                # mis de côté : les faits durables seront retenus au calme
+                    if not note:
+                        return answer
                     tools.souvenirs.note(text, answer)
                     tools.competences.note(text, answer, trace)     # manipulation réussie : à proposer en procédure
                 except Exception:
@@ -127,6 +133,7 @@ class Core:
                 return answer
             finally:
                 tools.runtime.suivi = None
+                self.last = time.time()
                 self.emit("etat", "repos")
                 self.channel = None
 

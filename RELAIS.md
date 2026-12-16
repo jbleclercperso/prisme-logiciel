@@ -6,8 +6,18 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 16/12/2026.
 
 ## État
-- Jarvis : version 0.27 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows 0.27 : 32 étapes OK, 0 échec, 1 ignorée (« Claude répond » : pas de forfait sur le banc) ; étape « Index du PC » OK avec FTS5.
+- Jarvis : version 0.28 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
+  Banc Windows 0.28 : BANC_A_LIRE.
+- 0.28 = lot d, travaux longs (`jarvis/tools/travaux.py`) : plan en étapes numérotées (12 au plus) gardé dans
+  `data/travaux.json` ; fil discret (60 s après le lancement, puis toutes les 15 s) qui exécute une étape à la
+  fois par `core.ask(..., note=False)` quand Jarvis est au calme (45 s sans demande) ; chaque étape finit par un
+  verdict (« ÉTAPE RÉUSSIE / ÉCHOUÉE / ACCORD NÉCESSAIRE ») contrôlé (pas de verdict ou aucun outil abouti =
+  raté ; 2 ratés = bloqué et annoncé) ; état écrit après chaque étape, reprise annoncée au lancement ; garde
+  dans le registre (`runtime.garde`) : pendant une étape, les outils délicats (supprimer, e-mails, PowerShell,
+  logiciels, fermer, imprimer, éteindre, téléphone, et tout outil dont la confirmation répond) sont refusés
+  tant qu'il n'a pas dit oui ; limite de 40 étapes par jour. Outils `lancer_travail` et `travaux` (etat, pause,
+  reprendre, accord, passer, annuler, couper, activer). Réglage `travaux`. Les missions de fond restent à part
+  (second agent dans un dossier, non reprises après un arrêt).
 - 0.27 = lot c, index du PC (`jarvis/tools/index.py`) : base locale `data/index.db` (SQLite FTS5, recherche
   simple de secours si FTS5 manque) ; fichiers des dossiers suivis (nom toujours, texte des txt, md, csv, pdf,
   docx, xlsx, odt par extrait de 12 000 caractères) et e-mails de la boîte de réception (180 jours, 400 par
@@ -34,6 +44,11 @@ Mis à jour : 16/12/2026.
   reste à la coller dans le `.env` de son PC. Ne jamais la mettre dans le dépôt.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- Travaux longs (0.28) : jamais essayés avec le vrai cerveau (faux cerveau dans les tests et l'autotest). À voir
+  chez lui : le cerveau pense-t-il à `lancer_travail`, écrit-il des étapes vérifiables, termine-t-il bien par la
+  ligne de verdict, demande-t-il l'accord au bon moment. Limites connues : pendant une étape (une à deux
+  minutes), Jarvis ne répond pas à une autre demande ; les étapes passent par la conversation principale
+  (elles l'allongent) ; après un accord, toute l'étape est autorisée, pas seulement l'action annoncée.
 - Index du PC (0.27) : essayé sur des dossiers d'essai et une fausse boîte aux lettres seulement. À voir chez lui :
   durée du premier passage sur ses vrais dossiers (OneDrive, gros pdf), lecture de sa vraie boîte Gmail, et si le
   cerveau pense bien à `chercher_index` avant `chercher_fichiers`. Les pdf scannés (images) ne donnent que leur nom.
@@ -52,7 +67,8 @@ Mis à jour : 16/12/2026.
    a. Mémoire longue automatique : FAIT (0.25).
    b. Compétences qu'il s'écrit seul : FAIT (0.26).
    c. Index du PC, des documents et des mails, interrogeable à la voix : FAIT (0.27).
-   d. Tâches longues en plusieurs temps (plan, contrôle, reprise).
+   d. Tâches longues en plusieurs temps (plan, contrôle, reprise) : FAIT (0.28).
+   Les quatre lots sont faits : reste à les éprouver chez JB (zip 0.28 à lui envoyer quand il le demande).
    Le modèle Hermes (Nous Research) est un candidat pour le cerveau local, à comparer sur le nouveau PC.
 3. Nouveau PC : recettes ComfyUI (`creation/LISEZ-MOI.md`), fenêtre « atelier », modèle local et ton cru,
    procédure NapBuild stable, index du PC.
