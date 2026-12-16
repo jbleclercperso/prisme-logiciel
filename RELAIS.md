@@ -7,6 +7,7 @@ Mis à jour : 16/12/2026.
 
 ## État
 - Jarvis : version 0.25 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
+  Banc Windows : 31/31.
 - 0.25 = lot a du « deuxième cerveau », mémoire longue automatique (`jarvis/tools/souvenirs.py`) :
   faits datés et classés dans `data/memoire.json` (ancien format relu tel quel, doublons refusés) ; après 90 s
   de calme, les échanges sont relus par un appel à part (`Brain.side`, haiku sur le forfait) qui retient les
