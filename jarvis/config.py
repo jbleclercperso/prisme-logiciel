@@ -33,6 +33,7 @@ DEFAULTS = {
         "faisceau_court": 1,
         "phrase_courte": 6,
         "fin_vad": 0.5,
+        "flux": True,
         "tts": "edge",
         "tts_voix": "fr-FR-DeniseNeural",
         "tts_vitesse": "+8%",

@@ -95,9 +95,67 @@ def split_sentences(text: str) -> list[str]:
     return out
 
 
+class SentenceFeed:
+    """Reçoit la réponse morceau par morceau, pendant que Claude l'écrit, et livre des phrases complètes à
+    la voix. Itérable : on y lit les phrases jusqu'à la fermeture. La liste des sources n'est jamais dite."""
+
+    BOUND = re.compile(r"[.!?…](?=\s)|\n")
+    SOURCES = re.compile(r"(?im)(?:^|\n)[\s*_#]*sources?[\s*_]*:")
+
+    def __init__(self, minimum: int = 12):
+        self.buf, self.minimum = "", minimum
+        self.q: queue.Queue = queue.Queue()
+        self.pieces: list[str] = []
+        self.muted = self.closed = False
+        self._lock = threading.Lock()
+
+    def feed(self, chunk: str) -> None:
+        with self._lock:
+            if self.muted or self.closed or not chunk:
+                return
+            self.buf += chunk
+            cut = self.SOURCES.search(self.buf)
+            if cut:
+                self.buf, self.muted = self.buf[:cut.start()], True
+            while self.buf.count("```") % 2 == 0:          # pas de coupe au milieu d'un bloc de code
+                m = self.BOUND.search(self.buf, min(self.minimum, len(self.buf)))
+                if not m:
+                    break
+                self._emit(self.buf[:m.end()])
+                self.buf = self.buf[m.end():]
+            if self.muted:
+                self._emit(self.buf)
+                self.buf = ""
+
+    def _emit(self, piece: str) -> None:
+        if clean_for_speech(piece):
+            self.pieces.append(piece)
+            self.q.put(piece)
+
+    def close(self) -> None:
+        with self._lock:
+            if self.closed:
+                return
+            if not self.muted:
+                self._emit(self.buf)
+            self.buf, self.closed = "", True
+            self.q.put(None)
+
+    def text(self) -> str:
+        return " ".join(self.pieces)
+
+    def __iter__(self):
+        while True:
+            piece = self.q.get()
+            if piece is None:
+                return
+            yield piece
+
+
 class Speaker:
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self.talk = threading.RLock()        # une seule voix à la fois (réponse en flux, question, notification)
         self.speaking = threading.Event()
         self.stop = threading.Event()        # mis par le raccourci clavier pour couper la parole
         self._sapi = None
@@ -203,21 +261,80 @@ class Speaker:
         text = clean_for_speech(text)
         if not text:
             return
+        with self.talk:
+            self.stop.clear()
+            self.speaking.set()
+            try:
+                if self.cfg.get("tts", "edge") == "edge":
+                    try:
+                        self._edge(text)
+                        return
+                    except Exception as e:      # pas d'Internet, etc. : repli sur la voix Windows
+                        print(f"[voix] edge-tts indisponible ({e}), repli sur la voix Windows.")
+                self._sapi_say(text)
+            except Exception as e:
+                print(f"[voix] synthèse impossible : {e}")
+            finally:
+                time.sleep(0.25)                # laisse l'écho retomber avant de réécouter
+                self.speaking.clear()
+
+    def say_stream(self, pieces, on_start=None) -> int:
+        """Dit les phrases à mesure qu'elles arrivent (pieces peut attendre : la réponse s'écrit encore). La
+        suivante se prépare pendant que la précédente est dite. Le micro n'est coupé que pendant qu'elle
+        parle vraiment : une question posée entre deux phrases (oui / non) reste audible. Renvoie le nombre
+        de phrases dites."""
         self.stop.clear()
-        self.speaking.set()
-        try:
-            if self.cfg.get("tts", "edge") == "edge":
+        ready: queue.Queue = queue.Queue()
+
+        def prepare() -> None:
+            broken = self.cfg.get("tts", "edge") != "edge"
+            for piece in pieces:
+                text = clean_for_speech(piece)
+                if not text or self.stop.is_set():
+                    continue
+                if not broken:
+                    try:
+                        ready.put(("clip", text, self._clip(text)))
+                        continue
+                    except Exception as e:
+                        print(f"[voix] edge-tts indisponible ({e}), suite par la voix Windows.")
+                        broken = True
+                ready.put(("sapi", text, None))
+            ready.put(None)
+
+        threading.Thread(target=prepare, daemon=True).start()
+        said = 0
+        while True:
+            item = ready.get()
+            if item is None:
+                if self.speaking.is_set():
+                    time.sleep(0.25)
+                    self.speaking.clear()
+                return said
+            kind, text, clip = item
+            with self.talk:
                 try:
-                    self._edge(text)
-                    return
-                except Exception as e:      # pas d'Internet, etc. : repli sur la voix Windows
-                    print(f"[voix] edge-tts indisponible ({e}), repli sur la voix Windows.")
-            self._sapi_say(text)
-        except Exception as e:
-            print(f"[voix] synthèse impossible : {e}")
-        finally:
-            time.sleep(0.25)                # laisse l'écho retomber avant de réécouter
-            self.speaking.clear()
+                    if not self.stop.is_set():
+                        if not said and on_start is not None:
+                            on_start()
+                        self.speaking.set()
+                        if kind == "clip":
+                            self._play(clip[0])
+                        else:
+                            self._sapi_say(text)
+                        said += 1
+                except Exception as e:
+                    print(f"[voix] synthèse impossible : {e}")
+                finally:
+                    if kind == "clip" and clip[1]:
+                        try:
+                            os.remove(clip[0])
+                        except OSError:
+                            pass
+                    if ready.empty():
+                        time.sleep(0.25)        # l'écho retombe ; s'il reste à dire, le micro reste coupé
+                        if ready.empty():
+                            self.speaking.clear()    # Claude travaille encore : micro rouvert (question oui / non)
 
 
 # --------------------------------------------------------------------------- écoute

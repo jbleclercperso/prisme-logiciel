@@ -108,8 +108,9 @@ class Core:
         self.emit("etat", "agit")
 
     # --- demandes ---------------------------------------------------------
-    def ask(self, text: str, channel: Channel | None = None, note: bool = True) -> str:
-        """note=False : demande interne (étape d'un travail long), ni retenue ni proposée en procédure."""
+    def ask(self, text: str, channel: Channel | None = None, note: bool = True, stream=None) -> str:
+        """note=False : demande interne (étape d'un travail long), ni retenue ni proposée en procédure.
+        stream : fonction(morceau) qui reçoit la réponse pendant qu'elle s'écrit (voix en flux continu)."""
         with self.lock:
             self.channel = channel or self.default
             tools.runtime.demande += 1
@@ -131,7 +132,11 @@ class Core:
                              + "]\n" + text)
                     self.aside = []
                 t0 = time.monotonic()
-                answer = self.brain.ask(asked)
+                self.brain.on_text = stream
+                try:
+                    answer = self.brain.ask(asked)
+                finally:
+                    self.brain.on_text = None
                 if chrono.current is not None:
                     chrono.current.mesure("cerveau", time.monotonic() - t0)
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée

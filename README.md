@@ -250,6 +250,10 @@ dans la bulle.
   sans paramètre> », « encore » (répète le dernier réglage de volume ou de piste). Toute autre phrase, une
   phrase composée (« … et … »), un logiciel inconnu ou un échec de l'outil passent par le cerveau comme avant ;
   le cerveau est mis au courant de ce qui a été fait sans lui. Se coupe à la voix (« coupe les ordres directs »).
+- Flux continu (`voix.flux: true`) : avec le forfait Claude, la réponse est dite phrase par phrase pendant
+  que Claude écrit la suite (messages partiels de l'Agent SDK) ; une phrase d'attente (« Je regarde la
+  météo. ») part avant que l'outil ait fini. La liste des sources n'est jamais lue. `flux: false` revient à
+  la réponse dite d'un bloc. Le mode local (Ollama) et les ordres directs répondent d'un bloc.
 - Chronomètre : après chaque demande à la voix, une ligne `[chrono]` dans `data/console.log` donne la durée
   de la parole, de la fin de phrase, de la transcription (modèle et appareil), du cerveau, des outils, et
   l'instant des premiers mots. C'est elle qu'il faut regarder pour savoir quoi régler.

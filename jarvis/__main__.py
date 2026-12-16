@@ -134,6 +134,37 @@ class VoiceChannel(Channel):
         self.speaker.say(text)
         self.core.emit("etat", "repos")
 
+    def ask(self, text: str) -> str:
+        """Pose la demande au cerveau et dit la réponse ; en flux continu (voix.flux), la première phrase part
+        pendant que Claude écrit encore la suite."""
+        if not self.core.config["voix"].get("flux", True):
+            answer = self.core.ask(text, channel=self)
+            self.say(answer)
+            return answer
+        import threading as _th
+        from .voice import SentenceFeed, clean_for_speech
+        feed = SentenceFeed()
+        player = _th.Thread(target=self.speaker.say_stream, args=(feed,),
+                            kwargs={"on_start": lambda: self.core.emit("etat", "parle")}, daemon=True)
+        player.start()
+        try:
+            answer = self.core.ask(text, channel=self, stream=feed.feed)
+        finally:
+            feed.close()
+        if player.is_alive():
+            self.core.emit("etat", "parle")
+        player.join()
+        self.core.emit("etat", "repos")
+        heard = clean_for_speech(feed.text())
+        if not feed.pieces:                     # rien en flux (ordre direct, erreur, cerveau local) : dite d'un bloc
+            self.say(answer)
+        else:
+            print(f"{self.core.config['assistant']['nom']} > {answer}")
+            start = clean_for_speech(answer)[:25]
+            if start and start not in heard and not self.speaker.stop.is_set():
+                self.say(answer)                # la réponse finale n'est pas celle qui a été dite (erreur en route)
+        return answer
+
     def confirm(self, question: str) -> bool:
         self.say(question)
         for _ in range(2):
@@ -218,12 +249,11 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                         voice.say("Je n'ai rien entendu.")
                         continue
                     print(f"\nDictée > {dictated}")
-                    voice.say(core.ask(dictation_prompt(dictated, text[len(text) - len(wants.group(2)):] if wants.group(2) else ""),
-                                       channel=voice))
+                    voice.ask(dictation_prompt(dictated, text[len(text) - len(wants.group(2)):] if wants.group(2) else ""))
                     continue
                 chrono.begin(listener.last)
                 try:
-                    voice.say(core.ask(text, channel=voice))
+                    voice.ask(text)
                 finally:
                     chrono.finish()
                 if follow <= 0:

@@ -1701,6 +1701,114 @@ def test_direct_orders_without_brain():
         (folder / "savoir_faire.json").unlink()
 
 
+def test_streamed_answer_spoken_while_written():
+    """V2 : la réponse part à la voix phrase par phrase pendant que Claude l'écrit."""
+    import asyncio
+    import threading
+    import time as _t
+    import claude_agent_sdk as sdk
+    from jarvis.brain import ForfaitBrain
+    from jarvis.voice import SentenceFeed, Speaker
+
+    feed = SentenceFeed()
+    for chunk in ("Il fait ", "beau à Saint-Malo. Le vent", " souffle à 20 nœuds.\n\n", "**Sources :** http://x.fr"):
+        feed.feed(chunk)
+    feed.close()
+    assert feed.pieces == ["Il fait beau à Saint-Malo.", " Le vent souffle à 20 nœuds."] and list(feed) == feed.pieces
+    feed = SentenceFeed()
+    feed.feed("Oui. C'est fait, le fichier est rangé. Voici :\n```\nprint(1). ok\n```\nFin")
+    assert feed.pieces[0] == "Oui. C'est fait, le fichier est rangé." and len(feed.pieces) == 2
+    feed.close()
+    assert feed.pieces[-1].endswith("Fin") and "```" in feed.pieces[1]
+
+    # le haut-parleur dit chaque phrase dès qu'elle arrive ; entre deux, le micro est rouvert
+    sp = Speaker({"tts": "edge"})
+    events = []
+    sp._clip = lambda text: (events.append("prépare " + text), (text, False))[1]
+    sp._play = lambda path: events.append("dit " + path)
+    feed, gaps = SentenceFeed(), []
+
+    def writer():
+        feed.feed("Je regarde la météo de demain.")
+        feed.feed("\n")                                      # fin du bloc de texte (avant l'appel d'outil)
+        _t.sleep(0.6)
+        gaps.append(sp.speaking.is_set())                    # pendant que Claude travaille encore
+        feed.feed(" Demain il fera beau toute la journée.")
+        feed.close()
+    threading.Thread(target=writer).start()
+    started = []
+    assert sp.say_stream(feed, on_start=lambda: started.append(1)) == 2
+    assert [e for e in events if e.startswith("dit")] == ["dit Je regarde la météo de demain.",
+                                                          "dit Demain il fera beau toute la journée."]
+    assert started == [1] and gaps == [False] and not sp.speaking.is_set()
+
+    # côté cerveau : les événements partiels de l'Agent SDK partent à la voix, la réponse finale reste entière
+    class Client:
+        async def query(self, text): pass
+
+        async def receive_response(self):
+            def ev(e, parent=None):
+                return sdk.StreamEvent(uuid="u", session_id="s", event=e, parent_tool_use_id=parent)
+            yield ev({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Bonjour JB. "}})
+            yield ev({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "(agent)"}}, parent="t1")
+            yield ev({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Il est midi."}})
+            yield ev({"type": "content_block_stop"})
+            yield sdk.AssistantMessage(content=[sdk.TextBlock(text="Bonjour JB. Il est midi.")], model="sonnet")
+            yield sdk.ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                                    num_turns=1, session_id="s", result="Bonjour JB. Il est midi.")
+    brain = object.__new__(ForfaitBrain)
+    brain.sdk, brain.client, brain.session_id, brain.on_tool = sdk, Client(), None, lambda n, a: None
+    brain._save_session = lambda: None
+    got = []
+    brain.on_text = got.append
+    assert asyncio.run(brain._ask("heure ?")) == "Bonjour JB. Il est midi."
+    assert got == ["Bonjour JB. ", "Il est midi.", "\n"]
+    brain.on_text = None
+    assert asyncio.run(brain._ask("heure ?")) == "Bonjour JB. Il est midi."
+    assert "include_partial_messages" in {f for f in vars(make_brain_options())}
+
+    # canal voix : rien n'est dit deux fois ; ce qui n'est pas passé par le flux est dit d'un bloc
+    from jarvis.__main__ import VoiceChannel
+    said = []
+    sp = Speaker({"tts": "edge"})
+    sp._clip = lambda text: (text, False)
+    sp._play = lambda path: said.append(path)
+
+    class Core:
+        config = {"voix": {"flux": True}, "assistant": {"nom": "Jarvis"}}
+        def emit(self, kind, text): pass
+        def ask(self, text, channel=None, stream=None):
+            if text == "flux":
+                for chunk in ("Voici la première phrase. ", "Et voilà la seconde phrase.\n"):
+                    stream(chunk)
+                return "Voici la première phrase. Et voilà la seconde phrase."
+            if text == "erreur":
+                stream("Je commence à regarder. ")
+                return "La limite d'utilisation de votre forfait Claude est atteinte pour le moment."
+            return "Volume monté."
+    vc = VoiceChannel(Core(), sp, None, lambda *a: None)
+    vc.ask("flux")
+    assert said == ["Voici la première phrase.", "Et voilà la seconde phrase."]
+    del said[:]
+    vc.ask("monte le volume")
+    assert said == ["Volume monté."]
+    del said[:]
+    vc.ask("erreur")
+    assert said[0] == "Je commence à regarder." and "limite" in said[-1]
+
+
+
+def make_brain_options():
+    from jarvis.brain import ForfaitBrain
+    import claude_agent_sdk as sdk
+    b = object.__new__(ForfaitBrain)
+    import asyncio
+    b.sdk, b.asyncio, b.config, b.system, b.on_tool = sdk, asyncio, CONFIG, "x", lambda n, a: None
+    o = b._build_options()
+    assert o.include_partial_messages is True
+    return o
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

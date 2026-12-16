@@ -441,6 +441,47 @@ def t_ordres_directs():
             f"au cerveau ; {len(apps)} logiciels connus par leur nom (lus en {scan:.1f} s)")
 
 
+def t_flux_voix():
+    """V2 : la réponse est dite phrase par phrase pendant qu'elle s'écrit (texte simulé, rien n'est joué)."""
+    import dataclasses
+    import threading
+    import claude_agent_sdk as sdk
+    from .voice import SentenceFeed, Speaker
+    if "include_partial_messages" not in {f.name for f in dataclasses.fields(sdk.ClaudeAgentOptions)}:
+        raise RuntimeError("Agent SDK trop ancien : pas de réponse en flux (mettre à jour claude-agent-sdk)")
+    if not hasattr(sdk, "StreamEvent"):
+        raise RuntimeError("Agent SDK sans StreamEvent : pas de réponse en flux")
+    cfg = dict(tools.runtime.config["voix"])
+    sp = Speaker(cfg)
+    played, marks = [], {}
+    sp._play = lambda path: (marks.setdefault("premiere", time.time()), played.append(path))
+    sp._sapi_say = lambda text: (marks.setdefault("premiere", time.time()), marks.setdefault("sapi", 1))   # rien d'audible
+    feed = SentenceFeed()
+    first = "Voici la première phrase de la réponse, dite pendant que la suite s'écrit encore. "
+    second = "Et voici la deuxième phrase, assez longue elle aussi pour ne pas rester en cache."
+
+    def writer():
+        marks["debut"] = time.time()
+        for i in range(0, len(first), 9):            # morceaux comme ceux de l'Agent SDK
+            feed.feed(first[i:i + 9])
+            time.sleep(0.02)
+        time.sleep(1.5)                              # Claude réfléchit encore, ou un outil travaille
+        marks["suite"] = time.time()
+        feed.feed(second + "\n\nSources : https://exemple.fr")
+        feed.close()
+    threading.Thread(target=writer, daemon=True).start()
+    try:
+        n = sp.say_stream(feed)
+    except Exception as e:
+        raise RuntimeError(f"voix en flux impossible : {e}")
+    if n != 2 or len(feed.pieces) != 2:
+        raise RuntimeError(f"{n} phrases dites, {len(feed.pieces)} reçues (attendu : 2, sans les sources)")
+    if marks.get("premiere", 1e18) > marks.get("suite", 0):
+        raise RuntimeError("la première phrase n'a pas été dite avant la fin de l'écriture")
+    return (f"première phrase prête {marks['premiere'] - marks['debut']:.2f} s après le premier mot, avant la fin "
+            f"de la réponse ; sources non lues ; voix {'Windows' if 'sapi' in marks else 'Edge'}")
+
+
 def t_ecoute_rapide():
     """V1 : carte graphique (ou repli sur le processeur), faisceau court, détecteur de fin de phrase. Sans IA."""
     import numpy as np
@@ -909,6 +950,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Interface tableau", t_interface)
     step("Navigateur piloté (formulaire)", t_navigateur)
     step("Synthèse vocale (fichier)", t_tts_fichier)
+    step("Voix en flux (première phrase avant la fin de la réponse)", t_flux_voix)
     step("Reconnaissance vocale Whisper", t_whisper)
     step("Écoute rapide (carte graphique, faisceau court, fin de phrase)", t_ecoute_rapide)
     step("Mot de réveil « Hey Jarvis »", t_reveil)

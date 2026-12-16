@@ -113,6 +113,7 @@ class Brain:
     def __init__(self, config: dict, on_tool=None):
         self.config = config
         self.on_tool = on_tool or (lambda name, args: None)
+        self.on_text = None             # fonction(morceau de texte) : la réponse au fil de l'écriture (si le cerveau sait)
         self.system = system_prompt(config)
 
     def ask(self, text: str) -> str:
@@ -409,7 +410,12 @@ class ForfaitBrain(Brain):
         c = self.config["cerveau"]
         web = self.BUILTINS if c.get("recherche_web", True) else []
         import uuid
+        extra = {}
+        import dataclasses
+        if "include_partial_messages" in {f.name for f in dataclasses.fields(sdk.ClaudeAgentOptions)}:
+            extra["include_partial_messages"] = True    # la voix peut commencer avant la fin de la réponse
         return sdk.ClaudeAgentOptions(
+            **extra,
             resume=resume,
             session_id=None if resume else str(uuid.uuid4()),   # conversation propre à Jarvis
             system_prompt=self.system,
@@ -494,7 +500,12 @@ class ForfaitBrain(Brain):
             self.client = client
         await self.client.query(stamp(text))
         parts, final, acted = [], None, False
+        stream, partial = self.on_text, getattr(sdk, "StreamEvent", None)
         async for msg in self.client.receive_response():
+            if partial is not None and isinstance(msg, partial):
+                if stream is not None and not getattr(msg, "parent_tool_use_id", None):
+                    self._relay(stream, msg.event)
+                continue
             if isinstance(msg, sdk.AssistantMessage):
                 if msg.error:
                     final = self._error(str(msg.error))
@@ -519,6 +530,18 @@ class ForfaitBrain(Brain):
         if acted:
             return "C'est fait."
         raise RuntimeError("aucune réponse de Claude Code")     # ne jamais annoncer un succès sans preuve
+
+    @staticmethod
+    def _relay(stream, event: dict) -> None:
+        """Événement brut de l'API : le texte part à la voix ; la fin d'un bloc vaut un retour à la ligne."""
+        try:
+            kind = event.get("type")
+            if kind == "content_block_delta" and (event.get("delta") or {}).get("type") == "text_delta":
+                stream(event["delta"].get("text", ""))
+            elif kind == "content_block_stop":
+                stream("\n")
+        except Exception as e:
+            print(f"[flux] {type(e).__name__}: {e}")
 
     @staticmethod
     def _error(detail: str) -> str:

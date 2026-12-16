@@ -35,6 +35,7 @@ voix:
   suivi_secondes: 5            # apres une reponse, Jarvis ecoute encore X s sans mot de reveil (0 = jamais)
   silence_fin: 1.3             # secondes de silence qui terminent votre phrase (si le detecteur de voix n'a pas tranche)
   fin_vad: 0.5                 # le detecteur de voix termine la phrase apres ce silence (0 = desactive)
+  flux: true                   # la premiere phrase est dite pendant que Claude ecrit la suite (false = reponse entiere d'abord)
   micro: null                  # null = micro par defaut, sinon numero (voir: python -m jarvis --micros)
 
 interface: forme               # forme (la forme vivante dans le coin de l'ecran) | tableau (grande fenetre) | aucune
