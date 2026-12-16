@@ -37,7 +37,7 @@ Mis à jour : 16/12/2026.
   faits durables et écrit le résumé du jour dans `data/resumes/` ; outil `se_souvenir` (faits, résumés, bilans,
   contacts, agenda, tâches, procédures, journal complet, ou une journée). Réglage `memoire_automatique`.
 - JB n'a encore installé aucune version après la 0.19. Il a deux PC d'attente (8 Go, et 16 Go avec grand
-  écran et mise à l'échelle) ; le nouveau PC (RTX 5070 Ti) est arrivé (dit par JB le 16/12).
+  écran et mise à l'échelle) ; le nouveau PC (RTX 5070 Ti) est là ou imminent, pas encore en service (JB, 16/12).
 
 - Après la 0.24 (poussé, pas encore dans un zip) : recherche web par l'API Brave si `JARVIS_BRAVE_CLE` est dans
   `.env`, sinon DuckDuckGo puis Bing comme avant. Essayée ici avec la vraie clé de JB : elle répond. Il lui
@@ -61,7 +61,9 @@ Mis à jour : 16/12/2026.
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
-0. **Plan « vitesse, mémoire, mobile » (audit du 16/12 rendu à JB ; rien de codé, attendre son accord lot par lot).**
+0. **Plan « vitesse, mémoire, mobile » (audit du 16/12).** Accord de JB le 16/12 : avancer tout de suite sur les
+   gains de vitesse (V1, V3, V2, puis K1, V4, V5), le maximum prêt pour la mise en service du nouveau PC ; session
+   « Jarvis 0.29 — vitesse » (Opus 5.5, effort élevé, à sa demande). Le mobile attend.
    « Skydive » = produit d'OpenAI sorti le 14/12/2026 : pilotage du Mac à la voix dans l'appli ChatGPT, annoncé
    17 à 26 fois plus rapide que leur ancien pilotage ; forfait Pro, pas en Europe, pas encore sous Windows
    (articles non lus en entier : sites hors réseau de la session ; mécanismes internes non vérifiés).
@@ -78,10 +80,9 @@ Mis à jour : 16/12/2026.
      procédures apprises) reconnues sur place et envoyées droit à l'outil. 5 à 10 s → moins d'1 s. Moyen.
    - V2 Flux continu : dire la première phrase pendant que Claude écrit la suite (`include_partial_messages`
      de l'Agent SDK ; aujourd'hui `_ask` attend tout). Gain 1 à 4 s ressenti. Moyen.
-   - M1 Mobile = Telegram enrichi (déjà là, messages vocaux déjà transcrits, rien à installer d'autre, marche
-     hors de chez lui sans ouvrir le PC sur Internet) : commandes courtes (/note, /mail, /rappel), réponse en
-     vocal, bloc-notes commun avec le PC. Petit à moyen. Plus tard si besoin : page web installable servie
-     par le PC (par Tailscale), plus jolie mais plus lourde à mettre en place. Le PC doit rester allumé.
+   - M1 Mobile : EN NOTE, PAS MAINTENANT (JB, 16/12). Il refuse Telegram et toute dépendance à un service tiers ;
+     une vraie application est envisageable. Il veut que ça serve aussi PC éteint (dictaphone, notes, envoi de
+     mails depuis son Gmail sur le mobile), et commande le PC quand il est allumé. Ne pas enrichir Telegram.
    - K1 Mémoire « vrai Jarvis » : rappel automatique avant chaque demande (recherche dans les faits, résumés
      et index selon la phrase, glissée dans la demande ; aujourd'hui seuls 80 faits sont dans la consigne et
      le reste dépend de l'outil `se_souvenir`), bloc-notes commun, rappels spontanés. Et surtout éprouver
