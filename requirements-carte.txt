@@ -1,0 +1,4 @@
+# Carte graphique NVIDIA (facultatif) : bibliotheques CUDA 12 pour faster-whisper.
+# Installees seulement si nvidia-smi repond (install.bat, Mise-a-jour.bat). Sans elles, Whisper reste sur le processeur.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

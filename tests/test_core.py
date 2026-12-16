@@ -1529,6 +1529,95 @@ def test_long_tasks():
     (tmp / "data" / "reglages_voix.json").unlink(missing_ok=True)
 
 
+def test_gpu_listening_and_stopwatch():
+    """V1 : Whisper sur la carte avec repli, faisceau court, fin de phrase par détecteur de voix, chronomètre."""
+    import queue as _q
+    import threading
+    import time as _t
+    import numpy as np
+    from jarvis import chrono
+    from jarvis.voice import FRAME, SR, EndDetector, Listener, beam_for, load_whisper, whisper_plan
+    cfg = dict(CONFIG["voix"])
+    assert cfg["whisper_device"] == "auto" and cfg["whisper_modele"] == "small"      # PC d'attente : comme avant
+    assert whisper_plan(cfg, cards=0) == [("cpu", "small")]
+    assert whisper_plan(cfg, cards=1) == [("cuda", "large-v3-turbo"), ("cpu", "small")]
+    assert whisper_plan(dict(cfg, whisper_device="cpu"), cards=1) == [("cpu", "small")]
+    assert whisper_plan(dict(cfg, whisper_device="cuda"), cards=0)[0][0] == "cuda"
+
+    made = []
+
+    class Model:
+        def __init__(self, name, device, compute_type):
+            made.append((name, device, compute_type))
+            self.device = device
+
+        def transcribe(self, audio, **kw):
+            if self.device == "cuda":
+                raise RuntimeError("Library cublas64_12.dll is not found")
+            return iter([]), None
+    model, device, name = load_whisper(cfg, factory=Model, cards=1)       # bibliothèques CUDA absentes : repli
+    assert (device, name) == ("cpu", "small") and made == [("large-v3-turbo", "cuda", "float16"), ("small", "cpu", "int8")]
+    Model.transcribe = lambda self, audio, **kw: (iter([]), None)
+    assert load_whisper(cfg, factory=Model, cards=1)[1:] == ("cuda", "large-v3-turbo")
+
+    assert beam_for(cfg, 2.0) == 1 and beam_for(cfg, 12.0) == 5 and beam_for(dict(cfg, phrase_courte=0), 2.0) == 5
+
+    # détecteur de voix (faux) : la parole s'arrête à 1,0 s dans une fenêtre qui en fait 1,6
+    win = int(1.6 * SR)
+    stop_at = {"fin": win - int(0.6 * SR)}
+    det = EndDetector.create(cfg, detect=lambda audio: [(0, stop_at["fin"])])
+    frames = [np.zeros(FRAME, "int16")] * 25
+    assert det.tail == 0.5 and det.ended(frames)
+    stop_at["fin"] = win - int(0.2 * SR)
+    assert not det.ended(frames)
+    assert not EndDetector(0.5, lambda a: []).ended(frames)                 # rien reconnu : on attend le silence
+    broken = EndDetector(0.5, lambda a: 1 / 0)
+    assert not broken.ended(frames) and broken.failed
+    assert EndDetector.create(dict(cfg, fin_vad=0)) is None
+    try:                                                                     # le vrai Silero, s'il est installé
+        import faster_whisper  # noqa: F401
+        real = EndDetector.create(cfg)
+        assert real is not None and not real.ended([np.zeros(FRAME, "int16")] * 20)
+    except ImportError:
+        pass
+
+    # enregistrement : 1 s de voix puis du silence ; le détecteur coupe vers 0,5 s, le repli à 1,3 s
+    def listener(vad):
+        l = object.__new__(Listener)
+        l.np, l.cfg, l.q, l.noise, l._keep = np, cfg, _q.Queue(), 150.0, False
+        l.cancel, l.vad, l.last = threading.Event(), vad, {}
+        loud, calm = np.full(FRAME, 3000, "int16"), np.zeros(FRAME, "int16")
+        for f in [loud] * 13 + [calm] * 40:
+            l.q.put(f)
+        l._flush = lambda: None
+        return l
+    l = listener(EndDetector(0.5, lambda a: [(0, len(a) - int(0.6 * SR))]))
+    audio = l.record()
+    assert l.last["fin_par"] == "détecteur" and 0.45 <= l.last["fin"] <= 0.7, l.last
+    assert abs(l.last["parole"] - 1.04) < 0.2 and len(audio) < SR * 1.8
+    l = listener(None)
+    l.record()
+    assert l.last["fin_par"] == "silence" and abs(l.last["fin"] - 1.28) < 0.1
+    l = listener(EndDetector(0.5, lambda a: [(0, len(a) - int(0.6 * SR))]))
+    l.record(silence=2.5)                                                    # dictée : pas de coupe rapide
+    assert l.last["fin_par"] == "silence"
+
+    # chronomètre : une ligne par demande, outils comptés une fois
+    lines = []
+    c = chrono.begin({"parole": 1.2, "fin": 0.52, "fin_par": "détecteur", "transcription": 0.31,
+                      "modele": "large-v3-turbo, cuda"})
+    tools.execute("lire_memoire", {})
+    c.mesure("cerveau", 2.0)
+    chrono.premier_son()
+    _t.sleep(0.01)
+    line = chrono.finish(write=lines.append)
+    assert lines == [line] and chrono.current is None
+    for part in ("parole 1.2 s", "fin de phrase 0.52 s (détecteur)", "transcription 0.31 s (large-v3-turbo, cuda)",
+                 "cerveau ", "outils ", "(1)", "premiers mots à"):
+        assert part in line, line
+    assert chrono.finish(write=lines.append) == "" and len(lines) == 1
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

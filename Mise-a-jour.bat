@@ -7,5 +7,6 @@ git pull || (echo Echec de git pull & pause & exit /b 1)
 call .venv\Scripts\activate.bat
 pip install -q -r requirements.txt
 pip install -q -r requirements-voix.txt
+where nvidia-smi >nul 2>nul && pip install -q -r requirements-carte.txt
 python -m jarvis --diagnostic
 pause

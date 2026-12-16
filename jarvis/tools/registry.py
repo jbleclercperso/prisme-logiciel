@@ -2,8 +2,14 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
+
+from .. import chrono
+
+_depth = threading.local()
 
 
 @dataclass
@@ -99,7 +105,14 @@ def _coerce(value: Any, spec: dict) -> Any:
 def execute(name: str, args: dict | None) -> Any:
     """Exécute un outil. Renvoie du texte, ou {"text":..., "image_b64":..., "media_type":...}."""
     trace = runtime.suivi
-    result = _execute(name, args)
+    t0, depth = time.monotonic(), getattr(_depth, "n", 0)
+    _depth.n = depth + 1
+    try:
+        result = _execute(name, args)
+    finally:
+        _depth.n = depth
+    if not depth:                                   # un outil qui en appelle d'autres (refaire) compte une fois
+        chrono.outil(time.monotonic() - t0)
     if trace is not None:
         text = result.get("text", "") if isinstance(result, dict) else str(result)
         trace.append({"outil": name, "arguments": dict(args or {}),

@@ -231,7 +231,20 @@ dans la bulle.
   `opus` (le plus fort, consomme davantage).
 - `cerveau.fournisseur` : `forfait` (défaut), `ollama` (IA locale), `api` (clé API payante, facultatif).
 - `voix.tts_voix` : `fr-FR-DeniseNeural` (femme, par défaut), `fr-FR-VivienneMultilingualNeural`, `fr-FR-EloiseNeural`, `fr-FR-HenriNeural` (homme)…
-- `voix.whisper_modele` : `small` par défaut ; `medium` ou `large-v3` avec un bon PC ; `whisper_device: cuda` avec une carte NVIDIA.
+- `voix.whisper_modele` : `small` par défaut (sur le processeur) ; `medium` ou `large-v3` avec un bon PC.
+- `voix.whisper_device` : `auto` (défaut) essaie la carte NVIDIA et retombe seul sur le processeur si la carte
+  ou ses bibliothèques manquent ; `cpu` ou `cuda` pour forcer. Sur la carte, le modèle est
+  `voix.whisper_modele_carte` (`large-v3-turbo`). Les bibliothèques CUDA (`requirements-carte.txt`) sont
+  installées par `install.bat` et `Mise-a-jour.bat` quand `nvidia-smi` répond.
+
+### Vitesse : où part le temps
+
+- Fin de phrase : un détecteur de voix (Silero, livré avec Whisper) clôt la phrase après `fin_vad` (0,5 s)
+  de silence ; `silence_fin` (1,3 s) reste le repli. La dictée longue garde ses pauses de 2,5 s.
+- Transcription : faisceau 1 pour les phrases de moins de `phrase_courte` secondes (`faisceau_court`), 5 au-delà.
+- Chronomètre : après chaque demande à la voix, une ligne `[chrono]` dans `data/console.log` donne la durée
+  de la parole, de la fin de phrase, de la transcription (modèle et appareil), du cerveau, des outils, et
+  l'instant des premiers mots. C'est elle qu'il faut regarder pour savoir quoi régler.
 - `voix.seuil_reveil` : baissez à 0.3 si « Hey Jarvis » n'est pas détecté, montez à 0.7 s'il se déclenche seul.
 - `applications` : ajoutez vos propres noms parlés → programme, dossier ou site.
 

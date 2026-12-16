@@ -136,6 +136,8 @@ class Speaker:
             self._mixer = pygame.mixer
         self._mixer.music.load(path)
         self._mixer.music.play()
+        from . import chrono
+        chrono.premier_son()
         while self._mixer.music.get_busy():
             if self.stop.is_set():
                 self._mixer.music.stop()
@@ -193,6 +195,8 @@ class Speaker:
                 self._sapi.setProperty("voice", (women or french)[0].id)
             self._sapi.setProperty("rate", 185)
         self._sapi.say(text)
+        from . import chrono
+        chrono.premier_son()
         self._sapi.runAndWait()
 
     def say(self, text: str) -> None:
@@ -235,18 +239,17 @@ class Listener:
                                      device=cfg.get("micro"), callback=self._callback)
         self.stream.start()
 
-        from faster_whisper import WhisperModel
-        device = cfg.get("whisper_device", "cpu")
-        print(f"[voix] chargement de Whisper '{cfg['whisper_modele']}' (1er lancement : téléchargement)...")
-        self.whisper = WhisperModel(cfg["whisper_modele"], device=device,
-                                    compute_type="float16" if device == "cuda" else "int8")
+        self.whisper, self.device, self.model_name = load_whisper(cfg)
         self.fast = None                    # petit modèle réservé au réveil : répond en une fraction de seconde
         quick = str(cfg.get("whisper_reveil", "base") or "")
-        if quick and quick != cfg["whisper_modele"]:
+        if quick and quick != self.model_name:
             try:
-                self.fast = WhisperModel(quick, device=device, compute_type="float16" if device == "cuda" else "int8")
+                from faster_whisper import WhisperModel
+                self.fast = WhisperModel(quick, device=self.device, compute_type=_compute(self.device))
             except Exception as e:
                 print(f"[voix] modèle de réveil rapide '{quick}' indisponible ({e}) : réveil par le modèle principal.")
+        self.vad = EndDetector.create(cfg)  # détecteur de voix : fin de phrase sans attendre 1,3 s de silence
+        self.last: dict = {}                # mesures de la dernière phrase (chronomètre)
         self.wake = None
         self.wake_name = "hey_jarvis"       # détecteur dédié, gardé en plus de la reconnaissance du mot « Jarvis »
         try:
@@ -383,14 +386,19 @@ class Listener:
             if seconds < 0.4:
                 continue
             audio = np.concatenate(chunks).astype("float32") / 32768.0
+            t_end = time.monotonic()
             found, rest = self.spot_wake(audio)
             if found:
+                self.last = {"parole": spoken, "fin": quiet * FRAME / SR, "fin_par": "silence", "t_fin": t_end,
+                             "transcription": time.monotonic() - t_end, "modele": f"{self.model_name}, {self.device}"}
                 self.pending = rest
                 self._keep = True
                 return "mot"
 
     def record(self, start_timeout: float = 6.0, max_seconds: float = 30.0, silence: float | None = None):
-        """Enregistre une phrase. Renvoie l'audio (float32) ou None si personne n'a parlé."""
+        """Enregistre une phrase. Renvoie l'audio (float32) ou None si personne n'a parlé.
+        Fin de phrase : dès que le détecteur de voix confirme un silence court (fin_vad, 0,5 s), sinon après
+        silence_fin secondes sous le seuil de bruit (repli, et cas d'une dictée où les pauses sont longues)."""
         np = self.np
         if self._keep:                                          # juste après le réveil : il a peut-être déjà enchaîné
             self._keep = False
@@ -398,8 +406,10 @@ class Listener:
             self._flush()
         threshold = max(350.0, self.noise * 3.0)
         silence_frames = int(float(silence if silence else self.cfg.get("silence_fin", 1.0)) * SR / FRAME)
+        vad = self.vad if silence is None else None             # dictée : on tolère les pauses
+        vad_frames = max(2, int(round(vad.tail * SR / FRAME))) if vad else 0
         pre = collections.deque(maxlen=5)
-        chunks, started, quiet, loud = [], False, 0, 0
+        chunks, started, quiet, loud, by = [], False, 0, 0, "silence"
         t0 = time.time()
         while True:
             if self.cancel.is_set():
@@ -424,8 +434,15 @@ class Listener:
                 quiet = quiet + 1 if level < threshold else 0
                 if quiet >= silence_frames or len(chunks) * FRAME / SR > max_seconds:
                     break
+                if vad and len(chunks) >= 8 and vad_frames <= quiet < silence_frames and quiet % 2 == 0:
+                    if vad.ended(chunks):
+                        by = "détecteur"
+                        break
         if not chunks:
             return None
+        end = quiet * FRAME / SR
+        self.last = {"parole": max(0.0, len(chunks) * FRAME / SR - end), "fin": end, "fin_par": by,
+                     "t_fin": time.monotonic()}
         return np.concatenate(chunks).astype("float32") / 32768.0
 
     def transcribe(self, audio, strict: bool = False, hotwords: str | None = None) -> str:
@@ -433,7 +450,8 @@ class Listener:
         (suite de conversation) : on exige une transcription sûre, sinon on ignore."""
         if len(audio) < SR * 0.35:
             return ""
-        options = dict(language="fr", beam_size=5, vad_filter=True, condition_on_previous_text=False)
+        beam = beam_for(self.cfg, len(audio) / SR)
+        options = dict(language="fr", beam_size=beam, vad_filter=True, condition_on_previous_text=False)
         try:
             segments, _ = self.whisper.transcribe(audio, hotwords=hotwords, **options) if hotwords \
                 else self.whisper.transcribe(audio, **options)
@@ -455,7 +473,12 @@ class Listener:
             text, self.pending = self.pending, ""
             return text
         audio = self.record(start_timeout=start_timeout)
-        return self.transcribe(audio, strict, hotwords="Jarvis") if audio is not None else ""
+        if audio is None:
+            return ""
+        t0 = time.monotonic()
+        text = self.transcribe(audio, strict, hotwords="Jarvis")
+        self.last.update(transcription=time.monotonic() - t0, modele=f"{self.model_name}, {self.device}")
+        return text
 
     def dictate(self) -> str:
         """Dictée longue : écoute phrase après phrase, en tolérant les pauses, jusqu'à « fin de dictée »
@@ -481,6 +504,140 @@ class Listener:
     def close(self) -> None:
         self.stream.stop()
         self.stream.close()
+
+
+# --------------------------------------------------------------------------- carte graphique et détecteur de voix
+def _compute(device: str) -> str:
+    return "float16" if device == "cuda" else "int8"
+
+
+def add_cuda_dlls() -> list[str]:
+    """Windows : les bibliothèques NVIDIA installées par pip (requirements-carte.txt) sont rangées dans
+    site-packages/nvidia/*/bin, hors du chemin de recherche. On les y ajoute. Renvoie les dossiers ajoutés."""
+    if sys.platform != "win32":
+        return []
+    import site
+    from pathlib import Path
+    roots = list(getattr(site, "getsitepackages", lambda: [])()) + [site.getusersitepackages()]
+    added = []
+    for root in roots:
+        for folder in sorted(Path(root).glob("nvidia/*/bin")):
+            path = str(folder)
+            if path in added:
+                continue
+            added.append(path)
+            try:
+                os.add_dll_directory(path)
+            except (OSError, AttributeError):
+                pass
+            os.environ["PATH"] = path + os.pathsep + os.environ.get("PATH", "")
+    return added
+
+
+def cuda_devices() -> int:
+    """Nombre de cartes NVIDIA utilisables par Whisper (0 si pas de carte, pas de pilote ou pas de CUDA)."""
+    try:
+        import ctranslate2
+        return int(ctranslate2.get_cuda_device_count())
+    except Exception:
+        return 0
+
+
+def whisper_plan(cfg: dict, cards: int | None = None) -> list[tuple[str, str]]:
+    """Essais dans l'ordre : [(appareil, modèle), ...]. « auto » essaie la carte si elle est là, puis le
+    processeur avec les réglages d'origine. « cuda » force la carte mais garde le repli."""
+    want = str(cfg.get("whisper_device", "auto") or "auto").lower()
+    cpu_model = str(cfg.get("whisper_modele", "small"))
+    gpu_model = str(cfg.get("whisper_modele_carte") or cpu_model)
+    if want == "cpu":
+        return [("cpu", cpu_model)]
+    if cards is None:
+        add_cuda_dlls()
+        cards = cuda_devices()
+    if want == "cuda" or cards > 0:
+        return [("cuda", gpu_model), ("cpu", cpu_model)]
+    return [("cpu", cpu_model)]
+
+
+def load_whisper(cfg: dict, factory=None, cards: int | None = None):
+    """Charge Whisper sur la carte graphique si possible, sinon sur le processeur. Sur la carte, une courte
+    transcription d'essai est faite tout de suite : les bibliothèques CUDA manquantes ne se révèlent souvent
+    qu'à ce moment-là. Renvoie (modèle, appareil, nom du modèle)."""
+    if factory is None:
+        from faster_whisper import WhisperModel as factory
+    plan = whisper_plan(cfg, cards)
+    error = None
+    for i, (device, name) in enumerate(plan):
+        t0 = time.time()
+        try:
+            print(f"[voix] chargement de Whisper '{name}' sur {'la carte graphique' if device == 'cuda' else 'le processeur'}"
+                  " (1er lancement : téléchargement)...")
+            model = factory(name, device=device, compute_type=_compute(device))
+            if device == "cuda":
+                import numpy as np
+                list(model.transcribe(np.zeros(SR // 2, dtype="float32"), language="fr", beam_size=1)[0])
+            print(f"[voix] Whisper '{name}' prêt sur {device} en {time.time() - t0:.1f} s.")
+            return model, device, name
+        except Exception as e:
+            error = e
+            if i + 1 < len(plan):
+                print(f"[voix] carte graphique inutilisable pour Whisper ({type(e).__name__}: {str(e)[:160]}) : "
+                      "repli sur le processeur.")
+    raise error
+
+
+def beam_for(cfg: dict, seconds: float) -> int:
+    """Faisceau de recherche : 1 (glouton, le plus rapide) pour les phrases courtes, 5 pour les longues."""
+    short = float(cfg.get("phrase_courte", 6) or 0)
+    if short and seconds <= short:
+        return max(1, int(cfg.get("faisceau_court", 1) or 1))
+    return max(1, int(cfg.get("faisceau", 5) or 5))
+
+
+class EndDetector:
+    """Détecteur de voix (Silero, livré avec faster-whisper) : dit si la parole a cessé à la fin de
+    l'enregistrement. Permet de finir une phrase après 0,5 s de silence au lieu de 1,3 s."""
+
+    def __init__(self, tail: float, detect):
+        self.tail, self.detect = tail, detect        # detect(audio float32) -> [(début, fin) en échantillons]
+        self.failed = False
+
+    @classmethod
+    def create(cls, cfg: dict, detect=None) -> "EndDetector | None":
+        tail = float(cfg.get("fin_vad", 0.5) or 0)
+        if tail <= 0:
+            return None
+        if detect is None:
+            try:
+                from faster_whisper.vad import VadOptions, get_speech_timestamps
+                import numpy as np
+                options = VadOptions(threshold=0.5, min_speech_duration_ms=120, min_silence_duration_ms=150,
+                                     speech_pad_ms=0)
+
+                def detect(audio):
+                    return [(s["start"], s["end"]) for s in get_speech_timestamps(audio, vad_options=options)]
+                detect(np.zeros(SR // 2, dtype="float32"))          # charge le modèle maintenant, pas en pleine phrase
+            except Exception as e:
+                print(f"[voix] détecteur de voix indisponible ({type(e).__name__}: {e}) : fin de phrase au silence.")
+                return None
+        return cls(tail, detect)
+
+    def ended(self, chunks) -> bool:
+        """chunks : trames int16 de 80 ms. Vrai si de la parole a été entendue et qu'il n'y en a plus dans les
+        dernières `tail` secondes. Au moindre souci, faux (on retombe sur la fin au silence)."""
+        if self.failed:
+            return False
+        import numpy as np
+        window = np.concatenate(chunks[-int(1.6 * SR / FRAME):]).astype("float32") / 32768.0
+        try:
+            spans = self.detect(window)
+        except Exception as e:
+            self.failed = True
+            print(f"[voix] détecteur de voix en panne ({type(e).__name__}: {e}) : fin de phrase au silence.")
+            return False
+        if not spans:
+            return False                                    # rien reconnu comme parole : prudence, on attend
+        return max(end for _, end in spans) <= len(window) - int(self.tail * SR)
 
 
 def load_wake_model(name: str, loader=None, downloader=None, folder=None):

@@ -154,6 +154,7 @@ class VoiceChannel(Channel):
 
 def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     core.emit("notification", "Je démarre… (au tout premier lancement, quelques minutes de téléchargement)")
+    from . import chrono
     from .voice import Listener, Speaker, beep
     config = core.config
     name, vcfg = config["assistant"]["nom"], config["voix"]
@@ -220,7 +221,11 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     voice.say(core.ask(dictation_prompt(dictated, text[len(text) - len(wants.group(2)):] if wants.group(2) else ""),
                                        channel=voice))
                     continue
-                voice.say(core.ask(text, channel=voice))
+                chrono.begin(listener.last)
+                try:
+                    voice.say(core.ask(text, channel=voice))
+                finally:
+                    chrono.finish()
                 if follow <= 0:
                     break
                 timeout = follow

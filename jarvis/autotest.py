@@ -410,6 +410,49 @@ def t_whisper():
     return f"modèle {name} chargé en {load:.0f}s ; {len(audio) / 16000:.1f}s d'audio transcrites en {dur:.1f}s : {text!r}"
 
 
+def t_ecoute_rapide():
+    """V1 : carte graphique (ou repli sur le processeur), faisceau court, détecteur de fin de phrase. Sans IA."""
+    import numpy as np
+    from .voice import FRAME, SR, EndDetector, cuda_devices, decode_file, load_whisper, whisper_plan
+    cfg = tools.runtime.config["voix"]
+    cards = cuda_devices()
+    plan = whisper_plan(cfg)
+    t0 = time.time()
+    model, device, name = load_whisper(cfg)
+    load = time.time() - t0
+    where = f"carte graphique ({cards} détectée)" if device == "cuda" else \
+        ("processeur (carte présente mais inutilisable, voir console.log)" if plan[0][0] == "cuda" else "processeur")
+    detail = [f"Whisper '{name}' sur {where}, chargé en {load:.1f} s"]
+    det = EndDetector.create(cfg)
+    if det is None:
+        raise RuntimeError("détecteur de voix (Silero) indisponible : fin de phrase au silence seulement")
+    if det.ended([np.zeros(FRAME, "int16")] * 20):
+        raise RuntimeError("le détecteur de voix croit entendre une fin de phrase dans le silence")
+    if "fr" not in _audio:
+        return " ; ".join(detail + ["détecteur de voix chargé", "pas d'audio de test (synthèse en échec)"])
+    audio = decode_file(_audio["fr"])
+    times = {}
+    for beam in (1, 5):
+        t0 = time.time()
+        segments, _ = model.transcribe(audio, language="fr", beam_size=beam, vad_filter=True,
+                                       condition_on_previous_text=False)
+        text = " ".join(s.text.strip() for s in segments)
+        times[beam] = time.time() - t0
+        if not ("bloc" in text.lower() and "volume" in text.lower()):
+            raise RuntimeError(f"transcription inattendue (faisceau {beam}) : {text!r}")
+    detail.append(f"{len(audio) / SR:.1f} s d'audio : faisceau 1 en {times[1]:.2f} s, faisceau 5 en {times[5]:.2f} s")
+    pcm = (audio * 32768).astype("int16")
+    tail = np.concatenate([pcm, np.zeros(int(0.7 * SR), "int16")])
+    frames = [tail[i:i + FRAME] for i in range(0, len(tail) - FRAME + 1, FRAME)]
+    if not det.ended(frames):
+        raise RuntimeError("le détecteur de voix n'a pas vu la fin de la phrase de test")
+    t0 = time.time()
+    still = det.ended([pcm[i:i + FRAME] for i in range(0, len(pcm) - FRAME + 1, FRAME)])
+    detail.append(f"fin de phrase vue par le détecteur après {det.tail:.1f} s de silence "
+                  f"(décision en {(time.time() - t0) * 1000:.0f} ms){' ; ATTENTION : coupe aussi en pleine phrase' if still else ''}")
+    return " ; ".join(detail)
+
+
 def t_reveil():
     import asyncio
     import numpy as np
@@ -835,6 +878,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Navigateur piloté (formulaire)", t_navigateur)
     step("Synthèse vocale (fichier)", t_tts_fichier)
     step("Reconnaissance vocale Whisper", t_whisper)
+    step("Écoute rapide (carte graphique, faisceau court, fin de phrase)", t_ecoute_rapide)
     step("Mot de réveil « Hey Jarvis »", t_reveil)
     step("Réveil au seul mot « Jarvis »", t_reveil_nom, optional=True)
     step("Réveil rapide (petit modèle)", t_reveil_rapide, optional=True)

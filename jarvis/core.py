@@ -6,7 +6,7 @@ import threading
 import time
 import unicodedata
 
-from . import tools
+from . import chrono, tools
 from .brain import make_brain
 from .config import DATA
 from .tools import registry
@@ -119,7 +119,10 @@ class Core:
                 if registry.dirty:
                     registry.dirty = False
                     self.brain.reload_tools()
+                t0 = time.monotonic()
                 answer = self.brain.ask(text)
+                if chrono.current is not None:
+                    chrono.current.mesure("cerveau", time.monotonic() - t0)
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
                 self.emit("jarvis", answer)
