@@ -177,6 +177,9 @@ def start(core) -> None:
             try:
                 if due():
                     run(core)
+                from . import competences
+                if competences.due():
+                    competences.run(core)
             except Exception as e:
                 print(f"[mémoire] {type(e).__name__}: {e}")
 

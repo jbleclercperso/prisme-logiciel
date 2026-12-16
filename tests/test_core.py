@@ -1230,6 +1230,97 @@ def test_long_memory():
     tools.execute("contacts", {"action": "supprimer", "nom": "Paul Durand"})
 
 
+def test_proposed_skills():
+    import json
+    import time
+    from jarvis.core import Channel
+    from jarvis.tools import competences, registry, savoir
+    cfgmod.DATA = _coremod.DATA = tmp / "data"
+    for name in ("propositions.json", "a_apprendre.json", "savoir_faire.json"):
+        (tmp / "data" / name).unlink(missing_ok=True)
+    core, said, asked = make_core(), [], []
+
+    class Chan(Channel):
+        def notify(self, message): said.append(message)
+    core.default = Chan()
+    folder = tmp / "rangement"
+    plan = []
+    core.brain.ask = lambda text: [tools.execute(n, a) for n, a in plan] and "C'est fait."
+    reply = {"garder": True, "nom": "Ranger Factures", "description": "ranger une facture dans son dossier.",
+             "etapes": [1, 2, 9], "parametres": [{"nom": "dossier", "description": "dossier de rangement",
+                                                  "valeur": str(folder)},
+                                                 {"nom": "absent", "description": "x", "valeur": "introuvable"}]}
+    core.brain.side = lambda prompt, system="": asked.append(prompt) or json.dumps(reply)
+    # une demande à un seul outil, une demande en erreur, une demande interne : rien à proposer
+    plan[:] = [("creer_dossier", {"chemin": str(folder)})]
+    core.ask("crée le dossier de rangement")
+    plan[:] = [("creer_dossier", {"chemin": str(folder)}), ("lire_fichier", {"chemin": str(folder / "absent.txt")})]
+    core.ask("crée le dossier et lis le fichier")
+    plan[:] = [("creer_dossier", {"chemin": str(folder)}),
+               ("ecrire_fichier", {"chemin": str(folder / "facture.txt"), "contenu": "payée"})]
+    core.ask("[Instruction planifiée « x »] range la facture")
+    assert competences._read(competences._pending_file()) == [] and registry.runtime.suivi is None
+    # plusieurs outils sans erreur : mise de côté, examinée au calme, proposée une seule fois
+    plan.insert(1, ("lire_memoire", {}))                        # une consultation n'est pas une étape
+    core.ask("range la facture dans le dossier de rangement")
+    pending = competences._read(competences._pending_file())
+    assert len(pending) == 1 and [s["outil"] for s in pending[0]["etapes"]] == ["creer_dossier", "ecrire_fichier"]
+    assert not competences.due() and competences.due(time.time() + competences.IDLE + 1)
+    proposal = competences.run(core)
+    assert proposal["nom"] == "ranger_factures" and proposal["parametres"] == {"dossier": "dossier de rangement"}
+    assert proposal["etapes"][0]["arguments"] == {"chemin": "{dossier}"}
+    assert proposal["etapes"][1]["arguments"]["chemin"].startswith("{dossier}")
+    assert "range la facture" in asked[0] and "1. creer_dossier" in asked[0] and "lire_memoire" not in asked[0]
+    assert len(said) == 1 and "ranger une facture dans son dossier, en 2 étapes" in said[0]
+    assert "ranger_factures" in tools.TOOLS["proposition_procedure"].description and registry.dirty
+    assert savoir.load() == [] and competences._read(competences._pending_file()) == []
+    core.ask("range la facture dans le dossier de rangement")   # la même : jamais reproposée
+    assert competences._read(competences._pending_file()) == [] and not competences.due(time.time() + 1e6)
+    # il dit oui : la procédure est apprise et se rejoue avec une autre valeur
+    assert "ranger_factures" in tools.execute("proposition_procedure", {"decision": "voir"})
+    assert "apprise (2 étapes)" in tools.execute("proposition_procedure", {"decision": "garder"})
+    other = tmp / "rangement2"
+    assert "exécutée" in tools.execute("refaire", {"nom": "ranger_factures", "valeurs": {"dossier": str(other)}})
+    assert (other / "facture.txt").read_text(encoding="utf-8") == "payée"
+    assert tools.execute("proposition_procedure", {"decision": "garder"}) == "Aucune proposition en attente."
+    assert "(aucune)" in tools.TOOLS["proposition_procedure"].description
+    # une autre manipulation : pas avant quatre heures, puis refusée, donc écartée pour de bon
+    plan[:] = [("ecrire_fichier", {"chemin": str(folder / "a.txt"), "contenu": "un"}),
+               ("copier", {"source": str(folder / "a.txt"), "destination": str(folder / "b.txt")})]
+    core.ask("écris la note et copie-la")
+    assert not competences.due(time.time() + competences.IDLE + 1)
+    assert competences.due(time.time() + competences.GAP + 1)
+    reply.update(nom="ranger_factures", description="copier la note", etapes="non", parametres=[])
+    assert competences.run(core)["nom"] == "ranger_factures_2" and len(said) == 2
+    assert tools.execute("proposition_procedure", {"decision": "refuser"}).startswith("Entendu")
+    assert [p["nom"] for p in savoir.load()] == ["ranger_factures"]
+    core.ask("écris la note et copie-la")
+    assert competences._read(competences._pending_file()) == []
+    # jugée sans intérêt, réponse illisible, outil interdit, réglage coupé : aucune question
+    competences._write(competences._file(), [dict(p, quand=0) for p in competences.proposals()])
+    plan[:] = [("lister_dossier", {"chemin": str(folder)}), ("lire_fichier", {"chemin": str(folder / "a.txt")})]
+    core.ask("que contient le dossier de rangement")
+    reply["garder"] = False
+    assert competences.run(core) is None and len(said) == 2
+    core.ask("que contient le dossier de rangement")
+    assert competences._read(competences._pending_file()) == []
+    assert competences.build("n'importe quoi", pending[0]["etapes"]) is None
+    assert competences.candidate([{"outil": "creer_dossier", "arguments": {}, "ok": True},
+                                  {"outil": "refaire", "arguments": {}, "ok": True}]) == []
+    assert competences.candidate([{"outil": "souris", "arguments": {"x": 1, "y": 2}, "ok": True},
+                                  {"outil": "taper_texte", "arguments": {"texte": "a"}, "ok": True}]) == []
+    CONFIG["competences_automatiques"] = False
+    plan[:] = [("creer_dossier", {"chemin": str(folder)}), ("lister_dossier", {"chemin": str(folder)})]
+    core.ask("crée puis liste le dossier")
+    assert competences._read(competences._pending_file()) == []
+    CONFIG["competences_automatiques"] = True
+    for name in ("propositions.json", "savoir_faire.json"):
+        (tmp / "data" / name).unlink(missing_ok=True)
+    savoir.refresh()
+    competences.refresh()
+    registry.dirty = False
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

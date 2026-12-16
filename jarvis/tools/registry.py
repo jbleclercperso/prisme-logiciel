@@ -26,6 +26,7 @@ class Runtime:
     log: Callable[[str, str], None] = lambda kind, text: None      # écrit dans le journal
     demande: int = 0                # numéro de la demande en cours (regroupe les actions à annuler)
     notify: Callable[[str], None] = print
+    suivi: list | None = None       # appels d'outils de la demande en cours : {outil, arguments, ok}
 
 
 RETRY = {"meteo", "chercher_web", "lire_page_web", "lire_emails", "emails_a_traiter", "reseau"}
@@ -96,6 +97,16 @@ def _coerce(value: Any, spec: dict) -> Any:
 
 def execute(name: str, args: dict | None) -> Any:
     """Exécute un outil. Renvoie du texte, ou {"text":..., "image_b64":..., "media_type":...}."""
+    trace = runtime.suivi
+    result = _execute(name, args)
+    if trace is not None:
+        text = result.get("text", "") if isinstance(result, dict) else str(result)
+        trace.append({"outil": name, "arguments": dict(args or {}),
+                      "ok": not text.startswith(("ERREUR", "Action annulée"))})
+    return result
+
+
+def _execute(name: str, args: dict | None) -> Any:
     t = TOOLS.get(name)
     if t is None:
         return f"ERREUR : outil inconnu '{name}'."

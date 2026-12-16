@@ -170,6 +170,14 @@ décisions. Elle tient aussi un résumé daté de chaque journée (`data/resumes
 relecture passe par le petit modèle (haiku), à part de la conversation, pour consommer peu du forfait.
 « Oublie ce que tu sais sur… » efface. Désactivable avec `memoire_automatique: false`.
 
+**Les compétences qu'elle s'écrit.** Quand une demande lui a fait enchaîner plusieurs actions sans erreur
+(ranger des fichiers, piloter un logiciel, une routine) et qu'aucune procédure ne la couvre, Jarvis te pose la
+question une fois, au calme : « Au fait, j'ai réussi à…, en 3 étapes. Je garde la manipulation pour la refaire
+d'un coup ? ». « Oui, garde-la » l'enregistre : elle se rejoue ensuite sans réflexion, avec ce qui change
+(un nom, un dossier) en paramètre. « Non » l'écarte pour de bon. Elle ne repropose jamais la même, et pas plus
+d'une proposition toutes les quatre heures. Les étapes gardées sont celles qui ont vraiment été exécutées ; le
+petit modèle (haiku) ne fait que juger si cela vaut la peine. Désactivable avec `competences_automatiques: false`.
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

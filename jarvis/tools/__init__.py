@@ -1,3 +1,3 @@
 """Importe tous les modules d'outils pour les enregistrer dans le registre."""
-from . import affichage, annulation, bilan, browser, connecteurs, creation, extensions, extras, files, interface, mail, missions, pc, perso, planning, regles, savoir, souvenirs, system, tele  # noqa: F401
+from . import affichage, annulation, bilan, browser, competences, connecteurs, creation, extensions, extras, files, interface, mail, missions, pc, perso, planning, regles, savoir, souvenirs, system, tele  # noqa: F401
 from .registry import TOOLS, anthropic_tools, execute, ollama_tools, runtime  # noqa: F401

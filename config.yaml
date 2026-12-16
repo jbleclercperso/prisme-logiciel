@@ -54,6 +54,7 @@ veille: []                     # sujets a suivre dans le rapport du matin, ex. [
 port: ["Saint-Malo", "Pointe d'Agon"]   # tes ports habituels, pour la maree du rapport du matin
 bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
 memoire_automatique: true      # apres chaque discussion, Jarvis retient seule les faits durables et resume la journee
+competences_automatiques: true  # apres une manipulation reussie en plusieurs etapes, propose de la garder comme procedure
 surveillance: true             # previent si la batterie est faible ou un disque presque plein
 
 navigateur:                    # navigateur pilote par Jarvis (profil a part, sessions conservees)

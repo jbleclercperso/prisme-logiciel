@@ -6,8 +6,14 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 16/12/2026.
 
 ## État
-- Jarvis : version 0.25 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows : 31/31.
+- Jarvis : version 0.26 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
+  Banc Windows : en attente du verdict pour la 0.26 (31/31 pour la 0.25).
+- 0.26 = lot b, compétences proposées (`jarvis/tools/competences.py`) : le registre relève les appels d'outils
+  de chaque demande (`runtime.suivi`) ; une demande à 2 outils ou plus, sans erreur, non couverte, est mise de
+  côté (`data/a_apprendre.json`) ; au calme, `Brain.side` juge si elle vaut d'être gardée, la nomme et désigne
+  les paramètres (les étapes restent celles exécutées, jamais réécrites) ; question dite une fois
+  (`core.notify`), au plus une toutes les 4 h, jamais la même (`data/propositions.json`) ; outil
+  `proposition_procedure` (garder / refuser / voir). Réglage `competences_automatiques`.
 - 0.25 = lot a du « deuxième cerveau », mémoire longue automatique (`jarvis/tools/souvenirs.py`) :
   faits datés et classés dans `data/memoire.json` (ancien format relu tel quel, doublons refusés) ; après 90 s
   de calme, les échanges sont relus par un appel à part (`Brain.side`, haiku sur le forfait) qui retient les
@@ -21,6 +27,8 @@ Mis à jour : 16/12/2026.
   reste à la coller dans le `.env` de son PC. Ne jamais la mettre dans le dépôt.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- Compétences proposées (0.26) : jamais essayées avec le vrai cerveau ; à juger chez lui : la question tombe-t-elle
+  au bon moment (90 s après, à voix haute), haiku choisit-il bien quoi garder et quels paramètres.
 - Mémoire longue (0.25) : l'appel à part par le forfait a été essayé ici (Linux), pas sur son PC ; qualité du
   tri à juger sur ses vraies discussions (`data/memoire.json`, `data/resumes/`).
 - Réveil rapide avec sa voix (0.22), voix phrase par phrase (0.23).
@@ -32,8 +40,7 @@ Mis à jour : 16/12/2026.
 2. **Deuxième cerveau** (voulu par JB le 16/12 : Jarvis doit tout connaître et tout gérer ; reprendre le
    meilleur de Hermes Agent sans changer de base). Par lots, dans cet ordre :
    a. Mémoire longue automatique : FAIT (0.25).
-   b. Compétences qu'il s'écrit seul : après une tâche réussie en plusieurs étapes, il propose de la garder
-      (s'appuie sur `apprendre_procedure` / `refaire` déjà présents).
+   b. Compétences qu'il s'écrit seul : FAIT (0.26).
    c. Index du PC, des documents et des mails, interrogeable à la voix.
    d. Tâches longues en plusieurs temps (plan, contrôle, reprise).
    Le modèle Hermes (Nous Research) est un candidat pour le cerveau local, à comparer sur le nouveau PC.

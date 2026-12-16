@@ -60,26 +60,8 @@ def _fill(value, values: dict):
     return value
 
 
-@tool("apprendre_procedure",
-      "Enregistre une manipulation que tu viens de RÉUSSIR, pour qu'elle puisse être rejouée plus tard sans "
-      "réfléchir (y compris par un modèle local plus limité). Les étapes sont les appels d'outils qui ont "
-      "marché, dans l'ordre. Remplace ce qui change d'une fois sur l'autre par {nom_du_parametre}. Pour "
-      "piloter un logiciel, préfère les étapes de l'outil interface (éléments désignés par leur nom) et les "
-      "raccourcis clavier. Si le logiciel n'expose pas ses éléments (carte vide), les clics de souris sont "
-      "admis à condition de porter le paramètre 'fenetre' : la fenêtre est alors remise en plein écran et le "
-      "clic retombe au même endroit. Un clic sans 'fenetre' est refusé. Mets une étape attendre après ce "
-      "qui demande du temps. Commence par une étape ouvrir_application si besoin. Pas d'étape "
-      "capture_ecran. 'attente' = secondes à patienter après l'étape (ouverture d'un logiciel, chargement).",
-      {"nom": {"type": "string", "description": "Nom court en minuscules, ex. 'napbuild_nouveau_projet'."},
-       "description": {"type": "string", "description": "Ce que fait la procédure et quand l'utiliser."},
-       "parametres": {"type": "object", "description": "{nom du paramètre: ce qu'il représente}. Vide si aucun."},
-       "etapes": {"type": "array", "description": "Liste de {outil, arguments, attente}.",
-                  "items": {"type": "object"}}},
-      ["nom", "description", "etapes"])
-def apprendre_procedure(nom: str, description: str, etapes: list, parametres: dict | None = None) -> str:
-    nom = re.sub(r"[^a-z0-9_]+", "_", nom.lower()).strip("_")
-    if not nom or not etapes:
-        return "ERREUR : il faut un nom et au moins une étape."
+def verifier(etapes: list, parametres: dict | None = None):
+    """Contrôle des étapes avant enregistrement : (étapes nettoyées, paramètres), ou le texte de l'erreur."""
     clean = []
     for i, e in enumerate(etapes, 1):
         if not isinstance(e, dict) or "outil" not in e:
@@ -101,6 +83,33 @@ def apprendre_procedure(nom: str, description: str, etapes: list, parametres: di
     missing = used - set(params)
     if missing:
         return f"ERREUR : paramètres utilisés dans les étapes mais non décrits : {', '.join(sorted(missing))}."
+    return clean, params
+
+
+@tool("apprendre_procedure",
+      "Enregistre une manipulation que tu viens de RÉUSSIR, pour qu'elle puisse être rejouée plus tard sans "
+      "réfléchir (y compris par un modèle local plus limité). Les étapes sont les appels d'outils qui ont "
+      "marché, dans l'ordre. Remplace ce qui change d'une fois sur l'autre par {nom_du_parametre}. Pour "
+      "piloter un logiciel, préfère les étapes de l'outil interface (éléments désignés par leur nom) et les "
+      "raccourcis clavier. Si le logiciel n'expose pas ses éléments (carte vide), les clics de souris sont "
+      "admis à condition de porter le paramètre 'fenetre' : la fenêtre est alors remise en plein écran et le "
+      "clic retombe au même endroit. Un clic sans 'fenetre' est refusé. Mets une étape attendre après ce "
+      "qui demande du temps. Commence par une étape ouvrir_application si besoin. Pas d'étape "
+      "capture_ecran. 'attente' = secondes à patienter après l'étape (ouverture d'un logiciel, chargement).",
+      {"nom": {"type": "string", "description": "Nom court en minuscules, ex. 'napbuild_nouveau_projet'."},
+       "description": {"type": "string", "description": "Ce que fait la procédure et quand l'utiliser."},
+       "parametres": {"type": "object", "description": "{nom du paramètre: ce qu'il représente}. Vide si aucun."},
+       "etapes": {"type": "array", "description": "Liste de {outil, arguments, attente}.",
+                  "items": {"type": "object"}}},
+      ["nom", "description", "etapes"])
+def apprendre_procedure(nom: str, description: str, etapes: list, parametres: dict | None = None) -> str:
+    nom = re.sub(r"[^a-z0-9_]+", "_", nom.lower()).strip("_")
+    if not nom or not etapes:
+        return "ERREUR : il faut un nom et au moins une étape."
+    checked = verifier(etapes, parametres)
+    if isinstance(checked, str):
+        return checked
+    clean, params = checked
     from . import system
     items = [p for p in load() if p["nom"] != nom]
     items.append({"nom": nom, "description": description.strip(), "parametres": params, "etapes": clean,

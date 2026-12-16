@@ -43,6 +43,7 @@ DEFAULTS = {
     "surveillance": True,
     "bilan_automatique": True,
     "memoire_automatique": True,
+    "competences_automatiques": True,
     "rapport_matin": "08:30",
     "ville": "",
     "port": "",

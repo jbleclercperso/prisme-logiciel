@@ -645,6 +645,53 @@ def t_memoire():
     return "fait retenu, retrouvé par recherche, oublié"
 
 
+def t_competences():
+    """Sans IA : une manipulation relevée, proposée, gardée, rejouée ; rien ne reste chez l'utilisateur."""
+    import json
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from .tools import competences, registry, savoir
+    folder = Path(tempfile.mkdtemp(prefix="jarvis_autotest_"))
+    files = (competences._file(), competences._pending_file(), savoir._file())
+    before = [f.read_bytes() if f.exists() else None for f in files]
+    saved = registry.runtime.suivi
+    name = ""
+    try:
+        registry.runtime.suivi = trace = []
+        call("creer_dossier", chemin=str(folder / "un"))
+        call("ecrire_fichier", chemin=str(folder / "un" / "note.txt"), contenu="essai")
+        registry.runtime.suivi = saved
+        steps = competences.candidate(trace)
+        assert [s["outil"] for s in steps] == ["creer_dossier", "ecrire_fichier"], steps
+        reply = {"garder": True, "nom": f"autotest_{int(time.time())}", "description": "créer un dossier avec sa note",
+                 "etapes": [1, 2], "parametres": [{"nom": "dossier", "description": "dossier",
+                                                   "valeur": str(folder / "un")}]}
+        proposal = competences.build(json.dumps(reply), steps)
+        assert proposal and proposal["etapes"][0]["arguments"] == {"chemin": "{dossier}"}, proposal
+        name = proposal["nom"]
+        competences._write(competences._file(), competences.proposals() + [
+            {**proposal, "signature": competences.signature(steps), "quand": 0, "etat": "proposee"}])
+        assert competences.candidate(trace) == []                   # déjà proposée : pas de seconde fois
+        assert "apprise" in call("proposition_procedure", decision="garder", nom=name)
+        call("refaire", nom=name, valeurs={"dossier": str(folder / "deux")})
+        assert (folder / "deux" / "note.txt").read_text(encoding="utf-8") == "essai"
+    finally:
+        registry.runtime.suivi = saved
+        if name and any(p["nom"] == name for p in savoir.load()):
+            call("procedures", action="supprimer", nom=name)
+        for f, content in zip(files, before):
+            if content is None:
+                f.unlink(missing_ok=True)
+            else:
+                f.write_bytes(content)
+        savoir.refresh()
+        competences.refresh()
+        shutil.rmtree(folder, ignore_errors=True)
+    assert not any(p["nom"] == name for p in savoir.load())
+    return "manipulation relevée, proposée, gardée, rejouée, puis effacée"
+
+
 def run(config: dict, audio: bool = True) -> int:
     tools.runtime.config = config
     print(f"Autotest Jarvis {__version__} — Python {sys.version.split()[0]} sur {sys.platform}\n")
@@ -665,6 +712,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Annuler ce qui vient d'être fait", t_annuler)
     step("Agenda", t_perso)
     step("Mémoire longue (retenir, retrouver, oublier)", t_memoire)
+    step("Compétences proposées (relever, proposer, garder, rejouer)", t_competences)
     step("Taille des dossiers et fiche visuelle", t_fiche)
     step("Réseau", t_reseau)
     step("Météo (Internet)", t_meteo, optional=True)
