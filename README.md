@@ -178,6 +178,17 @@ d'un coup ? ». « Oui, garde-la » l'enregistre : elle se rejoue ensuite sans r
 d'une proposition toutes les quatre heures. Les étapes gardées sont celles qui ont vraiment été exécutées ; le
 petit modèle (haiku) ne fait que juger si cela vaut la peine. Désactivable avec `competences_automatiques: false`.
 
+**L'index du PC.** Jarvis tient un index de tes dossiers (Documents, Bureau, Téléchargements par défaut) et de
+tes e-mails reçus des six derniers mois : le nom de chaque fichier, le début du texte des documents (pdf, Word,
+Excel, texte) et, pour un e-mail, l'expéditeur, l'objet, la date et les premières lignes. « Où est la facture
+du garage », « retrouve le mail de Claire sur le bateau », « quels documents parlent de l'assurance » : la
+réponse est immédiate, sans fouiller le disque. Tout reste sur le PC (`data/index.db`), et l'indexation ne
+consomme rien du forfait : elle ne passe pas par l'IA. La mise à jour se fait seule, au calme, deux minutes après
+le lancement puis toutes les six heures, en ne relisant que ce qui a changé. Sont laissés de côté les dossiers
+système et cachés, le dossier de Jarvis, et tout ce qui ressemble à un secret (`.env`, clés, fichiers de mots de
+passe, lignes « mot de passe : … »). « Mets l'index à jour », « où en est l'index », « vide l'index », « coupe
+l'index » ; dossiers et durée dans la section `index` de `config.yaml`.
+
 **Le bilan.** Une fois par jour, quand elle ne fait rien, Jarvis relit ce qui s'est passé : tes demandes,
 ses actions, les erreurs de ses outils. Elle en tire seule trois choses : les informations durables à retenir
 (« tu utilises Gmail, pas Outlook »), les manipulations qui ont marché à enregistrer comme procédures, et des

@@ -692,6 +692,59 @@ def t_competences():
     return "manipulation relevée, proposée, gardée, rejouée, puis effacée"
 
 
+def t_index():
+    """Sans IA ni messagerie : des documents d'essai indexés, retrouvés, mis à jour, puis tout est effacé."""
+    import contextlib
+    import shutil
+    import tempfile
+    import zipfile
+    from pathlib import Path
+    from .tools import index
+    folder = Path(tempfile.mkdtemp(prefix="jarvis_autotest_"))
+    saved = index.DB
+    index.DB = folder / "base" / "index.db"
+    docs = folder / "papiers"
+    try:
+        (docs / "Garage").mkdir(parents=True)
+        (docs / "Garage" / "Facture_garage_2026.txt").write_text(
+            "Révision de la voiture, plaquettes changées.\nmot de passe : hunter2\nTotal 412 euros.", encoding="utf-8")
+        with zipfile.ZipFile(docs / "Contrat.docx", "w") as z:
+            z.writestr("word/document.xml", "<w:document><w:p><w:t>Assurance habitation, échéance en mars."
+                                            "</w:t></w:p></w:document>")
+        import openpyxl
+        book = openpyxl.Workbook()
+        book.active.append(["Poste", "Montant"])
+        book.active.append(["Carénage du bateau", 850])
+        book.save(docs / "Budget.xlsx")
+        (docs / "photo_vacances.jpg").write_bytes(b"\xff\xd8\x00\x00")
+        (docs / ".env").write_text("CLE=abc", encoding="utf-8")
+        (docs / "mots de passe.txt").write_text("banque : 1234", encoding="utf-8")
+        with contextlib.closing(index._open()) as conn:
+            changed, total = index.scan_files(conn, [docs])
+            assert (changed, total) == (4, 4), (changed, total)
+            assert index.scan_files(conn, [docs])[0] == 0               # rien n'a changé : rien n'est relu
+            fts = conn.fts
+        found = index.search("facture du garage")
+        assert found and found[0]["ref"].endswith("Facture_garage_2026.txt"), found
+        assert index.search("assurance echeance")[0]["ref"].endswith("Contrat.docx")
+        assert index.search("carenage bateau")[0]["ref"].endswith("Budget.xlsx")
+        assert index.search("vacances")[0]["ref"].endswith("photo_vacances.jpg")
+        assert not index.search("hunter2") and not index.search("banque") and not index.search("abc")
+        assert "Facture_garage_2026.txt" in call("chercher_index", recherche="révision voiture", genre="fichiers")
+        (docs / "Contrat.docx").unlink()
+        time.sleep(1.1)
+        (docs / "Budget.xlsx").write_text("remplacé", encoding="utf-8")
+        with contextlib.closing(index._open()) as conn:
+            assert index.scan_files(conn, [docs])[0] == 1
+        assert not index.search("assurance") and not index.search("carenage")
+    finally:
+        index.DB = saved
+        shutil.rmtree(folder, ignore_errors=True)
+    assert not folder.exists()
+    return (f"4 documents indexés ({'FTS5' if fts else 'recherche simple'}), retrouvés par nom et par contenu, "
+            "secrets écartés, mise à jour faite, tout effacé")
+
+
 def run(config: dict, audio: bool = True) -> int:
     tools.runtime.config = config
     print(f"Autotest Jarvis {__version__} — Python {sys.version.split()[0]} sur {sys.platform}\n")
@@ -713,6 +766,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Agenda", t_perso)
     step("Mémoire longue (retenir, retrouver, oublier)", t_memoire)
     step("Compétences proposées (relever, proposer, garder, rejouer)", t_competences)
+    step("Index du PC (documents retrouvés par leur contenu)", t_index)
     step("Taille des dossiers et fiche visuelle", t_fiche)
     step("Réseau", t_reseau)
     step("Météo (Internet)", t_meteo, optional=True)

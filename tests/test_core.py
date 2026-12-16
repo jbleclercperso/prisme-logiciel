@@ -1321,6 +1321,105 @@ def test_proposed_skills():
     registry.dirty = False
 
 
+def test_index_pc():
+    """Index du PC : fichiers (nom et contenu), e-mails, mise à jour incrémentale, exclusions, sans FTS5."""
+    import contextlib
+    import time
+    import zipfile
+    from email.message import EmailMessage
+    from jarvis.tools import index, mail
+    docs = tmp / "Papiers"
+    docs.mkdir(exist_ok=True)
+    (docs / "Auto").mkdir(exist_ok=True)
+    (docs / "Auto" / "Facture garage Dupont.txt").write_text("Vidange et pneus. Total 300 euros.\n"
+                                                             "Mot de passe: tralala\n", encoding="utf-8")
+    with zipfile.ZipFile(docs / "Lettre.docx", "w") as z:
+        z.writestr("word/document.xml", "<w:p><w:t>Résiliation de l'assurance du bateau</w:t></w:p>")
+    (docs / "notes.md").write_text("Penser à l'assurance de la maison.", encoding="utf-8")
+    (docs / ".git").mkdir(exist_ok=True)
+    (docs / ".git" / "config.txt").write_text("assurance cachée", encoding="utf-8")
+    (docs / "identifiants banque.txt").write_text("assurance 9999", encoding="utf-8")
+    (docs / "id_rsa").write_text("assurance", encoding="utf-8")
+    (docs / "gros.txt").write_text("assurance " * 40, encoding="utf-8")
+    assert index.is_secret(".env") and index.is_secret("Mots de passe.xlsx") and index.is_secret("mes_mdp.txt")
+    assert not index.is_secret("facture garage.pdf") and not index.is_secret("codes postaux.txt")
+    CONFIG["index"]["dossiers"] = [str(docs)]
+    CONFIG["index"]["taille_max_mo"] = 0.0002                       # 209 octets : gros.txt n'est indexé que par son nom
+
+    def texts(msgs):
+        return {u: m.as_bytes() for u, m in msgs.items()}
+
+    def letter(sender, subject, body, date="Mon, 14 Dec 2026 10:00:00 +0100"):
+        m = EmailMessage()
+        m["From"], m["Subject"], m["Date"] = sender, subject, date
+        m.set_content(body)
+        return m
+
+    inbox = texts({3: letter("Claire Martin <claire@example.com>", "Sortie en mer", "On sort le bateau samedi ?"),
+                   4: letter("Garage Dupont <garage@example.com>", "Votre facture", "Ci-joint. token: xyz987")})
+
+    class Box:
+        def select(self, *a, **k):
+            return "OK", [b"2"]
+
+        def response(self, name):
+            return name, [b"77"]
+
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                return "OK", [" ".join(str(u) for u in inbox).encode()]
+            u = int(args[0])
+            return "OK", [(f"1 (UID {u} RFC822.SIZE {len(inbox[u])} BODY[] {{1}}".encode(), inbox[u]), b")"]
+
+        def logout(self):
+            pass
+
+    real_imap = mail._imap
+    mail._imap = Box
+    os.environ["JARVIS_EMAIL_ADDRESS"], os.environ["JARVIS_EMAIL_PASSWORD"] = "moi@example.com", "x"
+    try:
+        for fts in (None, False):                                   # avec FTS5, puis la recherche simple de secours
+            index.clear()
+            index.FTS = fts
+            assert "vide" in tools.execute("chercher_index", {"recherche": "facture"})
+            assert index.due()
+            out = index.run()
+            assert out.startswith("4 fichiers suivis (4 lus ou relus), 2 e-mails"), out
+            assert not index.due() and index.due(time.time() + index.INTERVAL + 1)
+            hit = index.search("où est la facture du garage", "fichiers")
+            assert hit[0]["ref"].endswith("Facture garage Dupont.txt") and "Vidange" in hit[0]["extrait"] or fts is False, hit
+            assert hit[0]["titre"] == "Facture garage Dupont.txt"
+            refs = [h["titre"] for h in index.search("quels documents parlent de l'assurance", "fichiers")]
+            assert sorted(refs) == ["Lettre.docx", "notes.md"], refs      # ni le secret, ni .git, ni le trop gros
+            assert [h["titre"] for h in index.search("gros")] == ["gros.txt"]
+            m = index.search("retrouve le mail de Claire sur le bateau", "mails")
+            assert m[0]["qui"].startswith("Claire Martin") and m[0]["titre"] == "Sortie en mer", m
+            assert not index.search("tralala") and not index.search("xyz987")
+            text = tools.execute("chercher_index", {"recherche": "bateau"})
+            assert "[mail du 14/12/2026] De : Claire Martin" in text and "Lettre.docx" in text, text
+            assert index.run().startswith("4 fichiers suivis (0 lus ou relus), 0 e-mails")
+            assert "4 fichiers et 2 e-mails" in tools.execute("index_pc", {"action": "etat"})
+        inbox.update(texts({9: letter("Port de Granville <port@example.com>", "Place au ponton", "Place B12.")}))
+        (docs / "notes.md").unlink()
+        (docs / "Lettre.docx").write_bytes(b"illisible")
+        assert index.run().startswith("3 fichiers suivis (1 lus ou relus), 1 e-mails")
+        assert index.search("ponton")[0]["genre"] == "mail" and not index.search("assurance", "fichiers")
+        assert [h["titre"] for h in index.search("lettre")] == ["Lettre.docx"]     # illisible : gardé par son nom
+        assert "coupée" in tools.execute("index_pc", {"action": "couper"})
+        assert not index.due(time.time() + index.INTERVAL + 1) and CONFIG["index"]["actif"] is False
+        tools.execute("index_pc", {"action": "activer"})
+        assert CONFIG["index"]["actif"] is True
+        assert "effacé" in tools.execute("index_pc", {"action": "vider"}) and not index._path().exists()
+    finally:
+        mail._imap = real_imap
+        index.FTS = None
+        os.environ.pop("JARVIS_EMAIL_ADDRESS", None)
+        os.environ.pop("JARVIS_EMAIL_PASSWORD", None)
+        (tmp / "data" / "reglages_voix.json").unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            index.clear()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

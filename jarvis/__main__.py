@@ -85,6 +85,8 @@ def boot(config: dict) -> Core:
     planning.start(core)
     from .tools import souvenirs
     souvenirs.start(core)
+    from .tools import index
+    index.start(core)                       # index du PC : mis à jour au calme
     if telegram.start(core):
         print("Telegram : bot actif, Jarvis est joignable depuis le téléphone.")
     return core

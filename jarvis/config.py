@@ -44,6 +44,8 @@ DEFAULTS = {
     "bilan_automatique": True,
     "memoire_automatique": True,
     "competences_automatiques": True,
+    "index": {"actif": True, "dossiers": ["documents", "bureau", "telechargements"], "mails": True,
+              "mails_jours": 180, "taille_max_mo": 30},
     "rapport_matin": "08:30",
     "ville": "",
     "port": "",

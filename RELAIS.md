@@ -6,8 +6,15 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 16/12/2026.
 
 ## État
-- Jarvis : version 0.26 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows 0.26 : 31 étapes OK, 0 échec, 1 ignorée (« Claude répond » : pas de forfait sur le banc).
+- Jarvis : version 0.27 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
+  Banc Windows 0.27 : BANC_A_COMPLETER
+- 0.27 = lot c, index du PC (`jarvis/tools/index.py`) : base locale `data/index.db` (SQLite FTS5, recherche
+  simple de secours si FTS5 manque) ; fichiers des dossiers suivis (nom toujours, texte des txt, md, csv, pdf,
+  docx, xlsx, odt par extrait de 12 000 caractères) et e-mails de la boîte de réception (180 jours, 400 par
+  passage, par IMAP) ; fil discret (2 min après le lancement, puis toutes les 6 h, seulement ce qui a changé, en
+  pause pendant une demande) ; aucun appel au cerveau ; exclusions : dossiers système et cachés, dossier de
+  Jarvis, noms et lignes qui ressemblent à un secret. Outils `chercher_index` et `index_pc` (etat, actualiser,
+  vider, couper, activer). Réglage `index` (actif, dossiers, mails, mails_jours, taille_max_mo).
 - 0.26 = lot b, compétences proposées (`jarvis/tools/competences.py`) : le registre relève les appels d'outils
   de chaque demande (`runtime.suivi`) ; une demande à 2 outils ou plus, sans erreur, non couverte, est mise de
   côté (`data/a_apprendre.json`) ; au calme, `Brain.side` juge si elle vaut d'être gardée, la nomme et désigne
@@ -27,6 +34,9 @@ Mis à jour : 16/12/2026.
   reste à la coller dans le `.env` de son PC. Ne jamais la mettre dans le dépôt.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- Index du PC (0.27) : essayé sur des dossiers d'essai et une fausse boîte aux lettres seulement. À voir chez lui :
+  durée du premier passage sur ses vrais dossiers (OneDrive, gros pdf), lecture de sa vraie boîte Gmail, et si le
+  cerveau pense bien à `chercher_index` avant `chercher_fichiers`. Les pdf scannés (images) ne donnent que leur nom.
 - Compétences proposées (0.26) : jamais essayées avec le vrai cerveau ; à juger chez lui : la question tombe-t-elle
   au bon moment (90 s après, à voix haute), haiku choisit-il bien quoi garder et quels paramètres.
 - Mémoire longue (0.25) : l'appel à part par le forfait a été essayé ici (Linux), pas sur son PC ; qualité du
@@ -41,7 +51,7 @@ Mis à jour : 16/12/2026.
    meilleur de Hermes Agent sans changer de base). Par lots, dans cet ordre :
    a. Mémoire longue automatique : FAIT (0.25).
    b. Compétences qu'il s'écrit seul : FAIT (0.26).
-   c. Index du PC, des documents et des mails, interrogeable à la voix.
+   c. Index du PC, des documents et des mails, interrogeable à la voix : FAIT (0.27).
    d. Tâches longues en plusieurs temps (plan, contrôle, reprise).
    Le modèle Hermes (Nous Research) est un candidat pour le cerveau local, à comparer sur le nouveau PC.
 3. Nouveau PC : recettes ComfyUI (`creation/LISEZ-MOI.md`), fenêtre « atelier », modèle local et ton cru,
