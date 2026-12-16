@@ -37,7 +37,7 @@ Mis à jour : 16/12/2026.
   faits durables et écrit le résumé du jour dans `data/resumes/` ; outil `se_souvenir` (faits, résumés, bilans,
   contacts, agenda, tâches, procédures, journal complet, ou une journée). Réglage `memoire_automatique`.
 - JB n'a encore installé aucune version après la 0.19. Il a deux PC d'attente (8 Go, et 16 Go avec grand
-  écran et mise à l'échelle) ; le nouveau PC (RTX 5070 Ti) arrive bientôt.
+  écran et mise à l'échelle) ; le nouveau PC (RTX 5070 Ti) est arrivé (dit par JB le 16/12).
 
 - Après la 0.24 (poussé, pas encore dans un zip) : recherche web par l'API Brave si `JARVIS_BRAVE_CLE` est dans
   `.env`, sinon DuckDuckGo puis Bing comme avant. Essayée ici avec la vraie clé de JB : elle répond. Il lui
@@ -61,6 +61,11 @@ Mis à jour : 16/12/2026.
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
+0. **Demande de JB du 16/12 (en cours, session « Jarvis — audit vitesse, mémoire, mobile »)** : refaire un scan
+   complet de Jarvis maintenant qu'il a le nouveau PC ; dire ce qu'on peut ajouter pour le rendre plus efficace
+   et surtout plus rapide (il cite un produit qui vient de sortir, entendu « Skydive » : nom à identifier) ; un
+   outil rapide, complet, avec mémoire, « un vrai Jarvis » ; à terme sur son mobile (commander, bloc-notes,
+   envoyer des mails), si possible sans application à installer, et très rapide.
 1. Corriger d'après ses journaux dès qu'il les envoie.
 2. **Deuxième cerveau** (voulu par JB le 16/12 : Jarvis doit tout connaître et tout gérer ; reprendre le
    meilleur de Hermes Agent sans changer de base). Par lots, dans cet ordre :
