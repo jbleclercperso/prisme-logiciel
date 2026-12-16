@@ -23,8 +23,8 @@
 - Alors : finir la demande en cours si elle est courte, mettre `RELAIS.md` à jour et pousser, puis ouvrir
   soi-même la session neuve avec l'outil `create_session` (dépôt prisme-logiciel, `source_revision` et
   `outcome_branch` = `ccr-4ebd9c8f-428bf3`, titre clair, message d'ouverture qui fait lire `CLAUDE.md` et
-  `RELAIS.md` et, pour une grosse demande, la demande elle-même recopiée). Dire à JB en une ligne le titre de
-  la session à ouvrir. Une seule session neuve par déclenchement.
+  `RELAIS.md` et, pour une grosse demande, la demande elle-même recopiée). Donner à JB le titre ET le lien cliquable de la session
+  (`https://claude.ai/code/<identifiant renvoyé par create_session>`) : sans le lien il ne la trouve pas. Une seule session neuve par déclenchement.
 
 ## Projet
 - État, plan et préférences : `SUITE.md`. Tests : `python3 tests/test_core.py`.
