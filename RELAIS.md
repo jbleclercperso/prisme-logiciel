@@ -21,7 +21,15 @@ Mis à jour : 02/12/2026.
 
 ## À faire ensuite
 1. Corriger d'après ses journaux dès qu'il les envoie.
-2. Tâches longues en plusieurs temps (plan, contrôle, reprise).
+2. **Deuxième cerveau** (voulu par JB le 16/12 : Jarvis doit tout connaître et tout gérer ; reprendre le
+   meilleur de Hermes Agent sans changer de base). Par lots, dans cet ordre :
+   a. Mémoire longue automatique : après chaque échange, Jarvis retient seul les faits durables (personnes,
+      projets, préférences, décisions), garde un résumé daté, et retrouve tout par recherche.
+   b. Compétences qu'il s'écrit seul : après une tâche réussie en plusieurs étapes, il propose de la garder
+      (s'appuie sur `apprendre_procedure` / `refaire` déjà présents).
+   c. Index du PC, des documents et des mails, interrogeable à la voix.
+   d. Tâches longues en plusieurs temps (plan, contrôle, reprise).
+   Le modèle Hermes (Nous Research) est un candidat pour le cerveau local, à comparer sur le nouveau PC.
 3. Nouveau PC : recettes ComfyUI (`creation/LISEZ-MOI.md`), fenêtre « atelier », modèle local et ton cru,
    procédure NapBuild stable, index du PC.
 4. Vidéo locale : JB a repéré « Singularity v2 x 10Eros-Max » (civitai.com/models/3019421, base MiniMax H3,
