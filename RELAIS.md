@@ -7,7 +7,10 @@ Mis à jour : 16/12/2026 (soir, session « Jarvis 0.29 — vitesse »).
 
 ## État
 - Jarvis : version 0.29 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
-  Banc Windows 0.29 : BANC_029.
+  Banc Windows 0.29 : 42 étapes, 40 sans échec, 0 échec, 2 ignorées (« Claude répond » : pas de forfait ; Ollama absent).
+  Mesures du banc (processeur, sans carte) : Piper fabrique 4,1 s de voix en 0,12 s ; détecteur de fin de phrase
+  décide en 2 ms ; ordres directs reconnus en 1 ms ; rappel automatique en 1 ms ; première phrase en flux dite
+  0,66 s après le premier mot (Edge, par Internet).
 - 0.29 = plan vitesse (lots V1, V3, V2, K1, V4, V5), détail dans `SUITE.md` (« Version 0.29 ») et le README
   (« Vitesse : où part le temps »). Tout ce qui dépend du matériel a un repli ; les PC d'attente gardent
   Whisper `small` sur le processeur et la voix Edge.
