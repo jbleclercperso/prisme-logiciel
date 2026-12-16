@@ -18,6 +18,10 @@ cerveau:
   # IA locale (Ollama, gratuit, hors-ligne) : https://ollama.com
   ollama_url: http://localhost:11434
   ollama_modele: qwen3:14b     # modele avec "tool calling" ; a choisir selon votre RAM/GPU
+  aiguillage: true             # en mode mixte : les demandes riches (recherche, mails, plusieurs etapes) vont droit a Claude
+  ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
+  ollama_garde: 30m            # le modele reste charge sur la carte entre deux demandes
+  ollama_contexte: 16384       # taille de la fenetre (consigne + outils) ; baisser si la carte manque de memoire
 
 voix:
   mot_reveil: jarvis           # jarvis = il suffit de dire "Jarvis" (seul ou en debut de phrase) ; hey_jarvis = seulement "Hey Jarvis"

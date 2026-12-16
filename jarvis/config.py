@@ -21,6 +21,10 @@ DEFAULTS = {
         "recherche_web": True,
         "ollama_url": "http://localhost:11434",
         "ollama_modele": "qwen3:14b",
+        "aiguillage": True,
+        "ollama_reflexion": False,
+        "ollama_garde": "30m",
+        "ollama_contexte": 16384,
     },
     "voix": {
         "mot_reveil": "jarvis",

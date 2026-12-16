@@ -263,6 +263,11 @@ dans la bulle.
   soixantaine de Mo, dans `data/voix_locales`). Si Piper manque ou échoue, Edge reprend, puis la voix
   Windows. Se change à la voix (« passe sur la voix locale »). Qualité à juger à l'oreille : Edge reste
   la voix par défaut.
+- Petit modèle local (`cerveau.fournisseur: mixte`) : les demandes simples restent sur Ollama (gratuit, sans
+  Internet), les demandes riches (recherche, mails, rédaction, plusieurs étapes, plus de 30 mots) vont droit
+  à Claude sans essai local (`aiguillage: true`). Ollama garde le modèle chargé (`ollama_garde`), sans
+  réflexion cachée (`ollama_reflexion: false`) et avec une fenêtre assez grande pour les outils
+  (`ollama_contexte`). Réglage le plus simple en attendant : `modele_forfait: haiku`.
 - Chronomètre : après chaque demande à la voix, une ligne `[chrono]` dans `data/console.log` donne la durée
   de la parole, de la fin de phrase, de la transcription (modèle et appareil), du cerveau, des outils, et
   l'instant des premiers mots. C'est elle qu'il faut regarder pour savoir quoi régler.

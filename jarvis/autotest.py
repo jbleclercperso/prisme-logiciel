@@ -544,6 +544,35 @@ def t_voix_locale():
             f"{seconds:.1f} s de parole fabriquées en {took:.2f} s")
 
 
+def t_modele_local():
+    """V5 : petit modèle local (Ollama) pour les demandes simples, s'il est installé. Aucun outil appelé."""
+    import requests
+    from .brain import OllamaBrain, complex_request
+    c = tools.runtime.config["cerveau"]
+    if complex_request("ouvre chrome") or not complex_request("résume mes mails de ce matin"):
+        raise RuntimeError("aiguillage simple / riche incorrect")
+    base = str(c.get("ollama_url", "http://localhost:11434")).rstrip("/")
+    try:
+        names = [m.get("name", "") for m in requests.get(base + "/api/tags", timeout=3).json().get("models", [])]
+    except Exception:
+        raise Skip("Ollama absent : aiguillage vérifié, modèle local non essayé")
+    model = str(c.get("ollama_modele", ""))
+    if not any(n == model or n.split(":")[0] == model for n in names):
+        raise Skip(f"modèle {model} absent d'Ollama (présents : {', '.join(names[:6]) or 'aucun'})")
+    brain = object.__new__(OllamaBrain)
+    brain.config, brain.model, brain.url = tools.runtime.config, model, base + "/api/chat"
+    times = []
+    for _ in range(2):                                   # le premier essai charge le modèle sur la carte
+        t0 = time.time()
+        r = requests.post(brain.url, timeout=300, json={
+            "model": model, "stream": False, **brain._speed(),
+            "messages": [{"role": "user", "content": "Réponds seulement par le mot : prête."}]})
+        r.raise_for_status()
+        times.append(time.time() - t0)
+    answer = (r.json().get("message", {}).get("content") or "").strip()
+    return f"{model} : chargement + réponse en {times[0]:.1f} s, puis réponse en {times[1]:.2f} s ({answer[:30]!r})"
+
+
 def t_ecoute_rapide():
     """V1 : carte graphique (ou repli sur le processeur), faisceau court, détecteur de fin de phrase. Sans IA."""
     import numpy as np
@@ -984,6 +1013,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Modules installés", t_imports)
     step("Claude Code (forfait)", t_claude)
     step("Claude répond et appelle un outil", t_claude_reponse)
+    step("Petit modèle local (Ollama) et aiguillage", t_modele_local, optional=True)
     step("Fichiers (écrire, lire, copier, zip, corbeille)", t_fichiers)
     step("État du système", t_systeme)
     step("PowerShell", t_powershell)

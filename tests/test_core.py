@@ -1882,6 +1882,56 @@ def test_local_voice_piper_with_fallback():
     tools.execute("reglages", {"action": "changer", "reglage": "moteur_voix", "valeur": "edge"})
 
 
+def test_small_local_model_for_simple_requests():
+    """V5 : en mode mixte, le simple reste local (rapide, gratuit) et le riche va droit à Claude."""
+    import requests
+    from jarvis.brain import MixteBrain, OllamaBrain, complex_request
+    for simple in ("ouvre chrome", "quelle est la capitale du Pérou ?", "mets la lumière du salon à 40 %",
+                   "combien font 12 fois 7 ?"):
+        assert not complex_request(simple), simple
+    for rich in ("cherche sur internet le prix du gazole", "résume mes mails de ce matin",
+                 "ouvre Excel puis remplis le tableau", "pourquoi le ciel est bleu ?", "x " * 31):
+        assert complex_request(rich), rich
+
+    class Local:
+        system = "s"
+        def __init__(self): self.asked = []
+        def ask(self, text): self.asked.append(text); return "fait en local"
+        def reset(self): pass
+
+    class Strong(FakeBrain):
+        on_text = None
+        def ask(self, text):
+            self.streams = getattr(self, "streams", []) + [self.on_text]
+            return super().ask(text)
+    cfgmod.DATA = tmp / "data"
+    local, strong = Local(), Strong()
+    brain = MixteBrain(CONFIG, on_tool=lambda n, a: None, local=local, strong_factory=lambda: strong)
+    brain.set_renfort(True)
+    assert brain.ask("ouvre chrome") == "fait en local" and brain.last_route == "local"
+    brain.on_text = feed = lambda chunk: None
+    assert brain.ask("résume mes mails de ce matin").startswith("réponse à") and brain.last_route == "claude"
+    assert local.asked == ["ouvre chrome"] and strong.streams == [feed] and strong.on_text is None
+    brain.set_renfort(False)                                  # renfort coupé : tout reste local
+    assert brain.ask("résume mes mails") == "fait en local"
+    brain.set_renfort(True)
+
+    # Ollama : modèle gardé chargé, sans réflexion cachée, fenêtre assez grande pour les outils
+    sent = []
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"role": "assistant", "content": "Bonjour."}}
+    saved = requests.post
+    requests.post = lambda url, **kw: (sent.append(kw["json"]), R())[1]
+    try:
+        ob = OllamaBrain(CONFIG)
+        assert ob.ask("salut") == "Bonjour."
+    finally:
+        requests.post = saved
+    assert sent[0]["keep_alive"] == "30m" and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
+
+
 def make_brain_options():
     from jarvis.brain import ForfaitBrain
     import claude_agent_sdk as sdk

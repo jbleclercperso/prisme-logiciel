@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 
 from . import tools
 from .tools.extras import load_memory
@@ -283,10 +284,18 @@ class OllamaBrain(Brain):
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
 
+    def _speed(self) -> dict:
+        """Réglages de vitesse : modèle gardé en mémoire de la carte (pas de rechargement à chaque demande),
+        sans « réflexion » à voix basse (qwen3 la fait par défaut : plusieurs secondes de plus), et une fenêtre
+        assez grande pour la consigne et les quelque 80 outils (sinon Ollama tronque sans prévenir)."""
+        c = self.config["cerveau"]
+        return {"keep_alive": c.get("ollama_garde", "30m"), "think": bool(c.get("ollama_reflexion", False)),
+                "options": {"num_ctx": int(c.get("ollama_contexte", 16384))}}
+
     def side(self, prompt: str, system: str = "") -> str:
         import requests
         r = requests.post(self.url, timeout=180, json={
-            "model": self.model, "stream": False, "format": "json",
+            "model": self.model, "stream": False, "format": "json", **self._speed(),
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
         r.raise_for_status()
         return (r.json()["message"].get("content") or "").strip()
@@ -313,7 +322,8 @@ class OllamaBrain(Brain):
         try:
             for _ in range(MAX_STEPS):
                 r = requests.post(self.url, timeout=300, json={
-                    "model": self.model, "messages": self.messages, "tools": self.tools, "stream": False})
+                    "model": self.model, "messages": self.messages, "tools": self.tools, "stream": False,
+                    **self._speed()})
                 r.raise_for_status()
                 msg = r.json()["message"]
                 self.messages.append(msg)
@@ -594,6 +604,20 @@ n'improvise pas : réponds par le seul mot {DELEGATE}, sans rien d'autre et sans
 si l'outil refaire signale qu'une procédure a échoué."""
 
 
+COMPLEX = re.compile(
+    r"\b(?:internet|web|en ligne|actualit\w*|recherche|cherche sur|mails?|e-?mails?|courriels?|r[ée]sum\w+|analys\w+|"
+    r"compar\w+|expliqu\w+|r[ée]dig\w+|programm\w+|code|script|capture|[ée]cran|travail|plan|[ée]tapes|"
+    r"mission|pourquoi|traduis\w*|pdf|tableau|document\w*|fichiers?)\b|\bpuis\b|\bensuite\b|\bapr[eè]s [çc]a\b",
+    re.I)
+
+
+def complex_request(text: str) -> bool:
+    """Demande qui dépasse un petit modèle local : longue, en plusieurs actions, ou sur un sujet qui demande
+    recherche, rédaction ou lecture. Le reste (questions courtes, réglages, ouvrir, noter) reste local."""
+    text = " ".join(str(text).split())
+    return len(text.split()) > 30 or bool(COMPLEX.search(text))
+
+
 class MixteBrain(Brain):
     """Le modèle local répond d'abord. S'il cale et que le renfort est autorisé, Claude prend le relais."""
 
@@ -629,6 +653,10 @@ class MixteBrain(Brain):
                 or answer.startswith("J'ai dû m'arrêter"))
 
     def ask(self, text: str) -> str:
+        if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(text):
+            answer = self._claude(text)             # trop riche pour le petit modèle : droit à Claude
+            self.recent = (self.recent + [(text, answer[:300])])[-6:]
+            return answer
         answer = self.local.ask(text)
         self.last_route = "local"
         if self._stuck(answer):
@@ -636,14 +664,22 @@ class MixteBrain(Brain):
                 answer = ("Ça dépasse ce que je sais faire en local, et le renfort de Claude est coupé."
                           if DELEGATE in answer[:40].upper() else answer)
             else:
-                if self._strong is None:
-                    self._strong = self._factory()
-                context = "".join(f"\n- Lui : {q}\n  Toi : {r}" for q, r in self.recent[-3:])
-                prompt = text if not context else f"(Derniers échanges, pour contexte :{context})\n\n{text}"
-                self.on_tool("renfort_claude", {})
-                answer = self._strong.ask(prompt)
-                self.last_route = "claude"
+                answer = self._claude(text)
         self.recent = (self.recent + [(text, answer[:300])])[-6:]
+        return answer
+
+    def _claude(self, text: str) -> str:
+        if self._strong is None:
+            self._strong = self._factory()
+        context = "".join(f"\n- Lui : {q}\n  Toi : {r}" for q, r in self.recent[-3:])
+        prompt = text if not context else f"(Derniers échanges, pour contexte :{context})\n\n{text}"
+        self.on_tool("renfort_claude", {})
+        self._strong.on_text = self.on_text         # la voix en flux marche aussi quand Claude prend le relais
+        try:
+            answer = self._strong.ask(prompt)
+        finally:
+            self._strong.on_text = None
+        self.last_route = "claude"
         return answer
 
     def side(self, prompt: str, system: str = "") -> str:
