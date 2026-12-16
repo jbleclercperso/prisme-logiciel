@@ -46,6 +46,9 @@ Mis à jour : 16/12/2026.
    Le modèle Hermes (Nous Research) est un candidat pour le cerveau local, à comparer sur le nouveau PC.
 3. Nouveau PC : recettes ComfyUI (`creation/LISEZ-MOI.md`), fenêtre « atelier », modèle local et ton cru,
    procédure NapBuild stable, index du PC.
+   Recherche web gratuite : brancher SearXNG installé sur le PC (adresse dans la config, même principe que
+   Brave), en premier, avec la clé Brave en secours automatique. Voulu par JB le 16/12 (objectif : IA locale
+   complète à 0 €) ; pas encore codé.
 4. Vidéo locale : JB a repéré « Singularity v2 x 10Eros-Max » (civitai.com/models/3019421, base MiniMax H3,
    fusion de deux affinages « référence vers vidéo + son »). Version visée : PRISM-DMAD-PDMD, 8 étapes, sans
    LoRA turbo, Euler / Beta57, shift 12/3 ; fichiers 15,5 Go (w6a8) ou 19,8 Go (int8), aussi sur Hugging Face
