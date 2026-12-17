@@ -61,6 +61,9 @@ Mis à jour : 16/12/2026 (soir, session « Jarvis 0.29 — vitesse »).
   `.env`, sinon DuckDuckGo puis Bing comme avant. Essayée ici avec la vraie clé de JB : elle répond. Il lui
   reste à la coller dans le `.env` de son PC. Ne jamais la mettre dans le dépôt.
 
+- 17/12 : JB est sur le nouveau PC ; zip 0.29 envoyé, installation en cours chez lui. Forme : il **garde la
+  goutte** (anneau, lucioles et gélule écartés, ne pas les reproposer).
+
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
 - Vitesse 0.29 (rien n'est mesurable ici sur sa carte) : Whisper sur la RTX 5070 Ti (Blackwell : les paquets
   CUDA de CTranslate2 peuvent ne pas la connaître → repli processeur, visible dans la ligne « Écoute » du
