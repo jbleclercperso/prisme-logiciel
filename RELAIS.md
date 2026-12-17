@@ -15,7 +15,11 @@ Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
   délai de 90 s par demande, refus du même appel d'outil répété, plus de « C'est fait » seul, redemande dans le
   doute, travaux longs et compétences proposées **coupés par défaut**, `effort: medium`, `fin_vad: 0.7`, demande
   avec « Jarvis » non tronquée. Diagnostic fait sans ses journaux : la vraie cause reste à confirmer.
-  BANC_0_30
+  Banc Windows 0.30 : 42 / 42 sans échec (44 étapes, 2 avertissements : Ollama absent ; « coupure avec de vraies
+  voix mêlées » = 8 mots sur 10 entendus avec le modèle principal `small`, 1 s en moyenne, aucune coupure
+  spontanée ; ratés : « stop » et « tais-toi » à écho fort). Essais écartés : souffler les mots au modèle
+  (invente « Arrête. »), petit modèle `base` (5/10), fenêtre entière sans repérage du début (se coupe seule).
+  Zip 0.30 envoyé à JB le 17/12.
 - Version précédente, 0.29 :
   Jarvis 0.29 sur la branche `ccr-4ebd9c8f-428bf3`, zip envoyé et installé chez JB le 17/12.
   Banc Windows 0.29 : 42 étapes, 40 sans échec, 0 échec, 2 ignorées (« Claude répond » : pas de forfait ; Ollama absent).

@@ -249,10 +249,12 @@ dans la bulle.
   silence (`fin_vad`) ; une demande dite d'un trait avec « Jarvis » n'est plus tronquée à la première pause.
 
 ### Lui couper la parole (0.30)
-Pendant qu'il parle, et pendant qu'il travaille en silence, le micro reste ouvert : le petit modèle de réveil
-relit les deux dernières secondes en continu et cherche un mot de coupure. Contre l'écho des enceintes, deux
+Pendant qu'il parle, et pendant qu'il travaille en silence, le micro reste ouvert : Whisper
+réécoute en continu ce qui dépasse sa propre voix et cherche un mot de coupure. Contre l'écho des enceintes, deux
 garde-fous : un mot que Jarvis est lui-même en train de dire ne compte pas, et les mots trop courants (« non »,
-« merci », « attends », « c'est bon ») ne comptent qu'en tête de phrase et dits plus fort que lui.
+« c'est bon ») ne comptent qu'en tête de phrase et dits plus fort que lui. Mesuré sur le banc avec deux voix de
+synthèse mêlées : 8 mots sur 10 entendus, coupure en 1 s environ, aucune coupure spontanée ; « stop » et
+« tais-toi » passent mal quand les enceintes sont fortes (« Jarvis », « arrête », « non » passent).
 
 | Si… | Réglage (`voix`) |
 |---|---|
