@@ -9,7 +9,10 @@ Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
 - **Jarvis 0.31** (17/12, soir) : lancement d'un logiciel refait après « lance NapBuild » raté chez JB (entendu
   « une app build », très long, « c'est fait » sans rien) : catalogue des logiciels en mémoire, nom écorché
   rapproché, recherche bornée sur le disque puis mémorisée, vérification qui ne ment plus, « lance une … » en
-  direct. Détail : `SUITE.md` (« Version 0.31 »). BANC_0_31
+  direct. Détail : `SUITE.md` (« Version 0.31 »). Banc Windows 0.31 : 42 / 42 sans échec (Bloc-notes
+  ouvert et vérifié pour de bon, 188 logiciels au catalogue). Avertissement utile : sur sa seule voix, le guet de
+  coupure a une fois « entendu » Jarvis → le mot « Jarvis » n'est plus soufflé au modèle pendant ce guet (corrigé
+  après le banc, non repassé). Zip 0.31 envoyé à JB le 17/12.
 - **Jarvis 0.30** (17/12) : coupure à la voix pendant qu'il parle ou travaille (« stop », « arrête », « non… »,
   « laisse tomber », « t'embête pas » = se tait et abandonne ; « tais-toi », « chut », « Jarvis » = se tait),
   enchaînement sur la suite de la phrase sans mot de réveil, filtre d'écho, réglages `voix.coupure`

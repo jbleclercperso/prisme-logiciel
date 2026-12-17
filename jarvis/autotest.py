@@ -775,8 +775,8 @@ def t_coupure_voix():
     at = int(1.6 * SR)
     big = object.__new__(Listener)
     big.fast = WhisperModel(cfg["whisper_modele"], device=device, compute_type="float16" if device == "cuda" else "int8")
-    variants = [(f"modèle principal {cfg['whisper_modele']} (réglage livré)", {}, big.quick_text),
-                (f"petit modèle {name}", {}, quick.quick_text)]
+    variants = [(f"modèle principal {cfg['whisper_modele']} (réglage livré)", {}, lambda a: big.quick_text(a, hotwords="")),
+                (f"petit modèle {name}", {}, lambda a: quick.quick_text(a, hotwords=""))]
     lines, verdict = [], None
     for label, extra, transcribe in variants:
         heard, missed, times, alone, detail = 0, 0, [], [], []

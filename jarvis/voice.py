@@ -524,7 +524,8 @@ class Listener:
         model = model or self.fast or self.whisper
         options = dict(language="fr", beam_size=1, without_timestamps=True, condition_on_previous_text=False)
         try:
-            segments, _ = model.transcribe(audio, hotwords=hotwords, **options)
+            segments, _ = model.transcribe(audio, hotwords=hotwords, **options) if hotwords \
+                else model.transcribe(audio, **options)
         except TypeError:
             segments, _ = model.transcribe(audio, **options)
         return " ".join(s.text.strip() for s in segments).strip()
@@ -535,7 +536,7 @@ class Listener:
         mot n'est soufflé au modèle : il les inventerait (essai du banc : « Arrête. » entendu dans sa seule voix)."""
         which = str(self.cfg.get("coupure_modele", "auto")).lower()
         big = which != "reveil"                     # banc : le modèle principal entend 8 mots sur 10, le petit 5
-        return self.quick_text(audio, model=self.whisper if big else None)
+        return self.quick_text(audio, hotwords="", model=self.whisper if big else None)
 
     def spot_wake(self, audio) -> tuple[bool, str]:
         """Le mot de réveil est-il au début de ce qui vient d'être dit ? Essai éclair d'abord ; si le petit
