@@ -22,7 +22,8 @@ Au premier lancement vocal, Jarvis télécharge le modèle de reconnaissance voc
 |---|---|
 | Réveiller Jarvis | Dis **« Jarvis »**, seul ou en début de phrase (« Jarvis, ouvre Chrome »), ou **clique sur la forme**, ou **Ctrl+Alt+J** |
 | Enchaîner | Après sa réponse, il écoute encore 6 s sans mot de réveil (bip court) |
-| Lui couper la parole | **Ctrl+Alt+J** pendant qu'il parle |
+| Lui couper la parole | Dis **« stop »**, « arrête », « non… », « laisse tomber », « t'embête pas » (il se tait **et abandonne** ce qu'il faisait), ou « tais-toi », « chut », « Jarvis » (il se tait seulement). Enchaîne aussitôt ta nouvelle demande, sans redire « Jarvis ». Ou **Ctrl+Alt+J** |
+| Entendre la fin d'une réponse raccourcie | « la suite » (par défaut il ne dit que trois phrases ; tout le texte reste dans la bulle) |
 | Finir l'échange | « Merci Jarvis » |
 | Repartir de zéro | « Nouvelle conversation » |
 | Le quitter | « Au revoir Jarvis » |
@@ -236,6 +237,23 @@ dans la bulle.
   ou ses bibliothèques manquent ; `cpu` ou `cuda` pour forcer. Sur la carte, le modèle est
   `voix.whisper_modele_carte` (`large-v3-turbo`). Les bibliothèques CUDA (`requirements-carte.txt`) sont
   installées par `install.bat` et `Mise-a-jour.bat` quand `nvidia-smi` répond.
+
+### Lui couper la parole (0.30)
+Pendant qu'il parle, et pendant qu'il travaille en silence, le micro reste ouvert : le petit modèle de réveil
+relit les deux dernières secondes en continu et cherche un mot de coupure. Contre l'écho des enceintes, deux
+garde-fous : un mot que Jarvis est lui-même en train de dire ne compte pas, et les mots trop courants (« non »,
+« merci », « attends », « c'est bon ») ne comptent qu'en tête de phrase et dits plus fort que lui.
+
+| Si… | Réglage (`voix`) |
+|---|---|
+| il se coupe tout seul (enceintes fortes) | `coupure: fort` (il faut parler plus fort que lui), puis monter `coupure_sensibilite` (2.5) ; ou baisser les enceintes, ou un casque |
+| il ne t'entend pas | dire « stop » plutôt que « non » ; baisser `coupure_sensibilite` (1.3) ; rapprocher le micro |
+| tu veux tes propres mots | `coupure_mots: ["minute papillon"]` |
+| tu n'en veux pas | `coupure: false` (reste Ctrl+Alt+J) |
+| il parle trop ou pas assez | `phrases_max` (3 par défaut ; 0 = tout dire). « Explique », « détaille », « raconte », « lis » lèvent la limite |
+
+Chaque coupure laisse une ligne `[coupure]` dans `data/console.log` (ce qui a été entendu, ce qui a été compris).
+La voix Windows de secours (`tts: sapi`) ne s'interrompt qu'à la fin de la phrase.
 
 ### Vitesse : où part le temps
 

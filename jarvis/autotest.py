@@ -716,6 +716,101 @@ def t_reveil_rapide():
     return summary
 
 
+def t_coupure():
+    """Coupure à la voix, sans micro ni Internet : mots reconnus, écho écarté, suite de la phrase gardée."""
+    import numpy as np
+    from .voice import BargeIn, follow_up, spot_cut
+    said = "Le bus s'arrête devant la mairie. Non, il ne passe pas le dimanche."
+    checks = {
+        "stop": spot_cut("Stop !") == "stop",
+        "t'embête pas": spot_cut("non non t'embête pas avec ça") == "stop",
+        "tais-toi": spot_cut("Tais-toi.") == "tais",
+        "écho écarté": spot_cut("le bus s'arrête devant la mairie non il ne passe pas", said) is None,
+        "par-dessus l'écho": spot_cut("devant la mairie stop", said) == "stop",
+        "phrase ordinaire": spot_cut("il fera douze degrés demain matin") is None,
+        "suite gardée": follow_up("demain matin. Non, mets plutôt la radio.") == "mets plutôt la radio.",
+        "simple silence": follow_up("Stop. Non, t'embête pas avec ça.") == "",
+    }
+    heard, cuts = ["il fera douze degrés"], []
+    guard = BargeIn({}, lambda audio: heard[0], lambda kind, text, frames: cuts.append(kind),
+                    said=lambda: "Il fera douze degrés demain.", threaded=False)
+    frame = np.full(1280, 900, dtype="int16")
+    t0 = time.time()
+    for _ in range(25):
+        guard.feed(frame, 900.0, True, 100.0)
+    checks["elle ne se coupe pas seule"] = not cuts
+    heard[0] = "douze degrés stop"
+    for _ in range(4):
+        guard.feed(frame, 900.0, True, 100.0)
+    checks["coupée au mot"] = cuts == ["stop"]
+    bad = [k for k, ok in checks.items() if not ok]
+    if bad:
+        raise RuntimeError("raté : " + ", ".join(bad))
+    return f"{len(checks)} contrôles, décision en {(time.time() - t0) * 1000 / 29:.2f} ms par trame"
+
+
+def t_coupure_voix():
+    """Coupure avec de vraies voix : une voix (Jarvis) parle, une autre (JB) dit un mot par-dessus. Le petit
+    modèle l'entend-il dans le mélange, en combien de temps, et se coupe-t-elle seule sur son propre écho ?"""
+    import asyncio
+    import edge_tts
+    import numpy as np
+    from faster_whisper import WhisperModel
+    from .voice import FRAME, SR, BargeIn, Listener, decode_file
+    cfg = tools.runtime.config["voix"]
+    name, device = cfg.get("whisper_reveil", "base"), cfg.get("whisper_device", "cpu")
+    quick = object.__new__(Listener)
+    quick.fast = WhisperModel(name, device=device, compute_type="float16" if device == "cuda" else "int8")
+    folder = tempfile.mkdtemp(prefix="jarvis_coupure_")
+
+    def voice(text, who, n):
+        path = os.path.join(folder, f"{n}.mp3")
+        asyncio.run(edge_tts.Communicate(text, who).save(path))
+        return decode_file(path)
+    speech = ("Demain matin, le ciel sera couvert sur toute la côte avec quelques averses avant midi, puis de "
+              "belles éclaircies reviendront par l'ouest dans l'après-midi et le vent faiblira en soirée.")
+    hers = voice(speech, cfg.get("tts_voix", "fr-FR-DeniseNeural"), "elle")
+    results, misses, times, alone = [], 0, [], None
+    words = [None, "Stop !", "Arrête, arrête.", "Jarvis ?", "Tais-toi.", "Non, pas ça, laisse tomber."]
+    for echo in (0.25, 0.6):                    # enceintes discrètes, puis fortes (l'écho vaut 60 % de sa voix à lui)
+        for i, word in enumerate(words):
+            mix = hers * echo
+            at = int(1.6 * SR)
+            if word:
+                his = voice(word, "fr-FR-HenriNeural", f"lui{i}")
+                mix = mix.copy()
+                mix[at:at + len(his)] += his[:max(0, len(mix) - at)]
+            pcm = (np.clip(mix, -1, 1) * 32767).astype("int16")
+            cuts = []
+            guard = BargeIn(cfg, quick.quick_text, lambda kind, text, frames: cuts.append((n, kind, text)),
+                            said=lambda: speech, threaded=False)
+            spent = 0.0
+            for n in range(len(pcm) // FRAME):
+                frame = pcm[n * FRAME:(n + 1) * FRAME]
+                t0 = time.time()
+                guard.feed(frame, float(np.sqrt(np.mean(frame.astype("float32") ** 2))), True, 100.0)
+                spent = max(spent, time.time() - t0)
+                if cuts:
+                    break
+            label = f"écho {int(echo * 100)} %"
+            if word is None:
+                alone = alone or (cuts[0][2] if cuts else None)
+                results.append(f"{label}, elle seule → " + (f"SE COUPE (« {cuts[0][2]} »)" if cuts else "ne se coupe pas"))
+                continue
+            if cuts:
+                delay = cuts[0][0] * FRAME / SR - 1.6 + spent
+                times.append(delay)
+                results.append(f"{label} « {word} » → coupée {delay:.1f} s après le début du mot (« {cuts[0][2]} »)")
+            else:
+                misses += 1
+                results.append(f"{label} « {word} » → PAS ENTENDU")
+    summary = (f"modèle {name} ({device}), {len(times)}/{len(times) + misses} mots entendus, "
+               f"{sum(times) / max(1, len(times)):.1f} s en moyenne : " + " | ".join(results))
+    if alone or misses > 4:
+        raise RuntimeError(summary)
+    return summary
+
+
 def t_micro():
     import numpy as np
     import sounddevice as sd
@@ -1053,6 +1148,8 @@ def run(config: dict, audio: bool = True) -> int:
     step("Voix locale Piper (hors ligne)", t_voix_locale, optional=True)
     step("Reconnaissance vocale Whisper", t_whisper)
     step("Écoute rapide (carte graphique, faisceau court, fin de phrase)", t_ecoute_rapide)
+    step("Coupure à la voix (mots, écho, suite de la phrase)", t_coupure)
+    step("Coupure à la voix avec de vraies voix mélangées", t_coupure_voix, optional=True)
     step("Mot de réveil « Hey Jarvis »", t_reveil)
     step("Réveil au seul mot « Jarvis »", t_reveil_nom, optional=True)
     step("Réveil rapide (petit modèle)", t_reveil_rapide, optional=True)

@@ -1932,6 +1932,206 @@ def test_small_local_model_for_simple_requests():
     assert sent[0]["keep_alive"] == "30m" and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
 
 
+def test_voice_cut_while_speaking():
+    """0.30 : un mot de JB coupe Jarvis pendant qu'elle parle ou travaille ; son propre écho ne la coupe pas."""
+    import threading
+    import time as _t
+    import numpy as np
+    from jarvis import core as coremod
+    from jarvis.voice import BargeIn, Listener, Speaker, follow_up, spot_cut
+
+    # les mots : forts (toujours), faibles (en tête de phrase et plus fort que l'écho), ceux qu'elle dit elle-même
+    assert spot_cut("Stop !") == "stop" and spot_cut("Arrête, arrête.") == "stop"
+    assert spot_cut("Non non, t'embête pas avec ça") == "stop" and spot_cut("laisse tomber") == "stop"
+    assert spot_cut("Tais-toi.") == "tais" and spot_cut("Jarvis ?") == "tais" and spot_cut("c'est bon merci") == "tais"
+    assert spot_cut("il fera douze degrés demain matin") is None and spot_cut("") is None
+    said = "Le bus s'arrête devant la mairie. Non, il ne passe pas le dimanche."
+    assert spot_cut("le bus s'arrête devant la mairie", said) is None           # son écho
+    assert spot_cut("non il ne passe pas le dimanche", said) is None
+    assert spot_cut("s'arrête devant la mairie stop", said) == "stop"           # lui, par-dessus elle
+    assert spot_cut("devant la mairie non pas ça", "devant la mairie") == "stop"    # faible, après l'écho seulement
+    assert spot_cut("la mairie est fermée non", "devant la mairie") is None     # « non » au milieu : trop courant
+    assert spot_cut("non pas ça", loud=False) is None and spot_cut("stop", loud=False) == "stop"
+    assert spot_cut("stop", loud=False, strict=True) is None                    # réglage « fort »
+    assert spot_cut("minute papillon", extra=["Minute papillon"]) == "stop"
+    # la suite de sa phrase devient la demande ; un simple « tais-toi » n'en est pas une
+    assert follow_up("douze degrés. Stop. Non, t'embête pas avec ça.") == ""
+    assert follow_up("Stop, stop. C'est bon, merci.") == "" and follow_up("") == ""
+    assert follow_up("demain matin. Non, mets plutôt la radio.") == "mets plutôt la radio."
+    assert follow_up("Arrête. Ouvre Chrome") == "Ouvre Chrome"
+    assert follow_up("Non, tu fais une mauvaise route, je voulais la météo de Caen") == "je voulais la météo de Caen"
+    assert follow_up("il fera douze degrés demain", "Il fera douze degrés demain matin.") == ""     # que son écho
+    assert follow_up("ouvre plutôt le courrier", "Il fera douze degrés.") == "ouvre plutôt le courrier"
+
+    # le guetteur : transcrit les dernières secondes, une fois de temps en temps, et prévient au premier mot
+    heard, cuts = ["il fera douze degrés"], []
+    frame = lambda level: np.full(1280, level, dtype="int16")
+    b = BargeIn({}, lambda audio: heard[0], lambda kind, text, frames: cuts.append((kind, text, len(frames))),
+                said=lambda: "Il fera douze degrés demain.", threaded=False)
+    for _ in range(20):
+        b.feed(frame(900), 900.0, True, 100.0)          # elle parle seule : le micro capte son écho
+    assert cuts == [] and not b.busy
+    heard[0] = "douze degrés non pas ça"
+    for _ in range(4):
+        b.feed(frame(1000), 1000.0, True, 100.0)        # « non » pas plus fort que l'écho : ignoré
+    assert cuts == []
+    for _ in range(4):
+        b.feed(frame(4000), 4000.0, True, 100.0)        # dit nettement plus fort : c'est lui
+    assert cuts and cuts[0][0] == "stop" and cuts[0][2] == 28
+    del cuts[:]
+    b.reset()
+    heard[0] = "arrête"
+    for _ in range(4):
+        b.feed(frame(50), 50.0, False, 100.0)           # silence pendant qu'elle travaille : rien à transcrire
+    assert cuts == [] and b.fresh == 0
+    for _ in range(4):
+        b.feed(frame(2000), 2000.0, False, 100.0)
+    assert cuts[0][:2] == ("stop", "arrête")
+
+    # le micro : pendant qu'elle parle, les trames vont au guetteur ; après la coupure, tout est gardé pour la suite
+    sp = Speaker({"tts": "edge"})
+    ear = object.__new__(Listener)
+    ear.np, ear.speaker, ear.q, ear.noise, ear.on_level = np, sp, __import__("queue").Queue(), 100.0, None
+    ear._loud = ear._keep = ear.watch = ear._recording = False
+    ear.cut, got = None, []
+    ear.on_cut = lambda kind, text: got.append(kind)
+    ear.barge = BargeIn({}, lambda audio: "stop", ear._cut, said=sp.said, threaded=False)
+    block = np.full((1280, 1), 3000, dtype="int16")
+    ear._callback(block, 1280, None, None)
+    assert ear.q.qsize() == 1                           # au repos : file normale
+    ear._flush()
+    sp.speaking.set()
+    for _ in range(4):
+        ear._callback(block, 1280, None, None)
+    assert got == ["stop"] and sp.stop.is_set() and ear.cut["kind"] == "stop" and ear.q.qsize() == 4
+    ear._callback(block, 1280, None, None)              # elle n'a pas encore fini de se taire : gardé quand même
+    assert ear.q.qsize() == 5
+    cut = ear.take_cut()
+    assert cut["text"] == "stop" and ear._keep and ear.cut is None
+    sp.speaking.clear()
+    sp.stop.clear()
+    ear.watch = True                                    # elle travaille en silence : « stop » est guetté aussi
+    ear._flush()
+    for _ in range(4):
+        ear._callback(block, 1280, None, None)
+    assert got == ["stop", "stop"]
+    ear.take_cut()
+    ear._recording = True                               # question oui / non en cours : le micro reste à elle
+    ear._flush()
+    ear._callback(block, 1280, None, None)
+    assert ear.q.qsize() == 1 and ear.cut is None
+    ear.cut = {"kind": "tais", "text": "chut", "said": "", "t": _t.monotonic() - 5}
+    sp.speaking.set()                                   # coupure jamais reprise, elle reparle : le guet reprend
+    ear._recording = False
+    ear._callback(block, 1280, None, None)
+    assert ear.cut is None
+
+    # le cœur : une demande arrêtée n'est ni dite ni retenue ; le cerveau apprend qu'il a été coupé
+    core = make_core()
+    asked = []
+
+    class Slow:
+        system = ""
+        on_text = None
+        def ask(self, text):
+            asked.append(text)
+            core.cancel()
+            return "Claude a renvoyé une erreur : interrupted"
+        def cancel(self): asked.append("cancel")
+        def reload_tools(self): pass
+    core.brain = Slow()
+    assert core.ask("une question longue à souhait pour le cerveau") == coremod.INTERROMPU and "cancel" in asked
+    core.brain.ask = lambda text: (asked.append(text), "D'accord.")[1]
+    core.coupee = True
+    assert core.ask("mets plutôt la radio du matin sur le salon") == "D'accord."
+    assert "couper la parole" in asked[-1] and not core.coupee and not core.interrupted
+
+    # Ollama : « stop » empêche l'étape suivante
+    import requests
+    from jarvis.brain import OllamaBrain
+    ob = OllamaBrain(CONFIG)
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            ob.cancel()
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "outil_inconnu_pour_le_test", "arguments": {}}}]}}
+    saved = requests.post
+    requests.post = lambda url, **kw: R()
+    try:
+        assert ob.ask("fais une longue manipulation") == "(interrompu)"
+    finally:
+        requests.post = saved
+
+
+def test_voice_channel_cut_and_short_answers():
+    """0.30 : coupée, elle ne dit plus rien ; par défaut trois phrases au plus, « la suite » dit le reste."""
+    import threading
+    import time as _t
+    from jarvis.__main__ import LONG, SUITE, VoiceChannel
+    from jarvis.core import plain
+    from jarvis.voice import Speaker
+    said = []
+    sp = Speaker({"tts": "edge"})
+    sp._clip = lambda text: (text, False)
+
+    class Ear:
+        cut = barge = None
+        watch = False
+    ear = Ear()
+
+    def play(path):
+        said.append(path)
+        if path.startswith("Coupe-moi"):                # il dit « stop » pendant cette phrase
+            ear.cut = {"kind": "stop", "text": "stop", "said": path, "t": _t.monotonic()}
+            sp.stop.set()
+            core.interrupted = True
+    sp._play = play
+    five = ["Phrase numéro un ici. ", "Phrase numéro deux ici. ", "Phrase numéro trois ici. ",
+            "Phrase numéro quatre ici. ", "Phrase numéro cinq ici.\n"]
+
+    class Core:
+        config = {"voix": {"flux": True, "phrases_max": 3}, "assistant": {"nom": "Jarvis"}}
+        interrupted = False
+        watching = []
+        def emit(self, kind, text): pass
+        def ask(self, text, channel=None, stream=None):
+            self.watching.append(ear.watch)
+            if text == "coupe":
+                for chunk in ("Coupe-moi maintenant si tu veux. ", "Cette phrase ne doit pas sortir. "):
+                    stream(chunk)
+                    _t.sleep(0.15)
+                return "(interrompu)"
+            if "bloc" in text:
+                return "".join(five).strip()
+            for chunk in five:
+                stream(chunk)
+            return "".join(five).strip()
+    core = Core()
+    vc = VoiceChannel(core, sp, ear, lambda *a: None)
+    vc.ask("coupe")
+    assert said == ["Coupe-moi maintenant si tu veux."] and ear.cut is not None and not vc.busy
+    assert core.watching == [True] and ear.watch is False
+    del said[:]
+    core.interrupted = False
+    vc.ask("cinq phrases")                               # en flux : trois dites, le reste gardé
+    assert said == ["Phrase numéro un ici.", "Phrase numéro deux ici.", "Phrase numéro trois ici."]
+    assert vc.rest == "Phrase numéro quatre ici. Phrase numéro cinq ici." and ear.cut is None
+    del said[:]
+    vc.ask("d'un bloc")                                  # d'un bloc (ordre direct, cerveau local) : pareil
+    assert len(said) == 3 and vc.rest.startswith("Phrase numéro quatre")
+    del said[:]
+    vc.ask("explique-moi cinq phrases")                  # il demande du détail : tout est dit
+    assert len(said) == 5 and vc.rest == ""
+    core.config["voix"]["phrases_max"] = 0
+    del said[:]
+    vc.ask("cinq phrases")
+    assert len(said) == 5
+    assert SUITE.match(plain("La suite.")) and SUITE.match("continue") and not SUITE.match("continue la recherche")
+    assert LONG.search(plain("Détaille-moi ça")) and LONG.search("raconte la suite") and not LONG.search("quelle heure est-il")
+
+
 def make_brain_options():
     from jarvis.brain import ForfaitBrain
     import claude_agent_sdk as sdk

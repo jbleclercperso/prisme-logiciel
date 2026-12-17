@@ -171,3 +171,24 @@ les deux PC d'attente gardent leur comportement (Whisper `small` sur le processe
 Réglages à faire sur le nouveau PC : rien d'obligatoire (tout est en `auto`). Lire la ligne « Écoute » du
 diagnostic et les lignes `[chrono]` ; essayer `tts: piper` à l'oreille ; essayer `fournisseur: mixte` avec
 `ollama_modele: qwen3:8b` une fois Ollama installé.
+
+## Version 0.30 — couper Jarvis à la voix (17/12/2026)
+Demande de JB : pouvoir dire « stop, arrête, non, tu fais une mauvaise route, t'embête pas » pendant qu'il parle.
+- `voice.BargeIn` : pendant la parole (`speaker.speaking`) et pendant toute la demande (`listener.watch`), les
+  trames du micro vont au guetteur au lieu d'être jetées ; fenêtre de 2,4 s transcrite par le petit modèle
+  (`quick_text`), une transcription à la fois, seulement s'il y a du son.
+- `spot_cut` : liste `CUTS` (genre `stop` = se taire + `core.cancel()`, genre `tais` = se taire) ; mots faibles
+  (« non », « merci », « attends », « c'est bon ») seulement en tête et plus forts que l'écho (médiane du niveau
+  du micro pendant qu'elle parle × `coupure_sensibilite`) ; les mots de `speaker.said()` (deux dernières phrases
+  dites) sont écartés.
+- À la coupure : `speaker.stop`, la fenêtre est remise dans la file du micro, `run_voice` réécoute la phrase
+  entière avec le grand modèle, `follow_up` jette ce qui précède le mot de coupure et garde la demande qui suit
+  (traitée sans mot de réveil) ; `core.coupee` prévient le cerveau à la demande suivante.
+- `core.interrupted` : une demande arrêtée renvoie « (interrompu) », n'est ni dite ni retenue. Ollama : arrêt
+  entre deux étapes (`OllamaBrain.cancel`).
+- Moins bavard : `voix.phrases_max` (3), reste dans `VoiceChannel.rest`, dit par « la suite » ; consigne du
+  cerveau resserrée (une ou deux phrases, trente mots).
+- Limites connues : pas d'annulation d'écho véritable (pas de traitement du signal) ; un outil déjà lancé va au
+  bout ; la voix SAPI ne se coupe qu'en fin de phrase ; une télé allumée qui dit « arrête » peut arrêter une
+  demande en cours (jamais au repos : le guet n'existe que pendant une demande ou une parole).
+

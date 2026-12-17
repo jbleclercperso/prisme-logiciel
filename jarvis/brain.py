@@ -47,6 +47,10 @@ qu'il a demandé, ne décris pas ce que tu as fait, ne propose rien ensuite.
 longue : dis l'essentiel en quelques mots. S'il veut le détail, il le demandera.
 - En cas d'échec : dis en une phrase ce qui bloque.
 - S'il demande explicitement une explication ou un contenu long, alors seulement développe.
+- Hors ce cas, une réponse dite tient en une ou deux phrases courtes, trente mots au plus. Seules les \
+premières phrases sont dites : mets l'essentiel en tête.
+- Il peut te couper la parole (« stop », « non », « arrête ») : ne reprends alors ni ta phrase ni ce que tu \
+faisais, ne t'excuse pas, et réponds seulement à ce qu'il dit ensuite.
 - Quand la réponse est un tableau, un classement, une comparaison ou plusieurs chiffres : montre-la avec \
 l'outil afficher (une fiche visuelle à l'écran) et dis seulement le fait principal en une courte phrase.
 Pas de markdown, de listes à puces ni d'emojis.
@@ -300,6 +304,9 @@ class OllamaBrain(Brain):
         r.raise_for_status()
         return (r.json()["message"].get("content") or "").strip()
 
+    def cancel(self) -> None:
+        self._stop = True
+
     def release(self) -> bool:
         """Décharge le modèle de la carte graphique, pour laisser toute la mémoire à un autre programme
         (génération d'images ou de vidéos). Il se rechargera tout seul à la prochaine demande."""
@@ -319,8 +326,11 @@ class OllamaBrain(Brain):
                 del self.messages[1]
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": stamp(text)})
+        self._stop = False
         try:
             for _ in range(MAX_STEPS):
+                if self._stop:                      # « stop » : on n'enchaîne pas l'étape suivante
+                    return "(interrompu)"
                 r = requests.post(self.url, timeout=300, json={
                     "model": self.model, "messages": self.messages, "tools": self.tools, "stream": False,
                     **self._speed()})
@@ -707,6 +717,8 @@ class MixteBrain(Brain):
         return self.local.release()
 
     def cancel(self) -> None:
+        if hasattr(self.local, "cancel"):
+            self.local.cancel()
         if self._strong is not None and hasattr(self._strong, "cancel"):
             self._strong.cancel()
 

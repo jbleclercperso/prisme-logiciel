@@ -3,10 +3,17 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 16/12/2026 (soir, session « Jarvis 0.29 — vitesse »).
+Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
 
 ## État
-- Jarvis : version 0.29 sur la branche `ccr-4ebd9c8f-428bf3` (pas encore de zip ; le dernier zip envoyé est la 0.24).
+- **Jarvis 0.30** (17/12) : coupure à la voix pendant qu'il parle ou travaille (« stop », « arrête », « non… »,
+  « laisse tomber », « t'embête pas » = se tait et abandonne ; « tais-toi », « chut », « Jarvis » = se tait),
+  enchaînement sur la suite de la phrase sans mot de réveil, filtre d'écho, réglages `voix.coupure`
+  (true | fort | false), `coupure_sensibilite`, `coupure_mots` ; réponses dites limitées à 3 phrases
+  (`phrases_max`, « la suite » dit le reste). Détail : `SUITE.md` (« Version 0.30 ») et README (« Lui couper la parole »).
+  BANC_0_30
+- Version précédente, 0.29 :
+  Jarvis 0.29 sur la branche `ccr-4ebd9c8f-428bf3`, zip envoyé et installé chez JB le 17/12.
   Banc Windows 0.29 : 42 étapes, 40 sans échec, 0 échec, 2 ignorées (« Claude répond » : pas de forfait ; Ollama absent).
   Mesures du banc (processeur, sans carte) : Piper fabrique 4,1 s de voix en 0,12 s ; détecteur de fin de phrase
   décide en 2 ms ; ordres directs reconnus en 1 ms ; rappel automatique en 1 ms ; première phrase en flux dite
@@ -67,9 +74,14 @@ Mis à jour : 16/12/2026 (soir, session « Jarvis 0.29 — vitesse »).
 - 17/12 : Jarvis 0.29 installé et lancé sur le nouveau PC, en mode `forfait`. JB veut à terme du tout-local
   (Ollama expliqué, pas encore fait chez lui). **Demande ouverte : couper Jarvis à la voix pendant qu'il parle**
   (« stop », « arrête », « non », « t'embête pas ») ; aujourd'hui seul Ctrl+Alt+J le fait taire. Il le trouve
-  aussi trop bavard (longues phrases).
+  aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- Coupure à la voix (0.30) : jamais essayée avec un vrai micro et de vraies enceintes (ici : logique seule ; banc :
+  voix de synthèse mélangées). À voir chez lui : se coupe-t-elle seule sur son écho (alors `coupure: fort`),
+  entend-elle « stop » par-dessus sa propre voix, délai de coupure sur la carte, « non » en tête de phrase,
+  arrêt réel de la demande par le forfait (`client.interrupt`), reprise sur la suite de la phrase. Lignes
+  `[coupure]` de son console.log. Limite de 3 phrases dites : trop ou pas assez ?
 - Vitesse 0.29 (rien n'est mesurable ici sur sa carte) : Whisper sur la RTX 5070 Ti (Blackwell : les paquets
   CUDA de CTranslate2 peuvent ne pas la connaître → repli processeur, visible dans la ligne « Écoute » du
   diagnostic et dans console.log) ; fin de phrase à 0,5 s (risque de couper s'il marque des pauses : monter

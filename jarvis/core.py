@@ -16,6 +16,9 @@ QUIT = re.compile(r"^(au revoir|arrete-toi|arrete toi|eteins-toi|eteins toi|quit
 NON = re.compile(r"\b(non|no|annule|stop|surtout pas|negatif|laisse tomber)\b")
 
 
+INTERROMPU = "(interrompu)"
+
+
 def plain(s: str) -> str:
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
     return s.lower().strip()
@@ -78,6 +81,8 @@ class Core:
         self.last = time.time()                 # fin de la dernière demande (les travaux longs attendent le calme)
         self.trace: list = []                   # appels d'outils de la dernière demande
         self.aside: list[str] = []              # ordres directs exécutés sans le cerveau, à lui raconter ensuite
+        self.interrupted = False                # la demande en cours a été arrêtée (« stop », menu Annuler)
+        self.coupee = False                     # il lui a coupé la parole : le cerveau l'apprend à la demande suivante
         tools.runtime.config = config
         tools.runtime.core = self
         tools.runtime.log = journal
@@ -115,6 +120,7 @@ class Core:
             self.channel = channel or self.default
             tools.runtime.demande += 1
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
+            self.interrupted = False
             try:
                 self.emit("vous", text)
                 if note and self.config.get("ordres_directs", True):
@@ -143,6 +149,11 @@ class Core:
                     asked = ("[Fait directement depuis ta dernière réponse, sans toi : " + " ; ".join(self.aside)
                              + "]\n" + asked)
                     self.aside = []
+                if self.coupee:
+                    self.coupee = False
+                    asked = ("[Il vient de te couper la parole : ta réponse précédente n'a pas été entendue en "
+                             "entier et ce que tu faisais est abandonné. Ne la reprends pas ; réponds à ceci, très "
+                             "brièvement.]\n" + asked)
                 t0 = time.monotonic()
                 self.brain.on_text = stream
                 try:
@@ -151,6 +162,10 @@ class Core:
                     self.brain.on_text = None
                 if chrono.current is not None:
                     chrono.current.mesure("cerveau", time.monotonic() - t0)
+                if self.interrupted:                # arrêtée en route : ni dite, ni retenue
+                    journal("coupure", f"demande arrêtée : {text}")
+                    self.emit("jarvis", INTERROMPU)
+                    return INTERROMPU
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
                 self.emit("jarvis", answer)
@@ -200,6 +215,7 @@ class Core:
         stop = getattr(self.brain, "cancel", None)
         if stop is None:
             return False
+        self.interrupted = True
         try:
             stop()
             return True

@@ -157,7 +157,8 @@ class Speaker:
         self.cfg = cfg
         self.talk = threading.RLock()        # une seule voix à la fois (réponse en flux, question, notification)
         self.speaking = threading.Event()
-        self.stop = threading.Event()        # mis par le raccourci clavier pour couper la parole
+        self.stop = threading.Event()        # mis par le raccourci ou par la voix (« stop ») pour couper la parole
+        self.recent = collections.deque(maxlen=2)   # dernières phrases dites : ce que le micro entend d'elle
         self._sapi = None
         self._mixer = None
 
@@ -277,6 +278,7 @@ class Speaker:
             path, temporary = item
             try:
                 if not self.stop.is_set():
+                    self._note(parts[said])
                     self._play(path)
             finally:
                 if temporary:
@@ -295,6 +297,7 @@ class Speaker:
             if women or french:
                 self._sapi.setProperty("voice", (women or french)[0].id)
             self._sapi.setProperty("rate", 185)
+        self._note(text)
         self._sapi.say(text)
         from . import chrono
         chrono.premier_son()
@@ -320,6 +323,15 @@ class Speaker:
             finally:
                 time.sleep(0.25)                # laisse l'écho retomber avant de réécouter
                 self.speaking.clear()
+
+    def _note(self, text: str) -> None:
+        if getattr(self, "recent", None) is None:
+            self.recent = collections.deque(maxlen=2)
+        self.recent.append(text)
+
+    def said(self) -> str:
+        """Ce qu'elle est en train de dire (les deux dernières phrases) : sert à reconnaître son propre écho."""
+        return " ".join(getattr(self, "recent", None) or ())
 
     def say_stream(self, pieces, on_start=None) -> int:
         """Dit les phrases à mesure qu'elles arrivent (pieces peut attendre : la réponse s'écrit encore). La
@@ -362,6 +374,7 @@ class Speaker:
                             on_start()
                         self.speaking.set()
                         if kind == "clip":
+                            self._note(text)
                             self._play(clip[0])
                         else:
                             self._sapi_say(text)
@@ -395,6 +408,11 @@ class Listener:
         self._loud = False
         self.on_wake = None                 # fonction() appelée à l'instant où le réveil est reconnu
         self._keep = False                  # après un réveil : garder ce qui a été dit pendant la reconnaissance
+        self.watch = False                  # une demande est en cours : on guette « stop » même quand elle se tait
+        self.cut = None                     # coupure à la voix en attente : {kind, text, said, t}
+        self.on_cut = None                  # fonction(genre, texte entendu) appelée à l'instant de la coupure
+        self._recording = False
+        self.barge = None
         self.stream = sd.InputStream(samplerate=SR, channels=1, dtype="int16", blocksize=FRAME,
                                      device=cfg.get("micro"), callback=self._callback)
         self.stream.start()
@@ -408,6 +426,8 @@ class Listener:
                 self.fast = WhisperModel(quick, device=self.device, compute_type=_compute(self.device))
             except Exception as e:
                 print(f"[voix] modèle de réveil rapide '{quick}' indisponible ({e}) : réveil par le modèle principal.")
+        if cfg.get("coupure", True):        # écoute pendant qu'elle parle : un mot suffit à la couper
+            self.barge = BargeIn(cfg, self.quick_text, self._cut, said=speaker.said)
         self.vad = EndDetector.create(cfg)  # détecteur de voix : fin de phrase sans attendre 1,3 s de silence
         self.last: dict = {}                # mesures de la dernière phrase (chronomètre)
         self.wake = None
@@ -429,7 +449,20 @@ class Listener:
         self.hotkey.set()
 
     def _callback(self, indata, frames, t, status) -> None:
-        if not self.speaker.speaking.is_set():      # Jarvis ne s'écoute pas parler
+        speaking = self.speaker.speaking.is_set()
+        cut = self.cut
+        if cut is not None:                         # il vient de la couper : tout ce qu'il dit ensuite est gardé
+            age = time.monotonic() - cut["t"]
+            if age < 180 and not (speaking and age > 1.5):
+                self.q.put(indata[:, 0].copy())
+                return
+            self.cut = None                         # coupure jamais reprise (notification) : on repart
+        barge = self.barge
+        if barge is not None and (speaking or (self.watch and not self._recording)):
+            frame = indata[:, 0].copy()
+            barge.feed(frame, self._rms(frame), speaking, self.noise)
+            return
+        if not speaking:                            # Jarvis ne s'écoute pas parler
             frame = indata[:, 0].copy()
             self.q.put(frame)
             if self.on_level is not None:
@@ -440,6 +473,32 @@ class Listener:
                         self.on_level(level)
                     except Exception:
                         pass
+
+    def _cut(self, kind: str, text: str, frames) -> None:
+        """Appelé par le guetteur : il a dit « stop » (ou autre) par-dessus elle. La parole s'arrête net et
+        ce qu'il a commencé à dire est remis dans la file, pour que la suite de sa phrase ne soit pas perdue."""
+        if self.cut is not None:
+            return
+        self._flush()
+        for frame in frames:
+            self.q.put(frame)
+        self.cut = {"kind": kind, "text": text, "said": self.speaker.said(), "t": time.monotonic()}
+        self.speaker.stop.set()
+        print(f"[coupure] entendu « {text} » → {'arrêt de la demande' if kind == 'stop' else 'silence'}")
+        if self.on_cut is not None:
+            try:
+                self.on_cut(kind, text)
+            except Exception as e:
+                print(f"[coupure] {type(e).__name__}: {e}")
+
+    def take_cut(self):
+        """La coupure en attente, s'il y en a une ; l'écoute qui suit reprend là où il a commencé à parler."""
+        cut, self.cut = self.cut, None
+        if cut is not None:
+            self._keep = True
+            if self.barge is not None:
+                self.barge.reset()
+        return cut
 
     def _flush(self) -> None:
         while not self.q.empty():
@@ -568,9 +627,16 @@ class Listener:
         silence_frames = int(float(silence if silence else self.cfg.get("silence_fin", 1.0)) * SR / FRAME)
         vad = self.vad if silence is None else None             # dictée : on tolère les pauses
         vad_frames = max(2, int(round(vad.tail * SR / FRAME))) if vad else 0
+        t0 = time.time()
+        self._recording = True                                  # une question oui / non passe avant le guet de « stop »
+        try:
+            return self._record(np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, vad_frames)
+        finally:
+            self._recording = False
+
+    def _record(self, np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, vad_frames):
         pre = collections.deque(maxlen=5)
         chunks, started, quiet, loud, by = [], False, 0, 0, "silence"
-        t0 = time.time()
         while True:
             if self.cancel.is_set():
                 return None
@@ -664,6 +730,161 @@ class Listener:
     def close(self) -> None:
         self.stream.stop()
         self.stream.close()
+
+
+# --------------------------------------------------------------------------- coupure à la voix
+# (genre, mots, faible). stop = se taire et abandonner la demande en cours ; tais = seulement se taire.
+# faible = mot trop courant pour suffire seul : il doit ouvrir la phrase et être dit plus fort que l'écho.
+CUTS = [
+    ("stop", ("stop",), False), ("stop", ("stoppe",), False), ("stop", ("arrete",), False),
+    ("stop", ("arretes",), False), ("stop", ("arretez",), False), ("stop", ("annule",), False),
+    ("stop", ("laisse", "tomber"), False), ("stop", ("embete", "pas"), False), ("stop", ("embetes", "pas"), False),
+    ("stop", ("pas", "la", "peine"), False), ("stop", ("mauvaise", "route"), False), ("stop", ("non",), True),
+    ("tais", ("tais", "toi"), False), ("tais", ("silence",), False), ("tais", ("chut",), False),
+    ("tais", ("ca", "suffit"), False), ("tais", ("jarvis",), False), ("tais", ("j", "ai", "compris"), False),
+    ("tais", ("c", "est", "bon"), True), ("tais", ("merci",), True), ("tais", ("attends",), True),
+]
+CUT_FILLER = frozenset("avec ca cela c est bon merci s il te plait maintenant tout de suite oui ok d accord jarvis "
+                       "non mais la pas peine ne t j ai compris ce que tu dis fais une hein voila".split())
+WORD = re.compile(r"[^\W_]+")
+
+
+def _tokens(text: str) -> list[tuple[str, int]]:
+    """Mots sans accent ni majuscule, avec leur place dans le texte d'origine."""
+    from .core import plain
+    return [(plain(m.group()), m.start()) for m in WORD.finditer(text or "") if plain(m.group())]
+
+
+def _cut_list(extra=()) -> list:
+    more = [("stop", tuple(t for t, _ in _tokens(str(e))), False) for e in (extra or [])]
+    return CUTS + [m for m in more if m[1]]
+
+
+def _cut_at(words: list[str], i: int, cuts: list):
+    for kind, phrase, weak in cuts:
+        if tuple(words[i:i + len(phrase)]) == phrase:
+            return kind, len(phrase), weak
+    return None
+
+
+def spot_cut(text: str, said: str = "", loud: bool = True, extra=(), strict: bool = False) -> str | None:
+    """Y a-t-il un mot de coupure dans ce que le micro vient d'entendre ? said = ce que Jarvis est en train
+    de dire : un mot qu'elle prononce elle-même ne compte pas (écho des enceintes). strict = tous les mots
+    doivent être dits plus fort que l'écho (réglage coupure: fort). Renvoie 'stop', 'tais' ou None."""
+    words = [t for t, _ in _tokens(text)]
+    own = {t for t, _ in _tokens(said)}
+    cuts = _cut_list(extra)
+    first = 0
+    while first < len(words) and words[first] in own:       # début de phrase qui n'est que son écho
+        first += 1
+    for i in range(len(words)):
+        found = _cut_at(words, i, cuts)
+        if not found:
+            continue
+        kind, n, weak = found
+        if all(w in own for w in words[i:i + n]):
+            continue
+        if (weak and (i != first or not loud)) or (strict and not loud):
+            continue
+        return kind
+    return None
+
+
+def follow_up(text: str, said: str = "", extra=()) -> str:
+    """Phrase complète réentendue après la coupure → la demande qui suit le mot de coupure, ou "" s'il a
+    seulement voulu la faire taire. Ce qui précède le mot de coupure (la fin de sa phrase à elle, captée par
+    le micro) est jeté."""
+    toks = _tokens(text)
+    words = [t for t, _ in toks]
+    cuts = _cut_list(extra)
+    start = next((i for i in range(len(words)) if _cut_at(words, i, cuts)), None)
+    if start is None:                                       # mot de coupure pas réentendu
+        own = {t for t, _ in _tokens(said)}
+        mine = [w for w in words if w not in own]
+        return text.strip() if len(mine) >= 2 and len(mine) * 2 >= len(words) else ""
+    i = last = start
+    while i < len(words):                                   # « stop, non, tu fais une mauvaise route, … »
+        found = _cut_at(words, i, cuts)
+        if found:
+            i += found[1]
+            last = i
+        elif words[i] in CUT_FILLER:
+            i += 1
+        else:
+            break
+    if i >= len(words):                                     # « t'embête pas avec ça », « c'est bon merci »
+        return ""
+    return text[toks[last][1]:].strip()
+
+
+class BargeIn:
+    """Guette un mot de coupure pendant que Jarvis parle ou travaille. Garde les dernières secondes du micro,
+    les fait transcrire par le petit modèle (une transcription à la fois, dans un fil à part) et appelle
+    on_cut(genre, texte, trames) au premier mot reconnu. Contre l'écho : les mots qu'elle dit elle-même sont
+    écartés, et le niveau habituel du micro pendant qu'elle parle sert de repère (plus fort = c'est lui)."""
+
+    def __init__(self, cfg: dict, transcribe, on_cut, said=None, threaded: bool = True):
+        self.transcribe, self.on_cut, self.said, self.threaded = transcribe, on_cut, said or (lambda: ""), threaded
+        self.strict = str(cfg.get("coupure", True)).lower() == "fort"
+        self.sens = float(cfg.get("coupure_sensibilite", 1.8))
+        self.extra = cfg.get("coupure_mots") or []
+        self.window = collections.deque(maxlen=int(2.4 * SR / FRAME))
+        self.levels = collections.deque(maxlen=12)
+        self.echo = collections.deque(maxlen=125)           # niveaux du micro pendant qu'elle parle (10 s)
+        self.busy = False
+        self.fresh = self.since = 0
+        self._lock = threading.Lock()
+
+    def reset(self) -> None:
+        with self._lock:
+            self.window.clear()
+            self.levels.clear()
+            self.fresh = self.since = 0
+
+    def loud(self, speaking: bool, noise: float) -> bool:
+        """Les dernières trames dépassent-elles nettement ce que le micro capte d'habitude ?"""
+        if len(self.levels) < 3:
+            return False
+        top = sorted(self.levels)[-3]
+        floor = max(350.0, noise * 3.0)
+        if not speaking:
+            return top > floor
+        if len(self.echo) < 15:
+            return False
+        usual = sorted(self.echo)[len(self.echo) // 2]
+        return top > max(floor, usual * self.sens)
+
+    def feed(self, frame, level: float, speaking: bool, noise: float) -> None:
+        with self._lock:
+            self.window.append(frame)
+            self.levels.append(level)
+            if speaking:
+                self.echo.append(level)
+            if level > max(350.0, noise * 3.0):
+                self.fresh += 1
+            self.since += 1
+            if self.busy or self.since < 4 or self.fresh < 2:
+                return
+            self.busy, self.fresh, self.since = True, 0, 0
+            frames, loud = list(self.window), self.loud(speaking, noise)
+        if self.threaded:
+            threading.Thread(target=self._check, args=(frames, loud), daemon=True).start()
+        else:
+            self._check(frames, loud)
+
+    def _check(self, frames, loud: bool) -> None:
+        try:
+            import numpy as np
+            text = self.transcribe(np.concatenate(frames).astype("float32") / 32768.0)
+            kind = spot_cut(text, self.said(), loud, self.extra, self.strict) if text else None
+            if kind:
+                with self._lock:
+                    frames = list(self.window)
+                self.on_cut(kind, text, frames)
+        except Exception as e:
+            print(f"[coupure] {type(e).__name__}: {e}")
+        finally:
+            self.busy = False
 
 
 # --------------------------------------------------------------------------- voix locale (Piper)

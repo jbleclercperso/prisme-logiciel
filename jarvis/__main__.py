@@ -14,6 +14,9 @@ from .core import NON, OUI, QUIT, Channel, Core, plain
 
 SLEEP = re.compile(r"^(merci|c'est tout|ce sera tout|rien|non merci|stop|silence|tais-toi)( jarvis)?[ .!]*$")
 DICTEE = re.compile(r"^(mode dictee|dictee|je dicte|je te dicte|prends en dictee|prends note|prends des notes)\b[ ,.:]*(.*)$")
+SUITE = re.compile(r"^(la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
+LONG = re.compile(r"\b(expliqu\w*|detaill\w*|en detail|racont\w*|lis|lire|lecture|resum\w*|developp\w*|dict\w*|"
+                  r"rapport|recit\w*|histoire|complet\w*|en entier|tout dire|dis-moi tout)\b")
 NEW = re.compile(r"^(nouvelle conversation|oublie la conversation|on recommence)[ .!]*$")
 
 
@@ -140,6 +143,8 @@ class VoiceChannel(Channel):
 
     def __init__(self, core: Core, speaker, listener, beep):
         self.core, self.speaker, self.listener, self.beep = core, speaker, listener, beep
+        self.busy = False                       # le cerveau travaille sur une demande venue par la voix
+        self.rest = ""                          # fin d'une réponse longue, non dite (« la suite » la dit)
 
     def say(self, text: str) -> None:
         print(f"{self.core.config['assistant']['nom']} > {text}")
@@ -147,36 +152,86 @@ class VoiceChannel(Channel):
         self.speaker.say(text)
         self.core.emit("etat", "repos")
 
+    def _limit(self, request: str) -> int:
+        """Nombre de phrases dites au plus (voix.phrases_max) ; 0 = tout, aussi quand il demande du détail."""
+        try:
+            n = int(self.core.config["voix"].get("phrases_max", 3) or 0)
+        except (TypeError, ValueError):
+            n = 3
+        return 0 if n <= 0 or LONG.search(plain(request)) else n
+
+    def _say_short(self, answer: str, limit: int) -> None:
+        from .voice import clean_for_speech, split_sentences
+        parts = split_sentences(clean_for_speech(answer)) if limit else []
+        if limit and len(parts) > limit:
+            self.rest = " ".join(parts[limit:])
+            print(f"{self.core.config['assistant']['nom']} > {answer}")
+            self.core.emit("etat", "parle")
+            self.speaker.say(" ".join(parts[:limit]))
+            self.core.emit("etat", "repos")
+        else:
+            self.say(answer)
+
+    def _ask_core(self, text: str, **kw) -> str:
+        ear = self.listener
+        self.busy = True
+        if ear is not None:
+            ear.watch = True                        # « stop » est guetté pendant tout le travail, pas seulement la parole
+            if ear.barge is not None:
+                ear.barge.reset()
+        try:
+            return self.core.ask(text, channel=self, **kw)
+        finally:
+            self.busy = False
+            if ear is not None:
+                ear.watch = False
+
     def ask(self, text: str) -> str:
         """Pose la demande au cerveau et dit la réponse ; en flux continu (voix.flux), la première phrase part
         pendant que Claude écrit encore la suite."""
+        limit, self.rest = self._limit(text), ""
+        if self.listener is not None:
+            self.listener.cut = None
+        self.speaker.stop.clear()
         if not self.core.config["voix"].get("flux", True):
-            answer = self.core.ask(text, channel=self)
-            self.say(answer)
+            answer = self._ask_core(text)
+            if not self._cut():
+                self._say_short(answer, limit)
             return answer
+        import itertools
         import threading as _th
         from .voice import SentenceFeed, clean_for_speech
         feed = SentenceFeed()
-        player = _th.Thread(target=self.speaker.say_stream, args=(feed,),
+        spoken = itertools.islice(feed, limit) if limit else feed       # les premières phrases seulement
+        player = _th.Thread(target=self.speaker.say_stream, args=(spoken,),
                             kwargs={"on_start": lambda: self.core.emit("etat", "parle")}, daemon=True)
         player.start()
         try:
-            answer = self.core.ask(text, channel=self, stream=feed.feed)
+            answer = self._ask_core(text, stream=feed.feed)
         finally:
             feed.close()
         if player.is_alive():
             self.core.emit("etat", "parle")
         player.join()
         self.core.emit("etat", "repos")
+        if self._cut():
+            return answer
         heard = clean_for_speech(feed.text())
         if not feed.pieces:                     # rien en flux (ordre direct, erreur, cerveau local) : dite d'un bloc
-            self.say(answer)
+            self._say_short(answer, limit)
         else:
             print(f"{self.core.config['assistant']['nom']} > {answer}")
             start = clean_for_speech(answer)[:25]
             if start and start not in heard and not self.speaker.stop.is_set():
-                self.say(answer)                # la réponse finale n'est pas celle qui a été dite (erreur en route)
+                self._say_short(answer, limit)  # la réponse finale n'est pas celle qui a été dite (erreur en route)
+            elif limit and len(feed.pieces) > limit:
+                self.rest = " ".join(clean_for_speech(p) for p in feed.pieces[limit:])
         return answer
+
+    def _cut(self) -> bool:
+        """A-t-il coupé la parole ou arrêté la demande ? Alors plus rien n'est dit."""
+        return (getattr(self.listener, "cut", None) is not None or getattr(self.core, "interrupted", False)
+                or self.speaker.stop.is_set())
 
     def confirm(self, question: str) -> bool:
         self.say(question)
@@ -217,6 +272,14 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
         telegram._bot.transcribe = lambda path: listener.transcribe(decode_file(path))
     follow = float(vcfg.get("suivi_secondes", 6))
     listener.on_wake = lambda: (core.emit("etat", "écoute"), beep(880))     # réaction immédiate au réveil
+
+    def on_cut(kind: str, heard: str) -> None:      # il l'a coupée à la voix : elle se tait déjà
+        core.emit("etat", "écoute")
+        if kind == "stop" and voice.busy:           # « stop », « non », « arrête » : la demande en cours s'arrête aussi
+            threading.Thread(target=core.cancel, daemon=True).start()
+        beep(880, 60)
+    listener.on_cut = on_cut
+    carry = ""                                      # ce qu'il a dit en la coupant, à traiter comme une demande
     voice.say(f"{name} en ligne.")
     announce_missed(core)
     try:
@@ -225,9 +288,12 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
             listener.cancel.clear()
             timeout = 6.0
             while not stop.is_set():        # conversation : on enchaîne sans mot de réveil
-                core.emit("etat", "écoute")
-                text = listener.listen(start_timeout=timeout, strict=timeout != 6.0)
-                core.emit("etat", "repos")
+                if carry:
+                    text, carry = carry, ""
+                else:
+                    core.emit("etat", "écoute")
+                    text = listener.listen(start_timeout=timeout, strict=timeout != 6.0)
+                    core.emit("etat", "repos")
                 if not text:
                     break
                 from .voice import find_wake
@@ -246,12 +312,23 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     return
                 if SLEEP.match(p):
                     break
-                if NEW.match(p):
+                if voice.rest and SUITE.match(p):   # la fin d'une réponse raccourcie
+                    rest, voice.rest = voice.rest, ""
+                    listener.cut = None
+                    voice.say(rest)
+                    p = ""
+                else:
+                    voice.rest = ""
+                if not p:
+                    pass
+                elif NEW.match(p):
                     core.reset()
                     voice.say("Très bien, on repart de zéro.")
                     continue
-                wants = DICTEE.match(p)
-                if wants:                       # dictée longue : on écoute jusqu'à « fin de dictée »
+                wants = DICTEE.match(p) if p else None
+                if not p:
+                    pass
+                elif wants:                       # dictée longue : on écoute jusqu'à « fin de dictée »
                     from .voice import dictation_prompt
                     voice.say("Je t'écoute. Dis « fin de dictée » pour terminer.")
                     beep(660)
@@ -263,12 +340,24 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                         continue
                     print(f"\nDictée > {dictated}")
                     voice.ask(dictation_prompt(dictated, text[len(text) - len(wants.group(2)):] if wants.group(2) else ""))
+                else:
+                    chrono.begin(listener.last)
+                    try:
+                        voice.ask(text)
+                    finally:
+                        chrono.finish()
+                cut = listener.take_cut()
+                if cut:                         # il l'a coupée : on écoute la fin de sa phrase, sans mot de réveil
+                    from .voice import follow_up
+                    core.emit("etat", "écoute")
+                    heard = listener.listen(start_timeout=2.0)
+                    core.emit("etat", "repos")
+                    carry = follow_up(heard, cut["said"], vcfg.get("coupure_mots"))
+                    print(f"[coupure] ensuite : « {heard} » → {carry or 'rien à faire'}")
+                    core.coupee = True
+                    voice.rest = ""
+                    timeout = max(follow, 5.0)
                     continue
-                chrono.begin(listener.last)
-                try:
-                    voice.ask(text)
-                finally:
-                    chrono.finish()
                 if follow <= 0:
                     break
                 timeout = follow
