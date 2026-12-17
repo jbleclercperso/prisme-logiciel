@@ -534,7 +534,7 @@ class Listener:
         écoute (il démêle mieux deux voix mêlées et reste instantané) ; sur le processeur, le petit. Aucun
         mot n'est soufflé au modèle : il les inventerait (essai du banc : « Arrête. » entendu dans sa seule voix)."""
         which = str(self.cfg.get("coupure_modele", "auto")).lower()
-        big = which == "principal" or (which == "auto" and getattr(self, "device", "cpu") == "cuda")
+        big = which != "reveil"                     # banc : le modèle principal entend 8 mots sur 10, le petit 5
         return self.quick_text(audio, model=self.whisper if big else None)
 
     def spot_wake(self, audio) -> tuple[bool, str]:
@@ -755,7 +755,7 @@ CUTS = [
     ("stop", ("pas", "la", "peine"), False), ("stop", ("mauvaise", "route"), False), ("stop", ("non",), True),
     ("tais", ("tais", "toi"), False), ("tais", ("silence",), False), ("tais", ("chut",), False),
     ("tais", ("ca", "suffit"), False), ("tais", ("jarvis",), False), ("tais", ("j", "ai", "compris"), False),
-    ("tais", ("c", "est", "bon"), True), ("tais", ("merci",), True), ("tais", ("attends",), True),
+    ("tais", ("c", "est", "bon"), True),
 ]
 CUT_FILLER = frozenset("avec ca cela c est bon merci s il te plait maintenant tout de suite oui ok d accord jarvis "
                        "non mais la pas peine ne t j ai compris ce que tu dis fais une hein voila".split())

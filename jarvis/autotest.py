@@ -611,7 +611,7 @@ def t_ecoute_rapide():
     loud = np.nonzero(np.abs(pcm) > 600)[0]
     if len(loud):
         pcm = pcm[:loud[-1] + 1]                          # le MP3 finit par un silence : on le retire
-    tail = np.concatenate([pcm, np.zeros(int(0.7 * SR), "int16")])
+    tail = np.concatenate([pcm, np.zeros(int((det.tail + 0.25) * SR), "int16")])
     frames = [tail[i:i + FRAME] for i in range(0, len(tail) - FRAME + 1, FRAME)]
     if not det.ended(frames):
         raise RuntimeError("le détecteur de voix n'a pas vu la fin de la phrase de test")
