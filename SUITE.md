@@ -204,3 +204,20 @@ Diagnostic fait sans ses journaux (PC non joignable). Causes possibles trouvées
 - compréhension : `effort` low → medium ; `fin_vad` 0,5 → 0,7 ; demande avec le mot de réveil tronquée à la
   première pause (`Listener.listen` reprend la suite pendant 0,6 s) ; consigne « dans le doute, redemande ».
 À confirmer par son `data/console.log` (lignes `[délai]`, `[chrono]`, `[coupure]`).
+
+## Version 0.31 — lancer un logiciel (17/12/2026)
+JB : « je lui ai demandé de lancer NapBuild (entendu “une app build”), pas capable, un temps fou, il dit c'est fait
+et rien ne se passe ». Défauts trouvés dans `tools/system.py` et `direct.py` :
+- `_verified_launch` déclarait « Vérifié » dès qu'un titre de fenêtre changeait (onglet, horloge) ou qu'un
+  programme quelconque démarrait → faux « c'est fait ». Désormais : fenêtre nouvelle (identifiant) ou programme
+  nouveau **au nom du logiciel**, sinon « ERREUR : lancé mais rien n'est apparu ».
+- `_best` prenait le premier nom contenu dans l'autre (noms courts) → mauvais logiciel lancé. Remplacé par
+  `match_app` (ressemblance notée, seuil 0,74 ; 0,84 pour l'ordre direct).
+- chaque appel reparcourait tout le Bureau (`rglob`) et lançait PowerShell (`Get-StartApps`) → catalogue en
+  mémoire (`app_catalog`), dressé au démarrage, rafraîchi en fond toutes les 10 minutes.
+- logiciel sans raccourci : `_hunt` (4 s, 3 niveaux) puis mémorisation dans `data/applications.json`.
+- `OPEN` découpait « une » en « un » + « e » (« lance une … » ne marchait pas en direct).
+- consigne : un seul appel à `ouvrir_application`, ne pas fouiller le disque après une ERREUR.
+Inconnu : où est NapBuild sur son PC (raccourci, dossier de projet ?) ; s'il n'est pas trouvé, lui demander
+l'emplacement et l'ajouter à `applications`.
+

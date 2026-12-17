@@ -238,6 +238,16 @@ dans la bulle.
   `voix.whisper_modele_carte` (`large-v3-turbo`). Les bibliothèques CUDA (`requirements-carte.txt`) sont
   installées par `install.bat` et `Mise-a-jour.bat` quand `nvidia-smi` répond.
 
+### Lancer un logiciel (0.31)
+- Le catalogue des logiciels (menu Démarrer, Bureau, Store, `applications` de `config.yaml`) est dressé au
+  démarrage et gardé en mémoire : « lance X » part en quelques millisecondes, sans IA, quand X y est.
+- Un nom écorché par la reconnaissance vocale est rapproché du plus ressemblant (« une app build » → NapBuild) ;
+  Jarvis dit le nom qu'il a compris (« J'ouvre NapBuild. »).
+- Logiciel sans raccourci : il fouille quatre secondes les dossiers de programmes, le Bureau, Documents et le
+  dossier personnel, lance ce qu'il trouve et s'en souvient (`data/applications.json`).
+- « Ouvert » n'est dit que si une fenêtre ou un programme **de ce logiciel** est apparu ; sinon il dit que rien
+  ne s'est ouvert. Pour un nom qu'il n'entend jamais bien : `applications:` dans `config.yaml` (nom dit → programme).
+
 ### Garde-fous (0.30) : il ne tourne plus en rond
 - Une demande dure 90 s au plus (`cerveau.delai_max`) : passé ce délai il s'arrête et le dit. « Prends ton temps »
   dans la demande lui en donne 300.

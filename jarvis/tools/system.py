@@ -55,14 +55,21 @@ def _powershell(cmd: str, timeout: int = 60) -> str:
 
 # --- applications -----------------------------------------------------------
 def _start_menu_shortcuts() -> dict[str, Path]:
-    roots = [Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / r"Microsoft\Windows\Start Menu\Programs",
-             Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs",
-             Path.home() / "Desktop", Path.home() / "OneDrive" / "Desktop", Path.home() / "OneDrive" / "Bureau"]
+    """Raccourcis du menu Démarrer (en entier) et du Bureau (deux niveaux, pas tout son contenu)."""
+    menus = [Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / r"Microsoft\Windows\Start Menu\Programs",
+             Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs"]
+    desks = [Path.home() / "Desktop", Path.home() / "OneDrive" / "Desktop", Path.home() / "OneDrive" / "Bureau",
+             Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop"]
     found: dict[str, Path] = {}
-    for root in roots:
+    for root in menus:
         if root.is_dir():
             for ext in ("*.lnk", "*.url"):
                 for f in root.rglob(ext):
+                    found.setdefault(_norm(f.stem), f)
+    for root in desks:
+        if root.is_dir():
+            for pattern in ("*.lnk", "*.url", "*.exe", "*.bat", "*.cmd", "*/*.lnk", "*/*.url"):
+                for f in root.glob(pattern):
                     found.setdefault(_norm(f.stem), f)
     return found
 
@@ -81,15 +88,108 @@ def _store_apps() -> dict[str, str]:
     return apps
 
 
-def _best(name: str, candidates) -> str | None:
-    cands = list(candidates)
-    if name in cands:
-        return name
-    partial = [c for c in cands if name in c or c in name]
-    if partial:
-        return min(partial, key=len)
-    close = difflib.get_close_matches(name, cands, n=1, cutoff=0.72)
-    return close[0] if close else None
+ARTICLES = {"le", "la", "les", "l", "un", "une", "mon", "ma", "mes", "du", "de", "des", "logiciel", "programme",
+            "application", "appli", "jeu"}
+_catalog: dict = {"t": 0.0, "apps": {}, "busy": False}
+LEARNED: Path | None = None             # remplacé dans les tests
+
+
+def squash(name: str) -> str:
+    """Nom comparable : sans accents, espaces, ponctuation ni article (« une app build » → « appbuild »)."""
+    words = re.sub(r"[^a-z0-9]+", " ", _norm(name)).split()
+    while len(words) > 1 and words[0] in ARTICLES:
+        words = words[1:]
+    return "".join(words)
+
+
+def _learned_path() -> Path:
+    from .. import config as _config
+    return LEARNED or _config.DATA / "applications.json"
+
+
+def _learned() -> dict[str, str]:
+    """Logiciels trouvés une fois sur le disque (nom → chemin) : retrouvés tout de suite la fois suivante."""
+    import json
+    try:
+        data = json.loads(_learned_path().read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _learn(name: str, target: str) -> None:
+    import json
+    data = _learned()
+    data[name] = target
+    try:
+        _learned_path().parent.mkdir(parents=True, exist_ok=True)
+        _learned_path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    _catalog["apps"][squash(name)] = (name, "chemin", target)
+
+
+def _build_catalog() -> dict[str, tuple[str, str, str]]:
+    """Tout ce qui peut se lancer par son nom : nom comparable → (nom affiché, genre, cible)."""
+    apps: dict[str, tuple[str, str, str]] = {}
+    if IS_WIN:
+        for name, appid in _store_apps().items():
+            apps.setdefault(squash(name), (name, "store", appid))
+    for stem, path in _start_menu_shortcuts().items():
+        apps[squash(stem)] = (path.stem, "chemin", str(path))
+    for name, target in _learned().items():
+        if os.path.exists(target):
+            apps[squash(name)] = (name, "chemin", target)
+    for name, target in (runtime.config.get("applications") or {}).items():
+        apps[squash(str(name))] = (str(name), "alias", str(target))
+    apps.pop("", None)
+    return apps
+
+
+def app_catalog(wait: bool = True) -> dict[str, tuple[str, str, str]]:
+    """Catalogue gardé en mémoire (le dresser prend plusieurs secondes : PowerShell, parcours des raccourcis).
+    Rafraîchi en arrière-plan toutes les dix minutes ; wait=False ne bloque jamais (ordres directs)."""
+    import threading
+
+    def refresh() -> None:
+        try:
+            _catalog["apps"] = _build_catalog()
+            _catalog["t"] = time.time()
+        finally:
+            _catalog["busy"] = False
+
+    if not _catalog["t"] and wait and not _catalog["busy"]:
+        _catalog["busy"] = True
+        refresh()
+    elif time.time() - _catalog["t"] > 600 and not _catalog["busy"]:
+        _catalog["busy"] = True
+        threading.Thread(target=refresh, daemon=True).start()
+    if wait:
+        t0 = time.time()
+        while not _catalog["t"] and time.time() - t0 < 25:
+            time.sleep(0.1)
+    return _catalog["apps"]
+
+
+def match_app(name: str, catalog: dict, cutoff: float = 0.74) -> tuple[str | None, float]:
+    """Le logiciel du catalogue dont le nom ressemble le plus à ce qui a été dit (la reconnaissance vocale
+    écorche les noms : « une app build » pour NapBuild). Renvoie (clé, ressemblance de 0 à 1)."""
+    want = squash(name)
+    if not want:
+        return None, 0.0
+    if want in catalog:
+        return want, 1.0
+    best, score = None, 0.0
+    for key in catalog:
+        if len(key) >= 4 and len(want) >= 4 and (key in want or want in key):
+            s = 0.8 + 0.19 * min(len(key), len(want)) / max(len(key), len(want))
+        else:
+            s = difflib.SequenceMatcher(None, want, key).ratio()
+            if key[:1] != want[:1] and key[-3:] != want[-3:]:
+                s -= 0.1                                     # ni le début ni la fin en commun : peu probable
+        if s > score:
+            best, score = key, s
+    return (best, score) if score >= cutoff else (None, score)
 
 
 def _launch(target: str) -> None:
@@ -103,77 +203,191 @@ def _launch(target: str) -> None:
         subprocess.Popen([target])
 
 
+SKIP_DIRS = {"node_modules", ".git", "venv", ".venv", "__pycache__", "appdata", "windows", "$recycle.bin",
+             "site-packages", "dist", "build", "cache", "temp", "tmp"}
+RUNNABLE = (".exe", ".lnk", ".bat", ".cmd", ".url")
+
+
+def _hunt(name: str, budget: float = 4.0, roots=None) -> str | None:
+    """Dernier recours : chercher sur le disque un programme (ou un dossier qui en contient un) dont le nom
+    ressemble à ce qui est demandé. Borné dans le temps et en profondeur."""
+    want = squash(name)
+    if len(want) < 3:
+        return None
+    if roots is None:
+        home = Path.home()
+        env = os.environ.get
+        roots = [Path(env("LOCALAPPDATA", "")) / "Programs", Path(env("PROGRAMFILES", r"C:\Program Files")),
+                 Path(env("PROGRAMFILES(X86)", r"C:\Program Files (x86)")), home / "Desktop", home / "Documents",
+                 home / "Downloads", home / "OneDrive", home, Path(home.anchor or "C:\\")]
+    deadline = time.time() + budget
+    best: tuple[float, str] = (0.0, "")
+
+    def close(stem: str) -> float:
+        got = squash(stem)
+        if not got:
+            return 0.0
+        if got == want:
+            return 1.0
+        if len(got) >= 4 and (got in want or want in got) and min(len(got), len(want)) / max(len(got), len(want)) > 0.6:
+            return 0.9
+        return difflib.SequenceMatcher(None, want, got).ratio()
+
+    def inside(folder: Path) -> str | None:                 # le programme d'un dossier au bon nom
+        try:
+            files = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in RUNNABLE]
+            if not files:
+                files = [f for sub in folder.iterdir() if sub.is_dir() and sub.name.lower() not in SKIP_DIRS
+                         for f in sub.iterdir() if f.is_file() and f.suffix.lower() in RUNNABLE][:40]
+        except OSError:
+            return None
+        if not files:
+            return None
+        rank = lambda f: (close(f.stem), f.stem.lower() in ("start", "run", "launch", "lancer", "demarrer"),
+                          f.suffix.lower() == ".exe")
+        return str(max(files, key=rank))
+
+    seen: set = set()
+    level = [r for r in roots if r and str(r) not in ("", ".")]
+    for depth in range(3):
+        nxt = []
+        for folder in level:
+            if time.time() > deadline:
+                break
+            try:
+                real = str(folder.resolve()).lower()
+                if real in seen or not folder.is_dir():
+                    continue
+                seen.add(real)
+                entries = list(folder.iterdir())
+            except OSError:
+                continue
+            for e in entries:
+                low = e.name.lower()
+                try:
+                    if e.is_dir():
+                        if low in SKIP_DIRS or low.startswith("."):
+                            continue
+                        score = close(e.name)
+                        if score >= 0.8:
+                            target = inside(e)
+                            if target and score > best[0]:
+                                best = (score, target)
+                        nxt.append(e)
+                    elif e.suffix.lower() in RUNNABLE:
+                        score = close(e.stem)
+                        if score >= 0.8 and score > best[0]:
+                            best = (score, str(e))
+                except OSError:
+                    continue
+        if best[0] >= 0.99 or time.time() > deadline:
+            break
+        level = nxt
+    return best[1] or None
+
+
 @tool("ouvrir_application",
-      "Lance un logiciel, un jeu ou une application Windows par son nom (ex: 'chrome', 'spotify', 'word').",
+      "Lance un logiciel, un jeu ou une application Windows par son nom (ex: 'chrome', 'spotify', 'word'), même "
+      "écorché par la reconnaissance vocale, ou par le chemin complet de son programme. Un seul appel suffit : "
+      "l'outil cherche lui-même dans le menu Démarrer, le Bureau et les dossiers de programmes, et vérifie.",
       {"nom": {"type": "string"},
        "arguments": {"type": "string", "description": "Optionnel : fichier ou URL à ouvrir avec."}},
       ["nom"])
 def _ouvrir_application(nom: str, arguments: str = "") -> str:
-    key = _norm(nom)
-    aliases = {_norm(k): str(v) for k, v in (runtime.config.get("applications") or {}).items()}
-    hit = _best(key, aliases)
+    return _open(nom, arguments)[0]
+
+
+def _open(nom: str, arguments: str = "") -> tuple[str, str, str]:
+    """Lance. Renvoie (message, nom retenu, cible) ; message « ERREUR… » si rien n'a été trouvé."""
+    nom = str(nom or "").strip().strip('"')
+    if os.path.isabs(nom) and os.path.exists(nom):          # chemin complet donné par le cerveau
+        _launch(nom)
+        _learn(Path(nom).stem, nom)
+        return f"Lancé : {Path(nom).stem}", Path(nom).stem, nom
+    catalog = app_catalog()
+    hit, score = match_app(nom, catalog)
     if hit:
-        target = aliases[hit]
-        if arguments and IS_WIN and ":" not in target[:12]:
+        label, kind, target = catalog[hit]
+        if kind == "store":
+            subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
+        elif arguments and IS_WIN and ":" not in target[:12]:
             subprocess.Popen(f'start "" "{target}" "{arguments}"', shell=True)
         else:
             _launch(target)
-        return f"Lancé : {hit}"
-    shortcuts = _start_menu_shortcuts()
-    hit = _best(key, shortcuts)
-    if hit:
-        _launch(str(shortcuts[hit]))
-        return f"Lancé : {shortcuts[hit].stem}"
+        return f"Lancé : {label}" + ("" if score >= 0.99 else f" (compris pour « {nom} »)"), label, target
     if IS_WIN:
-        apps = _store_apps()
-        hit = _best(key, apps)
-        if hit:
-            subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{apps[hit]}"])
-            return f"Lancé : {hit}"
         try:
             os.startfile(nom)  # type: ignore[attr-defined]  # exécutable dans le PATH
-            return f"Lancé : {nom}"
+            return f"Lancé : {nom}", nom, nom
         except OSError:
             pass
-    close = ", ".join(difflib.get_close_matches(key, list(shortcuts), n=5, cutoff=0.4)) or "aucune"
-    return f"ERREUR : application '{nom}' introuvable. Applications connues proches : {close}"
+    found = _hunt(nom)
+    if found:
+        _launch(found)
+        _learn(Path(found).stem if squash(Path(found).stem) else nom, found)
+        return f"Lancé : {Path(found).stem} (trouvé ici : {found})", Path(found).stem, found
+    close = difflib.get_close_matches(squash(nom), list(catalog), n=5, cutoff=0.45)
+    names = ", ".join(catalog[c][0] for c in close) or "aucun"
+    return (f"ERREUR : aucun logiciel nommé « {nom} » sur ce PC (menu Démarrer, Bureau, dossiers de programmes "
+            f"fouillés). Noms proches : {names}. Ne cherche pas davantage : dis-lui que tu ne le trouves pas et "
+            "demande-lui le nom exact ou l'emplacement.", "", "")
 
 
-def _windows_and_processes() -> tuple[set, set]:
-    titles, names = set(), set()
+def _snapshot() -> tuple[dict, dict]:
+    """Fenêtres visibles (identifiant → titre) et programmes en cours (pid → nom)."""
+    windows, procs = {}, {}
     try:
         import pygetwindow as gw
-        titles = {w.title for w in gw.getAllWindows() if w.title.strip()}
+        windows = {getattr(w, "_hWnd", w.title): w.title for w in gw.getAllWindows() if w.title.strip()}
     except Exception:
         pass
     try:
         import psutil
-        names = {(p.info["name"] or "").lower() for p in psutil.process_iter(["name"])}
+        procs = {p.info["pid"]: (p.info["name"] or "").lower() for p in psutil.process_iter(["pid", "name"])}
     except Exception:
         pass
-    return titles, names
+    return windows, procs
 
 
-def _verified_launch(nom: str, arguments: str = "") -> str:
-    """Lance, puis vérifie qu'une fenêtre ou un programme est réellement apparu."""
-    before_titles, before_names = _windows_and_processes()
-    result = _ouvrir_application(nom, arguments)
-    aliases = {_norm(k): str(v) for k, v in (runtime.config.get("applications") or {}).items()}
-    target = aliases.get(_best(_norm(nom), aliases) or "", "")
-    if result.startswith("ERREUR") or not IS_WIN or target.startswith("http") or target.endswith(":"):
+def _related(label: str, target: str, text: str) -> bool:
+    """Ce titre de fenêtre ou ce nom de programme est-il celui du logiciel lancé ?"""
+    got = squash(text.removesuffix(".exe"))
+    for want in {squash(label), squash(Path(target).stem) if target else ""}:
+        if len(want) >= 3 and got and (want in got or got in want or
+                                       difflib.SequenceMatcher(None, want, got).ratio() >= 0.75):
+            return True
+    return False
+
+
+def _verified_launch(nom: str, arguments: str = "", wait: float = 8.0, snapshot=None, opener=None) -> str:
+    """Lance, puis vérifie qu'une fenêtre ou un programme de CE logiciel est réellement apparu. Une fenêtre
+    qui change de titre ou un programme sans rapport qui démarre au même moment ne prouvent rien."""
+    snapshot = snapshot or _snapshot
+    before_w, before_p = snapshot()
+    result, label, target = (opener or _open)(nom, arguments)
+    if result.startswith("ERREUR") or not (IS_WIN or opener) or target.startswith("http") or target.endswith(":"):
         return result                                                # site web ou page de réglages : rien à vérifier
-    for _ in range(16):                                              # jusqu'à 8 secondes
-        time.sleep(0.5)
-        titles, names = _windows_and_processes()
-        new_titles = [t for t in titles - before_titles if t not in ("Program Manager",)]
-        if new_titles:
-            return f"{result}. Vérifié : fenêtre « {new_titles[0][:60]} » ouverte."
-        if names - before_names:
-            return f"{result}. Vérifié : programme démarré ({sorted(names - before_names)[0]})."
-    key = _norm(nom)
-    if any(key in _norm(t) for t in before_titles):
+    t0, fresh = time.time(), ""
+    while time.time() - t0 < wait:
+        time.sleep(0.25 if wait >= 1 else 0.01)
+        windows, procs = snapshot()
+        new_w = [t for h, t in windows.items() if h not in before_w and t not in ("Program Manager",)]
+        new_p = [n for pid, n in procs.items() if pid not in before_p]
+        hit = next((t for t in new_w if _related(label, target, t)), "")
+        if hit:
+            return f"{result}. Vérifié : fenêtre « {hit[:60]} » ouverte."
+        if any(_related(label, target, n) for n in new_p):
+            fresh = fresh or next(n for n in new_p if _related(label, target, n))
+            if new_w or time.time() - t0 > 3:
+                return f"{result}. Vérifié : programme démarré ({fresh})" + (f", fenêtre « {new_w[0][:60]} »." if new_w else ".")
+        elif new_w and time.time() - t0 > 1.5:                       # une vraie nouvelle fenêtre, au nom différent
+            return f"{result}. Vérifié : nouvelle fenêtre « {new_w[0][:60]} »."
+    if fresh:
+        return f"{result}. Vérifié : programme démarré ({fresh})."
+    if any(_related(label, target, t) for t in before_w.values()) or any(_related(label, target, n) for n in before_p.values()):
         return f"{result}. Il était déjà ouvert."
-    return f"{result}. Attention : aucune nouvelle fenêtre n'est apparue en 8 secondes, le lancement a peut-être échoué."
+    return (f"ERREUR : « {label} » a été lancé mais rien n'est apparu en {wait:.0f} secondes (ni fenêtre ni "
+            "programme). Ne dis pas que c'est fait : dis que le lancement n'a rien donné.")
 
 
 @tool("fermer_application", "Ferme un logiciel par son nom de processus (ex: 'chrome', 'notepad').",

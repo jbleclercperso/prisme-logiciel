@@ -6,6 +6,10 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
 
 ## État
+- **Jarvis 0.31** (17/12, soir) : lancement d'un logiciel refait après « lance NapBuild » raté chez JB (entendu
+  « une app build », très long, « c'est fait » sans rien) : catalogue des logiciels en mémoire, nom écorché
+  rapproché, recherche bornée sur le disque puis mémorisée, vérification qui ne ment plus, « lance une … » en
+  direct. Détail : `SUITE.md` (« Version 0.31 »). BANC_0_31
 - **Jarvis 0.30** (17/12) : coupure à la voix pendant qu'il parle ou travaille (« stop », « arrête », « non… »,
   « laisse tomber », « t'embête pas » = se tait et abandonne ; « tais-toi », « chut », « Jarvis » = se tait),
   enchaînement sur la suite de la phrase sans mot de réveil, filtre d'écho, réglages `voix.coupure`
@@ -85,6 +89,9 @@ Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- Lancement de NapBuild (0.31) : on ne sait pas où il est sur son PC ni sous quel nom ; essayé ici avec des
+  dossiers d'essai seulement. S'il n'est pas trouvé : lui demander l'emplacement, l'ajouter à `applications`.
+  On ne sait pas non plus s'il avait déjà installé la 0.30 quand il a signalé le problème.
 - **Cause réelle des 15-20 minutes de réflexion (0.29)** : inconnue faute de journaux. Demander `data/console.log`
   et `data/journal` du jour ; regarder s'il existe un `data/travaux.json` en cours (suspect n° 1).
 - Coupure à la voix (0.30) : jamais essayée avec un vrai micro et de vraies enceintes (ici : logique seule ; banc :

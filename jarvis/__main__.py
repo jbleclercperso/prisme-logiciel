@@ -99,6 +99,11 @@ def boot(config: dict) -> Core:
         print(f"[!] {err}")
     core = Core(config)
     planning.start(core)
+    try:                                    # catalogue des logiciels dressé tout de suite, en arrière-plan
+        from .tools import system
+        system.app_catalog(wait=False)
+    except Exception as e:
+        print(f"[applications] {type(e).__name__}: {e}")
     from .tools import souvenirs
     souvenirs.start(core)
     from .tools import index

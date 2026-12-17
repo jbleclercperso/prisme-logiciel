@@ -144,7 +144,7 @@ RULES = [
     ("encore", full(r"encore(?: une fois| un peu| un coup| plus)?|(?:une )?autre fois")),
 ]
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
-OPEN = full(rf"{v('ouvre', 'lance', 'demarre')}(?: moi)?(?: le| la| l'| les| un| une| mon| ma| mes)?\s*(?P<x>[^,]+?)")
+OPEN = full(rf"{v('ouvre', 'lance', 'demarre')}(?: moi)?(?: (?:les|le|la|une|un|mon|ma|mes)\b| l')?\s*(?P<x>[^,]+?)")
 FIRST_PERSON = re.compile(r"\b(?:je|j'|me|m'|moi|mon|ma|mes)\b")
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
@@ -167,18 +167,15 @@ REPEATABLE = {"volume_haut", "volume_bas", "suivant", "precedent"}
 
 
 def _known_apps(config: dict, shortcuts=None) -> dict[str, str]:
-    """Noms de logiciels sûrs : ceux de config.yaml (applications) et les raccourcis du menu Démarrer, par
-    leur nom exact. Rien d'approchant : un nom inconnu part au cerveau."""
-    from .tools import system
+    """Noms de logiciels sûrs : ceux de config.yaml (applications) et le catalogue du PC (menu Démarrer,
+    Bureau, logiciels déjà trouvés). Lu en mémoire, sans jamais attendre."""
     names = {key(k): str(k) for k in (config.get("applications") or {})}
     if shortcuts is None:
-        if time.time() - _apps_cache["t"] > 600:
-            try:
-                _apps_cache["noms"] = {key(p.stem): p.stem for p in system._start_menu_shortcuts().values()}
-            except Exception:
-                _apps_cache["noms"] = {}
-            _apps_cache["t"] = time.time()
-        shortcuts = _apps_cache["noms"]
+        from .tools import system
+        try:
+            shortcuts = {key(label): label for label, _, _ in system.app_catalog(wait=False).values()}
+        except Exception:
+            shortcuts = {}
     for k, stem in shortcuts.items():
         names.setdefault(k, stem)
     return names
@@ -223,6 +220,13 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
         if wanted in apps:
             label = orig[m.start("x"):m.end("x")].strip(" .!?,")
             return Order("ouvrir", "ouvrir_application", {"nom": apps[wanted]}, f"J'ouvre {label}.", background=True)
+        if len(wanted.split()) <= 4:                        # nom écorché par la reconnaissance vocale : le plus ressemblant
+            from .tools import system
+            squashed = {system.squash(k): v for k, v in apps.items()}
+            hit, score = system.match_app(wanted, squashed, cutoff=0.84)
+            if hit:                                         # elle dit le nom compris : il entend si c'est le bon
+                return Order("ouvrir", "ouvrir_application", {"nom": squashed[hit]}, f"J'ouvre {squashed[hit]}.",
+                             background=True)
     return None
 
 

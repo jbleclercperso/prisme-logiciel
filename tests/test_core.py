@@ -2186,6 +2186,74 @@ def test_request_never_runs_forever():
     assert b._failed.startswith("ERREUR")
 
 
+def test_open_application_fast_honest_and_tolerant():
+    """0.31 : nom écorché reconnu, recherche bornée sur le disque, et « vérifié » seulement si c'est vrai."""
+    import tempfile
+    import time as _t
+    from pathlib import Path
+    from jarvis import direct
+    from jarvis.tools import system
+    assert system.squash("Une app build") == "appbuild" and system.squash("le Bloc-notes") == "blocnotes"
+    cat = {system.squash(n): (n, "chemin", f"C:/x/{n}.lnk") for n in
+           ("NapBuild", "Google Chrome", "Spotify", "Bloc-notes", "Visual Studio Code", "Steam", "App Installer")}
+    for said, want in {"NapBuild": "NapBuild", "une app build": "NapBuild", "nappe build": "NapBuild",
+                       "Nap Bild": "NapBuild", "chrome": "Google Chrome", "spotifi": "Spotify",
+                       "le bloc note": "Bloc-notes", "visual studio": "Visual Studio Code"}.items():
+        hit, score = system.match_app(said, cat)
+        assert hit and cat[hit][0] == want, (said, hit, score)
+    for said in ("la météo", "photoshop", "word", "un"):
+        assert system.match_app(said, cat)[0] is None, said
+
+    # ordre direct : le nom écorché part sans IA, et elle dit le nom compris
+    apps = {direct.key(n): n for n, _, _ in cat.values()}
+    order = direct.match("Lance une app build", CONFIG, shortcuts=apps)
+    assert order and order.args == {"nom": "NapBuild"} and order.reply == "J'ouvre NapBuild."
+    assert direct.match("Lance la recherche de mes factures", CONFIG, shortcuts=apps) is None
+
+    # recherche de dernier recours : un dossier au bon nom, son programme, en temps borné
+    root = Path(tempfile.mkdtemp(prefix="jarvis_apps_"))
+    (root / "Projets" / "NapBuild" / "bin").mkdir(parents=True)
+    (root / "Projets" / "NapBuild" / "NapBuild.exe").write_text("x")
+    (root / "Projets" / "NapBuild" / "uninstall.exe").write_text("x")
+    (root / "Projets" / "node_modules" / "napbuild").mkdir(parents=True)
+    (root / "Projets" / "node_modules" / "napbuild" / "napbuild.exe").write_text("x")
+    (root / "Autre").mkdir()
+    (root / "Autre" / "Lancer.bat").write_text("x")
+    t0 = _t.time()
+    found = system._hunt("une app build", roots=[root])
+    assert found == str(root / "Projets" / "NapBuild" / "NapBuild.exe") and _t.time() - t0 < 2
+    assert system._hunt("photoshop", roots=[root]) is None
+
+    # appris : retrouvé tout de suite la fois suivante
+    system.LEARNED = root / "applications.json"
+    saved_catalog = dict(system._catalog)
+    try:
+        system._catalog.update(t=_t.time(), apps={}, busy=False)
+        system._learn("NapBuild", found)
+        assert system._learned() == {"NapBuild": found} and system.match_app("nap build", system.app_catalog())[0] == "napbuild"
+    finally:
+        system.LEARNED = None
+        system._catalog.update(saved_catalog)
+
+    # vérification : seuls une fenêtre ou un programme de CE logiciel comptent
+    def run(after_w, after_p, before_w=None, before_p=None):
+        shots = [(before_w or {1: "Jarvis", 2: "YouTube - Chrome"}, before_p or {10: "chrome.exe"})]
+        def snap():
+            return shots.pop(0) if shots else (after_w, after_p)
+        return system._verified_launch("napbuild", wait=0.3, snapshot=snap,
+                                       opener=lambda n, a: ("Lancé : NapBuild", "NapBuild", "C:/x/NapBuild.lnk"))
+    ok = run({1: "Jarvis", 2: "YouTube - Chrome", 3: "NapBuild - Nouveau projet"}, {10: "chrome.exe", 11: "napbuild.exe"})
+    assert "Vérifié : fenêtre « NapBuild" in ok
+    # un onglet qui change de titre et un programme sans rapport qui démarre : ce n'est pas une preuve
+    bad = run({1: "Jarvis", 2: "Autre vidéo - Chrome"}, {10: "chrome.exe", 12: "searchhost.exe"})
+    assert bad.startswith("ERREUR") and "rien n'est apparu" in bad
+    already = run({1: "Jarvis", 5: "NapBuild"}, {10: "chrome.exe"}, before_w={1: "Jarvis", 5: "NapBuild"})
+    assert "déjà ouvert" in already
+    missing = system._verified_launch("zzz", wait=0.1, snapshot=lambda: ({}, {}),
+                                      opener=lambda n, a: ("ERREUR : aucun logiciel", "", ""))
+    assert missing.startswith("ERREUR : aucun logiciel")
+
+
 def make_brain_options():
     from jarvis.brain import ForfaitBrain
     import claude_agent_sdk as sdk
