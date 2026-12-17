@@ -519,9 +519,9 @@ class Listener:
                 pass
         return how
 
-    def quick_text(self, audio, hotwords: str = "Jarvis") -> str:
+    def quick_text(self, audio, hotwords: str = "Jarvis", model=None) -> str:
         """Transcription éclair pour le réveil : petit modèle, sans recherche ni filtrage."""
-        model = self.fast or self.whisper
+        model = model or self.fast or self.whisper
         options = dict(language="fr", beam_size=1, without_timestamps=True, condition_on_previous_text=False)
         try:
             segments, _ = model.transcribe(audio, hotwords=hotwords, **options)
@@ -530,8 +530,12 @@ class Listener:
         return " ".join(s.text.strip() for s in segments).strip()
 
     def cut_text(self, audio) -> str:
-        """Transcription éclair pendant qu'elle parle, l'oreille tendue vers les mots de coupure."""
-        return self.quick_text(audio, hotwords=CUT_HINT)
+        """Transcription éclair pendant qu'elle parle. Sur la carte graphique, c'est le grand modèle qui
+        écoute (il démêle mieux deux voix mêlées et reste instantané) ; sur le processeur, le petit. Aucun
+        mot n'est soufflé au modèle : il les inventerait (essai du banc : « Arrête. » entendu dans sa seule voix)."""
+        which = str(self.cfg.get("coupure_modele", "auto")).lower()
+        big = which == "principal" or (which == "auto" and getattr(self, "device", "cpu") == "cuda")
+        return self.quick_text(audio, model=self.whisper if big else None)
 
     def spot_wake(self, audio) -> tuple[bool, str]:
         """Le mot de réveil est-il au début de ce qui vient d'être dit ? Essai éclair d'abord ; si le petit
@@ -750,7 +754,6 @@ CUTS = [
 ]
 CUT_FILLER = frozenset("avec ca cela c est bon merci s il te plait maintenant tout de suite oui ok d accord jarvis "
                        "non mais la pas peine ne t j ai compris ce que tu dis fais une hein voila".split())
-CUT_HINT = "Stop. Arrête. Tais-toi. Jarvis. Non."
 WORD = re.compile(r"[^\W_]+")
 
 

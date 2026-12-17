@@ -773,10 +773,11 @@ def t_coupure_voix():
     words = [None, "Stop !", "Arrête, arrête.", "Jarvis ?", "Tais-toi.", "Non, pas ça, laisse tomber."]
     his = {w: voice(w, "fr-FR-HenriNeural", f"lui{i}") for i, w in enumerate(words) if w}
     at = int(1.6 * SR)
-    variants = [("réglage livré", {}, quick.cut_text),
-                ("sans repérage du début", {"coupure_attaque": False}, quick.cut_text),
-                ("fenêtre 1,4 s sans repérage", {"coupure_attaque": False, "coupure_fenetre": 1.4}, quick.cut_text),
-                ("sans mots soufflés", {}, quick.quick_text)]
+    big = object.__new__(Listener)
+    big.fast = WhisperModel(cfg["whisper_modele"], device=device, compute_type="float16" if device == "cuda" else "int8")
+    variants = [(f"petit modèle {name}", {}, quick.quick_text),
+                (f"petit modèle {name}, fenêtre entière", {"coupure_attaque": False}, quick.quick_text),
+                (f"modèle principal {cfg['whisper_modele']}", {}, big.quick_text)]
     lines, verdict = [], None
     for label, extra, transcribe in variants:
         heard, missed, times, alone, detail = 0, 0, [], [], []

@@ -42,6 +42,7 @@ voix:
   fin_vad: 0.5                 # le detecteur de voix termine la phrase apres ce silence (0 = desactive)
   coupure: true                # te laisser couper Jarvis a la voix pendant qu'elle parle ou travaille (« stop », « arrete », « non », « tais-toi », « Jarvis »...) ; fort = seulement si tu parles plus fort qu'elle (si elle se coupe toute seule avec des enceintes) ; false = seulement le raccourci
   coupure_sensibilite: 1.8     # « plus fort qu'elle » = ce multiple du niveau que le micro capte d'elle (monter si elle se coupe seule, baisser si elle ne t'entend pas)
+  coupure_modele: auto         # qui ecoute pendant qu'elle parle : auto (grand modele sur la carte graphique, petit sinon) | reveil | principal
   coupure_mots: []             # tes mots a toi pour l'arreter, en plus, ex. ["minute papillon"]
   phrases_max: 3               # nombre de phrases dites au plus par reponse (le texte entier reste dans la bulle ; « la suite » dit le reste ; 0 = tout dire)
   flux: true                   # la premiere phrase est dite pendant que Claude ecrit la suite (false = reponse entiere d'abord)
