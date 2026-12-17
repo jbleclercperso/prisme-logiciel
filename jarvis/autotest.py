@@ -770,43 +770,51 @@ def t_coupure_voix():
     speech = ("Demain matin, le ciel sera couvert sur toute la côte avec quelques averses avant midi, puis de "
               "belles éclaircies reviendront par l'ouest dans l'après-midi et le vent faiblira en soirée.")
     hers = voice(speech, cfg.get("tts_voix", "fr-FR-DeniseNeural"), "elle")
-    results, misses, times, alone = [], 0, [], None
     words = [None, "Stop !", "Arrête, arrête.", "Jarvis ?", "Tais-toi.", "Non, pas ça, laisse tomber."]
-    for echo in (0.25, 0.6):                    # enceintes discrètes, puis fortes (l'écho vaut 60 % de sa voix à lui)
-        for i, word in enumerate(words):
-            mix = hers * echo
-            at = int(1.6 * SR)
-            if word:
-                his = voice(word, "fr-FR-HenriNeural", f"lui{i}")
-                mix = mix.copy()
-                mix[at:at + len(his)] += his[:max(0, len(mix) - at)]
-            pcm = (np.clip(mix, -1, 1) * 32767).astype("int16")
-            cuts = []
-            guard = BargeIn(cfg, quick.quick_text, lambda kind, text, frames: cuts.append((n, kind, text)),
-                            said=lambda: speech, threaded=False)
-            spent = 0.0
-            for n in range(len(pcm) // FRAME):
-                frame = pcm[n * FRAME:(n + 1) * FRAME]
-                t0 = time.time()
-                guard.feed(frame, float(np.sqrt(np.mean(frame.astype("float32") ** 2))), True, 100.0)
-                spent = max(spent, time.time() - t0)
+    his = {w: voice(w, "fr-FR-HenriNeural", f"lui{i}") for i, w in enumerate(words) if w}
+    at = int(1.6 * SR)
+    variants = [("réglage livré", {}, quick.cut_text),
+                ("sans repérage du début", {"coupure_attaque": False}, quick.cut_text),
+                ("fenêtre 1,4 s sans repérage", {"coupure_attaque": False, "coupure_fenetre": 1.4}, quick.cut_text),
+                ("sans mots soufflés", {}, quick.quick_text)]
+    lines, verdict = [], None
+    for label, extra, transcribe in variants:
+        heard, missed, times, alone, detail = 0, 0, [], [], []
+        for echo in (0.25, 0.6):                # enceintes discrètes, puis fortes (l'écho vaut 60 % de sa voix à lui)
+            for word in words:
+                mix = hers * echo
+                if word:
+                    mix = mix[:at + int(3.5 * SR)].copy()
+                    piece = his[word][:max(0, len(mix) - at)]
+                    mix[at:at + len(piece)] += piece
+                pcm = (np.clip(mix, -1, 1) * 32767).astype("int16")
+                cuts = []
+                guard = BargeIn({**cfg, **extra}, transcribe, lambda kind, text, frames: cuts.append((n, text)),
+                                said=lambda: speech, threaded=False)
+                for n in range(len(pcm) // FRAME):
+                    frame = pcm[n * FRAME:(n + 1) * FRAME]
+                    guard.feed(frame, float(np.sqrt(np.mean(frame.astype("float32") ** 2))), True, 100.0)
+                    if cuts:
+                        break
+                tag = f"{int(echo * 100)} % « {word or 'elle seule'} »"
+                if word is None:
+                    if cuts:
+                        alone.append(cuts[0][1])
+                    continue
                 if cuts:
-                    break
-            label = f"écho {int(echo * 100)} %"
-            if word is None:
-                alone = alone or (cuts[0][2] if cuts else None)
-                results.append(f"{label}, elle seule → " + (f"SE COUPE (« {cuts[0][2]} »)" if cuts else "ne se coupe pas"))
-                continue
-            if cuts:
-                delay = cuts[0][0] * FRAME / SR - 1.6 + spent
-                times.append(delay)
-                results.append(f"{label} « {word} » → coupée {delay:.1f} s après le début du mot (« {cuts[0][2]} »)")
-            else:
-                misses += 1
-                results.append(f"{label} « {word} » → PAS ENTENDU")
-    summary = (f"modèle {name} ({device}), {len(times)}/{len(times) + misses} mots entendus, "
-               f"{sum(times) / max(1, len(times)):.1f} s en moyenne : " + " | ".join(results))
-    if alone or misses > 4:
+                    heard += 1
+                    times.append((cuts[0][0] + 1) * FRAME / SR - 1.6)
+                    detail.append(f"{tag} {times[-1]:.1f} s (« {cuts[0][1]} »)")
+                else:
+                    missed += 1
+                    detail.append(f"{tag} PAS ENTENDU")
+        line = (f"[{label}] {heard}/{heard + missed} entendus, {sum(times) / max(1, len(times)):.1f} s en moyenne, "
+                + (f"SE COUPE SEULE ({alone})" if alone else "ne se coupe pas seule") + " : " + " ; ".join(detail))
+        lines.append(line)
+        if verdict is None:
+            verdict = bool(alone) or missed > 4
+    summary = f"modèle {name} ({device}) | " + " | ".join(lines)
+    if verdict:
         raise RuntimeError(summary)
     return summary
 

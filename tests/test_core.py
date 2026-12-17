@@ -1975,9 +1975,12 @@ def test_voice_cut_while_speaking():
     for _ in range(4):
         b.feed(frame(1000), 1000.0, True, 100.0)        # « non » pas plus fort que l'écho : ignoré
     assert cuts == []
-    for _ in range(4):
+    for _ in range(6):
         b.feed(frame(4000), 4000.0, True, 100.0)        # dit nettement plus fort : c'est lui
-    assert cuts and cuts[0][0] == "stop" and cuts[0][2] == 28
+    assert cuts and cuts[0][0] == "stop" and cuts[0][2] <= 30
+    # ce qui est transcrit repart de l'instant où le son est monté (sa voix à lui), pas de toute la fenêtre
+    seg = b._segment(True, 100.0)
+    assert 4 <= len(seg) < len(b.window) and int(seg[2][0]) == 4000 and int(seg[0][0]) == 1000
     del cuts[:]
     b.reset()
     heard[0] = "arrête"

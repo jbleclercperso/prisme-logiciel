@@ -427,7 +427,7 @@ class Listener:
             except Exception as e:
                 print(f"[voix] modèle de réveil rapide '{quick}' indisponible ({e}) : réveil par le modèle principal.")
         if cfg.get("coupure", True):        # écoute pendant qu'elle parle : un mot suffit à la couper
-            self.barge = BargeIn(cfg, self.quick_text, self._cut, said=speaker.said)
+            self.barge = BargeIn(cfg, self.cut_text, self._cut, said=speaker.said)
         self.vad = EndDetector.create(cfg)  # détecteur de voix : fin de phrase sans attendre 1,3 s de silence
         self.last: dict = {}                # mesures de la dernière phrase (chronomètre)
         self.wake = None
@@ -519,15 +519,19 @@ class Listener:
                 pass
         return how
 
-    def quick_text(self, audio) -> str:
+    def quick_text(self, audio, hotwords: str = "Jarvis") -> str:
         """Transcription éclair pour le réveil : petit modèle, sans recherche ni filtrage."""
         model = self.fast or self.whisper
         options = dict(language="fr", beam_size=1, without_timestamps=True, condition_on_previous_text=False)
         try:
-            segments, _ = model.transcribe(audio, hotwords="Jarvis", **options)
+            segments, _ = model.transcribe(audio, hotwords=hotwords, **options)
         except TypeError:
             segments, _ = model.transcribe(audio, **options)
         return " ".join(s.text.strip() for s in segments).strip()
+
+    def cut_text(self, audio) -> str:
+        """Transcription éclair pendant qu'elle parle, l'oreille tendue vers les mots de coupure."""
+        return self.quick_text(audio, hotwords=CUT_HINT)
 
     def spot_wake(self, audio) -> tuple[bool, str]:
         """Le mot de réveil est-il au début de ce qui vient d'être dit ? Essai éclair d'abord ; si le petit
@@ -746,6 +750,7 @@ CUTS = [
 ]
 CUT_FILLER = frozenset("avec ca cela c est bon merci s il te plait maintenant tout de suite oui ok d accord jarvis "
                        "non mais la pas peine ne t j ai compris ce que tu dis fais une hein voila".split())
+CUT_HINT = "Stop. Arrête. Tais-toi. Jarvis. Non."
 WORD = re.compile(r"[^\W_]+")
 
 
@@ -828,7 +833,10 @@ class BargeIn:
         self.strict = str(cfg.get("coupure", True)).lower() == "fort"
         self.sens = float(cfg.get("coupure_sensibilite", 1.8))
         self.extra = cfg.get("coupure_mots") or []
-        self.window = collections.deque(maxlen=int(2.4 * SR / FRAME))
+        self.span = float(cfg.get("coupure_fenetre", 2.4))      # secondes réécoutées à chaque contrôle
+        self.attack = bool(cfg.get("coupure_attaque", True))    # repartir de l'instant où le son monte (sa voix à lui)
+        self.window = collections.deque(maxlen=int(self.span * SR / FRAME))
+        self.track = collections.deque(maxlen=self.window.maxlen)   # niveau de chaque trame de la fenêtre
         self.levels = collections.deque(maxlen=12)
         self.echo = collections.deque(maxlen=125)           # niveaux du micro pendant qu'elle parle (10 s)
         self.busy = False
@@ -838,6 +846,7 @@ class BargeIn:
     def reset(self) -> None:
         with self._lock:
             self.window.clear()
+            self.track.clear()
             self.levels.clear()
             self.fresh = self.since = 0
 
@@ -854,19 +863,37 @@ class BargeIn:
         usual = sorted(self.echo)[len(self.echo) // 2]
         return top > max(floor, usual * self.sens)
 
+    def _segment(self, speaking: bool, noise: float) -> list:
+        """Ce qu'on fait transcrire : depuis l'instant où le son est monté au-dessus de ce que le micro capte
+        d'elle (c'est là qu'il a commencé à parler), sinon toute la fenêtre."""
+        frames = list(self.window)
+        if not self.attack or len(frames) < 6:
+            return frames
+        floor = max(350.0, noise * 3.0)
+        if speaking:
+            if len(self.echo) < 15:
+                return frames
+            floor = max(floor, sorted(self.echo)[len(self.echo) // 2] * 2.0)   # deux fois son niveau habituel
+        track = list(self.track)
+        start = next((i for i, v in enumerate(track) if v > floor), None)
+        if start is None or len(track) - start < 4:           # rien de net, ou il vient à peine de commencer
+            return frames
+        return frames[max(0, start - 2):]
+
     def feed(self, frame, level: float, speaking: bool, noise: float) -> None:
         with self._lock:
             self.window.append(frame)
+            self.track.append(level)
             self.levels.append(level)
             if speaking:
                 self.echo.append(level)
             if level > max(350.0, noise * 3.0):
                 self.fresh += 1
             self.since += 1
-            if self.busy or self.since < 4 or self.fresh < 2:
+            if self.busy or self.since < 3 or self.fresh < 2:
                 return
             self.busy, self.fresh, self.since = True, 0, 0
-            frames, loud = list(self.window), self.loud(speaking, noise)
+            frames, loud = self._segment(speaking, noise), self.loud(speaking, noise)
         if self.threaded:
             threading.Thread(target=self._check, args=(frames, loud), daemon=True).start()
         else:
