@@ -64,6 +64,11 @@ Mis à jour : 16/12/2026 (soir, session « Jarvis 0.29 — vitesse »).
 - 17/12 : JB est sur le nouveau PC ; zip 0.29 envoyé, installation en cours chez lui. Forme : il **garde la
   goutte** (anneau, lucioles et gélule écartés, ne pas les reproposer).
 
+- 17/12 : Jarvis 0.29 installé et lancé sur le nouveau PC, en mode `forfait`. JB veut à terme du tout-local
+  (Ollama expliqué, pas encore fait chez lui). **Demande ouverte : couper Jarvis à la voix pendant qu'il parle**
+  (« stop », « arrête », « non », « t'embête pas ») ; aujourd'hui seul Ctrl+Alt+J le fait taire. Il le trouve
+  aussi trop bavard (longues phrases).
+
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
 - Vitesse 0.29 (rien n'est mesurable ici sur sa carte) : Whisper sur la RTX 5070 Ti (Blackwell : les paquets
   CUDA de CTranslate2 peuvent ne pas la connaître → repli processeur, visible dans la ligne « Écoute » du
