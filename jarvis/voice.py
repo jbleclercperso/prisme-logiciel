@@ -705,6 +705,11 @@ class Listener:
     def listen(self, start_timeout: float = 6.0, strict: bool = False) -> str:
         if self.pending:
             text, self.pending = self.pending, ""
+            more = self.record(start_timeout=0.6)   # il a marqué une pause et continue sa phrase : on la prend entière
+            if more is not None:
+                rest = self.transcribe(more)
+                if rest:
+                    text = f"{text.rstrip(' .!?…')} {rest}"
             return text
         audio = self.record(start_timeout=start_timeout)
         if audio is None:

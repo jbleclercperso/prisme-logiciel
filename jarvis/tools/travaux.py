@@ -19,7 +19,7 @@ from . import extras
 from .registry import TOOLS, runtime, tool
 
 FILE: Path | None = None        # remplacé pendant l'autotest
-DEFAULTS = {"actif": True, "etapes_max": 12, "essais": 2, "etapes_par_jour": 40, "calme": 45}
+DEFAULTS = {"actif": False, "etapes_max": 12, "essais": 2, "etapes_par_jour": 40, "calme": 45}
 MAX_OPEN = 5                    # travaux non terminés en même temps
 KEEP = 30                       # travaux terminés ou annulés gardés pour mémoire
 OPEN = ("en_cours", "pause", "accord", "bloque")

@@ -1139,9 +1139,13 @@ def run(config: dict, audio: bool = True) -> int:
     step("Agenda", t_perso)
     step("Mémoire longue (retenir, retrouver, oublier)", t_memoire)
     step("Rappel automatique avant chaque demande", t_rappel)
+    cfg = tools.runtime.config                  # coupés par défaut chez l'utilisateur, essayés ici quand même
+    saved = (cfg.get("competences_automatiques"), dict(cfg.get("travaux") or {}))
+    cfg["competences_automatiques"], cfg["travaux"] = True, {**saved[1], "actif": True}
     step("Compétences proposées (relever, proposer, garder, rejouer)", t_competences)
     step("Index du PC (documents retrouvés par leur contenu)", t_index)
     step("Travaux longs (plan, contrôle, accord, reprise)", t_travaux)
+    cfg["competences_automatiques"], cfg["travaux"] = saved
     step("Taille des dossiers et fiche visuelle", t_fiche)
     step("Réseau", t_reseau)
     step("Météo (Internet)", t_meteo, optional=True)

@@ -11,6 +11,10 @@ Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
   enchaînement sur la suite de la phrase sans mot de réveil, filtre d'écho, réglages `voix.coupure`
   (true | fort | false), `coupure_sensibilite`, `coupure_mots` ; réponses dites limitées à 3 phrases
   (`phrases_max`, « la suite » dit le reste). Détail : `SUITE.md` (« Version 0.30 ») et README (« Lui couper la parole »).
+  Second volet le même jour (JB : « il dit toujours c'est fait, réfléchit 15-20 minutes, tourne en rond ») :
+  délai de 90 s par demande, refus du même appel d'outil répété, plus de « C'est fait » seul, redemande dans le
+  doute, travaux longs et compétences proposées **coupés par défaut**, `effort: medium`, `fin_vad: 0.7`, demande
+  avec « Jarvis » non tronquée. Diagnostic fait sans ses journaux : la vraie cause reste à confirmer.
   BANC_0_30
 - Version précédente, 0.29 :
   Jarvis 0.29 sur la branche `ccr-4ebd9c8f-428bf3`, zip envoyé et installé chez JB le 17/12.
@@ -77,6 +81,8 @@ Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- **Cause réelle des 15-20 minutes de réflexion (0.29)** : inconnue faute de journaux. Demander `data/console.log`
+  et `data/journal` du jour ; regarder s'il existe un `data/travaux.json` en cours (suspect n° 1).
 - Coupure à la voix (0.30) : jamais essayée avec un vrai micro et de vraies enceintes (ici : logique seule ; banc :
   voix de synthèse mélangées). À voir chez lui : se coupe-t-elle seule sur son écho (alors `coupure: fort`),
   entend-elle « stop » par-dessus sa propre voix, délai de coupure sur la carte, « non » en tête de phrase,

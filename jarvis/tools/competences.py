@@ -86,7 +86,7 @@ def proposals() -> list[dict]:
 
 
 def _enabled() -> bool:
-    return bool(runtime.config.get("competences_automatiques", True))
+    return bool(runtime.config.get("competences_automatiques", False))
 
 
 def signature(steps: list[dict]) -> str:

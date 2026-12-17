@@ -11,7 +11,8 @@ cerveau:
   fournisseur: forfait         # forfait (abonnement Claude) | ollama (tout en local) | mixte (local d'abord, Claude en renfort) | api
   renfort_claude: true         # en mode mixte : autoriser Claude quand le modele local cale (se change aussi a la voix)
   modele_forfait: sonnet       # sonnet (equilibre) | haiku (rapide, consomme peu) | opus (le plus fort, consomme plus)
-  effort: low                  # low | medium | high  (low = reponses plus rapides)
+  effort: medium               # low | medium | high  (low = plus rapide mais comprend moins bien)
+  delai_max: 90                # secondes au plus par demande : au-dela Jarvis s'arrete et le dit (« prends ton temps » = 5 minutes ; 0 = sans limite)
   recherche_web: true          # Jarvis peut chercher sur Internet
   # Uniquement si fournisseur: api (facturation a l'usage, cle ANTHROPIC_API_KEY dans .env)
   modele: claude-opus-5-5
@@ -39,7 +40,7 @@ voix:
   tts_vitesse: "+8%"
   suivi_secondes: 5            # apres une reponse, Jarvis ecoute encore X s sans mot de reveil (0 = jamais)
   silence_fin: 1.3             # secondes de silence qui terminent votre phrase (si le detecteur de voix n'a pas tranche)
-  fin_vad: 0.5                 # le detecteur de voix termine la phrase apres ce silence (0 = desactive)
+  fin_vad: 0.7                 # le detecteur de voix termine la phrase apres ce silence (0 = desactive)
   coupure: true                # te laisser couper Jarvis a la voix pendant qu'elle parle ou travaille (« stop », « arrete », « non », « tais-toi », « Jarvis »...) ; fort = seulement si tu parles plus fort qu'elle (si elle se coupe toute seule avec des enceintes) ; false = seulement le raccourci
   coupure_sensibilite: 1.8     # « plus fort qu'elle » = ce multiple du niveau que le micro capte d'elle (monter si elle se coupe seule, baisser si elle ne t'entend pas)
   coupure_modele: auto         # qui ecoute pendant qu'elle parle : auto (grand modele sur la carte graphique, petit sinon) | reveil | principal
@@ -69,7 +70,7 @@ veille: []                     # sujets a suivre dans le rapport du matin, ex. [
 port: ["Saint-Malo", "Pointe d'Agon"]   # tes ports habituels, pour la maree du rapport du matin
 bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
 memoire_automatique: true      # apres chaque discussion, Jarvis retient seule les faits durables et resume la journee
-competences_automatiques: true  # apres une manipulation reussie en plusieurs etapes, propose de la garder comme procedure
+competences_automatiques: false # apres une manipulation reussie en plusieurs etapes, propose de la garder comme procedure
 ordres_directs: true             # ordres simples (volume, pause, heure, minuteur, ouvrir un logiciel connu, procedure apprise) executes sur place, sans IA
 rappel_automatique: true         # avant chaque demande, Jarvis retrouve seule ce qu'elle sait deja du sujet (memoire, resumes, documents)
 index:                         # index du PC : retrouver un fichier ou un e-mail par son contenu (« ou est la facture du garage »)
@@ -85,7 +86,7 @@ navigateur:                    # navigateur pilote par Jarvis (profil a part, se
   invisible: false
 
 travaux:                       # travaux longs en plusieurs temps : plan par etapes, controle, reprise apres un arret
-  actif: true                  # false = plus aucune etape executee (se coupe aussi a la voix)
+  actif: false                 # true = Jarvis peut decouper un gros travail en etapes et les executer seule en arriere-plan (coupe par defaut : jamais eprouve chez toi)
   etapes_max: 12               # nombre maximal d'etapes d'un plan
   essais: 2                    # essais d'une etape avant de bloquer et de prevenir
   etapes_par_jour: 40          # limite de consommation du forfait : au-dela, la suite attend le lendemain

@@ -17,6 +17,8 @@ NON = re.compile(r"\b(non|no|annule|stop|surtout pas|negatif|laisse tomber)\b")
 
 
 INTERROMPU = "(interrompu)"
+TROP_LONG = "Je n'y arrive pas, j'arrête. Redis-moi plus précisément, ou dis « prends ton temps »."
+
 
 
 def plain(s: str) -> str:
@@ -81,6 +83,7 @@ class Core:
         self.last = time.time()                 # fin de la dernière demande (les travaux longs attendent le calme)
         self.trace: list = []                   # appels d'outils de la dernière demande
         self.aside: list[str] = []              # ordres directs exécutés sans le cerveau, à lui raconter ensuite
+        self.late = False                       # la demande en cours a dépassé son délai
         self.interrupted = False                # la demande en cours a été arrêtée (« stop », menu Annuler)
         self.coupee = False                     # il lui a coupé la parole : le cerveau l'apprend à la demande suivante
         tools.runtime.config = config
@@ -156,10 +159,20 @@ class Core:
                              "brièvement.]\n" + asked)
                 t0 = time.monotonic()
                 self.brain.on_text = stream
+                self.late = False
+                guard = self._deadline(text, note)
                 try:
                     answer = self.brain.ask(asked)
                 finally:
                     self.brain.on_text = None
+                    if guard is not None:
+                        guard.set()
+                if self.late:                       # délai dépassé : elle s'arrête et le dit, au lieu de tourner
+                    journal("délai", f"demande arrêtée après {time.monotonic() - t0:.0f} s : {text}")
+                    self.interrupted = False
+                    answer = TROP_LONG
+                    self.emit("jarvis", answer)
+                    return answer
                 if chrono.current is not None:
                     chrono.current.mesure("cerveau", time.monotonic() - t0)
                 if self.interrupted:                # arrêtée en route : ni dite, ni retenue
@@ -182,6 +195,36 @@ class Core:
                 self.last = time.time()
                 self.emit("etat", "repos")
                 self.channel = None
+
+    def _deadline(self, text: str, note: bool):
+        """Garde-fou : passé cerveau.delai_max secondes (90 par défaut ; 300 pour une étape de travail long ou
+        s'il a dit « prends ton temps »), la demande est interrompue ; quinze secondes plus tard, abandonnée de
+        force. 0 = pas de limite."""
+        try:
+            limit = float((self.config.get("cerveau") or {}).get("delai_max", 90) or 0)
+        except (TypeError, ValueError):
+            limit = 90.0
+        if limit <= 0:
+            return None
+        if not note or re.search(r"prends? (?:tout )?(?:ton|le) temps", plain(text)):
+            limit = max(limit, 300.0)
+        done = threading.Event()
+
+        def watch() -> None:
+            if done.wait(limit):
+                return
+            self.late = True
+            print(f"[délai] {limit:.0f} s dépassées, j'interromps : {text[:80]}")
+            self.cancel()
+            if not done.wait(15):
+                abort = getattr(self.brain, "abort", None)
+                if abort is not None:
+                    try:
+                        abort()
+                    except Exception as e:
+                        print(f"[délai] {type(e).__name__}: {e}")
+        threading.Thread(target=watch, daemon=True).start()
+        return done
 
     def _direct(self, text: str) -> str | None:
         """Ordre simple reconnu sur place : exécuté sans le cerveau. None = au cerveau (doute ou échec)."""

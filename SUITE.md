@@ -192,3 +192,15 @@ Demande de JB : pouvoir dire « stop, arrête, non, tu fais une mauvaise route, 
   bout ; la voix SAPI ne se coupe qu'en fin de phrase ; une télé allumée qui dit « arrête » peut arrêter une
   demande en cours (jamais au repos : le guet n'existe que pendant une demande ou une parole).
 
+
+### 0.30, second volet — « il dit toujours c'est fait, il réfléchit 15 minutes, il tourne en rond » (JB, 17/12)
+Diagnostic fait sans ses journaux (PC non joignable). Causes possibles trouvées dans le code, toutes traitées :
+- aucune borne de temps (600 s par appel, 25 tours) → `Core._deadline` : interruption à `cerveau.delai_max` (90 s),
+  abandon forcé 15 s après (`ForfaitBrain.abort`), réponse `TROP_LONG` ;
+- travaux longs lancés par le cerveau pour une demande ordinaire puis exécutés seuls étape par étape → coupés par
+  défaut, paragraphe retiré de la consigne quand `travaux.actif` est faux ; compétences proposées coupées aussi ;
+- même outil rappelé en boucle → refus au troisième appel identique (`ForfaitBrain._calls`) ;
+- « C'est fait » : la consigne le donnait en modèle ; repli `acted` qui l'annonçait même après une erreur d'outil ;
+- compréhension : `effort` low → medium ; `fin_vad` 0,5 → 0,7 ; demande avec le mot de réveil tronquée à la
+  première pause (`Listener.listen` reprend la suite pendant 0,6 s) ; consigne « dans le doute, redemande ».
+À confirmer par son `data/console.log` (lignes `[délai]`, `[chrono]`, `[coupure]`).

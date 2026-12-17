@@ -238,6 +238,16 @@ dans la bulle.
   `voix.whisper_modele_carte` (`large-v3-turbo`). Les bibliothèques CUDA (`requirements-carte.txt`) sont
   installées par `install.bat` et `Mise-a-jour.bat` quand `nvidia-smi` répond.
 
+### Garde-fous (0.30) : il ne tourne plus en rond
+- Une demande dure 90 s au plus (`cerveau.delai_max`) : passé ce délai il s'arrête et le dit. « Prends ton temps »
+  dans la demande lui en donne 300.
+- Le même appel d'outil répété trois fois dans une demande est refusé ; il doit dire ce qui bloque.
+- Il dit ce qu'il a fait (« Chrome est ouvert. »), plus « C'est fait » tout seul ; dans le doute il redemande.
+- Rien ne se lance seul en arrière-plan : travaux longs (`travaux.actif`) et compétences proposées
+  (`competences_automatiques`) sont coupés par défaut.
+- Réflexion `effort: medium` (comprend mieux ; `low` pour revenir au plus rapide) ; fin de phrase après 0,7 s de
+  silence (`fin_vad`) ; une demande dite d'un trait avec « Jarvis » n'est plus tronquée à la première pause.
+
 ### Lui couper la parole (0.30)
 Pendant qu'il parle, et pendant qu'il travaille en silence, le micro reste ouvert : le petit modèle de réveil
 relit les deux dernières secondes en continu et cherche un mot de coupure. Contre l'écho des enceintes, deux

@@ -24,6 +24,8 @@ from jarvis.brain import ClaudeBrain, OllamaBrain  # noqa: E402
 
 CONFIG = cfgmod.load_config()
 CONFIG["securite"]["confirmations"] = True      # les tests couvrent le mode avec confirmations
+CONFIG["competences_automatiques"] = True         # coupées par défaut depuis la 0.30, toujours couvertes ici
+CONFIG["travaux"]["actif"] = True
 tools.runtime.config = CONFIG
 
 
@@ -223,7 +225,7 @@ def test_claude_loop_tool_then_answer():
     assert seen == ["ecrire_fichier"] and (tmp / "Desktop" / "liste.txt").read_text() == "pain"
     first, second = client.calls
     assert first["model"] == "claude-opus-5-5" and first["fallbacks"] == "default"
-    assert first["output_config"] == {"effort": "low"}
+    assert first["output_config"] == {"effort": "medium"}
     assert any(t.get("name") == "web_search" for t in first["tools"])
     result = second["messages"][-1]["content"][0]
     assert result["type"] == "tool_result" and result["tool_use_id"] == "tu_1"
@@ -1564,10 +1566,10 @@ def test_gpu_listening_and_stopwatch():
 
     # détecteur de voix (faux) : la parole s'arrête à 1,0 s dans une fenêtre qui en fait 1,6
     win = int(1.6 * SR)
-    stop_at = {"fin": win - int(0.6 * SR)}
+    stop_at = {"fin": win - int(0.8 * SR)}
     det = EndDetector.create(cfg, detect=lambda audio: [(0, stop_at["fin"])])
     frames = [np.zeros(FRAME, "int16")] * 25
-    assert det.tail == 0.5 and det.ended(frames)
+    assert det.tail == 0.7 and det.ended(frames)
     stop_at["fin"] = win - int(0.2 * SR)
     assert not det.ended(frames)
     assert not EndDetector(0.5, lambda a: []).ended(frames)                 # rien reconnu : on attend le silence
@@ -2133,6 +2135,55 @@ def test_voice_channel_cut_and_short_answers():
     assert len(said) == 5
     assert SUITE.match(plain("La suite.")) and SUITE.match("continue") and not SUITE.match("continue la recherche")
     assert LONG.search(plain("Détaille-moi ça")) and LONG.search("raconte la suite") and not LONG.search("quelle heure est-il")
+
+
+def test_request_never_runs_forever():
+    """0.30 : une demande est bornée dans le temps, ne répète pas trois fois le même appel, dit ce qui a raté."""
+    import asyncio
+    import time as _t
+    from jarvis import core as coremod
+    from jarvis.brain import ForfaitBrain, system_prompt
+    from jarvis.config import DEFAULTS
+    # réglages par défaut prudents : rien ne se lance seul en arrière-plan
+    assert DEFAULTS["travaux"]["actif"] is False and DEFAULTS["competences_automatiques"] is False
+    assert DEFAULTS["cerveau"]["delai_max"] == 90 and DEFAULTS["cerveau"]["effort"] == "medium"
+    quiet = {**CONFIG, "travaux": {"actif": False}}
+    assert "lancer_travail" not in system_prompt(quiet) and "lancer_travail" in system_prompt(CONFIG)
+    assert "Ne tourne jamais en rond" in system_prompt(quiet) and "Ce que tu sais déjà sur lui" in system_prompt(quiet)
+
+    core = make_core()
+    seen = []
+
+    class Stuck:
+        system = ""
+        on_text = None
+        stopped = False
+        def ask(self, text):
+            t0 = _t.time()
+            while not self.stopped and _t.time() - t0 < 5:
+                _t.sleep(0.02)
+            return "Claude a renvoyé une erreur : interrupted"
+        def cancel(self): self.stopped = True; seen.append("cancel")
+        def reload_tools(self): pass
+    core.brain = Stuck()
+    core.config = {**CONFIG, "cerveau": {**CONFIG["cerveau"], "delai_max": 0.2}}
+    t0 = _t.time()
+    assert core.ask("cherche partout un fichier introuvable sur ce disque") == coremod.TROP_LONG
+    assert _t.time() - t0 < 2 and seen == ["cancel"] and not core.interrupted
+    core.brain.stopped = False
+    core.brain.ask = lambda text: "Chrome est ouvert."
+    assert core.ask("ouvre le navigateur habituel de la maison") == "Chrome est ouvert." and not core.late
+
+    # le même appel trois fois dans une demande est refusé ; un outil en erreur n'est jamais annoncé « fait »
+    import claude_agent_sdk as sdk
+    b = object.__new__(ForfaitBrain)
+    b.sdk, b.asyncio, b.config, b.on_tool = sdk, asyncio, CONFIG, lambda n, a: None
+    b._calls, b._failed = {}, ""
+    handler = next(t for t in b._sdk_tools() if t.name == "lire_fichier").handler
+    out = [asyncio.run(handler({"chemin": "Z:/nexiste/pas.txt"})) for _ in range(3)]
+    assert "même appel" in out[2]["content"][0]["text"] and out[2]["is_error"]
+    assert "même appel" not in out[1]["content"][0]["text"]
+    assert b._failed.startswith("ERREUR")
 
 
 def make_brain_options():

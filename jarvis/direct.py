@@ -237,9 +237,9 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
             return None
         return Order(kind, "volume", {"action": "niveau", "niveau": n}, f"Volume à {n} %.")
     if kind == "muet":
-        return Order(kind, "volume", {"action": "muet"}, "C'est fait.")
+        return Order(kind, "volume", {"action": "muet"}, "Sourdine.")
     if kind == "pause":
-        return Order(kind, "media", {"action": "lecture_pause"}, "C'est fait.")
+        return Order(kind, "media", {"action": "lecture_pause"}, "Pause.")
     if kind == "stop":
         return Order(kind, "media", {"action": "stop"}, "Musique arrêtée.")
     if kind in ("suivant", "precedent"):
