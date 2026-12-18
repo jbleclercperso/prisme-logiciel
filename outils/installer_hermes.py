@@ -160,8 +160,10 @@ def install_hermes(light: bool) -> bool:
     flags = "-NonInteractive" + (" -SkipBrowser -SkipComputerUse" if light else "")
     cmd = f"& ([scriptblock]::Create((irm {INSTALL}))) {flags}"
     t0 = time.time()
+    env = dict(os.environ)
+    env.pop("PSModulePath", None)       # hérité d'un PowerShell 7, il prive Windows PowerShell de ses commandes
     try:
-        p = subprocess.Popen([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
+        p = subprocess.Popen([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd], env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                              text=True, encoding="utf-8", errors="replace")
         last = []
