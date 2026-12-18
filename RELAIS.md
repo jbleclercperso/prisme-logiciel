@@ -425,3 +425,4 @@ maintenant DANS le dépôt — ne pas les retirer :
   animer_photo et texte_vers_video (MiniMax H3), visage (ReActor). Modèles déjà installés chez JB.
 - Tests : mêmes 3 échecs qu'avant la fusion sur le PC de JB (Ollama installé, fenêtre Jarvis ouverte) :
   test_local_first_0_32, test_interface_unique_0_34, test_menu_mode_model_and_adoption.
+- **IMPORTANT : `STABLE` pointe encore sur 04192a2 (0.36, avant la fusion).** « Mise-a-jour.bat » / Jarvis-Installer réinstallerait donc la 0.36 sans ces retouches et les effacerait à nouveau du PC de JB. Avancer STABLE après la fusion (16c6c45 ou plus) dès que le banc 0.37 passe.
