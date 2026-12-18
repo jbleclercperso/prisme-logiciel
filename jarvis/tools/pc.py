@@ -245,6 +245,12 @@ SETTINGS = {
     "vitesse_voix": ("voix", "tts_vitesse", "de -30 à +50 (pourcentage, ex. +15)"),
     "moteur_voix": ("voix", "tts", "edge (voix par Internet, la plus naturelle), piper (voix locale, hors ligne, "
                     "plus rapide) ou sapi (voix Windows)"),
+    "volume_voix": ("voix", "volume", "volume de sa voix, de 0 à 100 (indépendant du volume de Windows)"),
+    "conversation": ("voix", "conversation", "continue (une fois réveillée, elle écoute sans mot de réveil jusqu'à "
+                     "la veille) ou suivi (quelques secondes d'écoute après chaque réponse)"),
+    "veille_conversation": ("voix", "conversation_veille", "secondes de silence avant de se remettre en veille, "
+                            "en conversation continue"),
+    "pauses_tolerees": ("voix", "pause_longue", "secondes de pause tolérées au milieu d'une longue phrase (0 = aucune patience)"),
     "ecoute_apres_reponse": ("voix", "suivi_secondes", "secondes d'écoute après une réponse, 0 pour couper"),
     "pause_fin_de_phrase": ("voix", "silence_fin", "secondes de silence qui terminent ta phrase, ex. 1.5"),
     "mot_de_reveil": ("voix", "mot_reveil", "jarvis ou hey_jarvis"),
@@ -296,6 +302,14 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
     elif reglage == "vitesse_voix":
         n = max(-30, min(50, int(float(valeur.replace("%", "").replace("+", "") or 0))))
         value = f"{n:+d}%"
+    elif reglage == "volume_voix":
+        value = max(0, min(100, int(float(valeur.replace("%", "").replace(",", ".") or 100))))
+    elif reglage == "conversation":
+        value = "suivi" if valeur.strip().lower() in ("suivi", "non", "mot de reveil", "mot de réveil", "normale", "false") else "continue"
+    elif reglage == "veille_conversation":
+        value = max(5.0, min(600.0, float(valeur.replace(",", "."))))
+    elif reglage == "pauses_tolerees":
+        value = max(0.0, min(6.0, float(valeur.replace(",", "."))))
     elif reglage in ("ecoute_apres_reponse", "pause_fin_de_phrase"):
         value = max(0.0, min(30.0, float(valeur.replace(",", "."))))
     elif reglage in ("confirmations", "ordres_directs"):

@@ -162,6 +162,13 @@ class Speaker:
         self._sapi = None
         self._mixer = None
 
+    def volume(self) -> float:
+        """Volume de sa voix (voix.volume, 0 à 100), de 0.0 à 1.0 : indépendant du volume de Windows."""
+        try:
+            return max(0.0, min(1.0, float(self.cfg.get("volume", 100)) / 100.0))
+        except (TypeError, ValueError):
+            return 1.0
+
     def _engine(self) -> str:
         """Voix en service : piper (locale) tant qu'elle marche, sinon edge, sinon sapi (voix Windows)."""
         want = str(self.cfg.get("tts", "edge") or "edge").lower()
@@ -237,6 +244,7 @@ class Speaker:
             pygame.mixer.init()
             self._mixer = pygame.mixer
         self._mixer.music.load(path)
+        self._mixer.music.set_volume(self.volume())
         self._mixer.music.play()
         from . import chrono
         chrono.premier_son()
@@ -298,6 +306,10 @@ class Speaker:
                 self._sapi.setProperty("voice", (women or french)[0].id)
             self._sapi.setProperty("rate", 185)
         self._note(text)
+        try:
+            self._sapi.setProperty("volume", self.volume())
+        except Exception:
+            pass
         self._sapi.say(text)
         from . import chrono
         chrono.premier_son()
@@ -395,6 +407,14 @@ class Speaker:
 
 # --------------------------------------------------------------------------- écoute
 class Listener:
+    # valeurs d'attente (un Listener monté à la main dans les essais n'a pas de micro)
+    ptt = threading.Event()
+    ring: collections.deque = collections.deque(maxlen=6)
+    live = None
+    on_partial = None
+    prefix = ""
+    keys = None
+
     def __init__(self, cfg: dict, speaker: Speaker):
         import numpy as np
         import sounddevice as sd
@@ -413,6 +433,12 @@ class Listener:
         self.on_cut = None                  # fonction(genre, texte entendu) appelée à l'instant de la coupure
         self._recording = False
         self.barge = None
+        self.ptt = threading.Event()        # appui-pour-parler : la touche (ou le bouton de la fenêtre) est tenue
+        self.ring = collections.deque(maxlen=6)     # la dernière demi-seconde, pour ne pas perdre le premier mot
+        self.on_partial = None              # fonction(texte) : ce qui est compris pendant qu'il parle encore
+        self.live = None
+        self.prefix = ""
+        self.keys = None
         self.stream = sd.InputStream(samplerate=SR, channels=1, dtype="int16", blocksize=FRAME,
                                      device=cfg.get("micro"), callback=self._callback)
         self.stream.start()
@@ -429,6 +455,14 @@ class Listener:
         if cfg.get("coupure", True):        # écoute pendant qu'elle parle : un mot suffit à la couper
             self.barge = BargeIn(cfg, self.cut_text, self._cut, said=speaker.said)
         self.vad = EndDetector.create(cfg)  # détecteur de voix : fin de phrase sans attendre 1,3 s de silence
+        from . import ecoute
+        self.live = ecoute.Live(self.live_text, self._partial)     # ce qu'elle comprend, affiché pendant qu'il parle
+        combo = str(cfg.get("appui_parler", "") or "").strip()
+        if combo:                           # appui-pour-parler : tenir la touche, parler, relâcher
+            self.keys = ecoute.KeyWatch(combo, self.hold)
+            if not self.keys.start():
+                print(f"[voix] appui-pour-parler « {combo} » indisponible (touche inconnue ou autre système).")
+                self.keys = None
         self.last: dict = {}                # mesures de la dernière phrase (chronomètre)
         self.wake = None
         self.wake_name = "hey_jarvis"       # détecteur dédié, gardé en plus de la reconnaissance du mot « Jarvis »
@@ -437,16 +471,44 @@ class Listener:
         except Exception as e:
             print(f"[voix] modèle « Hey Jarvis » indisponible ({e}) : repli sur la détection du mot "
                   "« Jarvis » par Whisper (dites « Jarvis, ... »).")
-        try:
-            import keyboard
-            keyboard.add_hotkey(cfg.get("raccourci", "ctrl+alt+j"), self._on_hotkey)
-        except Exception as e:
-            print(f"[voix] raccourci clavier indisponible ({e}).")
+        combo = cfg.get("raccourci", "ctrl+alt+j")
+        if not ecoute.native_hotkey(combo, self._on_hotkey):
+            try:
+                import keyboard
+                keyboard.add_hotkey(combo, self._on_hotkey)
+            except Exception as e:
+                print(f"[voix] raccourci clavier indisponible ({e}).")
 
     def _on_hotkey(self) -> None:
         if self.speaker.speaking.is_set():
             self.speaker.stop.set()         # pendant qu'il parle : le raccourci le fait taire
         self.hotkey.set()
+
+    def hold(self, on: bool) -> None:
+        """Appui-pour-parler : tenu = elle écoute sans mot de réveil ni fin de phrase ; relâché = c'est dit."""
+        if on:
+            if self.speaker.speaking.is_set():
+                self.speaker.stop.set()     # il prend la parole : elle se tait
+            self.ptt.set()
+        else:
+            self.ptt.clear()
+
+    def _partial(self, text: str) -> None:
+        if self.on_partial is not None:
+            try:
+                self.on_partial(text)
+            except Exception:
+                pass
+
+    def live_text(self, audio) -> str:
+        """Transcription rapide de ce qui est en train d'être dit (affichage seulement : le texte retenu est
+        celui de la transcription finale). Sur la carte, le grand modèle ; sur le processeur, le petit."""
+        model = self.whisper if self.device == "cuda" or self.fast is None else self.fast
+        options = dict(language="fr", beam_size=1, without_timestamps=True, condition_on_previous_text=False,
+                       vad_filter=True)
+        segments, _ = model.transcribe(audio, **options)
+        text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+        return "" if re.search(r"sous-titr|merci d'avoir regard|abonnez-vous|amara\.org|^\W*$", text, flags=re.I) else text
 
     def _callback(self, indata, frames, t, status) -> None:
         speaking = self.speaker.speaking.is_set()
@@ -465,6 +527,7 @@ class Listener:
         if not speaking:                            # Jarvis ne s'écoute pas parler
             frame = indata[:, 0].copy()
             self.q.put(frame)
+            self.ring.append(frame)
             if self.on_level is not None:
                 level = min(1.0, max(0.0, self._rms(frame) - self.noise) / 2500.0)
                 if level > 0.04 or self._loud:      # rien à envoyer pendant les silences
@@ -514,7 +577,10 @@ class Listener:
         self._keep = True
         if self.on_wake is not None:
             try:
-                self.on_wake()
+                try:
+                    self.on_wake(how)
+                except TypeError:
+                    self.on_wake()
             except Exception:
                 pass
         return how
@@ -579,6 +645,11 @@ class Listener:
         pre = collections.deque(maxlen=4)
         chunks, quiet, speaking = [], 0, False
         while True:
+            if self.ptt.is_set():                               # appui-pour-parler : le début de sa phrase est déjà là
+                self._flush()
+                for frame in list(self.ring):
+                    self.q.put(frame)
+                return self._woken("appui")
             if self.hotkey.is_set():
                 self.hotkey.clear()
                 return self._woken("raccourci")
@@ -623,10 +694,17 @@ class Listener:
                 self._keep = True
                 return "mot"
 
-    def record(self, start_timeout: float = 6.0, max_seconds: float = 30.0, silence: float | None = None):
+    def record(self, start_timeout: float = 6.0, max_seconds: float | None = None, silence: float | None = None):
         """Enregistre une phrase. Renvoie l'audio (float32) ou None si personne n'a parlé.
-        Fin de phrase : dès que le détecteur de voix confirme un silence court (fin_vad, 0,5 s), sinon après
-        silence_fin secondes sous le seuil de bruit (repli, et cas d'une dictée où les pauses sont longues)."""
+        Fin de phrase : dès que le détecteur de voix confirme un silence (fin_vad pour un ordre court, de plus
+        en plus patient à mesure qu'il parle longtemps : ecoute.patience), sinon après silence_fin secondes
+        sous le seuil de bruit (repli, et cas d'une dictée où les pauses sont longues). Touche d'appui-pour-parler
+        tenue : ni seuil ni silence, la phrase finit quand il relâche."""
+        if max_seconds is None:
+            try:
+                max_seconds = max(10.0, float(self.cfg.get("duree_max", 300) or 300))
+            except (TypeError, ValueError):
+                max_seconds = 300.0
         np = self.np
         if self._keep:                                          # juste après le réveil : il a peut-être déjà enchaîné
             self._keep = False
@@ -638,20 +716,34 @@ class Listener:
         vad_frames = max(2, int(round(vad.tail * SR / FRAME))) if vad else 0
         t0 = time.time()
         self._recording = True                                  # une question oui / non passe avant le guet de « stop »
+        if self.live is not None:
+            self.live.start()
+            self.live.prefix = self.prefix
+            self.live.off = not self.cfg.get("transcription_directe", True)
         try:
             return self._record(np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, vad_frames)
         finally:
             self._recording = False
+            if self.live is not None:
+                self.live.stop()
 
     def _record(self, np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, vad_frames):
+        from . import ecoute
         pre = collections.deque(maxlen=5)
         chunks, started, quiet, loud, by = [], False, 0, 0, "silence"
+        held = False
         while True:
             if self.cancel.is_set():
                 return None
+            if self.ptt.is_set():
+                held, by = True, "appui"
+            elif held:
+                break                                           # touche relâchée : c'est dit
             try:
                 frame = self.q.get(timeout=0.5)
             except queue.Empty:
+                if not started and time.time() - t0 > start_timeout:
+                    return None                                 # micro muet : on n'attend pas la durée maximale
                 if time.time() - t0 > start_timeout + max_seconds:
                     break
                 continue
@@ -659,7 +751,7 @@ class Listener:
             if not started:
                 pre.append(frame)
                 loud = loud + 1 if level > threshold else 0
-                if loud >= 2:
+                if loud >= 2 or held:
                     started = True
                     chunks.extend(pre)
                 elif time.time() - t0 > start_timeout:
@@ -667,10 +759,22 @@ class Listener:
             else:
                 chunks.append(frame)
                 quiet = quiet + 1 if level < threshold else 0
-                if quiet >= silence_frames or len(chunks) * FRAME / SR > max_seconds:
+                if self.live is not None:
+                    self.live.feed(chunks, quiet)
+                if len(chunks) * FRAME / SR > max_seconds:
                     break
-                if vad and len(chunks) >= 8 and vad_frames <= quiet < silence_frames and quiet % 2 == 0:
-                    if vad.ended(chunks):
+                if held:
+                    continue
+                if vad:                                         # plus il parle longtemps, plus ses pauses sont tolérées
+                    wait = ecoute.patience((len(chunks) - quiet) * FRAME / SR, self.cfg, vad.tail)
+                    need = max(2, int(round(wait * SR / FRAME)))
+                    limit = max(silence_frames, need + int(0.6 * SR / FRAME))
+                else:
+                    wait, need, limit = 0.0, 0, silence_frames
+                if quiet >= limit:
+                    break
+                if vad and len(chunks) >= 8 and need <= quiet < limit and quiet % 2 == 0:
+                    if vad.ended(chunks, wait):
                         by = "détecteur"
                         break
         if not chunks:
@@ -712,27 +816,64 @@ class Listener:
                 if rest:
                     text = f"{text.rstrip(' .!?…')} {rest}"
             return text
+        self.prefix = ""
         audio = self.record(start_timeout=start_timeout)
         if audio is None:
             return ""
         t0 = time.monotonic()
-        text = self.transcribe(audio, strict, hotwords="Jarvis")
+        held = self.last.get("fin_par") == "appui"
+        text = self.transcribe(audio, strict and not held, hotwords="Jarvis")
         self.last.update(transcription=time.monotonic() - t0, modele=f"{self.model_name}, {self.device}")
+        first = dict(self.last)
+        from . import ecoute
+        try:
+            wait = float(self.cfg.get("pause_longue", 2.5) or 0)
+        except (TypeError, ValueError):
+            wait = 2.5
+        again = 0
+        for _ in range(6):                          # phrase laissée en suspens (« … et », « euh ») : il n'a pas fini
+            if held or wait <= 0 or not ecoute.unfinished(text) or self.cancel.is_set():
+                break
+            self.prefix = text
+            self._partial(text + " …")
+            self._keep = True                       # ce qu'il a dit pendant la transcription n'est pas perdu
+            more = self.record(start_timeout=max(1.5, wait))
+            if more is None:
+                break
+            rest = self.transcribe(more)
+            if rest:
+                again += 1
+                text = ecoute.join(text, rest)
+                first["parole"] = first.get("parole", 0.0) + self.last.get("parole", 0.0)
+        self.prefix = ""
+        first.update(t_fin=self.last.get("t_fin", first.get("t_fin")), reprises=again)
+        self.last = first
+        if not text:
+            self._partial("")
         return text
 
-    def dictate(self) -> str:
+    def dictate(self, end_words=None, idle: float = 20.0) -> str:
         """Dictée longue : écoute phrase après phrase, en tolérant les pauses, jusqu'à « fin de dictée »
-        (ou vingt secondes de silence). Renvoie tout le texte dicté."""
+        (ou vingt secondes de silence). Renvoie tout le texte dicté. end_words : autre formule de fin
+        (« à toi » pour une longue demande)."""
         from .core import plain
+        end_words = end_words or DICT_END
+        try:
+            pause = max(1.0, float(self.cfg.get("pause_dictee", 2.5) or 2.5))
+        except (TypeError, ValueError):
+            pause = 2.5
         parts = []
         while True:
-            audio = self.record(start_timeout=20.0, max_seconds=120.0, silence=2.5)
+            self.prefix = " ".join(parts)
+            audio = self.record(start_timeout=idle, max_seconds=120.0, silence=pause)
+            self.prefix = ""
             if audio is None:
                 break
             text = self.transcribe(audio)
             if not text:
                 continue
-            end = DICT_END.search(plain(text))
+            self._partial(" ".join(parts + [text]))
+            end = end_words.search(plain(text))
             if end:
                 kept = text[:len(text) - (len(plain(text)) - end.start())].strip() if end.start() else ""
                 if kept:
@@ -742,6 +883,8 @@ class Listener:
         return " ".join(parts).strip()
 
     def close(self) -> None:
+        if self.keys is not None:
+            self.keys.stop()
         self.stream.stop()
         self.stream.close()
 
@@ -1107,13 +1250,14 @@ class EndDetector:
                 return None
         return cls(tail, detect)
 
-    def ended(self, chunks) -> bool:
+    def ended(self, chunks, tail: float | None = None) -> bool:
         """chunks : trames int16 de 80 ms. Vrai si de la parole a été entendue et qu'il n'y en a plus dans les
         dernières `tail` secondes. Au moindre souci, faux (on retombe sur la fin au silence)."""
         if self.failed:
             return False
         import numpy as np
-        window = np.concatenate(chunks[-int(1.6 * SR / FRAME):]).astype("float32") / 32768.0
+        tail = self.tail if tail is None else max(self.tail, tail)
+        window = np.concatenate(chunks[-int((tail + 1.1) * SR / FRAME):]).astype("float32") / 32768.0
         try:
             spans = self.detect(window)
         except Exception as e:
@@ -1122,7 +1266,7 @@ class EndDetector:
             return False
         if not spans:
             return False                                    # rien reconnu comme parole : prudence, on attend
-        return max(end for _, end in spans) <= len(window) - int(self.tail * SR)
+        return max(end for _, end in spans) <= len(window) - int(tail * SR)
 
 
 def load_wake_model(name: str, loader=None, downloader=None, folder=None):

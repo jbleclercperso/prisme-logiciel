@@ -23,7 +23,11 @@ Au premier lancement vocal, Jarvis télécharge le modèle de reconnaissance voc
 | Pour… | Faites |
 |---|---|
 | Réveiller Jarvis | Dis **« Jarvis »**, seul ou en début de phrase (« Jarvis, ouvre Chrome »), ou **clique sur la forme**, ou **Ctrl+Alt+J** |
-| Enchaîner | Après sa réponse, il écoute encore 6 s sans mot de réveil (bip court) |
+| Enchaîner (0.35 : conversation continue) | Une fois réveillé, il t'écoute **sans mot de réveil** : après chaque réponse (bip court), parle quand tu veux. Il retourne en veille après 45 s de silence ou sur « merci ». « Mode conversation » / « arrête la conversation continue » changent le mode à la voix |
+| Parler longtemps | Parle normalement : plus ta phrase est longue, plus tes pauses sont tolérées ; une phrase laissée en suspens (« … et », « euh ») est attendue. Pour plusieurs minutes : **« écoute-moi jusqu'au bout »**, puis **« à toi »** quand tu as fini |
+| Appui-pour-parler | **Tiens Ctrl droite**, parle, relâche (ni mot de réveil ni fin de phrase à deviner). Ou tiens le bouton 🎙 de la fenêtre |
+| Voir ce qu'il comprend | Dans la fenêtre, ta phrase s'écrit pendant que tu parles, sa réponse pendant qu'il l'écrit |
+| Régler sa voix | « Parle plus fort », « parle moins fort », « parle plus vite », « parle plus lentement » ; ou Paramètres → Voix (voix, volume, vitesse) |
 | Lui couper la parole | Dis **« stop »**, « arrête », « non… », « laisse tomber », « t'embête pas » (il se tait **et abandonne** ce qu'il faisait), ou « tais-toi », « chut », « Jarvis » (il se tait seulement). Enchaîne aussitôt ta nouvelle demande, sans redire « Jarvis ». Ou **Ctrl+Alt+J** |
 | Entendre la fin d'une réponse raccourcie | « la suite » (par défaut il ne dit que trois phrases ; tout le texte reste dans la bulle) |
 | Finir l'échange | « Merci Jarvis » |
@@ -284,6 +288,30 @@ dans la bulle.
   (`competences_automatiques`) sont coupés par défaut.
 - Réflexion `effort: medium` (comprend mieux ; `low` pour revenir au plus rapide) ; fin de phrase après 0,7 s de
   silence (`fin_vad`) ; une demande dite d'un trait avec « Jarvis » n'est plus tronquée à la première pause.
+
+### Voix naturelle (0.35)
+- **Conversation continue** (`voix.conversation: continue`, réglage d'origine) : après le réveil, l'écoute reste
+  ouverte sans mot de réveil ; retour en veille après `conversation_veille` secondes de silence (45) ou sur
+  « merci ». Dans cette écoute, une transcription douteuse ou un bruit est ignoré et ne referme rien. La fenêtre
+  affiche « ● à l'écoute ». `conversation: suivi` rend l'ancien comportement (`suivi_secondes` après chaque réponse).
+- **Pauses** : un ordre court se conclut après `fin_vad` (0,7 s) ; au-delà de 4 s de parole, la patience grandit
+  jusqu'à `pause_longue` (2,5 s) à 12 s de parole. Une phrase qui s'arrête sur « et », « que », « euh », une
+  virgule ou des points de suspension est attendue (jusqu'à `pause_longue`) puis recollée. Une prise de parole
+  peut durer `duree_max` secondes (300).
+- **Longue demande** : « écoute-moi jusqu'au bout », « laisse-moi t'expliquer »… : il écoute passage après passage
+  (pauses de `pause_dictee`) jusqu'à « à toi », « j'ai fini », « c'est tout », ou 12 s de silence. La dictée à
+  recopier (« je te dicte » … « fin de dictée ») reste à part.
+- **Appui-pour-parler** (`voix.appui_parler: "ctrl droite"`, vide = aucune) : tenue 0,25 s, la touche ouvre
+  l'écoute ; tant qu'elle est tenue rien n'est coupé ; relâchée, la phrase part. Une frappe brève ne fait rien.
+  L'état du clavier est lu directement (pas de crochet clavier). Le bouton 🎙 de la fenêtre, tenu, fait pareil.
+- **Transcription en direct** (`voix.transcription_directe`) : pendant que tu parles, un calcul à part (petit
+  modèle sur le processeur, grand sur la carte) écrit ce qui est compris dans la fenêtre ; le texte retenu reste
+  celui de la transcription finale. La réponse s'écrit aussi au fil de l'eau (cerveau Claude ; un modèle local
+  répond d'un bloc).
+- **Sa voix** : `voix.volume` (0 à 100, indépendant du volume de Windows), `tts_vitesse`, `tts_voix`, à la voix
+  ou dans Paramètres → Voix.
+- **Raccourcis** : Ctrl+Alt+J et Ctrl+Alt+Espace sont posés par Windows lui-même (`RegisterHotKey`), avec la
+  bibliothèque `keyboard` en secours.
 
 ### Lui couper la parole (0.30)
 Pendant qu'il parle, et pendant qu'il travaille en silence, le micro reste ouvert : Whisper

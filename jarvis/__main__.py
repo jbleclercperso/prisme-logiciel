@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+import time
 
 from . import __version__, tools
 from .config import load_config
@@ -359,8 +360,27 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     if telegram._bot is not None:           # les messages vocaux Telegram passent par le même Whisper
         from .voice import decode_file
         telegram._bot.transcribe = lambda path: listener.transcribe(decode_file(path))
-    follow = float(vcfg.get("suivi_secondes", 6))
-    listener.on_wake = lambda: (core.emit("etat", "écoute"), beep(880))     # réaction immédiate au réveil
+    from . import ecoute
+    for face in (ui, getattr(ui, "panel", None)):     # bouton micro tenu dans la fenêtre = appui-pour-parler
+        if face is not None and hasattr(face, "on_hold"):
+            face.on_hold = listener.hold
+    listener.on_partial = lambda t: core.emit("dictee", t)             # ce qu'elle comprend pendant qu'il parle
+
+    def on_wake(how: str = "") -> None:               # réaction immédiate au réveil
+        core.emit("etat", "écoute")
+        if how != "appui":                            # touche tenue : il parle déjà, pas de bip par-dessus
+            beep(880)
+    listener.on_wake = on_wake
+
+    def hear(timeout: float, strict: bool) -> str:
+        """Une phrase. Conversation ouverte (strict) : un bruit ou des mots incompris ne la referment pas,
+        on écoute jusqu'au bout du délai."""
+        end = time.monotonic() + timeout
+        while not stop.is_set():
+            text = listener.listen(start_timeout=max(0.5, end - time.monotonic()), strict=strict)
+            if text or not strict or listener.cancel.is_set() or end - time.monotonic() < 0.5:
+                return text
+        return ""
 
     def on_cut(kind: str, heard: str) -> None:      # il l'a coupée à la voix : elle se tait déjà
         core.emit("etat", "écoute")
@@ -373,15 +393,17 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     announce_missed(core)
     try:
         while not stop.is_set():
+            core.emit("conversation", "veille")
             listener.wait_for_wake()
             listener.cancel.clear()
             timeout = 6.0
+            core.emit("conversation", "ouverte")
             while not stop.is_set():        # conversation : on enchaîne sans mot de réveil
                 if carry:
                     text, carry = carry, ""
                 else:
                     core.emit("etat", "écoute")
-                    text = listener.listen(start_timeout=timeout, strict=timeout != 6.0)
+                    text = hear(timeout, strict=timeout != 6.0)
                     core.emit("etat", "repos")
                 if not text:
                     break
@@ -414,7 +436,33 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     core.reset()
                     voice.say("Très bien, on repart de zéro.")
                     continue
-                wants = DICTEE.match(p) if p else None
+                elif ecoute.CONV_ON.match(p) or ecoute.CONV_OFF.match(p):   # conversation continue, à la voix
+                    value = "continue" if ecoute.CONV_ON.match(p) else "suivi"
+                    vcfg["conversation"] = value
+                    from . import config as _config
+                    _config.save_setting("voix", "conversation", value)
+                    core.emit("vous", text)
+                    answer = ("Je reste à l'écoute, sans mot de réveil. Dis « merci » pour me mettre en veille."
+                              if value == "continue" else "D'accord : après une réponse, je n'écoute que quelques secondes.")
+                    core.emit("jarvis", answer)
+                    voice.say(answer)
+                    timeout = max(ecoute.window(vcfg), 5.0)
+                    continue
+                long = ecoute.LONGUE.match(p) if p else None
+                if long:                            # longue demande : il parle autant qu'il veut, « à toi » la termine
+                    voice.say("Je t'écoute jusqu'au bout. Dis « à toi » quand tu as fini.")
+                    beep(660)
+                    core.emit("etat", "écoute")
+                    said = listener.dictate(end_words=ecoute.A_TOI, idle=12.0)
+                    core.emit("etat", "repos")
+                    said = ecoute.join(text[len(text) - len(long.group(1)):] if long.group(1) else "", said)
+                    if not said:
+                        core.emit("dictee", "")
+                        voice.say("Je n'ai rien entendu.")
+                        continue
+                    print(f"\nVous (longue demande) > {said}")
+                    text, p = said, plain(said)
+                wants = DICTEE.match(p) if p and not long else None
                 if not p:
                     pass
                 elif wants:                       # dictée longue : on écoute jusqu'à « fin de dictée »
@@ -425,6 +473,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     dictated = listener.dictate()
                     core.emit("etat", "repos")
                     if not dictated:
+                        core.emit("dictee", "")
                         voice.say("Je n'ai rien entendu.")
                         continue
                     print(f"\nDictée > {dictated}")
@@ -445,8 +494,9 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     print(f"[coupure] ensuite : « {heard} » → {carry or 'rien à faire'}")
                     core.coupee = True
                     voice.rest = ""
-                    timeout = max(follow, 5.0)
+                    timeout = max(ecoute.window(vcfg), 5.0)
                     continue
+                follow = ecoute.window(vcfg)        # relu à chaque tour : le réglage change sans relancer
                 if follow <= 0:
                     break
                 timeout = follow

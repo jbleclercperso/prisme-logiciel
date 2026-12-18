@@ -118,6 +118,10 @@ def full(core: str) -> re.Pattern:
 
 LOUDER = r"(?: un peu| encore| un peu plus| un cran)?"
 RULES = [
+    ("voix_fort", full(rf"parle{LOUDER} plus fort|{v('monte', 'augmente')}{LOUDER} ta voix")),
+    ("voix_bas", full(rf"parle{LOUDER} (?:moins fort|plus doucement)|{v('baisse', 'diminue')}{LOUDER} ta voix")),
+    ("voix_vite", full(rf"parle{LOUDER} plus vite|accelere(?: un peu)?(?: ta voix| le debit)?")),
+    ("voix_lent", full(rf"parle{LOUDER} (?:moins vite|plus lentement)|ralentis(?: un peu)?(?: ta voix| le debit)?")),
     ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?plus fort")),
     ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?moins fort")),
     ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse')} )?(?:le )?(?:volume|son) a (?P<n>{NUM})(?: ?%| pour ?cent)?")),
@@ -208,6 +212,8 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
             if name is None:
                 continue                                    # pas un profil (« mode sombre »…) : règles suivantes, puis cerveau
             return Order("profil", "profil_modele", {"action": "changer", "profil": name}, f"Profil {name}.")
+        if kind.startswith("voix_"):                        # sa voix à elle : volume et vitesse, par crans
+            return _voice_order(kind, config)
         order = _build(kind, g, f, m, now)
         if order is not None:
             return order
@@ -236,6 +242,26 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
                 return Order("ouvrir", "ouvrir_application", {"nom": squashed[hit]}, f"J'ouvre {squashed[hit]}.",
                              background=True)
     return None
+
+
+def _voice_order(kind: str, config: dict) -> Order | None:
+    voix = config.get("voix") or {}
+    try:
+        if kind in ("voix_fort", "voix_bas"):
+            now_ = int(float(voix.get("volume", 100)))
+            new = max(10, min(100, now_ + (20 if kind == "voix_fort" else -20)))
+            if new == now_:
+                return Order(kind, reply="Je suis déjà au maximum." if kind == "voix_fort" else "Je suis déjà au plus bas.")
+            return Order(kind, "reglages", {"action": "changer", "reglage": "volume_voix", "valeur": str(new)},
+                         "Je parle plus fort." if kind == "voix_fort" else "Je parle moins fort.")
+        now_ = int(float(str(voix.get("tts_vitesse", "+0%")).replace("%", "").replace("+", "") or 0))
+        new = max(-30, min(50, now_ + (12 if kind == "voix_vite" else -12)))
+        if new == now_:
+            return Order(kind, reply="Je ne peux pas aller plus vite." if kind == "voix_vite" else "Je ne peux pas aller plus lentement.")
+        return Order(kind, "reglages", {"action": "changer", "reglage": "vitesse_voix", "valeur": str(new)},
+                     "Je parle plus vite." if kind == "voix_vite" else "Je parle plus lentement.")
+    except (TypeError, ValueError):
+        return None
 
 
 def _build(kind: str, g: dict, f: str, m, now) -> Order | None:

@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -838,6 +839,141 @@ def t_reveil_rapide():
     return summary
 
 
+def t_voix_naturelle():
+    """0.35, pour de vrai : de vraies phrases (synthèse), le vrai Whisper et le vrai détecteur de voix, jouées
+    au rythme réel dans l'écoute de Jarvis (sans micro). Longue demande avec une pause au milieu : pas coupée ;
+    texte affiché pendant qu'il parle ; phrase laissée en suspens : attendue ; touche d'appui-pour-parler
+    réellement tenue."""
+    import asyncio
+    import collections
+    import queue
+    import edge_tts
+    import numpy as np
+    from . import ecoute
+    from .voice import FRAME, SR, EndDetector, Listener, decode_file, load_whisper
+    cfg = dict(tools.runtime.config["voix"], pause_longue=2.5, transcription_directe=True)
+    folder = tempfile.mkdtemp(prefix="jarvis_voix_")
+
+    def clip(name: str, text: str):
+        path = os.path.join(folder, name + ".mp3")
+        asyncio.run(edge_tts.Communicate(text, cfg["tts_voix"], rate="+0%").save(path))
+        pcm = (decode_file(path) * 32768).astype("int16")
+        loud = np.nonzero(np.abs(pcm) > 600)[0]
+        return pcm[loud[0]:loud[-1] + 1] if len(loud) else pcm
+
+    try:
+        a = clip("a", "Je voudrais que tu regardes mes mails de la semaine, que tu me dises ce qui presse vraiment, "
+                      "et que tu prépares une réponse polie pour le garage au sujet de la facture.")
+        b = clip("b", "Ensuite, rappelle-moi d'appeler Paul demain matin.")
+        c = clip("c", "Ouvre le dossier des factures et")
+        d = clip("d", "montre-moi celle du garage.")
+    except Exception as e:
+        raise Skip(f"pas de voix de synthèse pour l'essai ({type(e).__name__}: {e})")
+    model, device, name = load_whisper(cfg)
+
+    class Quiet:
+        speaking, stop = threading.Event(), threading.Event()
+
+    def listener():
+        l = object.__new__(Listener)
+        l.np, l.cfg, l.q, l.noise, l._keep = np, cfg, queue.Queue(), 150.0, False
+        l.cancel, l.last, l.ptt, l.pending = threading.Event(), {}, threading.Event(), ""
+        l.ring, l.speaker = collections.deque(maxlen=6), Quiet()
+        l.whisper, l.fast, l.device, l.model_name = model, None, device, name
+        l.vad = EndDetector.create(cfg)
+        l._flush = lambda: None
+        l.shown = []
+        l.t0 = time.time()
+        l.on_partial = lambda t: l.shown.append((time.time() - l.t0, t))
+        l.live = ecoute.Live(l.live_text, l._partial)
+        return l
+
+    def play(l, parts) -> float:                           # au rythme réel : une trame toutes les 80 ms
+        pcm = np.concatenate([np.zeros(int(p * SR), "int16") if isinstance(p, float) else p for p in parts])
+        frames = [pcm[i:i + FRAME] for i in range(0, len(pcm) - FRAME + 1, FRAME)]
+
+        def feed() -> None:
+            t = time.time()
+            for i, f in enumerate(frames):
+                wait = t + i * FRAME / SR - time.time()
+                if wait > 0:
+                    time.sleep(wait)
+                l.q.put(f)
+        threading.Thread(target=feed, daemon=True).start()
+        return len(pcm) / SR
+
+    if EndDetector.create(cfg) is None:
+        raise RuntimeError("détecteur de voix indisponible")
+    notes = []
+    # 1. longue demande, 1,4 s de pause au milieu
+    l = listener()
+    pause = 1.4
+    play(l, [0.3, a, pause, b, 4.0])
+    text = l.listen(start_timeout=5.0)
+    low = text.lower()
+    if not ("mail" in low and "garage" in low):
+        raise RuntimeError(f"début de la longue demande mal compris : {text!r}")
+    if "paul" not in low:
+        raise RuntimeError(f"coupée à la pause de {pause} s après {len(a) / SR:.1f} s de parole "
+                           f"(fin par {l.last.get('fin_par')}) : {text!r}")
+    spoken = (len(a) + len(b)) / SR + pause
+    before = [t for when, t in l.shown if when < 0.3 + spoken and t.strip()]
+    if not before:
+        raise RuntimeError(f"rien d'affiché pendant qu'il parlait ({len(l.shown)} affichage(s) en tout)")
+    first = next(when for when, t in l.shown if t.strip())
+    notes.append(f"longue demande de {spoken:.0f} s avec {pause} s de pause : entendue d'un seul tenant, fin par "
+                 f"{l.last.get('fin_par')} après {l.last.get('fin', 0):.1f} s de silence, texte en "
+                 f"{l.last.get('transcription', 0):.1f} s ({name}, {device})")
+    notes.append(f"affichage en direct : premier texte {first:.1f} s après le début, {len(before)} mises à jour "
+                 f"pendant la parole (dernière : « {before[-1][-60:]} »)")
+    # 2. ordre court : conclu vite
+    l = listener()
+    play(l, [0.3, b, 3.0])
+    text = l.listen(start_timeout=5.0)
+    if "paul" not in text.lower() or l.last.get("fin", 9) > 1.3:
+        raise RuntimeError(f"ordre court : {text!r}, fin après {l.last.get('fin')} s")
+    notes.append(f"ordre court : conclu après {l.last.get('fin', 0):.1f} s de silence")
+    # 3. phrase laissée en suspens, suite 1,6 s plus tard
+    l = listener()
+    play(l, [0.3, c, 1.6, d, 4.0])
+    text = l.listen(start_timeout=5.0)
+    low = text.lower()
+    if "facture" in low and "garage" in low:
+        notes.append(f"phrase en suspens : suite attendue et recollée ({l.last.get('reprises', 0)} reprise) : « {text} »")
+    else:
+        notes.append(f"ATTENTION phrase en suspens non rattrapée : « {text} »")
+    # 4. appui-pour-parler : la phrase dure tant que c'est tenu, même avec un long silence
+    l = listener()
+    l.ptt.set()
+    length = play(l, [0.2, c, 2.2, d, 0.3])
+    threading.Timer(length + 0.3, l.ptt.clear).start()
+    text = l.listen(start_timeout=5.0)
+    low = text.lower()
+    if l.last.get("fin_par") != "appui" or not ("facture" in low and "garage" in low):
+        raise RuntimeError(f"appui-pour-parler : fin par {l.last.get('fin_par')}, texte {text!r}")
+    notes.append("appui-pour-parler : 2,2 s de silence au milieu, rien de coupé tant que c'est tenu")
+    # 5. la vraie touche, réellement enfoncée
+    if sys.platform == "win32":
+        events = []
+        watch = ecoute.KeyWatch("f9", events.append)
+        if watch.start():
+            time.sleep(0.2)
+            ecoute.press("f9", 0.05)                          # frappe brève : rien
+            time.sleep(0.4)
+            brief = list(events)
+            ecoute.press("f9", 0.9)
+            time.sleep(0.4)
+            watch.stop()
+            if events == [True, False] and not brief:
+                notes.append("touche F9 réellement enfoncée : frappe brève ignorée, appui tenu vu, relâchement vu")
+            else:
+                notes.append(f"ATTENTION touche d'appui-pour-parler non vérifiée (événements : {brief} puis {events})")
+        else:
+            notes.append("ATTENTION surveillance de la touche impossible")
+    shutil.rmtree(folder, ignore_errors=True)
+    return "\n".join(notes)
+
+
 def t_coupure():
     """Coupure à la voix, sans micro ni Internet : mots reconnus, écho écarté, suite de la phrase gardée."""
     import numpy as np
@@ -1128,23 +1264,27 @@ def t_fenetre():
         wait(lambda: not fenetre.visible(hwnd), 5, "la bascule ne range pas la fenêtre")
         hud.toggle()
         wait(lambda: fenetre.visible(hwnd), 5, "la bascule ne remontre pas la fenêtre")
-        try:                                                # le raccourci clavier, touche réellement envoyée
-            import keyboard
-            assert fenetre.hotkey("ctrl+alt+space", hud.toggle)
+        try:                                                # le raccourci clavier, touches réellement enfoncées
+            from . import ecoute
+            native = ecoute.native_hotkey("ctrl+alt+space", hud.toggle)
+            if not native:
+                assert fenetre.hotkey("ctrl+alt+space", hud.toggle)
             time.sleep(1.0)
-            how = "touches envoyées par keyboard"
-            keyboard.send("ctrl+alt+space")
+            how = "posé par Windows (RegisterHotKey)" if native else "posé par la bibliothèque keyboard"
+            ecoute.press("ctrl+alt+space")
             try:
                 wait(lambda: not fenetre.visible(hwnd), 4, "raccourci sans effet")
             except AssertionError:
                 import pyautogui
-                how = "touches envoyées par pyautogui"
+                how += ", touches envoyées par pyautogui"
                 pyautogui.hotkey("ctrl", "alt", "space")
-                wait(lambda: not fenetre.visible(hwnd), 4, "raccourci sans effet (keyboard puis pyautogui)")
-            hud.open_window()
-            notes.append(f"raccourci ctrl+alt+espace : range la fenêtre ({how})")
-            keyboard.remove_hotkey("ctrl+alt+space")
+                wait(lambda: not fenetre.visible(hwnd), 4, "raccourci sans effet (touches enfoncées deux fois)")
+            time.sleep(0.5)
+            ecoute.press("ctrl+alt+space")
+            wait(lambda: fenetre.visible(hwnd), 4, "le raccourci range la fenêtre mais ne la remontre pas")
+            notes.append(f"raccourci ctrl+alt+espace : range puis remontre la fenêtre ({how})")
         except Exception as e:
+            hud.open_window()
             notes.append(f"raccourci non vérifié ({type(e).__name__}: {e})")
         tray = fenetre.Tray(hud, "Jarvis-essai")
         tray.start()
@@ -1409,6 +1549,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Voix locale Piper (hors ligne)", t_voix_locale, optional=True)
     step("Reconnaissance vocale Whisper", t_whisper)
     step("Écoute rapide (carte graphique, faisceau court, fin de phrase)", t_ecoute_rapide)
+    step("Voix naturelle : longue demande avec pauses, texte en direct, appui-pour-parler", t_voix_naturelle)
     step("Coupure à la voix (mots, écho, suite de la phrase)", t_coupure)
     step("Coupure à la voix avec de vraies voix mélangées", t_coupure_voix, optional=True)
     step("Mot de réveil « Hey Jarvis »", t_reveil)

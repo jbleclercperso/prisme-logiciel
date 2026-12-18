@@ -215,10 +215,13 @@ class Tray:
 
 
 def hotkey(combo: str, fn) -> bool:
-    """Raccourci clavier global (bibliothèque keyboard, déjà utilisée par la voix)."""
+    """Raccourci clavier global : par Windows (RegisterHotKey), sinon par la bibliothèque keyboard."""
     combo = str(combo or "").strip().lower().replace("espace", "space")
     if not combo:
         return False
+    from . import ecoute
+    if ecoute.native_hotkey(combo, fn):         # par Windows lui-même (RegisterHotKey), sans crochet clavier
+        return True
     try:
         import keyboard
         keyboard.add_hotkey(combo, lambda: threading.Thread(target=fn, daemon=True).start())

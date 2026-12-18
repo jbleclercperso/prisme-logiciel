@@ -162,7 +162,7 @@ class Core:
 
     # --- événements -------------------------------------------------------
     def emit(self, kind: str, text: str) -> None:
-        if kind not in ("etat", "niveau", "action", "travail"):
+        if kind not in ("etat", "niveau", "action", "travail", "dictee", "flux", "conversation"):
             journal(kind, text)
         for obs in list(self.observers):
             try:
@@ -248,7 +248,11 @@ class Core:
                              "entier et ce que tu faisais est abandonné. Ne la reprends pas ; réponds à ceci, très "
                              "brièvement.]\n" + asked)
                 t0 = time.monotonic()
-                self.brain.on_text = stream
+                def relay(chunk: str) -> None:      # la réponse au fil de l'écriture : à la voix et à la fenêtre
+                    self.emit("flux", chunk)
+                    if stream is not None:
+                        stream(chunk)
+                self.brain.on_text = relay
                 self.late = False
                 guard = self._deadline(text, note)
                 try:

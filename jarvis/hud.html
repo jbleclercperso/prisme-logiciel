@@ -74,6 +74,10 @@
   .champ textarea { flex: 1; border: 0; background: transparent; resize: none; max-height: 160px; min-height: 24px; padding: 4px 6px; }
   .champ button { border-radius: 10px; }
   #stop { border-color: var(--bad); color: var(--bad); }
+  .msg.live .b { opacity: .72; font-style: italic; border-style: dashed; }
+  .msg.flux .b::after { content: " ▍"; color: var(--accent); }
+  #mic.tenu { background: var(--bad); color: #200; border-color: var(--bad); }
+  #conv { color: var(--accent); white-space: nowrap; }
   .outils { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
   .outils select { padding: 3px 6px; font-size: 12px; max-width: 260px; }
   .outils label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
@@ -168,13 +172,14 @@
       <div class="champ">
         <button class="ghost" id="joindre" title="Joindre un fichier">📎</button>
         <textarea id="in" rows="1" placeholder="Écrire à Jarvis…"></textarea>
-        <button class="ghost" id="mic" title="Parler">🎙</button>
+        <button class="ghost" id="mic" title="Clic : parler. Tenir : appui-pour-parler (relâcher pour envoyer).">🎙</button>
         <button id="stop" class="hide" title="Arrêter la demande en cours">■ Arrêter</button>
         <button class="primary" id="send" title="Envoyer">➤</button>
       </div>
       <div class="outils">
         <select id="modele" title="Modèle"></select>
         <label title="Dire les réponses à voix haute"><input type="checkbox" id="lecture"> à voix haute</label>
+        <span id="conv" class="hide" title="Elle t'écoute sans mot de réveil. Dis « merci » pour la mettre en veille.">● à l'écoute</span>
         <span class="large" id="moteur"></span>
         <button class="ghost large" id="neuve" style="margin-left:auto">＋ Nouvelle conversation</button>
       </div>
@@ -278,6 +283,23 @@ function addMsg(kind, text, when, quiet) {
   while (fil.children.length > 400) fil.removeChild(fil.firstChild);
   if (!quiet) fil.scrollTop = fil.scrollHeight;
 }
+// ce qu'elle comprend pendant qu'il parle (bulle provisoire) et sa réponse pendant qu'elle s'écrit
+let liveEl = null, fluxEl = null, fluxText = '';
+function bubble(cls) {
+  const fil = $('fil'), vide = fil.querySelector('.vide'); if (vide) vide.remove();
+  const m = el('div', 'msg ' + cls); m.appendChild(el('div', 'b')); fil.appendChild(m); return m;
+}
+function live(text) {
+  if (!text) { if (liveEl) liveEl.remove(); liveEl = null; return; }
+  if (!liveEl) liveEl = bubble('vous live');
+  liveEl.firstChild.textContent = text; $('fil').scrollTop = $('fil').scrollHeight;
+}
+function flux(chunk) {
+  if (chunk === null) { if (fluxEl) fluxEl.remove(); fluxEl = null; fluxText = ''; return; }
+  if (!fluxEl) { if (!chunk.trim()) return; fluxEl = bubble('jarvis flux'); }
+  fluxText += chunk; fluxEl.firstChild.innerHTML = rich(fluxText); $('fil').scrollTop = $('fil').scrollHeight;
+}
+function showConv(v) { $('conv').classList.toggle('hide', v !== 'ouverte'); }
 let current = '';
 async function loadConversation() {
   const conv = await get('/conversation'); current = conv.id || '';
@@ -328,7 +350,18 @@ $('in').addEventListener('input', grow);
 $('in').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
 $('send').onclick = send;
 $('stop').onclick = $('t-stop').onclick = () => post('/stop');
-$('mic').onclick = $('goutte').onclick = () => post('/micro');
+$('goutte').onclick = () => post('/micro');
+let micTimer = null, micHeld = false, micSkip = false, canHold = false;
+$('mic').onpointerdown = e => {                 // tenu 0,3 s : appui-pour-parler ; clic bref : parler, comme avant
+  if (!canHold) return;
+  try { $('mic').setPointerCapture(e.pointerId); } catch (x) {}
+  micTimer = setTimeout(() => { micHeld = true; $('mic').classList.add('tenu'); post('/micro', {appui: true}).catch(() => {}); }, 300);
+};
+$('mic').onpointerup = $('mic').onpointercancel = () => {
+  clearTimeout(micTimer);
+  if (micHeld) { micHeld = false; micSkip = true; $('mic').classList.remove('tenu'); post('/micro', {appui: false}).catch(() => {}); setTimeout(() => micSkip = false, 400); }
+};
+$('mic').onclick = () => { if (!micSkip) post('/micro'); };
 $('joindre').onclick = () => $('fichiers').click();
 $('fichiers').onchange = e => { attach([...e.target.files]); e.target.value = ''; };
 addEventListener('dragover', e => e.preventDefault());
@@ -528,8 +561,11 @@ function onEvent(kind, text) {
   else if (kind === 'mode') applyMode(text);
   else if (kind === 'premier_plan') showPin(!!text);
   else if (kind === 'page') openParam(text === 'parametres' ? null : text);
+  else if (kind === 'dictee') live(text);
+  else if (kind === 'flux') flux(text);
+  else if (kind === 'conversation') showConv(text);
   else if (kind === 'outil') { if (mode !== 'compact') addMsg('outil', text); }
-  else if (['vous', 'jarvis', 'notification'].includes(kind)) { addMsg(kind, text); if (kind === 'vous' && mode !== 'compact') setTimeout(loadConversations, 400); }
+  else if (['vous', 'jarvis', 'notification'].includes(kind)) { if (kind === 'vous') live(''); if (kind !== 'notification') flux(null); addMsg(kind, text); if (kind === 'vous' && mode !== 'compact') setTimeout(loadConversations, 400); }
 }
 let wasOff = false;
 function connect() {
@@ -544,7 +580,7 @@ async function start() {
     if (d.nom) { $('nom').textContent = d.nom; document.title = d.nom; $('in').placeholder = 'Écrire à ' + d.nom + '…'; }
     showPin(d.premier_plan); $('lecture').checked = !!d.lecture; if (P) P.version = d.version;
     applyMode(Q.get('m') || d.mode); ask(d.question); setBusy(!!d.occupe);
-    window.jarvisVersion = d.version;
+    window.jarvisVersion = d.version; showConv(d.conversation); canHold = !!d.appui;
   } catch (e) {}
   await loadConversation(); loadModels(); loadWork();
   if (Q.get('p')) openParam(Q.get('p') === 'parametres' ? null : Q.get('p'));

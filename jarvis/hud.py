@@ -28,7 +28,8 @@ from .conversations import Store
 from .core import QUIT, Channel, plain
 
 PAGE = Path(__file__).with_name("hud.html")
-SHOWN = ("vous", "jarvis", "outil", "notification", "etat", "niveau", "action", "confirmer", "confirme", "question")
+SHOWN = ("vous", "jarvis", "outil", "notification", "etat", "niveau", "action", "confirmer", "confirme", "question",
+         "dictee", "flux", "conversation")
 MAX_PIECE = 30 * 1024 * 1024
 # réglages de la voix offerts à l'écran : clé → (libellé, type, choix ou bornes, aide, section ou None = outil reglages)
 VOIX = {
@@ -36,6 +37,19 @@ VOIX = {
     "moteur_voix": ("Moteur de la voix", "choix", ["edge", "piper", "sapi"],
                     "edge = par Internet, la plus naturelle ; piper = locale, hors ligne ; sapi = voix de Windows.", None),
     "vitesse_voix": ("Vitesse de parole (%)", "nombre", [-30, 50], "De -30 à +50.", None),
+    "volume_voix": ("Volume de sa voix (%)", "nombre", [0, 100], "Indépendant du volume de Windows.", "volume"),
+    "conversation": ("Conversation", "choix", ["continue", "suivi"],
+                     "continue = une fois réveillée, elle t'écoute sans mot de réveil jusqu'à la veille ; "
+                     "suivi = quelques secondes d'écoute après chaque réponse.", "conversation"),
+    "conversation_veille": ("Veille après ce silence (s)", "nombre", [5, 600],
+                            "En conversation continue. « Merci » la met en veille tout de suite.", "conversation_veille"),
+    "pause_longue": ("Pauses tolérées dans une longue phrase (s)", "nombre", [0, 5],
+                     "Plus tu parles longtemps, plus elle attend avant de répondre. 0 = aucune patience.", "pause_longue"),
+    "transcription_directe": ("Afficher ce qu'elle comprend pendant que tu parles", "bool", None, "",
+                              "transcription_directe"),
+    "appui_parler": ("Touche d'appui-pour-parler", "texte", None,
+                     "Tenir, parler, relâcher. Ex. ctrl droite, f9. Vide = aucune. Pris en compte au prochain lancement.",
+                     "appui_parler"),
     "phrases_max": ("Phrases dites par réponse", "nombre", [1, 12], "« La suite » dit le reste.", "phrases_max"),
     "ecoute_apres_reponse": ("Écoute après une réponse (s)", "nombre", [0, 30], "0 pour couper.", None),
     "pause_fin_de_phrase": ("Silence qui termine ta phrase (s)", "nombre", [0.3, 5], "", None),
@@ -67,6 +81,8 @@ class Hud(Channel):
         self.on_mic = lambda: None              # branché sur le raccourci « parler » par la voix
         self.on_typed = lambda: None            # il a écrit : la voix arrête d'écouter
         self.on_say = None                      # dire un texte à voix haute (branché par la voix)
+        self.on_hold = None                     # appui-pour-parler : bouton micro tenu (branché par la voix)
+        self.conversation = "veille"            # « ouverte » tant qu'elle écoute sans mot de réveil
         self.on_quit = lambda: None
         self.lock = threading.Lock()
         self.win_lock = threading.Lock()
@@ -218,6 +234,8 @@ class Hud(Channel):
             return self._work(text)
         if kind not in SHOWN:
             return
+        if kind == "conversation":
+            self.conversation = text
         self._push(kind, text)
 
     def _push(self, kind: str, text: str) -> None:
@@ -356,6 +374,7 @@ class Hud(Channel):
                "ram": psutil.virtual_memory().percent, "batterie": None, "agenda": [], "taches": [],
                "mode": self.mode, "premier_plan": self.top, "lecture": self.lecture, "voix": self.on_say is not None,
                "question": self.pending_question, "version": _version(),
+               "conversation": self.conversation, "appui": self.on_hold is not None,
                "occupe": bool(self.travail["actif"])}
         bat = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
         if bat:
@@ -450,7 +469,20 @@ class Hud(Channel):
         elif path == "/reponse":
             self.replies.put(text)
         elif path == "/micro":
-            self.on_mic()
+            if "appui" in body:                 # bouton tenu : appui-pour-parler ; relâché : c'est dit
+                if self.on_hold is None:
+                    raise ValueError("la voix n'est pas en service dans ce lancement")
+                held = bool(body.get("appui"))
+                self.on_hold(held)
+                timer, self._hold_timer = getattr(self, "_hold_timer", None), None
+                if timer is not None:
+                    timer.cancel()
+                if held:                        # la page a disparu sans relâcher : on relâche pour elle
+                    self._hold_timer = threading.Timer(180, self.on_hold, args=(False,))
+                    self._hold_timer.daemon = True
+                    self._hold_timer.start()
+            else:
+                self.on_mic()
         elif path == "/stop":
             self.stop()
         elif path == "/lecture":
@@ -575,14 +607,20 @@ class Hud(Channel):
             return {"ok": True, "message": self._tool(pc.reglages, "changer", key, str(value))}
         if kind == "nombre":
             value = max(bounds[0], min(bounds[1], float(str(value).replace(",", "."))))
-            value = int(value) if key == "phrases_max" else value
+            value = int(value) if key in ("phrases_max", "volume_voix", "conversation_veille") else value
         elif kind == "bool":
             value = bool(value) and str(value).lower() not in ("false", "0", "non")
         elif key == "coupure":
             value = {"true": True, "false": False}.get(str(value).lower(), "fort")
         else:
             value = str(value).strip().lower()
-            if not value:
+            if key == "appui_parler":
+                from . import ecoute
+                if value and not ecoute.parse_keys(value):
+                    raise ValueError("touche inconnue (ex. ctrl droite, f9, ctrl+alt+espace)")
+            elif key == "conversation":
+                value = "suivi" if value == "suivi" else "continue"
+            elif not value:
                 raise ValueError("valeur vide")
         self.core.config["voix"][direct] = value
         _config.save_setting("voix", direct, value)

@@ -2770,7 +2770,7 @@ def test_interface_unique_0_34():
         assert requests.get(base + "/etat", params={"t": hud.token}, headers={"Host": "evil.example"},
                             timeout=10).status_code == 403
         st = get("/etat").json()
-        assert st["mode"] == "compact" and st["version"].startswith("0.34") and st["premier_plan"] is False
+        assert st["mode"] == "compact" and st["version"].startswith("0.3") and st["premier_plan"] is False
 
         # --- conversations : enregistrées, plusieurs, reprise avec le fil rendu au cerveau
         assert post("/ask", {"text": "bonjour"}).json()["ok"]
@@ -2971,6 +2971,422 @@ def test_interface_unique_0_34():
         CONFIG["voix"].update(tts_vitesse="+8%", phrases_max=3, coupure=True)
         CONFIG["rappel_automatique"] = True
         (tmp / "data" / "reglages_voix.json").unlink(missing_ok=True)
+
+
+def test_voix_naturelle_0_35():
+    """0.35 : conversation continue, pauses tolérées selon la longueur, phrase en suspens attendue,
+    appui-pour-parler (touche et bouton), transcription affichée en direct, volume et vitesse de la voix,
+    réponse relayée à la fenêtre pendant qu'elle s'écrit."""
+    import collections
+    import queue as _q
+    import threading
+    import time as _t
+    import numpy as np
+    import requests
+    from jarvis import direct, ecoute
+    from jarvis.hud import Hud, VOIX
+    from jarvis.voice import FRAME, SR, EndDetector, Listener, Speaker
+
+    # --- conversation continue ou suivi
+    assert ecoute.mode({}) == "continue" and ecoute.mode({"conversation": "suivi"}) == "suivi"
+    assert ecoute.window({"conversation": "continue", "conversation_veille": 45}) == 45
+    assert ecoute.window({"conversation": "suivi", "suivi_secondes": 5}) == 5
+    assert ecoute.window({"conversation": "suivi", "suivi_secondes": 0}) == 0
+    plain = _coremod.plain
+    for said in ("mode conversation", "Conversation continue.", "reste à l'écoute", "Jarvis, passe en mode conversation"):
+        assert ecoute.CONV_ON.match(plain(said).replace(",", "")), said
+    assert ecoute.CONV_OFF.match(plain("arrête la conversation continue")) and not ecoute.CONV_ON.match("quelle conversation")
+    m = ecoute.LONGUE.match(plain("Écoute-moi jusqu'au bout, j'ai un projet"))
+    assert m and m.group(1) == "j'ai un projet"
+    assert ecoute.LONGUE.match(plain("laisse-moi t'expliquer")) and not ecoute.LONGUE.match("ecoute de la musique")
+    assert ecoute.A_TOI.search(plain("et voilà pour le plan, à toi.")) and not ecoute.A_TOI.search("a toi de voir ensuite")
+
+    # --- patience : un ordre court se conclut vite, une longue explication tolère les pauses
+    cfg = {"fin_vad": 0.7, "pause_longue": 2.5, "silence_fin": 1.3}
+    assert ecoute.patience(1.5, cfg) == 0.7 and ecoute.patience(4.0, cfg) == 0.7
+    assert 1.5 < ecoute.patience(8.0, cfg) < 1.7 and ecoute.patience(12.0, cfg) == 2.5 == ecoute.patience(40.0, cfg)
+    assert ecoute.patience(40.0, dict(cfg, pause_longue=0)) == 0.7            # patience coupée
+
+    # --- phrase en suspens
+    for t in ("Ouvre le dossier et", "je voudrais que tu, euh", "Envoie le message à Paul,", "Alors voilà…",
+              "il faut que", "ajoute le fichier dans le"):
+        assert ecoute.unfinished(t), t
+    assert ecoute.unfinished("Ouvre le dossier des factures et.")           # point mis par la transcription : en suspens quand même
+    for t in ("Ouvre le dossier.", "Quelle heure est-il ?", "et", "lance la musique", "mets le volume à vingt",
+              "Moi aussi.", "Je n'en veux plus.", "Regarde-la.", "Tu viens avec ?"):
+        assert not ecoute.unfinished(t), t
+    assert ecoute.join("Ouvre le dossier et,", "Montre-moi les photos.") == "Ouvre le dossier et montre-moi les photos."
+    assert ecoute.join("C'est bon.", "Autre chose.") == "C'est bon. Autre chose." and ecoute.join("", "x") == "x"
+
+    # --- transcription en direct : un calcul à la fois, texte cumulé, blocs figés aux pauses
+    shown, heard = [], []
+
+    def fake_transcribe(audio):
+        heard.append(len(audio) / SR)
+        return f"mot{len(heard)}"
+    live = ecoute.Live(fake_transcribe, shown.append, every=0.0, block=1.0, threaded=False)
+    frame = np.zeros(FRAME, "int16")
+    chunks = []
+    for i in range(6):
+        chunks.append(frame)
+        live.feed(chunks, 0)
+    assert shown == ["mot1"] and abs(heard[0] - 6 * FRAME / SR) < 0.01
+    chunks += [frame] * 8
+    live.feed(chunks, 4)                                  # plus d'une seconde et une pause : le bloc est figé
+    assert shown[-1] == "mot2" and live.base == 14 and live.done == "mot2"
+    chunks += [frame] * 6
+    live.feed(chunks, 0)                                  # seule la suite est recalculée
+    assert shown[-1] == "mot2 mot3" and abs(heard[-1] - 6 * FRAME / SR) < 0.01
+    live.prefix = "Avant."
+    chunks += [frame] * 6
+    live.feed(chunks, 0)
+    assert shown[-1] == "Avant. mot2 mot4"
+    live.off = True
+    chunks += [frame] * 6
+    live.feed(chunks, 0)
+    assert len(heard) == 4                                # réglage coupé : plus aucun calcul
+    live.off, n = False, len(shown)
+    live.stop()
+    live._job(live.gen - 1, [frame], 99, False)           # calcul d'un enregistrement fini : n'affiche plus rien
+    assert len(shown) == n
+    broken = ecoute.Live(lambda a: 1 / 0, shown.append, every=0.0, threaded=False)
+    broken.feed([frame] * 6, 0)
+    assert broken.failed and len(shown) == n
+
+    # --- touches : noms compris, appui tenu seulement, relâchement
+    assert ecoute.parse_keys("ctrl droite") == [0xA3] and ecoute.parse_keys("Ctrl+Alt+Espace") == [0x11, 0x12, 0x20]
+    assert ecoute.parse_keys("f9") == [0x78] and ecoute.parse_keys("ctrl+alt+j") == [0x11, 0x12, ord("J")]
+    assert ecoute.parse_keys("touche magique") == [] and ecoute.parse_keys("") == []
+    pressed, events = set(), []
+    watch = ecoute.KeyWatch("ctrl droite", events.append, hold=0.25, state=lambda k: k in pressed)
+    assert watch.usable()
+    pressed.add(0xA3)
+    watch.tick(0.0)
+    watch.tick(0.1)
+    pressed.clear()
+    watch.tick(0.15)
+    assert events == []                                   # frappe brève : rien
+    pressed.add(0xA3)
+    watch.tick(1.0)
+    watch.tick(1.2)
+    assert events == []
+    watch.tick(1.3)
+    watch.tick(2.0)
+    assert events == [True]
+    pressed.clear()
+    watch.tick(2.1)
+    assert events == [True, False]
+    assert not ecoute.KeyWatch("touche magique", events.append).usable()
+    if sys.platform != "win32":
+        assert not ecoute.native_hotkey("ctrl+alt+space", lambda: None) and not ecoute.press("ctrl+alt+space")
+
+    # --- enregistrement
+    vcfg = dict(CONFIG["voix"], fin_vad=0.5, pause_longue=2.5, silence_fin=1.3)
+    loud, calm = np.full(FRAME, 3000, "int16"), np.zeros(FRAME, "int16")
+
+    class FakeSpeaker:
+        speaking, stop = threading.Event(), threading.Event()
+
+    def listener(frames, vad="auto"):
+        l = object.__new__(Listener)
+        l.np, l.cfg, l.q, l.noise, l._keep = np, vcfg, _q.Queue(), 150.0, False
+        l.cancel, l.last, l.ptt, l.pending = threading.Event(), {}, threading.Event(), ""
+        l.ring, l.speaker, l.model_name, l.device = collections.deque(maxlen=6), FakeSpeaker(), "essai", "cpu"
+        # faux détecteur : la parole s'arrête là où les trames deviennent calmes
+        l.vad = EndDetector(0.5, lambda a: [(0, len(a) - int(np.argmax(np.abs(a[::-1]) > 0.01)))]) if vad == "auto" else vad
+        for f in frames:
+            l.q.put(f)
+        l._flush = lambda: None
+        return l
+    # ordre court : fini après 0,5 s de silence
+    l = listener([loud] * 13 + [calm] * 40)
+    l.record()
+    assert l.last["fin_par"] == "détecteur" and 0.45 <= l.last["fin"] <= 0.7, l.last
+    # longue explication (20 s) avec une pause de 1,6 s au milieu : pas coupée, finie après environ 2,5 s
+    l = listener([loud] * 250 + [calm] * 20 + [loud] * 25 + [calm] * 60)
+    audio = l.record()
+    assert len(audio) / SR > 23.5 and 2.3 <= l.last["fin"] <= 3.2, (len(audio) / SR, l.last)
+    # la même pause après 2 s de parole : la phrase est finie
+    l = listener([loud] * 25 + [calm] * 20 + [loud] * 25 + [calm] * 60)
+    assert len(l.record()) / SR < 3.0
+    # patience coupée : une longue phrase finit comme une courte
+    vcfg["pause_longue"] = 0
+    l = listener([loud] * 250 + [calm] * 20 + [loud] * 25 + [calm] * 60)
+    assert len(l.record()) / SR < 21.0
+    vcfg["pause_longue"] = 2.5
+
+    # appui-pour-parler : ni seuil ni silence, la phrase dure tant que la touche est tenue
+    l = listener([calm] * 4 + [loud] * 10 + [calm] * 40 + [loud] * 10)
+    l.ptt.set()
+    released = []
+
+    class Releasing(_q.Queue):                            # la touche est relâchée quand tout a été lu
+        def get(self, timeout=None):
+            if self.qsize() == 1:
+                l.ptt.clear()
+                released.append(1)
+            return super().get(timeout=timeout)
+    rq = Releasing()
+    while not l.q.empty():
+        rq.put(l.q.get())
+    l.q = rq
+    audio = l.record()
+    assert released and l.last["fin_par"] == "appui" and abs(len(audio) / SR - 64 * FRAME / SR) < 0.2, l.last
+    l.hold(True)
+    assert l.ptt.is_set()
+    l.speaker.speaking.set()
+    l.hold(True)
+    assert l.speaker.stop.is_set()                         # il prend la parole : elle se tait
+    l.speaker.speaking.clear()
+    l.speaker.stop.clear()
+    l.hold(False)
+    assert not l.ptt.is_set()
+    # réveil par l'appui : le début de la phrase (la dernière demi-seconde) est rendu à l'enregistrement
+    l = listener([])
+    l.hotkey, l.wake, l.on_wake = threading.Event(), None, None
+    woke = []
+    l.on_wake = lambda how="": woke.append(how)
+    l._flush = lambda: Listener._flush(l)
+    l.ring.extend([loud] * 3)
+    l.ptt.set()
+    assert l.wait_for_wake() == "appui" and l.q.qsize() == 3 and woke == ["appui"] and l._keep
+
+    # phrase en suspens : elle attend la suite et recolle ; l'appui ne relance jamais l'écoute
+    texts = iter(["Ouvre le dossier et", "montre-moi les photos."])
+    partial = []
+    l = listener([loud] * 13 + [calm] * 20 + [loud] * 13 + [calm] * 30)
+    l.transcribe = lambda audio, strict=False, hotwords=None: next(texts)
+    l.on_partial = partial.append
+    assert l.listen() == "Ouvre le dossier et montre-moi les photos." and l.last["reprises"] == 1
+    assert partial == ["Ouvre le dossier et …"]
+    l = listener([loud] * 13 + [calm] * 20)
+    l.transcribe = lambda audio, strict=False, hotwords=None: "Ouvre le dossier et"
+    assert l.listen(start_timeout=0.2) == "Ouvre le dossier et"            # rien ne suit : la phrase part telle quelle
+    l = listener([loud] * 13 + [calm] * 20)
+    l.on_partial = partial.append
+    l.transcribe = lambda audio, strict=False, hotwords=None: ""
+    assert l.listen() == "" and partial[-1] == ""                           # rien de compris : la bulle s'efface
+
+    # longue demande : « à toi » la termine
+    texts = iter(["Alors voilà mon idée.", "Il faut refaire le site, à toi."])
+    l = listener([loud] * 13 + [calm] * 40 + [loud] * 13 + [calm] * 40)
+    l.transcribe = lambda audio, strict=False, hotwords=None: next(texts)
+    assert l.dictate(end_words=ecoute.A_TOI, idle=0.5) == "Alors voilà mon idée. Il faut refaire le site,"
+
+    # --- sa voix : volume et vitesse, à la voix et dans les réglages
+    sp = object.__new__(Speaker)
+    sp.cfg = {"volume": 40}
+    assert sp.volume() == 0.4
+    sp.cfg = {}
+    assert sp.volume() == 1.0
+    sp.cfg = {"volume": "n'importe quoi"}
+    assert sp.volume() == 1.0
+    saved_voice = dict(CONFIG["voix"])
+    try:
+        CONFIG["voix"].update(volume=100, tts_vitesse="+8%")
+        o = direct.match("parle moins fort", CONFIG)
+        assert o.tool == "reglages" and o.args == {"action": "changer", "reglage": "volume_voix", "valeur": "80"}
+        assert direct.match("parle plus fort", CONFIG).tool == ""                # déjà au maximum : dit, rien à faire
+        assert direct.match("plus fort", CONFIG).tool == "volume"               # le son de Windows, comme avant
+        o = direct.match("Jarvis, parle plus vite", CONFIG)
+        assert o.args["reglage"] == "vitesse_voix" and o.args["valeur"] == "20"
+        assert direct.match("parle plus lentement", CONFIG).args["valeur"] == "-4"
+        assert "volume_voix" in pc.reglages("changer", "volume_voix", "55") and CONFIG["voix"]["volume"] == 55
+        pc.reglages("changer", "conversation", "suivi")
+        assert CONFIG["voix"]["conversation"] == "suivi"
+        pc.reglages("changer", "pauses_tolerees", "9")
+        assert CONFIG["voix"]["pause_longue"] == 6.0
+
+        # --- la fenêtre : réglages, bouton tenu, bulle provisoire, réponse au fil de l'écriture
+        core = make_core()
+        core.config = {**CONFIG, "ordres_directs": False, "rappel_automatique": False,
+                       "hermes": {**CONFIG["hermes"], "actif": False}}
+        chunks_seen = []
+        core.observers.append(lambda k, t: chunks_seen.append((k, t)))
+        hud = Hud(core)
+        base = f"http://127.0.0.1:{hud.port}"
+        get = lambda path: requests.get(base + path, params={"t": hud.token}, timeout=10)
+        post = lambda path, body=None: requests.post(base + path, params={"t": hud.token}, json=body or {}, timeout=10)
+        try:
+            page = get("/").text
+            for part in ("id=\"conv\"", "onpointerdown", "function live(", "function flux(", "'dictee'", "'flux'"):
+                assert part in page, part
+            for key in ("volume_voix", "conversation", "conversation_veille", "pause_longue", "transcription_directe",
+                        "appui_parler"):
+                assert key in VOIX
+            voix = {v["cle"]: v for v in get("/parametres").json()["voix"]}
+            assert voix["volume_voix"]["valeur"] == 55 and voix["conversation"]["valeur"] == "suivi"
+            assert voix["appui_parler"]["valeur"] == "ctrl droite" and voix["transcription_directe"]["valeur"] is True
+            assert post("/parametres/voix", {"cle": "volume_voix", "valeur": "250"}).json()["ok"]
+            assert core.config["voix"]["volume"] == 100
+            assert post("/parametres/voix", {"cle": "conversation", "valeur": "continue"}).json()["ok"]
+            assert core.config["voix"]["conversation"] == "continue"
+            assert post("/parametres/voix", {"cle": "appui_parler", "valeur": "touche magique"}).status_code >= 400
+            assert post("/parametres/voix", {"cle": "appui_parler", "valeur": ""}).json()["ok"]
+            assert core.config["voix"]["appui_parler"] == ""
+            assert post("/parametres/voix", {"cle": "appui_parler", "valeur": "F9"}).json()["ok"]
+            assert core.config["voix"]["appui_parler"] == "f9"
+            st = get("/etat").json()
+            assert st["conversation"] == "veille" and st["appui"] is False
+            assert post("/micro", {"appui": True}).status_code >= 400          # pas de voix : refus clair
+            holds = []
+            hud.on_hold = holds.append
+            assert post("/micro", {"appui": True}).json()["ok"] and post("/micro", {"appui": False}).json()["ok"]
+            assert holds == [True, False] and get("/etat").json()["appui"] is True
+            mics = []
+            hud.on_mic = lambda: mics.append(1)
+            post("/micro")
+            assert mics == [1] and holds == [True, False]
+            client = _q.Queue()
+            hud.clients.append(client)
+            core.emit("dictee", "bonjour je")
+            core.emit("conversation", "ouverte")
+            assert client.get(timeout=2) == ("dictee", "bonjour je") and client.get(timeout=2) == ("conversation", "ouverte")
+            assert get("/etat").json()["conversation"] == "ouverte"
+
+            # la réponse est relayée pendant qu'elle s'écrit : à la voix (stream) et à la fenêtre (flux)
+            class Streaming:
+                on_text = None
+                system = ""
+
+                def ask(self, text):
+                    for piece in ("Bon", "jour ", "JB."):
+                        self.on_text(piece)
+                    return "Bonjour JB."
+
+                def reload_tools(self):
+                    pass
+            core.brain = Streaming()
+            spoken = []
+            assert core.ask("dis bonjour", stream=spoken.append) == "Bonjour JB." and spoken == ["Bon", "jour ", "JB."]
+            assert [t for k, t in chunks_seen if k == "flux"] == ["Bon", "jour ", "JB."]
+            got = []
+            while not client.empty():
+                got.append(client.get())
+            kinds = [k for k, _ in got]
+            assert kinds.count("flux") == 3 and kinds.index("vous") < kinds.index("flux") < kinds.index("jarvis")
+            assert core.brain.on_text is None
+            assert core.ask("encore") == "Bonjour JB."                         # sans voix : la fenêtre reçoit quand même le flux
+            journal = "".join(p.read_text(encoding="utf-8") for p in (tmp / "data").rglob("*.jsonl")) if \
+                list((tmp / "data").rglob("*.jsonl")) else ""
+            assert "bonjour je" not in journal                                 # le provisoire n'est pas journalisé
+        finally:
+            hud.server.shutdown()
+            (tmp / "data" / "interface.json").unlink(missing_ok=True)
+    finally:
+        CONFIG["voix"].clear()
+        CONFIG["voix"].update(saved_voice)
+        (tmp / "data" / "reglages_voix.json").unlink(missing_ok=True)
+
+
+def test_boucle_vocale_0_35():
+    """0.35 : la boucle de conversation. Continue : après une réponse, elle écoute sans mot de réveil, un bruit
+    ne referme rien, « merci » met en veille ; suivi : comme avant ; bascule à la voix ; longue demande."""
+    import threading
+    from jarvis import __main__ as app, ecoute
+    from jarvis import voice as voicemod
+    script, said, asked, events, calls = [], [], [], [], []
+
+    class FakeSpeaker:
+        def __init__(self, cfg):
+            self.speaking, self.stop = threading.Event(), threading.Event()
+
+        def say(self, text):
+            said.append(text)
+
+        def say_stream(self, pieces, on_start=None):
+            for p in pieces:
+                said.append(p)
+
+    class FakeListener:
+        def __init__(self, cfg, speaker):
+            self.cancel, self.last, self.cut, self.barge, self.watch = threading.Event(), {}, None, None, False
+            self.wakes = 0
+
+        def _on_hotkey(self):
+            pass
+
+        def hold(self, on):
+            calls.append(("hold", on))
+
+        def wait_for_wake(self):
+            self.wakes += 1
+            calls.append("réveil")
+            if not script:
+                raise KeyboardInterrupt
+            return "mot"
+
+        def listen(self, start_timeout=6.0, strict=False):
+            calls.append(("écoute", round(start_timeout), strict))
+            if not script:
+                raise KeyboardInterrupt
+            return script.pop(0)
+
+        def dictate(self, end_words=None, idle=20.0):
+            calls.append(("dictée", end_words is ecoute.A_TOI))
+            return script.pop(0)
+
+        def take_cut(self):
+            return None
+
+        def close(self):
+            calls.append("fermé")
+
+    class FakeCore:
+        default = None
+        interrupted = False
+
+        def __init__(self, voix):
+            self.config = {"assistant": {"nom": "Jarvis", "appellation": "JB"}, "voix": voix}
+
+        def emit(self, kind, text):
+            events.append((kind, text))
+
+        def ask(self, text, channel=None, stream=None):
+            asked.append(text)
+            return "Réponse."
+
+        def reset(self):
+            pass
+
+    saved = (voicemod.Listener, voicemod.Speaker, voicemod.beep, app.announce_missed, cfgmod.save_setting)
+    voicemod.Listener, voicemod.Speaker, voicemod.beep = FakeListener, FakeSpeaker, lambda *a, **k: None
+    app.announce_missed = lambda core: None
+    kept = []
+    cfgmod.save_setting = lambda section, name, value: kept.append((section, name, value))
+
+    def run(voix, lines):
+        script[:] = lines
+        for box in (said, asked, events, calls):
+            box.clear()
+        app.run_voice(FakeCore(voix), threading.Event())
+    try:
+        # conversation continue : l'écoute d'après réponse dure jusqu'à la veille, stricte, et survit à un bruit
+        voix = {"conversation": "continue", "conversation_veille": 45, "flux": False, "phrases_max": 0}
+        run(voix, ["quelle est la capitale du Pérou", "et celle du Chili", "merci"])
+        assert asked == ["quelle est la capitale du Pérou", "et celle du Chili"]
+        listens = [c for c in calls if c[0] == "écoute"]
+        assert listens[0] == ("écoute", 6, False) and listens[1] == ("écoute", 45, True) == listens[2]
+        assert calls.count("réveil") == 2 and calls[-1] == "fermé"          # « merci » : retour à la veille
+        assert ("conversation", "ouverte") in events and events.count(("conversation", "veille")) == 2
+        # mode suivi : quelques secondes seulement
+        voix = {"conversation": "suivi", "suivi_secondes": 5, "flux": False, "phrases_max": 0}
+        run(voix, ["bonjour toi", ""])
+        assert [c for c in calls if c[0] == "écoute"][1] == ("écoute", 5, True) and asked == ["bonjour toi"]
+        # bascule à la voix, gardée dans les réglages
+        run(voix, ["mode conversation", "quelle heure est-il vraiment", "merci"])
+        assert voix["conversation"] == "continue" and kept[-1] == ("voix", "conversation", "continue")
+        assert asked == ["quelle heure est-il vraiment"] and any("sans mot de réveil" in t for t in said)
+        assert [c for c in calls if c[0] == "écoute"][1] == ("écoute", 45, True)
+        run(voix, ["arrête la conversation continue", ""])
+        assert voix["conversation"] == "suivi" and not asked
+        # longue demande : « écoute-moi jusqu'au bout » … « à toi »
+        run(voix, ["écoute-moi jusqu'au bout", "Je veux refaire le site. Avec une page de contact.", ""])
+        assert ("dictée", True) in calls and asked == ["Je veux refaire le site. Avec une page de contact."]
+        run(voix, ["laisse-moi t'expliquer, c'est pour le garage", "il faut les rappeler lundi", ""])
+        assert asked == ["c'est pour le garage il faut les rappeler lundi"], asked
+    finally:
+        voicemod.Listener, voicemod.Speaker, voicemod.beep, app.announce_missed, cfgmod.save_setting = saved
 
 
 if __name__ == "__main__":
