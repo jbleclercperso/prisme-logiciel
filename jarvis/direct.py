@@ -148,6 +148,28 @@ RULES = [
     ("profil", full(rf"(?:{v('passe', 'mets', 'bascule', 'repasse', 'prends', 'utilise', 'change')} (?:toi )?)?"
                     r"(?:en |au |sur |le |pour le )?(?:mode|profil|modele) (?P<x>[a-z' ]{3,30})")),
     ("encore", full(r"encore(?: une fois| un peu| un coup| plus)?|(?:une )?autre fois")),
+    # projets (0.36) : reconnus sur place, sans IA ; ceux qui visent « le projet » exigent un projet ouvert
+    ("projet_liste", full(rf"(?:quels sont|{v('liste', 'montre', 'donne', 'dis')}(?: moi)?) (?:la liste de )?mes projets|"
+                          r"(?:la )?liste (?:de mes|des) projets|mes projets")),
+    ("projet_editeur", full(rf"{v('ouvre', 'montre')}(?: moi)? (?:le|ce|mon) projet(?: (?P<x>.+?))? (?:dans|avec|sous) "
+                            r"(?P<e>vs code|vscode|visual studio code|android studio|l'explorateur|l explorateur)")),
+    ("projet_dossier", full(rf"{v('ouvre', 'montre')}(?: moi)? le dossier (?:du|de ce|de mon) projet")),
+    ("projet_ouvrir", full(rf"(?:{v('ouvre', 'reprends', 'rouvre', 'continue')}|retourne sur|reviens sur|on reprend|"
+                           r"on continue)(?: moi)? (?:le |mon |sur le )?projet (?P<x>.+)")),
+    ("projet_fermer", full(rf"(?:{v('ferme', 'quitte')}|sors de|sors du) (?:le |ce |mon )?projet|on arrete (?:le|ce) projet")),
+    ("projet_lancer", full(rf"{v('lance', 'demarre', 'execute', 'relance')}(?: moi)? (?:le|ce|mon) (?:projet|programme|logiciel)|"
+                           rf"{v('lance', 'relance', 'demarre', 'execute')} le|{v('montre')} moi le resultat")),
+    ("projet_arreter", full(rf"{v('arrete', 'ferme', 'coupe')} (?:le|ce|mon) (?:programme|logiciel)")),
+    ("projet_tester", full(rf"{v('teste')} (?:le|ce|mon) (?:projet|programme|logiciel)|{v('teste')} le|"
+                           rf"(?:{v('lance', 'relance', 'fais', 'refais', 'passe', 'repasse')} )?(?:tourner )?les tests(?: du projet)?")),
+    ("projet_annuler", full(rf"{v('annule')} (?:la|ta) derniere modif(?:ication)?(?: du projet)?|"
+                            rf"{v('annule')} (?:le|ton) dernier (?:travail|changement)(?: du projet)?|"
+                            r"reviens en arriere|reviens a la version (?:precedente|d'avant)|"
+                            rf"{v('remets')} (?:la version|comme) (?:precedente|d'avant|avant)")),
+    ("projet_etat", full(r"(?:ou en est|ou en est on (?:sur|avec)) (?:le|ce|mon) projet|(?:l')?etat du projet|"
+                         rf"{v('resume')}(?: moi)? (?:le|ce|mon) projet|c'est quoi le projet (?:ouvert|en cours)|"
+                         r"quel projet est ouvert|quel est le projet (?:ouvert|en cours)")),
+    ("projet_versions", full(rf"(?:quelles sont|{v('montre', 'liste', 'donne')}(?: moi)?) les versions(?: du projet)?")),
 ]
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
 OPEN = full(rf"{v('ouvre', 'lance', 'demarre')}(?: moi)?(?: (?:les|le|la|une|un|mon|ma|mes)\b| l')?\s*(?P<x>[^,]+?)")
@@ -164,6 +186,7 @@ class Order:
     args: dict = field(default_factory=dict)
     reply: str = ""                     # ce qui est dit si l'outil réussit
     background: bool = False            # lancé à part : on répond sans attendre la fin (ouverture d'un logiciel)
+    verbatim: bool = False              # la réponse de l'outil est dite telle quelle, erreur comprise (projets)
 
 
 # --------------------------------------------------------------------------- reconnaissance
@@ -214,6 +237,11 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
             return Order("profil", "profil_modele", {"action": "changer", "profil": name}, f"Profil {name}.")
         if kind.startswith("voix_"):                        # sa voix à elle : volume et vitesse, par crans
             return _voice_order(kind, config)
+        if kind.startswith("projet_"):
+            order = _project_order(kind, g, config)
+            if order is None:
+                continue                                    # pas de projet ouvert ou inconnu : règles suivantes, puis cerveau
+            return order
         order = _build(kind, g, f, m, now)
         if order is not None:
             return order
@@ -242,6 +270,30 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
                 return Order("ouvrir", "ouvrir_application", {"nom": squashed[hit]}, f"J'ouvre {squashed[hit]}.",
                              background=True)
     return None
+
+
+def _project_order(kind: str, g: dict, config: dict) -> Order | None:
+    """Ordres sur les projets. reply='' : la réponse de l'outil est dite telle quelle (première ligne)."""
+    from . import projets
+    if not (config.get("projets") or {}).get("actif", True):
+        return None
+    action = kind[len("projet_"):]
+    if action == "liste":
+        return Order(kind, "projet", {"action": "liste"}, "", verbatim=True) if projets.listing() else None
+    if action == "ouvrir":
+        project = projets.find(g.get("x", ""))
+        if project is None:
+            return None
+        return Order(kind, "projet", {"action": "ouvrir", "nom": project["nom"]}, "", verbatim=True)
+    if action == "editeur":
+        project = projets.find(g["x"]) if g.get("x") else projets.current(config)
+        if project is None:
+            return None
+        return Order(kind, "projet", {"action": "editeur", "nom": project["nom"], "texte": g.get("e", "vs code")}, "",
+                     verbatim=True)
+    if projets.current(config, alive=action in ("lancer", "arreter", "tester", "annuler")) is None:
+        return None
+    return Order(kind, "projet", {"action": action}, "", verbatim=True)
 
 
 def _voice_order(kind: str, config: dict) -> Order | None:
@@ -347,6 +399,9 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
     else:
         result = execute(order.tool, order.args)
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
+    if order.verbatim:                                      # sans la sortie brute des commandes, gardée dans le projet
+        said = re.split(r"\n(?:Commande|Sortie) :", text, maxsplit=1)[0].strip()
+        return re.sub(r"^ERREUR : ", "", said)[:600] or "C'est fait."
     if text.startswith("ERREUR"):
         return None
     if text.startswith("Action annulée"):

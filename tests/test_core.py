@@ -2530,7 +2530,8 @@ def test_hermes_bridge_0_33():
     os.environ["HERMES_HOME"] = str(home)
     os.environ.pop("JARVIS_HERMES_CLE", None)
     fake = FakeHermes()
-    cfg = {**CONFIG, "hermes": {**CONFIG["hermes"], "url": fake.url, "demarrage": False, "mcp_port": 0}}
+    cfg = {**CONFIG, "hermes": {**CONFIG["hermes"], "url": fake.url, "demarrage": False, "mcp_port": 0},
+           "projets": {**CONFIG["projets"], "actif": False}}       # ici le pont seul ; les projets : test 0.36
     try:
         # --- routage : seul le complexe part chez Hermes ; « demande à Hermes » force ; réglages respectés
         assert hermes.route("crée-moi une application de gestion de stock", cfg)
@@ -3408,6 +3409,242 @@ def test_boucle_vocale_0_35():
         assert asked == ["c'est pour le garage il faut les rappeler lundi"], asked
     finally:
         voicemod.Listener, voicemod.Speaker, voicemod.beep, app.announce_missed, cfgmod.save_setting = saved
+
+
+def test_projets_0_36():
+    """0.36 « vibe coding » : espace par projet (dossier, Git, historique, mémoire), travail confié à Hermes, contrôle
+    réel par Jarvis (tests et lancement), correction redemandée, suite à la voix, retour en arrière, Blender par script."""
+    import subprocess
+    import time as _t
+    import yaml
+    from jarvis import hermes, mcp_serveur, projets as P
+    from jarvis.tools import blender as blender_tool
+    saved_env = {k: os.environ.get(k) for k in ("HERMES_HOME", "JARVIS_HERMES_CLE")}
+    saved_prog, saved_cfg = hermes.program, tools.runtime.config
+    home = tmp / "hermes_home36"
+    home.mkdir(exist_ok=True)
+    os.environ["HERMES_HOME"] = str(home)
+    os.environ.pop("JARVIS_HERMES_CLE", None)
+    fake = FakeHermes()
+    (home / ".env").write_text(f"API_SERVER_ENABLED=true\nAPI_SERVER_KEY={fake.key}\n", encoding="utf-8")
+    (home / "config.yaml").write_text(yaml.safe_dump({"model": {"default": "qwen-64k", "provider": "custom",
+                                                                "base_url": "http://localhost:11434/v1"}}), encoding="utf-8")
+    hermes.program = lambda: "hermes"
+    cfg = {**CONFIG, "hermes": {**CONFIG["hermes"], "url": fake.url, "demarrage": False},
+           "projets": {**CONFIG["projets"], "dossier": str(tmp / "projets36"), "observation": 3},
+           "blender": {"chemin": "", "delai_max": 60}}
+    tools.runtime.config = cfg
+
+    def folder_of(body):
+        return Path(re.search(r"Dossier du projet : (.+)", body["instructions"]).group(1).strip())
+
+    BON = "def ttc(ht, taux=20):\n    return round(ht * (1 + taux / 100), 2)\n"
+    FAUX = "def ttc(ht, taux=20):\n    return round(ht * taux / 100, 2)\n"
+    TEST = ("import unittest\nfrom calcul import ttc\n\nclass T(unittest.TestCase):\n    def test_ttc(self):\n"
+            "        self.assertEqual(ttc(100), 120.0)\n\nif __name__ == '__main__':\n    unittest.main()\n")
+
+    def agent(buggy_first=True, always_buggy=False):
+        def script(f, body):
+            d = folder_of(body)
+            fixing = "échec" in body["input"]
+            (d / "calcul.py").write_text(FAUX if always_buggy or (buggy_first and not fixing) else BON, encoding="utf-8")
+            (d / "test_calcul.py").write_text(TEST, encoding="utf-8")
+            (d / "main.py").write_text("from calcul import ttc\nprint('TTC de 100 :', ttc(100))\n", encoding="utf-8")
+            (d / ".jarvis" / "commandes.txt").write_text("LANCER: python main.py\nTESTER: python -m unittest -q\n",
+                                                         encoding="utf-8")
+            return [{"event": "tool.started", "tool": "write_file", "preview": str(d / "calcul.py")},
+                    {"event": "tool.completed", "tool": "write_file", "error": False},
+                    {"event": "run.completed", "output": "Le logiciel est écrit.\nLANCER: python main.py"}]
+        return script
+    try:
+        # --- reconnaître : création, suite, rien
+        assert P.name_from("crée-moi un petit logiciel de gestion de mes factures, avec une interface moderne") == "gestion factures"
+        assert P.route("crée-moi un petit logiciel de calcul de TVA", cfg)[:2] == ("creer", "calcul tva")
+        assert P.route("monte le volume", cfg) is None and P.route("ajoute un bouton", cfg) is None    # aucun projet ouvert
+        assert P.route("crée-moi un logiciel", {**cfg, "projets": {**cfg["projets"], "actif": False}}) is None
+        assert P.read_commands({"dossier": str(tmp)}, "ok\n- LANCER: `python app.py`\nTESTER: aucune") == \
+            {"lancer": "python app.py", "tester": ""}
+
+        # --- création à la voix : projet, Hermes, test en échec constaté par Jarvis, correction, versions
+        core = make_core()
+        core.config = tools.runtime.config = cfg
+        events = []
+        core.observers.append(lambda kind, text: events.append((kind, text)))
+        fake.script = agent()
+        n = len(fake.runs)
+        answer = core.ask("crée-moi un petit logiciel de calcul de TVA")
+        project = P.current(cfg)
+        d = Path(project["dossier"])
+        assert project["nom"] == "calcul tva" and d.parent == tmp / "projets36" and (d / ".jarvis" / "MEMOIRE.md").exists()
+        assert len(fake.runs) == n + 2, answer                       # le travail, puis une correction
+        assert fake.runs[n]["input"] == "crée-moi un petit logiciel de calcul de TVA"
+        assert "voix haute" in fake.runs[n]["instructions"] and "commandes.txt" in fake.runs[n]["instructions"]
+        assert fake.runs[n]["session_id"].startswith("jarvis-projet-calcul-tva-")
+        assert "python -m unittest -q" in fake.runs[n + 1]["input"] and "AssertionError" in fake.runs[n + 1]["input"]
+        assert answer.startswith("Nouveau projet « calcul tva ». Le logiciel est écrit.") and "LANCER" not in answer
+        assert "Tests réussis après 1 correction." in answer and "sans erreur" in answer, answer
+        assert ("projet", "calcul tva") in events and any("fait dans le projet calcul tva" in a for a in core.aside)
+        assert (d / "calcul.py").read_text(encoding="utf-8") == BON
+        if P.has_git():
+            log = P.versions(project, 10)
+            assert any("Projet créé par Jarvis" in v for v in log) and any("Jarvis : crée-moi" in v for v in log), log
+            assert P.git(project, "status", "--porcelain")[1] == ""          # .jarvis/ hors des versions
+            assert ".jarvis/" in (d / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+        work = P.history_tail(project, 5, ("travail",))[-1]
+        assert work["corrections"] == 1 and "Tests réussis" in work["verdict"] and work["fichiers"] >= 3 or not P.has_git()
+        assert P.load(d)["tester"] == "python -m unittest -q" and "_parti" not in P.load(d)
+
+        # --- suite à la voix : « ajoute… » va au projet ouvert, avec son contexte
+        def more(f, body):
+            (folder_of(body) / "remise.py").write_text("def remise(p, t):\n    return p * (1 - t / 100)\n", encoding="utf-8")
+            return [{"event": "run.completed", "output": "Remise ajoutée."}]
+        fake.script = more
+        n = len(fake.runs)
+        answer = core.ask("ajoute une fonction de remise")
+        assert len(fake.runs) == n + 1 and fake.runs[-1]["input"] == "ajoute une fonction de remise"
+        assert "Derniers travaux" in fake.runs[-1]["instructions"] and "LANCER: python main.py" in fake.runs[-1]["instructions"]
+        assert answer.startswith("Remise ajoutée.") and "Tests réussis." in answer and (d / "remise.py").exists()
+        assert core.ask("monte le volume") != answer and len(fake.runs) == n + 1     # un ordre direct reste direct
+        answer = core.ask("dans le projet calcul tva, note que la TVA est à 20 %")
+        assert len(fake.runs) == n + 2 and fake.runs[-1]["input"] == "note que la TVA est à 20 %"
+
+        # --- ordres sans IA sur le projet ouvert
+        n = len(fake.runs)
+        assert core.ask("lance les tests").startswith("Tests réussis")
+        assert "sans erreur" in core.ask("lance-le") and "TTC de 100" in tools.execute("projet", {"action": "lancer"})
+        assert "calcul tva" in core.ask("quels sont mes projets") and "Lancement : python main.py" in core.ask("où en est le projet")
+        assert "noté" in tools.execute("projet", {"action": "noter", "texte": "base SQLite"}) and "base SQLite" in P.memory(project)
+        assert len(fake.runs) == n
+        if P.has_git():                                              # retour en arrière : une version de plus, rien de perdu
+            (d / "remise.py").write_text("def remise(p, t):\n    return 0\n", encoding="utf-8")
+            P.work(core, project, "casse la remise")                 # (le faux Hermes réécrit remise.py : aucun changement réel)
+            said = core.ask("reviens en arrière")
+            assert "état d'avant" in said and len(fake.runs) == n + 1, said
+            assert "casse la remise" in said and (d / "calcul.py").exists()
+            assert any("retour avant" in v for v in P.versions(project, 3))
+            assert P.git(project, "status", "--porcelain")[1] == ""
+
+        # --- l'échec qui dure est dit tel quel ; « corrige » joint la dernière erreur
+        fake.script = agent(always_buggy=True)
+        n = len(fake.runs)
+        answer = core.ask("refais le calcul autrement")
+        assert len(fake.runs) == n + 3, answer                       # 1 travail + 2 corrections (corrections_max)
+        assert "Les tests échouent encore après 2 corrections" in answer and "Dis « corrige »" in answer, answer
+        assert core.ask("lance les tests").startswith("Les tests échouent")
+        fake.script = agent(buggy_first=False)
+        answer = core.ask("corrige")
+        assert "Dernier contrôle fait par Jarvis" in fake.runs[-1]["input"] and "Tests réussis." in answer, answer
+        # Hermes dit que c'est fait mais rien n'a changé : signalé
+        fake.script = lambda f, body: [{"event": "run.completed", "output": "C'est fait."}]
+        if P.has_git():
+            assert "aucun fichier du projet n'a changé" in core.ask("ajoute un export Excel")
+        # un programme qui plante au lancement : constaté, correction demandée
+        def crash(f, body):
+            dd = folder_of(body)
+            (dd / "main.py").write_text("print('ok')\n" if "échec" in body["input"] else "raise SystemExit('boum au lancement')\n",
+                                        encoding="utf-8")
+            return [{"event": "run.completed", "output": "Modifié."}]
+        fake.script = crash
+        n = len(fake.runs)
+        answer = core.ask("change le lancement")
+        assert len(fake.runs) == n + 2 and "boum au lancement" in fake.runs[-1]["input"] and "sans erreur" in answer, answer
+
+        # --- fermer, veille, rouvrir, second projet, liste
+        assert "fermé" in core.ask("ferme le projet") and P.current(cfg) is None
+        n = len(fake.runs)
+        core.ask("ajoute un bouton")
+        assert len(fake.runs) == n                                   # plus de projet ouvert : phrase ordinaire
+        assert core.ask("ouvre le projet calcul").startswith("Projet calcul tva ouvert") and P.current(cfg)["id"] == "calcul-tva"
+        reg = P._registry(); reg["vu"] = _t.time() - 3600; P._save_registry(reg)
+        assert P.route("ajoute un bouton", cfg) is None and P.current(cfg) is not None      # trop vieux : plus une suite
+        assert P.route("dans le projet, ajoute un bouton", cfg)[0] == "suite"               # nommé : toujours
+        fake.script = agent(buggy_first=False)
+        answer = core.ask("fais-moi un jeu de morpion")
+        assert answer.startswith("Nouveau projet « morpion » (je ferme calcul tva).") and P.current(cfg)["id"] == "morpion"
+        assert [e["nom"] for e in P.listing()][:2] == ["morpion", "calcul tva"] or len(P.listing()) == 2
+        # « demande à Hermes » reste un travail libre, sans projet
+        n = len(P.listing())
+        fake.script = lambda f, body: [{"event": "run.completed", "output": "Photos triées."}]
+        assert core.ask("demande à Hermes de créer un script de tri") == "Photos triées." and len(P.listing()) == n
+
+        # --- dossier existant adopté : rien n'y change hors .jarvis/, Git posé
+        old = tmp / "ancien_projet"
+        old.mkdir(exist_ok=True)
+        (old / "app.py").write_text("print('ancien')\n", encoding="utf-8")
+        out = tools.execute("projet", {"action": "adopter", "dossier": str(old), "nom": "ancien outil"})
+        assert "ancien outil" in out and P.current(cfg)["dossier"] == str(old) and (old / ".jarvis" / "projet.json").exists()
+        assert P.commands(P.current(cfg))["lancer"] == "python app.py"
+        if P.has_git():
+            assert any("État avant Jarvis" in v for v in P.versions(P.current(cfg)))
+        assert "retiré" in tools.execute("projet", {"action": "oublier"}) and old.exists() and len(P.listing()) == n
+        assert P.editor("vs code", cfg)[0] == "vscode" and P.editor("android studio", cfg)[0] == "android studio"
+        assert P.editor("pycharm", {**cfg, "projets": {**cfg["projets"], "editeurs": {"PyCharm": "/x/pycharm"}}}) == ("PyCharm", "/x/pycharm")
+
+        # --- rien ne part : Hermes arrêté → le cerveau répond, aucun projet créé ; modèle en ligne refusé → projet retiré
+        core.config = {**cfg, "hermes": {**cfg["hermes"], "url": "http://127.0.0.1:9"}}
+        assert "ne répond pas" not in core.ask("crée-moi une application de notes") and len(P.listing()) == n
+        core.config = cfg
+        (home / "config.yaml").write_text(yaml.safe_dump({"model": {"default": "gpt", "provider": "openrouter"}}), encoding="utf-8")
+        class Refuse(_coremod.Channel):
+            def confirm(self, question): return False
+        runs = len(fake.runs)
+        core.ask("crée-moi un site web pour mon club", channel=Refuse())
+        assert len(fake.runs) == runs and len(P.listing()) == n and not (tmp / "projets36" / "club").exists()
+
+        # --- Blender par script (faux Blender : exécute le script, code 1 s'il lève)
+        runner = tmp / "faux_blender.py"
+        runner.write_text("import runpy, sys\nargs = sys.argv[1:]\nprint('Blender 4.2.0')\n"
+                          "if '--version' in args: sys.exit(0)\n"
+                          "try:\n    runpy.run_path(args[args.index('--python') + 1], run_name='__main__')\n"
+                          "except Exception as e:\n    import traceback; traceback.print_exc(); sys.exit(1)\n", encoding="utf-8")
+        if os.name == "nt":
+            prog = tmp / "blender.bat"
+            prog.write_text(f'@"{sys.executable}" "{runner}" %*\r\n', encoding="utf-8")
+        else:
+            prog = tmp / "blender"
+            prog.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{runner}" "$@"\n', encoding="utf-8")
+            prog.chmod(0o755)
+        assert "introuvable" in tools.execute("blender", {"action": "etat"}) or blender_tool.find(cfg)
+        cfg["blender"]["chemin"] = str(prog)
+        assert blender_tool.find(cfg) == str(prog) and "Blender 4.2.0" in tools.execute("blender", {"action": "etat"})
+        P.open_project(P.find("morpion"))
+        asked = []
+        tools.runtime.confirm = lambda q, detail="": asked.append(q) or True
+        out = tools.execute("blender", {"action": "script", "script": "open('cube.blend', 'w').write('cube')\nprint('cube fait')"})
+        work = Path(P.current(cfg)["dossier"]) / "blender"
+        assert out.startswith("Script exécuté sans erreur") and "cube.blend" in out and "cube fait" in out, out
+        assert (work / "cube.blend").exists() and asked and "Blender" in asked[0] and len(list(work.glob("script_*.py"))) >= 1
+        out = tools.execute("blender", {"action": "script", "script": "raise ValueError('objet absent')"})
+        assert out.startswith("ERREUR") and "objet absent" in out
+        assert "aucun fichier" in tools.execute("blender", {"action": "script", "script": "print(1)"}).lower()
+        ctx = P.context(P.current(cfg), cfg, blender_tool.find(cfg))
+        assert "--background" in ctx and str(prog) in ctx
+        assert P.route("dans Blender, crée un cube rouge", cfg)[0] == "suite"
+        P.close()
+        assert P.route("dans Blender, crée un cube rouge", cfg)[:2] == ("creer", "cube rouge")
+        # Hermes reçoit l'outil blender, jamais l'outil projet (pas de boucle)
+        names = [t.name for t in mcp_serveur.offered(cfg)]
+        assert "blender" in names and "projet" not in names and "projet" in mcp_serveur.JAMAIS
+        # la fenêtre connaît le projet ouvert
+        from jarvis.hud import Hud
+        P.open_project(P.find("morpion"))
+        hud = Hud(core)
+        assert hud.status()["projet"]["nom"] == "morpion" and len(hud.get("/projets", {})["liste"]) == n
+    finally:
+        for p in P.listing():
+            pr = P.load(p["dossier"]) if p["present"] else None
+            if pr:
+                P.stop_launched(pr)
+        P.close()
+        fake.close()
+        hermes.program = saved_prog
+        tools.runtime.config = saved_cfg
+        tools.runtime.confirm = lambda question: True
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 if __name__ == "__main__":

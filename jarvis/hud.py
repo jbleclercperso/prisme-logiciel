@@ -29,7 +29,7 @@ from .core import QUIT, Channel, plain
 
 PAGE = Path(__file__).with_name("hud.html")
 SHOWN = ("vous", "jarvis", "outil", "notification", "etat", "niveau", "action", "confirmer", "confirme", "question",
-         "dictee", "flux", "conversation")
+         "dictee", "flux", "conversation", "projet")
 MAX_PIECE = 30 * 1024 * 1024
 # réglages de la voix offerts à l'écran : clé → (libellé, type, choix ou bornes, aide, section ou None = outil reglages)
 VOIX = {
@@ -354,6 +354,9 @@ class Hud(Channel):
             return self.status()
         if path == "/travail":
             return self.work_state()
+        if path == "/projets":
+            from . import projets
+            return {"liste": projets.listing(), "dossier": str(projets.root(self.core.config))}
         if path == "/conversations":
             return {"liste": self.store.listing(query.get("q", "")) if self.store else [],
                     "courante": self.store.current if self.store else ""}
@@ -376,6 +379,12 @@ class Hud(Channel):
                "question": self.pending_question, "version": _version(),
                "conversation": self.conversation, "appui": self.on_hold is not None,
                "occupe": bool(self.travail["actif"])}
+        try:
+            from . import projets
+            project = projets.current(cfg)
+            out["projet"] = {"nom": project["nom"], "dossier": project["dossier"]} if project else None
+        except Exception:
+            out["projet"] = None
         bat = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
         if bat:
             out["batterie"] = bat.percent
@@ -492,6 +501,13 @@ class Hud(Channel):
             return self._window(body)
         elif path == "/conversations":
             return self._conversations(body)
+        elif path == "/projet":
+            action = str(body.get("action") or "")
+            if action not in ("ouvrir", "fermer", "dossier", "lancer", "arreter", "tester", "editeur"):
+                raise ValueError("action de projet inconnue")
+            from . import tools as _tools
+            return {"ok": True, "texte": str(self._tool(_tools.execute, "projet", {
+                "action": action, "nom": str(body.get("nom") or ""), "texte": str(body.get("texte") or "")}))}
         elif path == "/modele":
             return self._model(body)
         elif path == "/parametres/cle":

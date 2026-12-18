@@ -62,7 +62,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "profil_modele": "Je change de modèle", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire", "proposition_procedure": "Je m'occupe de la procédure",
     "lancer_travail": "Je prépare le travail", "travaux": "Je regarde les travaux",
-    "confier_a_hermes": "Je confie le travail à Hermes",
+    "confier_a_hermes": "Je confie le travail à Hermes", "projet": "Je m'occupe du projet", "blender": "Je pilote Blender",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
 }
 
@@ -215,6 +215,11 @@ class Core:
                         self.emit("jarvis", answer)
                         return answer
                 self.emit("etat", "réfléchit")
+                if note:                            # création ou suite d'un projet : espace du projet, Hermes au travail
+                    answer = self._route_projet(text, attached)
+                    if answer is not None:
+                        self.emit("jarvis", answer)
+                        return answer
                 if note:                            # demande complexe : confiée à Hermes, le moteur des tâches longues
                     answer = self._route_hermes(text, attached)
                     if answer is not None:
@@ -355,6 +360,59 @@ class Core:
         self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
         return answer
 
+    # --- projets (vibe coding) -----------------------------------------------
+    def _route_projet(self, text: str, attached: str = "") -> str | None:
+        """Phrase qui crée un projet ou continue le projet ouvert : confiée à Hermes dans l'espace du projet.
+        None = pas une affaire de projet (ou Hermes pas en état pour une création : le cerveau prend la demande)."""
+        from . import hermes, projets
+        try:
+            if hermes.EXPLICITE.match(direct.fold(" ".join(text.split()))):
+                return None                         # « demande à Hermes de… » : travail libre, sans projet
+            found = projets.route(text, self.config)
+        except Exception as e:
+            print(f"[projets] {type(e).__name__}: {e}")
+            return None
+        if found is None:
+            return None
+        if not hermes.settings(self.config).get("actif", True):
+            return None
+        state = hermes.check(self.config)
+        if not state["ok"]:
+            journal("projets", f"Hermes indisponible ({state['etat']}) : {text}")
+            if found[0] == "creer":
+                return None
+            return f"Je ne peux pas travailler sur le projet {found[1]['nom']} : {state['message']}"
+        previous = None
+        if found[0] == "creer":
+            previous = projets.current(self.config)
+            project = projets.create(self.config, found[1], description=text)
+            journal("projets", f"projet créé : {project['nom']} ({project['dossier']})")
+            self.emit("action", f"Nouveau projet : {project['nom']}")
+            prefix = f"Nouveau projet « {project['nom']} »" + (
+                f" (je ferme {previous['nom']})" if previous and previous["id"] != project["id"] else "") + (
+                "" if project.get("git") else ", sans versions car Git n'est pas installé") + ". "
+        else:
+            project, prefix = found[1], ""
+            projets.open_project(project)
+        self.emit("projet", project["nom"])
+        answer = projets.work(self, project, attached + found[2])
+        if project.get("_parti") is False:          # rien n'est parti chez Hermes (modèle en ligne refusé…)
+            if found[0] == "creer":
+                projets.discard(project)
+                if previous:
+                    projets.open_project(previous)
+                self.emit("projet", previous["nom"] if previous else "")
+                return None                         # le cerveau prend la demande, comme avant
+            return answer
+        if chrono.current is not None:
+            chrono.current.voie = "projet"
+        if answer == INTERROMPU:
+            return answer
+        answer = prefix + answer
+        self.aside = (self.aside + [f"« {text} » fait dans le projet {project['nom']} ({project['dossier']}) → "
+                                    f"{answer[:300]}"])[-8:]
+        return answer
+
     # --- Hermes, moteur des tâches complexes ---------------------------------
     def _route_hermes(self, text: str, attached: str = "") -> str | None:
         """Demande complexe reconnue : confiée à Hermes. None = le cerveau de Jarvis s'en charge."""
@@ -379,17 +437,27 @@ class Core:
     def hermes_task(self, task: str, fallback: bool = False) -> str | None:
         """Confie un travail à Hermes et attend sa réponse. fallback=True : None si Hermes n'est pas en état
         (le cerveau prend la demande) ; sinon la raison est renvoyée en clair."""
+        res, message = self.hermes_run(task)
+        if res is None:
+            return None if fallback else message
+        if res["etat"] == "refuse" and fallback:
+            return None
+        return message
+
+    def hermes_run(self, task: str, session: str = "", instructions: str = "", cle: str = "") -> tuple[dict | None, str]:
+        """Confie un travail à Hermes. Renvoie (résultat complet, phrase à dire) ; résultat None = rien n'est parti
+        (Hermes pas en état, ou modèle en ligne refusé). session / instructions / cle : ceux d'un projet."""
         from . import hermes, local
         state = hermes.check(self.config)
         if not state["ok"]:
-            journal("hermes", f"indisponible ({state['etat']}) : {task}")
-            return None if fallback else state["message"]
+            journal("hermes", f"indisponible ({state['etat']}) : {task[:300]}")
+            return None, state["message"]
         if not state["local"]:                  # rien ne part vers un modèle en ligne sans un oui
             route = hermes.model_route()
             if not self.confirm("Hermes est réglé sur un modèle en ligne : " + ", ".join(route["en_ligne"])
                                 + ". J'envoie quand même cette demande hors du PC ?"):
                 journal("hermes", "modèle en ligne refusé : rien n'est parti")
-                return None if fallback else "Je n'ai rien envoyé : Hermes est réglé sur un modèle en ligne."
+                return None, "Je n'ai rien envoyé : Hermes est réglé sur un modèle en ligne."
         elif self.config["cerveau"].get("fournisseur") in ("ollama", "mixte") and state["modele"]:
             try:                                # un seul gros modèle sur la carte : celui de Hermes pendant son travail
                 local.unload_others(self.config, keep=state["modele"])
@@ -397,14 +465,15 @@ class Core:
                 pass
         self.emit("action", "Je confie le travail à Hermes")
         self.emit("etat", "agit")
-        journal("hermes", f"travail lancé : {task}")
+        journal("hermes", f"travail lancé : {task[:500]}")
         stop = self.hermes_stop = threading.Event()
         self.hermes_actif = True
         t0 = time.monotonic()
         try:
             res = hermes.run(self.config, task, confirm=self.confirm, on_event=self._hermes_event, cancel=stop,
                              ask=lambda q, choices=None: self.question(q, choices, default=SANS_REPONSE),
-                             session=hermes.session_id(self.config), instructions=hermes.instructions(self.config))
+                             session=session or hermes.session_id(self.config),
+                             instructions=instructions or hermes.instructions(self.config), cle=cle)
         finally:
             self.hermes_actif = False
             self.hermes_stop = None
@@ -414,14 +483,12 @@ class Core:
                           f"{res['accords']} accord(s), modèle {res['modele'] or '?'}"
                           + (f" : {res['erreur'][:200]}" if res["erreur"] else ""))
         if res["ok"]:
-            return res["texte"]
+            return res, res["texte"]
         if res["etat"] == "arrete":
-            return INTERROMPU
-        if res["etat"] == "refuse" and fallback:
-            return None
+            return res, INTERROMPU
         if res["etat"] == "delai":
-            return "Hermes n'a pas fini dans le temps prévu, je l'ai arrêté. Dis-moi si je relance."
-        return "Hermes n'a pas abouti" + (f" : {res['erreur'][:200]}" if res["erreur"] else ".")
+            return res, "Hermes n'a pas fini dans le temps prévu, je l'ai arrêté. Dis-moi si je relance."
+        return res, "Hermes n'a pas abouti" + (f" : {res['erreur'][:200]}" if res["erreur"] else ".")
 
     def _hermes_event(self, event: dict) -> None:
         name = event.get("event")

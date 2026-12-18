@@ -91,6 +91,16 @@ def diagnostic(config: dict) -> None:
             print(f"    outils de Jarvis offerts à Hermes : {len(mcp_serveur.offered(config))} ({mcp_serveur.url(config)})")
     except Exception as e:
         print(f"  Hermes : vérification impossible ({type(e).__name__}: {e})")
+    try:
+        from . import projets
+        from .tools import blender as blender_tool
+        items = projets.listing()
+        print(f"  Projets : {len(items)} dans {projets.root(config)} ; Git "
+              f"{'présent' if projets.has_git() else 'ABSENT (pas de versions ni de retour en arrière : installe Git for Windows)'}")
+        prog = blender_tool.find(config)
+        print(f"  Blender : {(blender_tool.version(prog) or 'version inconnue') + ' — ' + prog if prog else 'non trouvé (blender.chemin dans config.yaml)'}")
+    except Exception as e:
+        print(f"  Projets : vérification impossible ({type(e).__name__}: {e})")
     print(f"  E-mail : {'configuré' if os.environ.get('JARVIS_EMAIL_PASSWORD') else 'non configuré (brouillons mailto)'}")
     print(f"  Telegram : {'configuré' if os.environ.get('JARVIS_TELEGRAM_TOKEN') else 'non configuré'}")
     print(f"  Outils disponibles : {len(tools.TOOLS)}")

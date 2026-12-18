@@ -694,6 +694,205 @@ def t_hermes():
         mcp_serveur.stop()
 
 
+def _projet_env():
+    """Réglages et registre d'essai : les projets de l'utilisateur ne sont pas touchés."""
+    from . import config as cfgmod
+    folder = Path(tempfile.mkdtemp(prefix="jarvis_autotest_projets_"))
+    config = tools.runtime.config
+    saved = (cfgmod.DATA, config.get("projets"))
+    cfgmod.DATA = folder / "data"
+    config["projets"] = {**(config.get("projets") or {}), "dossier": str(folder / "projets"), "observation": 4,
+                         "actif": True, "verifier": True, "lancer_apres": True, "corrections_max": 2}
+
+    def restore():
+        cfgmod.DATA, old = saved
+        if old is None:
+            config.pop("projets", None)
+        else:
+            config["projets"] = old
+        shutil.rmtree(folder, ignore_errors=True)
+    return config, folder, restore
+
+
+class _MiniCore:
+    """Ce que projets.work attend du cœur ; `agent` tient la place de Hermes (ou l'appelle pour de vrai)."""
+    interrupted = False
+
+    def __init__(self, config, agent):
+        self.config, self.agent, self.notes, self.asked = config, agent, [], []
+
+    def emit(self, kind, text):
+        pass
+
+    def work(self, event, **data):
+        self.notes.append(data.get("texte", ""))
+
+    def hermes_run(self, task, session="", instructions="", cle=""):
+        self.asked.append({"tache": task, "session": session, "instructions": instructions, "cle": cle})
+        return self.agent(task, session, instructions, cle)
+
+
+def t_projets():
+    """0.36 : un projet pour de vrai sur ce PC (dossier, Git, Python), l'agent étant simulé : il écrit un programme
+    faux, Jarvis lance les tests, constate l'échec, redemande une correction, relance, enregistre les versions,
+    puis revient en arrière. Ordres à la voix reconnus sans IA."""
+    from . import direct, projets as P
+    config, folder, restore = _projet_env()
+    try:
+        if not P.has_git():
+            raise RuntimeError("Git est absent de ce PC : pas de versions ni de retour en arrière (installe Git for Windows)")
+        bon = "def ttc(ht, taux=20):\n    return round(ht * (1 + taux / 100), 2)\n"
+        faux = "def ttc(ht, taux=20):\n    return round(ht * taux / 100, 2)\n"
+
+        def agent(task, session, instructions, cle):
+            d = Path(P.current(config)["dossier"])
+            if "remise" in task:
+                (d / "remise.py").write_text("def remise(p, t):\n    return p * (1 - t / 100)\n", encoding="utf-8")
+            else:
+                (d / "calcul.py").write_text(bon if "échec" in task else faux, encoding="utf-8")
+                (d / "test_calcul.py").write_text(
+                    "import unittest\nfrom calcul import ttc\n\nclass T(unittest.TestCase):\n    def test_ttc(self):\n"
+                    "        self.assertEqual(ttc(100), 120.0)\n", encoding="utf-8")
+                (d / "main.py").write_text("from calcul import ttc\nprint('TTC de 100 :', ttc(100))\n", encoding="utf-8")
+                (d / ".jarvis" / "commandes.txt").write_text("LANCER: python main.py\nTESTER: python -m unittest -q\n",
+                                                             encoding="utf-8")
+            return {"ok": True, "etat": "termine", "texte": "C'est écrit.", "erreur": ""}, "C'est écrit."
+        found = P.route("crée-moi un petit logiciel de calcul de TVA", config)
+        if not found or found[0] != "creer":
+            raise RuntimeError(f"création non reconnue : {found}")
+        project = P.create(config, found[1], description=found[2])
+        core = _MiniCore(config, agent)
+        t0 = time.time()
+        said = P.work(core, project, found[2])
+        if len(core.asked) != 2 or "AssertionError" not in core.asked[1]["tache"]:
+            raise RuntimeError(f"correction non redemandée après l'échec des tests : {len(core.asked)} demande(s) ; {said}")
+        if "Tests réussis après 1 correction" not in said or "sans erreur" not in said:
+            raise RuntimeError(f"verdict inattendu : {said}")
+        detail = [f"projet « {project['nom']} » créé, test en échec vu par Jarvis, 1 correction, tests et lancement réussis "
+                  f"en {time.time() - t0:.1f} s"]
+        log = P.versions(project, 10)
+        if len(log) < 2 or P.git(project, "status", "--porcelain")[1]:
+            raise RuntimeError(f"versions Git inattendues : {log}")
+        said = P.work(core, project, "ajoute une fonction de remise")
+        d = Path(project["dossier"])
+        if not (d / "remise.py").exists() or "Derniers travaux" not in core.asked[-1]["instructions"]:
+            raise RuntimeError("suite du projet : fichier ou contexte manquant")
+        for phrase, kind in (("lance les tests", "projet_tester"), ("lance-le", "projet_lancer"),
+                             ("reviens en arrière", "projet_annuler"), ("ferme le projet", "projet_fermer"),
+                             ("ouvre le projet calcul", "projet_ouvrir"), ("quels sont mes projets", "projet_liste")):
+            order = direct.match(phrase, config)
+            if order is None or order.kind != kind:
+                raise RuntimeError(f"ordre « {phrase} » non reconnu ({order})")
+        out = call("projet", action="tester")
+        if not str(out).startswith("Tests réussis"):
+            raise RuntimeError(f"tests relancés : {out}")
+        out = call("projet", action="annuler")
+        if (d / "remise.py").exists() or not (d / "calcul.py").exists():
+            raise RuntimeError(f"retour en arrière raté : {out}")
+        detail.append(f"{len(P.versions(project, 20))} versions Git, retour en arrière fait (remise.py retiré, le reste intact), "
+                      "6 ordres à la voix reconnus")
+        return " ; ".join(detail)
+    finally:
+        restore()
+
+
+def t_projet_hermes():
+    """0.36, pour de vrai : Hermes écrit un petit programme dans un projet neuf ; Jarvis le lance et lit sa sortie."""
+    from . import hermes, local, mcp_serveur, projets as P
+    config = tools.runtime.config
+    state = hermes.check(config, launch=True)
+    if not state["ok"]:
+        raise Skip(f"Hermes n'est pas prêt : {state['message']}")
+    if not state["local"]:
+        raise Skip("Hermes est réglé sur un modèle en ligne : aucun essai envoyé sans accord")
+    config, folder, restore = _projet_env()
+    config["projets"]["corrections_max"] = 1
+    limit = float(os.environ.get("JARVIS_PROJET_DELAI") or 600)
+    secret = hermes.key() or "cle-autotest-0123456789"
+    mcp_serveur.stop()
+    mcp_serveur.start(config, secret=secret)
+    try:
+        try:
+            local.unload_others(config, keep=state["modele"])
+        except Exception:
+            pass
+        runs = []
+
+        def agent(task, session, instructions, cle):
+            left = limit - sum(r["duree"] for r in runs)
+            if left < 30:
+                return {"ok": False, "etat": "delai", "texte": "", "erreur": "délai de l'essai épuisé"}, "délai"
+            res = hermes.run(config, task, session=session, instructions=instructions, cle=cle, timeout=left)
+            runs.append(res)
+            return res, res["texte"] or res["erreur"]
+        project = P.create(config, "bonjour", description="essai de l'autotest")
+        d = Path(project["dossier"])
+        core = _MiniCore(config, agent)
+        said = P.work(core, project, f"Crée le fichier {d / 'bonjour.py'} : un programme Python d'une ligne qui affiche "
+                                     "exactement Bonjour JB. Puis écris le fichier "
+                                     f"{d / '.jarvis' / 'commandes.txt'} avec les deux lignes « LANCER: python bonjour.py » "
+                                     "et « TESTER: aucune ».")
+        total = sum(r["duree"] for r in runs)
+        facts = (f"Hermes {hermes.version() or '?'}, modèle {state['modele']} : {len(runs)} travail(s) en {total:.0f} s, "
+                 f"outils {sorted({t for r in runs for t in r['outils']}) or 'aucun'}")
+        made = (d / "bonjour.py").exists()
+        res = P.launch(project, config, "python bonjour.py") if made else {"ok": False, "sortie": ""}
+        if not made:
+            raise RuntimeError(f"{facts} ; bonjour.py n'a PAS été créé dans le projet. Réponse : {said[:200]!r}")
+        if not res["ok"] or "Bonjour" not in res["sortie"]:
+            raise RuntimeError(f"{facts} ; bonjour.py créé mais son lancement ne donne pas « Bonjour » : {res['sortie'][-200:]!r}")
+        return (f"{facts} ; bonjour.py créé par Hermes dans le projet, lancé par Jarvis : {res['sortie'].strip()[:60]!r} ; "
+                f"{len(P.versions(project, 10))} versions Git ; verdict dit : {said[-160:]!r}")
+    finally:
+        mcp_serveur.stop()
+        restore()
+
+
+def t_blender():
+    """0.36 : Blender piloté par script, sans fenêtre : un cube créé, enregistré en .blend et exporté, fichiers contrôlés ;
+    un script faux est signalé comme une erreur."""
+    from .tools import blender as B
+    program = B.find(tools.runtime.config)
+    if not program:
+        if os.environ.get("JARVIS_BLENDER_EXIGE"):
+            raise RuntimeError("Blender exigé mais introuvable")
+        raise Skip("Blender n'est pas installé sur ce PC")
+    folder = Path(tempfile.mkdtemp(prefix="jarvis_autotest_blender_"))
+    try:
+        ver = B.version(program)
+        blend, stl = folder / "cube.blend", folder / "cube.stl"
+        code = ("import bpy\n"
+                "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                "bpy.ops.mesh.primitive_cube_add(size=2, location=(0, 0, 1))\n"
+                "cube = bpy.context.active_object\ncube.name = 'CubeJarvis'\n"
+                "mat = bpy.data.materials.new('Rouge')\nmat.diffuse_color = (1, 0, 0, 1)\ncube.data.materials.append(mat)\n"
+                f"bpy.ops.wm.save_as_mainfile(filepath=r'{blend}')\n"
+                "try:\n"
+                f"    bpy.ops.wm.stl_export(filepath=r'{stl}')\n"
+                "except Exception:\n"
+                f"    bpy.ops.export_mesh.stl(filepath=r'{stl}')\n"
+                "print('OBJETS', [o.name for o in bpy.data.objects])\n")
+        res = B.run_script(code, timeout=300, program=program, workdir=folder)
+        if not res["ok"] or not blend.exists() or blend.stat().st_size < 1000:
+            raise RuntimeError(f"script non abouti (code {res['code']}) : {res['sortie'][-300:]}")
+        if "CubeJarvis" not in res["sortie"]:
+            raise RuntimeError(f"le cube n'apparaît pas dans la sortie : {res['sortie'][-200:]}")
+        again = B.run_script("import bpy\nprint('RELU', [o.name for o in bpy.data.objects], "
+                             "[m.name for m in bpy.data.materials])\n", blend=str(blend), timeout=300, program=program,
+                             workdir=folder)
+        if not again["ok"] or "CubeJarvis" not in again["sortie"] or "Rouge" not in again["sortie"]:
+            raise RuntimeError(f"le .blend relu ne contient pas le cube rouge : {again['sortie'][-200:]}")
+        bad = B.run_script("import bpy\nbpy.data.objects['Absent'].location.x = 1\n", timeout=300, program=program,
+                           workdir=folder)
+        if bad["ok"]:
+            raise RuntimeError("un script faux a été déclaré réussi")
+        return (f"Blender {ver or '?'} ({program}) : cube créé en {res['duree']} s, cube.blend {blend.stat().st_size} octets"
+                f"{', cube.stl ' + str(stl.stat().st_size) + ' octets' if stl.exists() else ', export STL absent'}, "
+                f"relu dans Blender (objet et matière retrouvés), script faux signalé (code {bad['code']})")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def system_prompt_for(config: dict) -> str:
     from .brain import system_prompt
     return system_prompt(config)
@@ -1510,6 +1709,9 @@ def run(config: dict, audio: bool = True) -> int:
     step("Claude répond et appelle un outil", t_claude_reponse)
     step("Cerveau local (Ollama) : réponse, appel d'outil, profil", t_modele_local, optional=True)
     step("Hermes (tâches complexes) : routage, outils de Jarvis, tour complet", t_hermes)
+    step("Projets : dossier, Git, tests, correction, retour en arrière (agent simulé)", t_projets)
+    step("Projet : Hermes écrit un programme pour de vrai, Jarvis le lance", t_projet_hermes, optional=True)
+    step("Blender par script (cube créé, enregistré, relu)", t_blender, optional=not os.environ.get("JARVIS_BLENDER_EXIGE"))
     step("Fichiers (écrire, lire, copier, zip, corbeille)", t_fichiers)
     step("État du système", t_systeme)
     step("PowerShell", t_powershell)

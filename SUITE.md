@@ -390,6 +390,34 @@ Limites connues :
 - Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
 
+## Version 0.36 — vibe coding (18/12/2026, lot H5 de la mission)
+
+Mission de JB (`MISSION.md`, §8) : créer des logiciels en discutant, un espace par projet avec contexte,
+historique et mémoire, Git pour revenir en arrière, projets existants, Blender. Étude « Hermes seul ou
+OpenCode » : `docs/VIBE.md` (Hermes seul, contrôle extérieur par Jarvis ; à rouvrir après les essais chez JB).
+
+- `jarvis/projets.py` : registre (`data/projets.json`), création / adoption d'un dossier, `.jarvis/` par projet
+  (projet.json, historique.jsonl, MEMOIRE.md, commandes.txt, sorties), Git (init, exclusion locale de `.jarvis/`,
+  version avant et après chaque travail, retour en arrière par `git revert` : rien n'est perdu), commandes de
+  lancement et de test (annoncées par Hermes, gardées, sinon devinées), contrôle réel (`test`, `launch`, `check`),
+  boucle `work` (Hermes → contrôle → correction redemandée avec la vraie sortie, `corrections_max`), contexte
+  donné à Hermes (`context`), routage des phrases (`route`).
+- `jarvis/tools/projets.py` : outil `projet` (16 actions) pour le cerveau, les ordres directs et la fenêtre.
+- `jarvis/tools/blender.py` : outil `blender` (etat, script, ouvrir) ; Blender trouvé seul, script exécuté sans
+  fenêtre (`--background --python-exit-code 1 --python`), fichiers créés relevés, accord demandé pour un script.
+- `core.py` : `_route_projet` avant `_route_hermes` ; `hermes_run` (résultat complet, session / consigne / clé de
+  mémoire par projet). « Demande à Hermes de… » reste un travail libre, sans projet. Rien ne part (Hermes
+  arrêté, modèle en ligne refusé) : pas de projet créé, le cerveau répond comme avant.
+- `direct.py` : 11 ordres de projet sans IA ; `hud.py` / `hud.html` : projet ouvert affiché, `/projets`, `/projet`.
+- Hermes reçoit l'outil `blender` par MCP, jamais l'outil `projet` (pas de boucle).
+- Réglages : `projets` (actif, dossier, suite, veille_minutes, verifier, lancer_apres, corrections_max,
+  delai_test, observation, editeurs), `blender` (chemin, delai_max).
+- Essais : `test_projets_0_36` (faux Hermes qui écrit de vrais fichiers ; vrais Git et Python) ; autotest :
+  « Projets » (agent simulé, tout le reste réel), « Projet : Hermes écrit un programme pour de vrai »
+  (facultatif), « Blender par script » (facultatif si Blender absent). Banc : Blender installé par Chocolatey.
+- Essayé dans le conteneur : le script Blender de l'autotest avec le vrai moteur Blender 5.3.1 (module `bpy`,
+  pas le programme Windows) : cube créé, .blend relu, export STL, script faux signalé.
+
 ## Version 0.35 — voix naturelle (18/12/2026, lot H4 de la mission)
 
 Mission de JB (`MISSION.md`, §7) : converser comme avec un mode vocal, sans cliquer ni redire le mot de réveil,

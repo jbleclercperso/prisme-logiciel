@@ -17,11 +17,11 @@ VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 # jamais offerts à Hermes : ils le rappelleraient lui-même, changent Jarvis, ou lui retireraient son modèle
 JAMAIS = {"confier_a_hermes", "hermes", "renfort_claude", "lancer_mission", "lancer_travail", "travaux",
           "creer_extension", "extensions", "planifier", "regle", "apprendre_procedure", "proposition_procedure",
-          "reglages", "oublier", "profil_modele", "liberer_carte_graphique", "alimentation"}
+          "reglages", "oublier", "profil_modele", "liberer_carte_graphique", "alimentation", "projet"}
 DEFAUT = ["ouvrir_application", "fermer_application", "ouvrir_fichier", "ouvrir_url", "volume", "media",
           "chercher_index", "chercher_fichiers", "chercher_web", "lire_page_web", "meteo", "se_souvenir",
           "memoriser", "agenda", "contacts", "taches", "lire_emails", "envoyer_email", "capture_ecran",
-          "interface", "afficher", "infos_systeme", "refaire"]
+          "interface", "afficher", "infos_systeme", "refaire", "blender"]
 
 _server: ThreadingHTTPServer | None = None
 _lock = threading.Lock()

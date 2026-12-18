@@ -68,8 +68,16 @@ jobs:
           if ($code -ne 0) { throw "installer_hermes a echoue : $code" }
       - name: Hermes - diagnostic
         run: python -m jarvis --diagnostic | Select-String -Pattern "Hermes|outils de Jarvis"
+      - name: Blender (pour l'essai « Blender par script »)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          choco install blender -y --no-progress --limit-output
+          Get-ChildItem "C:\Program Files\Blender Foundation" -ErrorAction SilentlyContinue | Select-Object Name
+          git --version
       - name: Autotest sur Windows
         env:
+          JARVIS_PROJET_DELAI: "600"
           JARVIS_OLLAMA_MODELE: "qwen3:1.7b"
           JARVIS_OLLAMA_EXIGE: "1"
           JARVIS_HERMES_EXIGE: "1"

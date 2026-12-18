@@ -239,14 +239,14 @@ def _post(config: dict, path: str, body: dict, timeout: float = 30.0, extra: dic
         raise HermesError(f"la passerelle de Hermes ne répond pas ({type(e).__name__})") from e
 
 
-def launch(config: dict, text: str, session: str = "", instructions: str = "") -> str:
-    """POST /v1/runs : lance un travail, renvoie son identifiant."""
+def launch(config: dict, text: str, session: str = "", instructions: str = "", cle: str = "") -> str:
+    """POST /v1/runs : lance un travail, renvoie son identifiant. cle : mémoire de Hermes à part (un projet)."""
     body = {"input": text}
     if session:
         body["session_id"] = session
     if instructions:
         body["instructions"] = instructions
-    r = _post(config, "/v1/runs", body, extra={"X-Hermes-Session-Key": "jarvis"})
+    r = _post(config, "/v1/runs", body, extra={"X-Hermes-Session-Key": cle or "jarvis"})
     if r.status_code == 401:
         raise HermesError("Hermes refuse la clé de Jarvis (relance Installer-hermes.bat)")
     if r.status_code >= 400:
@@ -374,7 +374,7 @@ def open_question(event: dict) -> tuple[str, list]:
 
 
 def run(config: dict, text: str, confirm=None, on_event=None, cancel: threading.Event | None = None,
-        session: str = "", instructions: str = "", timeout: float | None = None, ask=None) -> dict:
+        session: str = "", instructions: str = "", timeout: float | None = None, ask=None, cle: str = "") -> dict:
     """Confie un travail à Hermes et le suit jusqu'au bout.
     confirm(question) -> bool : accord demandé à l'utilisateur (sans lui : refus). on_event(événement) : suivi.
     cancel : événement qui arrête le travail. ask(question, choix) -> réponse : question ouverte de Hermes posée à
@@ -384,7 +384,7 @@ def run(config: dict, text: str, confirm=None, on_event=None, cancel: threading.
     out = {"ok": False, "etat": "", "texte": "", "erreur": "", "outils": [], "accords": 0, "duree": 0.0,
            "modele": "", "run_id": "", "questions": 0}
     try:
-        run_id = out["run_id"] = launch(config, text, session, instructions)
+        run_id = out["run_id"] = launch(config, text, session, instructions, cle)
     except HermesError as e:
         out.update(etat="refuse", erreur=str(e))
         return out

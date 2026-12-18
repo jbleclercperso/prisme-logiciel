@@ -84,6 +84,19 @@ DEFAULTS = {
     "tele": {"adresse": "", "adb": ""},
     "creation": {"comfyui_url": "http://127.0.0.1:8188", "dossier": "", "recettes": "", "largeur": 1024,
                  "hauteur": 1024, "delai_max": 1800},
+    "projets": {
+        "actif": True,                  # espace de travail par projet (dossier, Git, historique, mémoire)
+        "dossier": "",                  # vide = Documents/Jarvis/projets
+        "suite": True,                  # projet ouvert : « ajoute… », « corrige… » vont au projet
+        "veille_minutes": 30,           # au-delà de ce silence sur le projet, ces phrases redeviennent ordinaires
+        "verifier": True,               # après chaque travail : tests et lancement, par Jarvis lui-même
+        "lancer_apres": True,           # lancer le programme après chaque travail
+        "corrections_max": 2,           # corrections redemandées à Hermes quand le contrôle échoue
+        "delai_test": 180,              # secondes au plus pour les tests
+        "observation": 6,               # secondes d'observation après le lancement (plantage immédiat)
+        "editeurs": {},                 # nom dit → chemin du programme (en plus de VS Code et Android Studio)
+    },
+    "blender": {"chemin": "", "delai_max": 600},
     "hermes": {
         "actif": True,                  # confier les demandes complexes à Hermes Agent, s'il est installé
         "url": "http://127.0.0.1:8642",

@@ -51,6 +51,24 @@ hermes:
   session: jour                # jour = Hermes garde le fil de la journee | demande = repart de zero a chaque fois
   outils: []                   # outils de Jarvis offerts a Hermes ; vide = selection d'origine ; tous = tout
 
+# --- Projets (« vibe coding ») ------------------------------------------------------------------------------
+# « Cree-moi un logiciel de ... » ouvre un projet : son dossier, ses versions Git, son historique, sa memoire.
+# Hermes ecrit le code ; Jarvis lance lui-meme les tests et le programme, et redemande une correction si ca echoue.
+# Ensuite : « ajoute ... », « corrige ... », « lance-le », « lance les tests », « reviens en arriere »,
+# « ouvre le projet factures », « ferme le projet », « ouvre le projet dans VS Code ».
+projets:
+  actif: true
+  dossier: ""                  # vide = Documents\Jarvis\projets
+  suite: true                  # projet ouvert : « ajoute ... », « corrige ... » vont au projet
+  veille_minutes: 30           # apres ce silence sur le projet, ces phrases redeviennent des demandes ordinaires
+  verifier: true               # apres chaque travail, Jarvis lance les tests et le programme lui-meme
+  lancer_apres: true           # false = il ne lance pas le programme tout seul apres un travail
+  corrections_max: 2           # corrections redemandees a Hermes quand le controle echoue
+  editeurs: {}                 # autres logiciels : nom dit -> chemin, ex. {pycharm: "C:\\...\\pycharm64.exe"}
+
+blender:
+  chemin: ""                   # vide = cherche tout seul (Program Files\Blender Foundation) ; sinon chemin de blender.exe
+
 voix:
   mot_reveil: jarvis           # jarvis = il suffit de dire "Jarvis" (seul ou en debut de phrase) ; hey_jarvis = seulement "Hey Jarvis"
   seuil_reveil: 0.5            # 0.3 = plus sensible, 0.7 = moins de faux declenchements

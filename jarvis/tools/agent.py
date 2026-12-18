@@ -9,7 +9,9 @@ from .registry import runtime, tool
       "un script ou un modèle 3D, programmer et tester, mener une recherche approfondie sur Internet, enchaîner "
       "de nombreuses actions. Il travaille seul (plusieurs minutes parfois), contrôle ses résultats et renvoie "
       "un compte rendu. Donne-lui la demande complète, avec tout le contexte utile (dossier, fichiers, but). "
-      "À ne pas utiliser pour une question simple ou une action que tes outils font en un appel.",
+      "À ne pas utiliser pour une question simple ou une action que tes outils font en un appel. Pour créer ou "
+      "modifier un logiciel, un script ou un site que l'utilisateur voudra reprendre, préfère l'outil projet "
+      "(dossier, versions, tests contrôlés).",
       {"tache": {"type": "string", "description": "le travail à faire, complet et autonome"}}, ["tache"])
 def confier_a_hermes(tache: str) -> str:
     core = runtime.core

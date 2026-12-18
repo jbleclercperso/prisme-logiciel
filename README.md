@@ -447,6 +447,43 @@ modèle, la demande d'accord pour de vrai, le lancement à l'ouverture de sessio
 
 Réglages : section `hermes` de `config.yaml` (`actif`, `aiguillage`, `profil`, `delai_max`, `session`, `outils`).
 
+### Créer des logiciels en parlant : les projets (0.36)
+
+« Jarvis, crée-moi un petit logiciel de gestion de mes factures, avec une base locale et un export Excel. »
+Jarvis ouvre un **projet**, Hermes écrit le code, et **Jarvis contrôle lui-même** le résultat.
+
+- **Un espace par projet** : un dossier dans `Documents\Jarvis\projets\<nom>` (réglage `projets.dossier`), ses
+  versions **Git** (une avant et une après chaque travail), son historique et sa mémoire (dossier `.jarvis` du
+  projet : `historique.jsonl`, `MEMOIRE.md`, commandes de lancement et de test). Hermes reçoit ce contexte à
+  chaque demande, et garde une conversation à part par projet.
+- **Créer, lancer, tester, corriger** : après chaque travail, Jarvis lance les tests et le programme, lit le code
+  de retour, et renvoie la vraie erreur à Hermes pour correction (2 fois au plus, `projets.corrections_max`). Ce
+  qu'il te dit (« Tests réussis après 1 correction », « Les tests échouent encore : … », « aucun fichier n'a
+  changé ») vient de ce contrôle, jamais de ce qu'affirme le modèle.
+- **Continuer à la voix**, tant que le projet est ouvert : « ajoute un bouton d'export », « change la couleur »,
+  « corrige » (il joint la dernière erreur), « dans le projet factures, ajoute… ». Après 30 minutes sans parler
+  du projet (`projets.veille_minutes`), ces phrases redeviennent des demandes ordinaires ; « dans le projet, … »
+  marche toujours.
+- **Sans IA, tout de suite** : « lance-le », « lance les tests », « arrête le programme », « reviens en arrière »
+  (annule le dernier travail par une nouvelle version : rien n'est perdu), « où en est le projet », « quels sont
+  mes projets », « ouvre le projet factures », « ferme le projet », « ouvre le dossier du projet », « ouvre le
+  projet dans VS Code » (ou Android Studio ; autres logiciels : `projets.editeurs`).
+- **Projet existant** : « adopte le dossier D:\\MonAppli comme projet » ; rien n'y est modifié hors `.jarvis`
+  (ignoré par Git), et Git n'est posé que s'il n'y est pas déjà (jamais sur un dossier de plus de 8 000 fichiers).
+- **Blender par script** : « dans Blender, crée un cube rouge… » ouvre un projet 3D ; Hermes écrit un script
+  Python (bpy) que Blender exécute sans fenêtre ; les `.blend` et exports restent dans le projet. L'outil
+  `blender` (état, script, ouvrir) trouve Blender tout seul dans `Program Files` (sinon `blender.chemin`).
+- La fenêtre affiche le projet ouvert (📁 en haut, un clic ouvre son dossier) ; le travail de Hermes se suit dans
+  la vue Travail, « stop » l'arrête.
+- **Il faut** : Hermes installé (`Installer-hermes.bat`) et, pour les versions et le retour en arrière,
+  **Git for Windows** (le diagnostic dit s'il manque ; sans lui les projets marchent, sans versions).
+- Hermes seul ou un agent de code en plus (OpenCode) : étude et décision dans `docs/VIBE.md`.
+
+Limites connues : pendant un travail, Jarvis ne traite pas d'autre demande (« stop » l'arrête) ; la qualité du
+code dépend du modèle local choisi (à mesurer chez toi) ; un programme à fenêtre est seulement observé quelques
+secondes après son lancement (un plantage plus tardif n'est pas vu) ; les commandes de lancement et de test
+viennent de Hermes ou sont devinées d'après les fichiers (Python, npm, page HTML).
+
 ### Lancement, démarrage automatique, mise à jour
 
 - `install.bat` crée un raccourci **Jarvis** sur le Bureau (lancement sans fenêtre noire).
