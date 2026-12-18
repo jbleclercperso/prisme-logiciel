@@ -78,6 +78,7 @@ class Hud(Channel):
         self.travail = _travail()
         self.pending_question: dict | None = None
         self.launched = 0.0
+        self._icon: str | None = None
         self.store = Store(core) if hasattr(core, "reset") else None
         core.observers.append(self.publish)
         if hasattr(core, "panel"):
@@ -113,7 +114,7 @@ class Hud(Channel):
                 url = urlparse(self.path)
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 if url.path == "/":
-                    return self._send(200, PAGE.read_bytes(), "text/html")
+                    return self._send(200, hud.page(), "text/html")
                 if url.path == "/events":
                     return self._events()
                 try:
@@ -180,6 +181,19 @@ class Hud(Channel):
         self.port = self.server.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}/?t={self.token}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def page(self) -> bytes:
+        """La page, avec la goutte pour icône de la fenêtre."""
+        if self._icon is None:
+            try:
+                import base64
+                import io
+                buf = io.BytesIO()
+                fenetre.icon_image(48).save(buf, "PNG")
+                self._icon = base64.b64encode(buf.getvalue()).decode()
+            except Exception:
+                self._icon = ""
+        return PAGE.read_text(encoding="utf-8").replace("__ICONE__", self._icon).encode("utf-8")
 
     # --- état gardé d'un lancement à l'autre ------------------------------------
     @staticmethod
@@ -677,7 +691,8 @@ class Hud(Channel):
                 profile = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Jarvis" / "fenetre"
                 try:
                     subprocess.Popen([exe, f"--app={url}", f"--window-size={w},{h}", f"--window-position={x},{y}",
-                                      f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check"])
+                                      f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                                      "--disable-features=Translate,msEdgeTranslate"])
                     threading.Thread(target=self._settle, daemon=True).start()
                     return True
                 except OSError:

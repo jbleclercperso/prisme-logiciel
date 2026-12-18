@@ -333,3 +333,59 @@ de 9 milliards de paramètres avec 64 000 jetons de contexte est à la limite de
 les outils de Hermes pèsent lourd au premier tour ; pendant un travail Jarvis ne répond pas à autre chose
 (sauf « stop ») ; la réponse de Hermes n'est dite qu'à la fin ; l'espace de travail par projet, l'affichage du
 travail en cours et les conversations multiples sont les lots H3 et H5.
+
+## Version 0.34 — interface unique (18/12/2026, lot H3 de la mission)
+
+Mission de JB (`MISSION.md`, §6 et §9) : Jarvis point d'entrée unique, une fenêtre à trois niveaux, zone de
+notification, raccourci, premier plan, paramètres sans toucher au code. Choix d'architecture (§6, options 1
+et 3) : Hermes reste le moteur, l'interface reste celle de Jarvis ; pas d'Open WebUI ni de Hermes Desktop.
+
+- **Une seule fenêtre** (`jarvis/hud.py` + `jarvis/hud.html`) : page servie sur `127.0.0.1` avec jeton, montrée
+  dans une fenêtre d'application Edge ou Chrome (déplaçable, redimensionnable, sombre). Trois niveaux, la même
+  page : carte compacte (400×580, coin bas droit), conversation (1000×740), travail (1440×900). La goutte
+  reste la forme (dans le coin de l'écran et en tête de la fenêtre) ; l'ancien anneau de la grande fenêtre est
+  supprimé.
+- **Conversations** (`jarvis/conversations.py`) : un fichier par conversation dans `data/conversations/` ;
+  tout ce qui se dit (voix, clavier, fenêtre) va dans la conversation ouverte ; liste, recherche, renommer,
+  supprimer ; au lancement, la dernière est reprise si elle a moins de 12 h. Changer de conversation =
+  `core.reset()` puis les 8 derniers échanges glissés une fois devant la demande suivante (`core.preface`) :
+  indépendant du cerveau (forfait, local, mixte).
+- **Pièces jointes** : bouton, glisser-déposer ou coller ; rangées dans `data/pieces/` (30 Mo au plus) ; texte
+  court donné tel quel au cerveau (txt, md, csv, pdf, docx, xlsx par `index.extract`), sinon le chemin, qu'il
+  ouvre avec ses outils. Une demande avec pièce jointe ne passe pas par les ordres directs.
+- **Choix du modèle** : liste des profils de `cerveau.profils` avec leur modèle et « pas téléchargé » si Ollama
+  ne l'a pas ; rien n'est présumé (le choix des modèles attend toujours `data/local-rapport.txt`). En mode
+  forfait, le profil est seulement retenu pour le mode local.
+- **Vue travail** : `core.work` émet le suivi (`travail` : demande, début, fin, note, repos) pour les outils de
+  Jarvis (`registry.runtime.apres`, nouveau) comme pour ceux de Hermes (`tool.started` / `tool.completed`) ;
+  le serveur tient l'état (actions avec durée et réussite, fichiers, code écrit et commandes, erreurs) et la
+  page le relit (`/travail`). Progression : chiffrée seulement pour un travail long (étape i sur n) ; sinon
+  nombre d'actions et temps écoulé, sans pourcentage inventé. Bouton Arrêter = `core.cancel`.
+- **Question ouverte de Hermes** (`clarify.request`) : `hermes.run(ask=…)` → `core.question` : dite par la voix
+  si la demande vient de la voix, affichée dans la fenêtre si elle est ouverte, première réponse retenue ;
+  rien en trois minutes = « décide toi-même ».
+- **Zone de notification, raccourci, premier plan** (`jarvis/fenetre.py`) : icône `pystray` (la goutte), menu
+  (ouvrir, niveaux, paramètres, parler, arrêter, premier plan, masquer, quitter) ; `interface_options.raccourci`
+  (Ctrl+Alt+Espace) montre ou range la fenêtre ; premier plan, masquer, taille par l'API Windows (fenêtre
+  retrouvée par son titre) ; niveau et premier plan gardés dans `data/interface.json`.
+- **Paramètres** : *Clés et API* (`jarvis/coffre.py`) : clés chiffrées par Windows (DPAPI) dans
+  `data/coffre.json`, chargées au lancement, retirées de `.env` quand on les enregistre, jamais renvoyées à
+  l'écran ni au modèle ; noms réservés refusés (`ANTHROPIC_*`, `PATH`…) ; **API ajoutées** (`data/apis.json`,
+  outil `api_externe`) : adresse de base en https, clé en Bearer, en-tête ou paramètre, ajoutée à l'appel par
+  Jarvis ; le chemin ne peut pas sortir de l'adresse, pas de redirection suivie, clé masquée dans la réponse.
+  *Voix* : voix, moteur, vitesse, phrases dites, écoute après réponse, fin de phrase, coupure, flux, mot de
+  réveil, raccourci, essai. *Mémoire* : souvenirs (ajouter, modifier, supprimer), procédures, résumés, mémoire
+  et rappel automatiques. *Interface* : niveau, premier plan, réponses à voix haute.
+- **Clic sur la goutte** : ouvre la fenêtre (`interface_options.clic: carte`) ; `parler` rend l'ancien
+  comportement (champ de saisie + écoute).
+
+Essayé ici (Linux) : 1 test nouveau (`test_interface_unique_0_34`) et la page pilotée dans un vrai Chromium
+(conversations, pièce jointe, travail en cours et arrêt, question ouverte, paramètres) sans erreur de page.
+Banc Windows : voir `RELAIS.md`.
+
+Limites connues :
+- La fenêtre est celle d'Edge ou de Chrome en mode application : pas de WebView2 embarqué.
+- Une image jointe n'est donnée que par son chemin : son analyse dépend du cerveau et de ses outils.
+- Les réponses ne s'écrivent pas mot à mot dans la fenêtre : elles arrivent entières (la voix, elle, est en flux).
+- Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
+- Changer de conversation pendant une demande est refusé (attendre ou arrêter).

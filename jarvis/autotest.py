@@ -1131,10 +1131,18 @@ def t_fenetre():
         try:                                                # le raccourci clavier, touche réellement envoyée
             import keyboard
             assert fenetre.hotkey("ctrl+alt+space", hud.toggle)
+            time.sleep(1.0)
+            how = "touches envoyées par keyboard"
             keyboard.send("ctrl+alt+space")
-            wait(lambda: not fenetre.visible(hwnd), 5, "raccourci sans effet")
+            try:
+                wait(lambda: not fenetre.visible(hwnd), 4, "raccourci sans effet")
+            except AssertionError:
+                import pyautogui
+                how = "touches envoyées par pyautogui"
+                pyautogui.hotkey("ctrl", "alt", "space")
+                wait(lambda: not fenetre.visible(hwnd), 4, "raccourci sans effet (keyboard puis pyautogui)")
             hud.open_window()
-            notes.append("raccourci ctrl+alt+espace : range la fenêtre")
+            notes.append(f"raccourci ctrl+alt+espace : range la fenêtre ({how})")
             keyboard.remove_hotkey("ctrl+alt+space")
         except Exception as e:
             notes.append(f"raccourci non vérifié ({type(e).__name__}: {e})")

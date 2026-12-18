@@ -3,9 +3,22 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.33 — pont Hermes », lot H2).
+Mis à jour : 18/12/2026 (session « Jarvis 0.34 — interface unique », lot H3).
 
 ## État
+- **Jarvis 0.34 « interface unique »** (18/12, lot H3 de la mission) : détail dans `SUITE.md` (« Version 0.34 »)
+  et README (« L'interface »).
+  - Une seule fenêtre (`jarvis/hud.py`, `hud.html`) à trois niveaux : carte compacte, conversation (historique,
+    conversations multiples, pièces jointes, choix du modèle, micro, réponses à voix haute), travail (actions,
+    fichiers, code, erreurs, progression, bouton Arrêter). La goutte reste la forme ; l'anneau de l'ancienne
+    grande fenêtre est supprimé.
+  - `jarvis/conversations.py` (un fichier par conversation, reprise du fil par `core.preface`),
+    `jarvis/fenetre.py` (niveaux, premier plan, masquer, icône `pystray`, raccourci Ctrl+Alt+Espace),
+    `jarvis/coffre.py` + outil `api_externe` (clés chiffrées par Windows, API ajoutées sans toucher au code).
+  - Acquis H2 branchés : événements de Hermes dans la vue travail, arrêt par le bouton, question ouverte de
+    Hermes posée à la voix ou à l'écran (`core.question`), sans réponse = « décide toi-même ».
+  - Clic sur la goutte = ouvre la fenêtre (`interface_options.clic: parler` rend l'ancien comportement).
+  - **Banc 0.34 : BANC_A_COMPLETER**
 - **Jarvis 0.33 « pont Hermes »** (18/12, lot H2 de la mission) : détail dans `SUITE.md` (« Version 0.33 »),
   README (« Tâches complexes : Hermes Agent ») et `docs/HERMES.md` (API relevée dans le code de Hermes 1.0.6).
   - `Installer-hermes.bat` (`outils/installer_hermes.py`) : variante 64k du modèle de `hermes.profil` (ou
@@ -125,6 +138,15 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.33 — pont Hermes », lot H2).
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- **Interface unique (0.34)** : jamais vue sur son PC. Essayée ici dans Chromium avec un faux cerveau, et sur le
+  banc Windows (vraie fenêtre Edge, sans cerveau Claude). À voir chez lui : ouverture par clic sur la goutte,
+  par l'icône près de l'horloge (peut être rangée par Windows dans « icônes masquées ») et par Ctrl+Alt+Espace ;
+  tailles des trois niveaux avec sa mise à l'échelle et son grand écran ; premier plan ; lisibilité ; vue travail
+  avec le vrai cerveau et le vrai Hermes (les actions s'affichent-elles, l'arrêt arrête-t-il vraiment) ;
+  question ouverte de Hermes (jamais produite par un vrai Hermes : noms de champs supposés d'après la
+  documentation) ; réponses à voix haute d'une demande écrite pendant que le micro écoute ; reprise d'une
+  ancienne conversation avec le vrai cerveau ; pièces jointes pdf / images ; clés déplacées de `.env` vers le
+  coffre (elles disparaissent de `.env` : normal) ; une vraie API ajoutée (seul un faux serveur a été appelé).
 - **Hermes (0.33)** : rien n'est installé chez lui. À faire par JB : `Installer-local.bat` (rapport → choix des
   modèles), puis `Installer-hermes.bat`, et renvoyer `data/hermes-rapport.txt`. Jamais essayé pour de vrai,
   même sur le banc : une demande d'accord de Hermes (fausse passerelle seulement), le lancement à l'ouverture
@@ -227,9 +249,8 @@ Lots, un zip par version (tout le code se fait ici ; chaque lot a sa part « sur
   passerelle au démarrage) ; `jarvis/hermes.py` (API runs : lancer, suivre le flux, arrêter, accord) ; serveur
   MCP de Jarvis pour que Hermes se serve de ses outils ; routage : demande complexe → Hermes. Banc Windows :
   installer Hermes pour de vrai et faire un tour complet avec un petit modèle.
-- **H3 (0.34) Interface unique** : carte compacte, conversation (historique, conversations multiples, pièces
-  jointes, choix du modèle, micro), travail (fichiers, actions, code, erreurs, progression, bouton d'arrêt) ;
-  zone de notification, raccourci, premier plan ; écrans paramètres (clés API, voix, mémoire).
+- **H3 (0.34) Interface unique** : FAIT (voir « État »). Reste possible : réponses écrites mot à mot dans la
+  fenêtre, accord d'une demande vocale par bouton, analyse d'images jointes.
 - **H4 (0.35) Voix naturelle** : conversation continue, longue dictée tolérante aux pauses, appui-pour-parler,
   transcription affichée en direct, réglages voix / volume / vitesse.
 - **H5 (0.36) Vibe coding** : espace par projet (dossier, Git, historique, mémoire), créer / lancer / tester /

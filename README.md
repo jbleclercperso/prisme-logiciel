@@ -67,11 +67,35 @@ Exemples de demandes :
 
 ## L'écosystème autour de la voix
 
-**L'interface.** Une forme vivante dans le coin de l'écran, sur fond transparent : petite et calme au
-repos, elle grossit et passe au vert quand elle t'écoute (elle réagit à ta voix), tourne en ambre quand elle
-réfléchit, ondule en corail quand elle parle. Une bulle de texte apparaît à côté le temps de l'échange, puis
-s'efface. Un clic sur la forme ouvre un champ pour lui écrire ; clic droit pour quitter ; on la déplace à la
-souris. `interface: aucune` la désactive, `interface: tableau` affiche à la place une grande fenêtre.
+**L'interface (0.34 : une seule fenêtre).** Deux éléments, une seule identité :
+
+- **La goutte**, dans le coin de l'écran, sur fond transparent : petite et calme au repos, elle grossit et passe
+  au vert quand elle t'écoute, tourne en ambre quand elle réfléchit, ondule en corail quand elle parle. Une
+  bulle de texte apparaît à côté le temps de l'échange. On la déplace à la souris.
+- **La fenêtre de Jarvis**, ouverte par un clic sur la goutte, par l'icône près de l'horloge ou par
+  **Ctrl+Alt+Espace** (le même raccourci la range). Déplaçable, redimensionnable, sombre. Trois niveaux, au
+  choix en haut de la fenêtre :
+  - **Carte** : petite carte flottante en bas à droite ; écrire, parler (micro), lire les réponses, joindre un
+    fichier, arrêter.
+  - **Conversation** : l'historique à gauche (plusieurs conversations, recherche, renommer, supprimer), le fil
+    au centre, les pièces jointes (bouton 📎, glisser-déposer ou coller), le choix du modèle (profils locaux),
+    les réponses écrites ou dites à voix haute.
+  - **Travail** : en plus, à droite, ce que Jarvis et Hermes font : actions une à une (durée, réussite ou
+    échec), fichiers touchés, code écrit et commandes lancées, erreurs, progression, bouton **Arrêter**. Si
+    Hermes pose une question en cours de travail, elle s'affiche avec un champ pour répondre (sans réponse en
+    trois minutes, il décide seul).
+- **Zone de notification** (icône de la goutte près de l'horloge) : ouvrir, choisir le niveau, paramètres,
+  parler, arrêter la demande, garder la fenêtre **toujours au premier plan**, la masquer, quitter. Fermer ou
+  ranger la fenêtre n'arrête pas Jarvis.
+- **Paramètres** (roue dentée) : *Clés et API* (les clés sont chiffrées par Windows et ne sont plus jamais
+  affichées ; une API ajoutée ici est utilisable tout de suite par Jarvis, sans toucher au code), *Voix*
+  (voix, moteur, vitesse, coupure, mot de réveil, essai), *Mémoire* (consulter, modifier, supprimer les
+  souvenirs, les résumés et les procédures), *Interface*.
+
+Changer de conversation remet Jarvis à zéro et lui rend le fil de celle que tu reprends. Tout ce qui se dit à
+la voix va aussi dans la conversation ouverte. Réglages : `interface` (`forme` = goutte + fenêtre à la
+demande, `tableau` = fenêtre seule ouverte au lancement, `aucune`) et `interface_options` (`clic: carte` ou
+`parler`, `raccourci`, `zone_notification`, `taille`).
 
 **Les fiches visuelles.** Quand la réponse est un tableau, un classement ou une série de chiffres, Jarvis
 l'affiche dans une petite fenêtre flottante au lieu de la réciter : « fais-moi un tableau de mes dossiers les
@@ -427,7 +451,10 @@ jarvis/
   __main__.py     démarrage, boucle vocale, mode texte
   core.py         coeur partagé : un seul cerveau pour la voix, la fenêtre, Telegram et le planning
   blob.py / widget.py  la forme animée et sa fenêtre transparente
-  hud.py / hud.html    la grande fenêtre (option)
+  hud.py / hud.html    la fenêtre de Jarvis : carte, conversation, travail, paramètres (page servie en local)
+  fenetre.py      la fenêtre sous Windows (niveaux, premier plan, masquer), zone de notification, raccourci
+  conversations.py  conversations multiples gardées dans data/conversations
+  coffre.py       clés d'API chiffrées par Windows, carnet des API ajoutées (outil api_externe)
   telegram.py     pilotage depuis le téléphone
   autotest.py     autotest complet du PC
   brain.py        cerveau : forfait Claude (Claude Agent SDK), Ollama, ou API ; mêmes outils
