@@ -425,7 +425,7 @@ validation avec mesures, documenter les composants.
 - Pas fait dans ce lot : réponse en flux d'un modèle local (`OllamaBrain` répond d'un bloc) ; réouverture de la
   fenêtre au niveau où elle était ; vrai ComfyUI et vraie carte NVIDIA (ni l'un ni l'autre sur le banc).
 
-- **Banc Windows 0.37 : en cours** (résultat à reporter ici).  <!-- BANC_0_37 -->
+- **Banc Windows 0.37 (passage 50294852799, commit 510ff2f) : autotest 51 / 51 sans échec**, installation en un clic réussie. Validation : 13 OK sur 17 ; essais 10 et 11 en échec (le petit modèle du banc, llama3.2:3b, n'écrit pas le fichier demandé à Hermes : à refaire avec un modèle capable, sur le PC de JB) ; 6 (pas de modèle abliterated sur le banc) et 7 (pas de clé Brave) non essayés.
 
 ## Version 0.36 — vibe coding (18/12/2026, lot H5 de la mission)
 
