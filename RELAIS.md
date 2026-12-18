@@ -299,6 +299,12 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.37 — finitions », lot H6 + inst
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
+**RETOUR DE JB (18/12, sur la 0.37 en local) : « ça ne me va pas du tout ».** Réponses de quatre mots, refuse
+ou rate des demandes simples (n'a pas su télécharger des fichiers), pas de vraie conversation. Il veut parler
+à Jarvis comme à Claude et demande un modèle plus gros (27 ou 32 milliards). Causes déjà visibles : la consigne
+de `jarvis/brain.py` impose « une ou deux phrases, trente mots au plus », `voix.phrases_max: 3`, et les profils
+sont des modèles de 9 milliards. Session ouverte : « Jarvis — vraie conversation et modèle plus gros ».
+
 **PRIORITÉ : mission de JB dans `MISSION.md`** (Jarvis local, vocal, agentique ; Hermes Agent moteur des
 tâches complexes ; Ollama moteur local ; une seule interface). Étapes 1 à 3 de sa méthode FAITES le 18/12 :
 - Sauvegarde : point de restauration = commit `ca0452a` (Jarvis 0.31) ; l'étiquette `avant-mission-hermes-0.31`
