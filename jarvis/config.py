@@ -11,7 +11,8 @@ DATA = ROOT / "data"
 
 DEFAULTS = {
     "assistant": {"nom": "Jarvis", "appellation": "JB", "tutoiement": True, "genre": "feminin", "langue": "fr",
-                  "ton": "sobre"},
+                  "ton": "sobre",
+                  "reponses": "conversation"},    # conversation = réponses développées, naturelles | bref = une ou deux phrases
     "cerveau": {
         "fournisseur": "auto",          # auto = local, sauf installation déjà en service sur le forfait Claude
         "renfort_claude": False,        # jamais de relais vers Claude sans un oui explicite
@@ -145,6 +146,12 @@ PROFILS = {
                       "alias": ["dev", "code", "codage", "programmation", "developpeur", "technique"]},
     "rapide": {"modele": "qwen3.5:4b-q4_K_M", "pour": "réponses simples, très faible délai",
                "alias": ["leger", "legere", "vite", "express", "petit"]},
+    # 27 milliards : plus fin en conversation et en raisonnement, mais 18 Go : sur une carte de 16 Go une partie
+    # déborde sur le processeur, donc plus lent. Installer-gros-modele.bat mesure les candidats et garde le meilleur.
+    "gros": {"modele": "qwen3.8:27b-q4_K_M", "pour": "conversation riche et raisonnement, plus lent",
+             "delai_max": 240,
+             "alias": ["grand", "grande", "costaud", "puissant", "puissante", "intelligent", "intelligente", "fort",
+                       "lourd", "gros modele", "grand modele", "27", "27 milliards", "32 milliards", "complet"]},
 }
 LOCAL = ("ollama", "mixte")
 
@@ -223,7 +230,8 @@ def profile(config: dict, name: str | None = None) -> dict:
     return {"nom": name, "modele": forced or str(p.get("modele") or ""),
             "contexte": int(p.get("contexte") or c.get("ollama_contexte", 16384)),
             "reflexion": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
-            "pour": str(p.get("pour") or ""), "alias": list(p.get("alias") or [])}
+            "pour": str(p.get("pour") or ""), "alias": list(p.get("alias") or []),
+            "delai_max": float(p.get("delai_max") or 0)}
 
 
 def save_model(profil: str, modele: str) -> None:

@@ -3,9 +3,27 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.37 — finitions », lot H6 + installation en un clic).
+Mis à jour : 18/12/2026 (session « Jarvis 0.38 — conversation et gros modèle »).
 
 ## État
+- **Jarvis 0.38 « conversation et gros modèle »** (18/12, retour de JB : réponses de 4 mots, refus de demandes
+  simples, téléchargements ratés, veut un 27-32 milliards). Détail : `SUITE.md` (« Version 0.38 »).
+  - Cause des refus trouvée dans le code : les 90 outils (≈ 50 000 caractères) débordaient la fenêtre de 16 384
+    jetons du modèle local, Ollama tronquait en silence. Le modèle local reçoit maintenant un socle + les outils
+    que la demande évoque ; conversation et résultats tenus dans la fenêtre.
+  - Réponses développées d'origine (`assistant.reponses: conversation`), « réponds plus longuement » / « sois
+    bref » à la voix, tout est dit (plus de plafond de 3 phrases en conversation), réponse locale dite en flux.
+  - `telecharger` accepte une page et en renvoie les fichiers.
+  - Profil « gros » : « installe le gros modèle » ou `Installer-gros-modele.bat` (≈ 42 Go, mesure, garde le
+    meilleur, l'active s'il tient 12 jetons/s). Débit attendu d'un 27 milliards 4 bits sur 16 Go : 4 à 10
+    jetons/s (estimation, non mesurée) ; `bonsai-2:27b` (8,3 Go) tient en entier.
+  - Tests : 63 fonctions, tout passe. **Banc Windows : voir « Non vérifié » ci-dessous.**
+  - **Non vérifié** : rien sur le PC de JB (ni le débordement constaté dans son `data/console.log`, ni la qualité
+    des réponses de son modèle abliterated avec la nouvelle consigne, ni le flux local à la voix, ni les trois
+    candidats « gros », jamais téléchargés) ; le choix d'outils par mots-clés peut manquer un outil sur une
+    demande inhabituelle (le modèle peut alors l'appeler par son nom s'il le connaît).
+  - **À demander à JB** : son `data/console.log` après quelques demandes (lignes `[local]`, `[honnete]`), et
+    `data/local-rapport.txt` après « installe le gros modèle ».
 - **18/12, 13 h : STABLE avancé sur 510ff2f** (banc Windows réussi sur ce commit) : contient la fusion des retouches
   du PC de JB (glisser-déposer sur la goutte, recettes ComfyUI, outils calcul et Civitai), le mode local repris
   d'office et le menu du clic droit « Mode » / « Modèle local ». Le commit suivant (264c891, ComfyUI sans conflit

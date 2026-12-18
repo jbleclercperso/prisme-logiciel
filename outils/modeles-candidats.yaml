@@ -17,3 +17,11 @@ candidats:
   rapide:
     - {modele: "qwen3.5:4b-q4_K_M", taille_go: 3.3}
     - {modele: "qwen3:4b-instruct", taille_go: 2.5}
+  # Profil « gros » (0.38). Tailles relevees sur ollama.com le 18/12/2026. Ordre = preference de qualite.
+  # Sur une carte de 16 Go (dont 2 a 3 Go pris par Windows et la reconnaissance vocale), ce qui depasse 12-13 Go
+  # deborde sur le processeur et ralentit : Installer-gros-modele.bat mesure et garde le meilleur qui reste vif.
+  gros:
+    - {modele: "qwen3.8:27b-q4_K_M", taille_go: 18}            # 27 milliards, le plus recent ; deborde sur 16 Go
+    - {modele: "gemma4:26b-a4b-it-qat", taille_go: 16}         # 26 milliards dont 4 actifs a la fois : supporte mieux le debordement
+    - {modele: "bonsai-2:27b", taille_go: 8.3}                 # 27 milliards a poids ternaires : tient en entier sur la carte
+debit_min: 12                 # jetons par seconde en dessous desquels une conversation a la voix devient penible

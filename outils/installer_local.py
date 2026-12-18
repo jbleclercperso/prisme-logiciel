@@ -204,7 +204,7 @@ def chat(config: dict, model: str, messages: list, ctx: int | None, tools: list 
         rate = stats.get("eval_count", 0) / (stats.get("eval_duration", 0) / 1e9) if stats.get("eval_duration") else 0
         return {"premier": first, "total": time.time() - t0, "texte": text.strip(), "appels": calls, "debit": rate,
                 "chargement": stats.get("load_duration", 0) / 1e9, "jetons": stats.get("eval_count", 0),
-                "consigne": stats.get("prompt_eval_count", 0)}
+                "consigne": stats.get("prompt_eval_count", 0), "lecture": stats.get("prompt_eval_duration", 0) / 1e9}
     return {"erreur": "réglage « think » refusé"}
 
 
@@ -235,6 +235,38 @@ def variant_name(model: str, ctx: int) -> str:
     return f"{name}-{ctx // 1000}k"
 
 
+def real_load(config: dict, model: str, ctx: int) -> str:
+    """La vraie charge de Jarvis : sa consigne et ses outils, puis une question de conversation. Dit combien de
+    jetons le modèle lit, en combien de temps (première demande), et à quel débit il répond longuement."""
+    from jarvis import tools
+    from jarvis.brain import system_prompt
+    from jarvis.tools import registry
+    names = registry.pick("", int(ctx * 3.0 * 0.5))
+    sent = tools.ollama_tools(names)
+    r = chat(config, model, [{"role": "system", "content": system_prompt(config)},
+                             {"role": "user", "content": "J'hésite entre partir en Bretagne ou dans les Alpes cet été. "
+                                                         "Tu en penses quoi ?"}], ctx, sent)
+    if r.get("erreur"):
+        return f"ÉCHEC ({r['erreur']})"
+    full = " ; FENÊTRE PLEINE, consigne tronquée" if r["consigne"] >= 0.95 * ctx else ""
+    return (f"{len(sent)} outils, {r['consigne']} jetons lus en {r['lecture']:.1f} s{full} ; réponse de "
+            f"{r['jetons']} jetons à {r['debit']:.0f} jetons/s, {r['total']:.0f} s en tout : {r['texte'][:400]!r}")
+
+
+def choose(results: list[dict], profil: str, minimum: float) -> tuple[dict | None, str]:
+    """Le modèle à garder pour ce profil : le premier de la liste (ordre de qualité) qui appelle l'outil et tient
+    le débit minimal ; à défaut, le plus rapide de ceux qui appellent l'outil."""
+    ok = [r for r in results if r.get("profil") == profil and r.get("ok") and r.get("outil")]
+    if not ok:
+        return None, "aucun candidat n'a réussi la mesure et l'appel d'outil"
+    for r in ok:
+        if r["debit"] >= minimum:
+            return r, f"{r['debit']:.0f} jetons/s, au-dessus du minimum de {minimum:.0f}"
+    best = max(ok, key=lambda r: r["debit"])
+    return best, (f"aucun n'atteint {minimum:.0f} jetons/s ; le plus rapide fait {best['debit']:.0f} jetons/s : "
+                  "utilisable, mais lent à la voix")
+
+
 def measure(config: dict, profil: str, model: str, ctx_jarvis: int, ctx_hermes: int) -> dict:
     res = {"profil": profil, "modele": model, "ok": False}
     say(f"-- {model} (profil {profil}) --")
@@ -257,6 +289,14 @@ def measure(config: dict, profil: str, model: str, ctx_jarvis: int, ctx_hermes: 
     say(f"  Appel d'outil : {'OUI' if good else 'NON'}"
         + ("" if good else f" ({t.get('erreur') or (t.get('texte') or '')[:100]!r})"))
     res.update(ok=True, premier=warm.get("premier") or 0, debit=warm.get("debit") or cold["debit"], outil=good)
+    try:
+        say(f"  En vrai (consigne et outils de Jarvis) : {real_load(config, model, ctx_jarvis)}")
+        say(f"  Occupation en vrai : {occupation(config, model)}")
+    except Exception as e:
+        say(f"  En vrai : non mesuré ({type(e).__name__}: {e})")
+    if not ctx_hermes:                              # --sans-hermes : pas de variante à 64 000 jetons
+        say()
+        return res
     biggest = max_context(config, model)
     if biggest and biggest < ctx_hermes:
         say(f"  Variante {ctx_hermes} : IMPOSSIBLE, la fenêtre maximale de ce modèle est {biggest} (trop peu pour Hermes)")
@@ -302,10 +342,13 @@ def main() -> int:
     ap.add_argument("--sans-installation", action="store_true", help="ne pas installer Ollama s'il manque")
     ap.add_argument("--oui", action="store_true", help="ne rien demander")
     ap.add_argument("--contexte", type=int, default=0, help="fenêtre des variantes (défaut : celle du fichier, 64000)")
+    ap.add_argument("--sans-hermes", action="store_true", help="ne pas créer ni mesurer la variante à 64 000 jetons")
+    ap.add_argument("--choisir", action="store_true",
+                    help="garder pour chaque profil mesuré le meilleur candidat, et activer ce profil s'il est assez vif")
     args = ap.parse_args()
     config = load_config()
     plan = yaml.safe_load((ROOT / "outils" / "modeles-candidats.yaml").read_text(encoding="utf-8"))
-    ctx_hermes = args.contexte or int(plan.get("contexte_hermes", 64000))
+    ctx_hermes = 0 if args.sans_hermes else (args.contexte or int(plan.get("contexte_hermes", 64000)))
     ctx_jarvis = int(plan.get("contexte_jarvis", 16384))
     if args.modeles:
         todo = [("choisi", m.strip(), 0.0) for m in args.modeles.split(",") if m.strip()]
@@ -314,7 +357,7 @@ def main() -> int:
     else:
         keep = [p.strip() for p in args.profils.split(",") if p.strip()]
         todo = [(profil, c["modele"], float(c.get("taille_go", 0))) for profil, items in plan["candidats"].items()
-                if not keep or profil in keep for c in items]
+                if (profil in keep if keep else profil != "gros") for c in items]     # « gros » : à la demande
     say(f"Rapport du moteur local de Jarvis — {time.strftime('%d/%m/%Y %H:%M')}"
         + (" — ESSAI COURT" if args.court else ""))
     say()
@@ -354,7 +397,7 @@ def main() -> int:
                     results.append({"profil": profil, "modele": m, "ok": False})
             local.unload_others(config)
             say("== Résumé ==")
-            say("profil | modèle | premier mot | débit | outil | à " + str(ctx_hermes))
+            say("profil | modèle | premier mot | débit | outil | " + (f"à {ctx_hermes}" if ctx_hermes else "Hermes"))
             for r in results:
                 if r["ok"]:
                     say(f"{r['profil']} | {r['modele']} | {r['premier']:.2f} s | {r['debit']:.0f} jetons/s | "
@@ -362,6 +405,23 @@ def main() -> int:
                 else:
                     say(f"{r['profil']} | {r['modele']} | non mesuré")
             say()
+            if args.choisir:
+                from jarvis import config as _config
+                minimum = float(plan.get("debit_min", 12))
+                for profil in dict.fromkeys(p for p, _, _ in todo):
+                    best, why = choose(results, profil, minimum)
+                    if best is None:
+                        say(f"Profil {profil} : rien de changé ({why}).")
+                        continue
+                    _config.save_model(profil, best["modele"])
+                    say(f"Profil {profil} : {best['modele']} gardé ({why}).")
+                    if best["debit"] >= minimum:
+                        _config.save_setting("cerveau", "profil", profil)
+                        say(f"Profil {profil} ACTIVÉ : relance Jarvis. Pour revenir : « passe en mode généraliste ».")
+                    else:
+                        say(f"Profil {profil} NON activé d'office (trop lent pour la voix) : « passe en mode {profil} » "
+                            "pour l'essayer quand même.")
+                say()
             say("Le choix des modèles se fait d'après ce rapport (qualité du français à lire dans les réponses "
                 "ci-dessus) ; rien n'a été changé dans config.yaml.")
             if not any(r["ok"] for r in results):

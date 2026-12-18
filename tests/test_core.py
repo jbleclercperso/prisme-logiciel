@@ -2118,7 +2118,7 @@ def test_voice_channel_cut_and_short_answers():
             "Phrase numéro quatre ici. ", "Phrase numéro cinq ici.\n"]
 
     class Core:
-        config = {"voix": {"flux": True, "phrases_max": 3}, "assistant": {"nom": "Jarvis"}}
+        config = {"voix": {"flux": True, "phrases_max": 3}, "assistant": {"nom": "Jarvis", "reponses": "bref"}}
         interrupted = False
         watching = []
         def emit(self, kind, text): pass
@@ -2367,7 +2367,7 @@ def test_local_first_0_32():
         # --- profils : quatre d'origine, modèle changé dans la config sans toucher au code, ancien réglage repris
         cfgmod.DATA = fresh
         c = cfgmod.load_config()
-        assert list(c["cerveau"]["profils"]) == ["generaliste", "abliterated", "developpement", "rapide"]
+        assert list(c["cerveau"]["profils"]) == ["generaliste", "abliterated", "developpement", "rapide", "gros"]
         assert cfgmod.profile(c)["nom"] == "generaliste" and cfgmod.profile(c)["contexte"] == 16384
         old = cfgmod.resolve(cfgmod._merge(cfgmod.DEFAULTS, {"cerveau": {"ollama_modele": "mistral:7b"}}),
                              {"cerveau": {"ollama_modele": "mistral:7b"}})
@@ -2375,7 +2375,7 @@ def test_local_first_0_32():
         own = cfgmod.resolve(cfgmod._merge(cfgmod.DEFAULTS, {"cerveau": {"profil": "juriste", "profils": {
             "juriste": {"modele": "droit:8b", "contexte": 32768, "alias": ["droit"]}, "rapide": "petit:1b"}}}))
         assert cfgmod.profile(own) == {"nom": "juriste", "modele": "droit:8b", "contexte": 32768, "reflexion": False,
-                                       "pour": "", "alias": ["droit"]}
+                                       "pour": "", "alias": ["droit"], "delai_max": 0.0}
         assert cfgmod.profile(own, "rapide")["modele"] == "petit:1b" and _pc.find_profile(own, "le droit") == "juriste"
         assert _pc.find_profile(c, "sans filtre") == "abliterated" and _pc.find_profile(c, "mode code") == "developpement"
         assert _pc.find_profile(c, "dévelop") == "developpement" and _pc.find_profile(c, "sombre") is None
@@ -3984,6 +3984,195 @@ def test_menu_mode_model_and_adoption():
         cfgmod.DATA = data
         tools.runtime.config = saved_cfg
         tools.runtime.core = None
+
+
+def test_conversation_gros_0_38():
+    """0.38 : réponses développées d'origine, bascule à la voix, outils choisis pour le modèle local (la fenêtre
+    ne déborde plus), réponse locale en flux, téléchargement tolérant, profil « gros » mesuré et choisi."""
+    import copy
+    import json
+    import requests
+    from jarvis import direct
+    from jarvis.brain import MixteBrain, style_of, system_prompt
+    from jarvis.tools import registry
+    cfg = copy.deepcopy(CONFIG)
+    # --- style des réponses
+    assert cfgmod.DEFAULTS["assistant"]["reponses"] == "conversation" and style_of(cfg) == "conversation"
+    talk = system_prompt(cfg)
+    assert "COMMENT TU PARLES" in talk and "trente mots" not in talk and "réponds-y" in talk
+    cfg["assistant"]["reponses"] = "bref"
+    short = system_prompt(cfg)
+    assert "RÈGLE PRINCIPALE" in short and "trente mots au plus" in short and "COMMENT TU PARLES" not in short
+    assert "telecharger" in talk and "telecharger" in short
+    m = lambda t: direct.match(t, CONFIG)
+    for said in ("Réponds plus longuement", "Jarvis, développe tes réponses s'il te plaît", "tes réponses sont trop courtes",
+                 "sois plus bavarde", "parle-moi normalement"):
+        o = m(said)
+        assert o and o.kind == "style_long" and o.args["valeur"] == "conversation" and o.verbatim, said
+    for said in ("Sois bref", "sois brève", "fais court", "réponds plus court", "tu parles trop longuement"):
+        o = m(said)
+        assert o and o.kind == "style_bref" and o.args["valeur"] == "bref", said
+    assert m("fais court-circuiter la lampe") is None and m("développe une application de factures") is None
+    o = m("installe le gros modèle")
+    assert o and o.tool == "profil_modele" and o.args == {"action": "installer_gros"}
+
+    class Brainless:
+        refreshed = 0
+        def refresh_system(self): Brainless.refreshed += 1
+    from jarvis.core import Core
+    core = Core.__new__(Core)
+    import threading
+    core.config, core.brain, core.lock = cfg, Brainless(), threading.RLock()
+    saved_core, saved_cfg, data = tools.runtime.core, tools.runtime.config, cfgmod.DATA
+    with tempfile.TemporaryDirectory() as d:
+        cfgmod.DATA = Path(d)
+        tools.runtime.core, tools.runtime.config = core, cfg
+        try:
+            out = tools.execute("reglages", {"action": "changer", "reglage": "reponses", "valeur": "conversation"})
+            assert out.startswith("D'accord, je réponds plus longuement") and cfg["assistant"]["reponses"] == "conversation"
+            assert Brainless.refreshed == 1
+            assert json.loads((Path(d) / "reglages_voix.json").read_text(encoding="utf-8"))["assistant"]["reponses"] == "conversation"
+            assert tools.execute("reglages", {"action": "changer", "reglage": "reponses", "valeur": "bref"}) == "D'accord, je fais court."
+            assert cfg["assistant"]["reponses"] == "bref"
+        finally:
+            tools.runtime.core, tools.runtime.config, cfgmod.DATA = saved_core, saved_cfg, data
+    # la voix : tout est dit en conversation, trois phrases en bref
+    from jarvis.__main__ import VoiceChannel
+    vc = VoiceChannel.__new__(VoiceChannel)
+    vc.core = B(config={"voix": {"phrases_max": 3}, "assistant": {"reponses": "conversation"}})
+    assert vc._limit("quel temps fait-il") == 0
+    vc.core.config["assistant"]["reponses"] = "bref"
+    assert vc._limit("quel temps fait-il") == 3 and vc._limit("explique-moi la marée") == 0
+
+    # --- outils choisis pour le modèle local
+    everything = sum(registry._weight(n) for n in registry.TOOLS)
+    assert everything > 40000                                   # d'où le débordement d'une fenêtre de 16 000 jetons
+    assert registry.pick("bonjour", everything + 1) is None     # tout tient : tout est donné
+    base = registry.pick("pourquoi le ciel est bleu", 24000)
+    assert {"telecharger", "chercher_web", "ouvrir_application", "lire_page_web"} <= base and "tele" not in base
+    assert "tele" not in registry.pick("télécharge-moi le manuel en PDF", 24000)
+    assert "tele" in registry.pick("mets la télé sur la une", 24000)
+    assert {"envoyer_email", "contacts"} <= registry.pick("envoie un mail à Claire", 24000)
+    assert "creer" in registry.pick("génère une image de chat", 24000)
+    assert sum(registry._weight(n) for n in registry.pick("copie ce fichier, envoie un mail, génère une image, "
+                                                           "clique sur le bouton du site", 24000)) <= 24000
+    kept = registry.pick("bonjour", 24000, keep=["tele", "marees"])
+    assert {"tele", "marees"} <= kept
+
+    sent = []
+
+    class R:
+        status_code = 200
+        def __init__(self, data): self.data = data
+        def raise_for_status(self): pass
+        def json(self): return self.data
+    replies = [{"message": {"role": "assistant", "content": "", "tool_calls": [
+                   {"function": {"name": "tele", "arguments": {"action": "inconnue"}}}]}, "prompt_eval_count": 9000},
+               {"message": {"role": "assistant", "content": "Voilà."}}]
+    orig = requests.post
+    requests.post = lambda url, **kw: (sent.append(copy.deepcopy(kw["json"])), R(replies.pop(0)))[1]
+    try:
+        ob = OllamaBrain(CONFIG)
+        assert "COMMENT TU PARLES" in ob.system
+        huge = "x" * 30000
+        ob.messages += [{"role": "user", "content": huge}, {"role": "assistant", "content": "vieux"},
+                        {"role": "user", "content": "récent"}, {"role": "assistant", "content": "oui"}]
+        assert ob.ask("télécharge le manuel") == "Voilà."
+        names = [t["function"]["name"] for t in sent[0]["tools"]]
+        assert "telecharger" in names and "tele" not in names and len(names) < len(tools.TOOLS)
+        assert len(json.dumps(sent[0]["tools"], ensure_ascii=False)) < 16384 * 3 * 0.6
+        assert all(huge not in str(m.get("content")) for m in sent[0]["messages"])         # le plus vieux est retiré
+        assert sent[0]["messages"][0]["role"] == "system" and sent[0]["messages"][1]["content"] == "récent"
+        assert "tele" in [t["function"]["name"] for t in sent[1]["tools"]]      # outil appelé de mémoire : décrit ensuite
+        assert sent[0]["stream"] is False and ob.ratio < 3.0                    # estimation corrigée d'après Ollama
+        # consigne refaite sans perdre la conversation
+        ob.config = copy.deepcopy(CONFIG)
+        ob.config["assistant"]["reponses"] = "bref"
+        n = len(ob.messages)
+        ob.refresh_system()
+        assert "RÈGLE PRINCIPALE" in ob.messages[0]["content"] and len(ob.messages) == n
+        # un résultat d'outil énorme ne remplit pas la fenêtre
+        registry.TOOLS["essai_long_038"] = registry.Tool("essai_long_038", "essai", {}, [], lambda: "y" * 90000)
+        replies[:] = [{"message": {"role": "assistant", "content": "", "tool_calls": [
+                          {"function": {"name": "essai_long_038", "arguments": {}}}]}},
+                      {"message": {"role": "assistant", "content": "Lu."}}]
+        ob2 = OllamaBrain(CONFIG)
+        assert ob2.ask("lis") == "Lu." and len(ob2.messages[-2]["content"]) < 20000 and "suite coupée" in ob2.messages[-2]["content"]
+        del registry.TOOLS["essai_long_038"]
+
+        # réponse au fil de l'écriture
+        class Stream:
+            status_code = 200
+            def iter_lines(self):
+                for part in ("Bonjour JB. ", "Je pense que la Bretagne ", "te plaira."):
+                    yield json.dumps({"message": {"role": "assistant", "content": part}}).encode()
+                yield b""
+                yield json.dumps({"message": {"role": "assistant", "content": ""}, "done": True,
+                                  "prompt_eval_count": 7000}).encode()
+            def close(self): Stream.closed = True
+        kws = []
+        requests.post = lambda url, **kw: (kws.append(kw), Stream())[1]
+        ob3, heard = OllamaBrain(CONFIG), []
+        ob3.on_text = heard.append
+        assert ob3.ask("Bretagne ou Alpes ?") == "Bonjour JB. Je pense que la Bretagne te plaira."
+        assert heard == ["Bonjour JB. ", "Je pense que la Bretagne ", "te plaira."] and Stream.closed
+        assert kws[0]["stream"] is True and kws[0]["json"]["stream"] is True
+        # mixte : la règle locale survit à un changement de style
+        mb = MixteBrain(copy.deepcopy(CONFIG), local=OllamaBrain(CONFIG), strong_factory=lambda: None)
+        mb.refresh_system()
+        assert "DÉLÉGUER" in mb.local.system.upper() or mb.local.suffix in mb.local.system
+    finally:
+        requests.post = orig
+
+    # --- téléchargement : une page donne ses fichiers, un fichier est gardé
+    class Get:
+        def __init__(self, url, headers, body): self.url, self.headers, self.body = url, headers, body
+        text = property(lambda self: self.body.decode())
+        def raise_for_status(self): pass
+        def iter_content(self, n): yield self.body
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    page = b'<a href="/docs/manuel.pdf">Manuel</a> <a href="apropos.html">x</a> <a href="https://cdn.exemple.fr/pilote.zip">z</a>'
+    answers = {"https://exemple.fr/support": Get("https://exemple.fr/support", {"content-type": "text/html; charset=utf-8"}, page),
+               "https://exemple.fr/docs/manuel.pdf": Get("https://exemple.fr/docs/manuel.pdf", {"content-type": "application/pdf"}, b"%PDF-1.7 essai"),
+               "https://exemple.fr/get?id=3": Get("https://exemple.fr/get?id=3", {"content-type": "application/pdf"}, b"%PDF"),
+               "https://exemple.fr/vide.pdf": Get("https://exemple.fr/vide.pdf", {"content-type": "application/pdf"}, b"")}
+    saved_get = requests.get
+    requests.get = lambda url, **kw: answers[url]
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            out = pc.telecharger("exemple.fr/support", d)
+            assert out.startswith("ERREUR : cette adresse est une page web") and "https://exemple.fr/docs/manuel.pdf" in out
+            assert "https://cdn.exemple.fr/pilote.zip" in out and "apropos" not in out and not os.listdir(d)
+            out = pc.telecharger("https://exemple.fr/docs/manuel.pdf", d)
+            assert out.startswith("Téléchargé") and (Path(d) / "manuel.pdf").read_bytes() == b"%PDF-1.7 essai"
+            assert pc.telecharger("https://exemple.fr/get?id=3", d, nom="notice").startswith("Téléchargé")
+            assert (Path(d) / "notice.pdf").exists()
+            assert pc.telecharger("https://exemple.fr/vide.pdf", d).startswith("ERREUR") and not (Path(d) / "vide.pdf").exists()
+    finally:
+        requests.get = saved_get
+
+    # --- profil « gros » : présent, à la demande, choisi d'après les mesures
+    gros = cfgmod.profile(CONFIG, "gros")
+    assert gros["modele"] == "qwen3.8:27b-q4_K_M" and gros["delai_max"] == 240 and pc.find_profile(CONFIG, "le gros modèle") == "gros"
+    assert pc.find_profile(CONFIG, "puissant") == "gros" and pc.find_profile(CONFIG, "rapide") == "rapide"
+    import yaml
+    ROOT = Path(__file__).resolve().parent.parent
+    plan = yaml.safe_load((ROOT / "outils" / "modeles-candidats.yaml").read_text(encoding="utf-8"))
+    assert [c["modele"] for c in plan["candidats"]["gros"]][0] == gros["modele"] and plan["debit_min"] == 12
+    sys.path.insert(0, str(ROOT / "outils"))
+    import installer_local
+    res = [{"profil": "gros", "modele": "a:27b", "ok": True, "outil": True, "debit": 6.0},
+           {"profil": "gros", "modele": "b:26b", "ok": True, "outil": False, "debit": 40.0},
+           {"profil": "gros", "modele": "c:27b", "ok": True, "outil": True, "debit": 31.0},
+           {"profil": "gros", "modele": "d:27b", "ok": False}]
+    best, why = installer_local.choose(res, "gros", 12)
+    assert best["modele"] == "c:27b" and "au-dessus" in why
+    best, why = installer_local.choose(res[:2], "gros", 12)
+    assert best["modele"] == "a:27b" and "lent" in why
+    assert installer_local.choose(res[3:], "gros", 12)[0] is None
+    bat = (ROOT / "Installer-gros-modele.bat").read_bytes()
+    assert b"--profils gros --sans-hermes --choisir --oui" in bat and b"\r\n" in bat
 
 
 if __name__ == "__main__":

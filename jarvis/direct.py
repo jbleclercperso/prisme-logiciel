@@ -123,6 +123,19 @@ RULES = [
     ("voix_bas", full(rf"parle{LOUDER} (?:moins fort|plus doucement)|{v('baisse', 'diminue')}{LOUDER} ta voix")),
     ("voix_vite", full(rf"parle{LOUDER} plus vite|accelere(?: un peu)?(?: ta voix| le debit)?")),
     ("voix_lent", full(rf"parle{LOUDER} (?:moins vite|plus lentement)|ralentis(?: un peu)?(?: ta voix| le debit)?")),
+    # style des réponses (0.38) : développées comme une conversation, ou brèves
+    ("style_long", full(r"(?:reponds|parle)(?: moi)? (?:plus longuement|plus long|plus en detail|normalement|comme une personne)|"
+                        r"(?:developpe|detaille)(?: un peu)?(?: plus)? tes reponses|(?:fais|donne)(?: moi)? des reponses "
+                        r"(?:plus )?(?:longues|developpees|detaillees|completes)|sois (?:plus )?(?:bavarde?|loquace|causante?)|"
+                        r"(?:tes reponses sont|tu reponds) trop (?:courtes?|court|bref|brievement)|"
+                        r"(?:arrete|cesse) (?:de repondre en|les reponses de) (?:trois|quatre|quelques|deux) mots|"
+                        r"(?:mode|reponses?) (?:bavarde?|developpees?|longues?|discussion)")),
+    ("style_bref", full(r"sois (?:plus )?(?:bref|breve|courte?|concise?)|(?:reponds|parle)(?: moi)? (?:plus court|plus brievement|"
+                        r"brievement|en bref|moins longuement)|fais (?:plus )?court|(?:fais|donne)(?: moi)? des reponses "
+                        r"(?:plus )?(?:courtes|breves)|(?:tes reponses sont|tu reponds|tu parles) trop (?:longues?|long|longuement)|"
+                        r"(?:mode|reponses?) (?:bref|breves?|courtes?|concis)")),
+    ("gros_installer", full(rf"{v('installe', 'telecharge', 'mets', 'prends')}(?: moi)? (?:le|un) (?:gros|grand|plus gros) modele"
+                            r"(?: local)?(?: de 27 milliards| 27 milliards)?")),
     ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?plus fort")),
     ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?moins fort")),
     ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse')} )?(?:le )?(?:volume|son) a (?P<n>{NUM})(?: ?%| pour ?cent)?")),
@@ -391,6 +404,11 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return Order(kind, "services", {"action": "mettre_a_jour" if kind == "maj_faire" else "version"}, "", verbatim=True)
     if kind in ("demarrage_oui", "demarrage_non"):
         return Order(kind, "services", {"action": "demarrage_windows", "actif": kind == "demarrage_oui"}, "", verbatim=True)
+    if kind == "gros_installer":
+        return Order(kind, "profil_modele", {"action": "installer_gros"}, "", verbatim=True)
+    if kind in ("style_long", "style_bref"):
+        return Order(kind, "reglages", {"action": "changer", "reglage": "reponses",
+                                        "valeur": "conversation" if kind == "style_long" else "bref"}, "", verbatim=True)
     if kind == "volume_haut":
         return Order(kind, "volume", {"action": "monter"}, "Volume monté.")
     if kind == "volume_bas":

@@ -4,6 +4,7 @@ Rien ici n'appelle un service en ligne : tout passe par l'adresse locale d'Ollam
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -68,6 +69,7 @@ def adopt(config: dict) -> list[str]:
 
     pick("abliterated", lambda n: "abliter" in n or "uncensored" in n)
     pick("developpement", lambda n: "coder" in n or "code" in n or "devstral" in n)
+    pick("gros", lambda n: bool(re.search(r"(?<![\d.])(?:2[0-9]|3[0-9])b", n)))
     pick("generaliste", lambda n: True)
     if taken:
         config["cerveau"]["modeles_repris"] = taken

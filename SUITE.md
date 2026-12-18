@@ -390,6 +390,31 @@ Limites connues :
 - Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
 
+## Version 0.38 — conversation et gros modèle (18/12/2026, retour de JB sur le mode local)
+JB : « réponses de 4 mots », « n'a même pas réussi à télécharger des fichiers », « des requêtes toutes simples, il
+dit qu'il ne les fait pas », « brancher un 27 ou 32 milliards ».
+- **Cause principale des refus (trouvée dans le code, pas dans ses journaux)** : les 90 outils décrits font
+  ≈ 50 000 caractères, soit autant que la fenêtre `ollama_contexte` 16384 à eux seuls ; avec la consigne, Ollama
+  tronquait sans prévenir. Le modèle perdait sa consigne ou ses outils, annonçait l'action sans l'appeler, et le
+  garde-fou `_honnete` remplaçait par « Je n'ai rien fait… ». Corrigé : `registry.pick` (socle de 29 outils +
+  familles par mots de la demande + extensions), `OllamaBrain._pick` (liste stable dans une conversation),
+  `_fit` (vieux échanges retirés avant de déborder), résultats d'outils bornés, `_measure` (jetons réellement lus
+  par Ollama : corrige l'estimation, écrit « fenêtre pleine » dans la console).
+- **Style** : `assistant.reponses` = conversation (d'origine) | bref. `STYLE_CONVERSATION` / `STYLE_BREF` dans
+  `brain.py` ; ordres directs « réponds plus longuement » / « sois bref » ; `Core.set_style` ;
+  `Brain.refresh_system` (la conversation en cours est gardée) ; `phrases_max` ne vaut plus qu'en bref ;
+  une remarque ou une humeur n'est plus prise pour un bruit (« Pardon ? »).
+- **Flux local** : `OllamaBrain._post` lit la réponse d'Ollama au fil de l'eau quand une voix ou la fenêtre écoute.
+- **Téléchargement** : `telecharger` complète l'adresse, reconnaît une page et renvoie ses liens de fichiers,
+  nomme le fichier (`nom`, extension d'après le type), refuse un fichier vide ; consigne : chercher l'adresse
+  plutôt que dire « je ne peux pas ».
+- **Profil gros** : `PROFILS["gros"]` (qwen3.8:27b-q4_K_M, délai 240 s), candidats dans
+  `outils/modeles-candidats.yaml` (qwen3.8:27b 18 Go, gemma4:26b-a4b-it-qat 16 Go, bonsai-2:27b 8,3 Go, relevés
+  sur ollama.com le 18/12), `installer_local.py --profils gros --sans-hermes --choisir` (mesure « en vrai » avec
+  la consigne et les outils, `choose`), `Installer-gros-modele.bat`, « installe le gros modèle ».
+  `Installer-local.bat` seul ne télécharge pas le profil gros.
+- Non fait : variante 64k du gros modèle pour Hermes ; choix d'outils pour Claude (inutile, sa fenêtre est grande).
+
 ## Version 0.37 — finitions (18/12/2026, lot H6 de la mission)
 
 Mission de JB (`MISSION.md`, §14, §16, §17) : surveiller la mémoire vive et celle de la carte, la partager avec

@@ -402,6 +402,12 @@ class Core:
             limit = 90.0
         if limit <= 0:
             return None
+        if self.mode() in ("ollama", "mixte"):          # un gros modèle local écrit plus lentement : son propre délai
+            try:
+                from . import config as _config
+                limit = max(limit, _config.profile(self.config).get("delai_max") or 0)
+            except Exception:
+                pass
         if not note or re.search(r"prends? (?:tout )?(?:ton|le) temps", plain(text)):
             limit = max(limit, 300.0)
         done = threading.Event()
@@ -699,6 +705,23 @@ class Core:
         if kind == "forfait":
             return "C'est fait : je passe par Claude, le forfait."
         return f"C'est fait : je tourne {'en local' if kind == 'ollama' else 'en mixte'}, sur {_config.profile(self.config)['modele']}."
+
+    def set_style(self, style: str) -> str:
+        """Réponses développées (conversation) ou brèves (bref) : tout de suite, gardé pour les prochains lancements."""
+        from . import config as _config
+        from .brain import style_of
+        style = style_of({"assistant": {"reponses": style}})
+        self.config["assistant"]["reponses"] = style
+        _config.save_setting("assistant", "reponses", style)
+        refresh = getattr(self.brain, "refresh_system", None)
+        if refresh is not None:
+            try:
+                with self.lock:
+                    refresh()
+            except Exception as e:
+                print(f"[style] {type(e).__name__}: {e}")
+        return ("D'accord, je réponds plus longuement, comme dans une conversation." if style == "conversation"
+                else "D'accord, je fais court.")
 
     def local_models(self) -> list[str]:
         """Modèles installés dans Ollama qu'on peut choisir (sans les modèles d'index ni les variantes -64k)."""

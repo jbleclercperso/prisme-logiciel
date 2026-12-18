@@ -266,7 +266,11 @@ class VoiceChannel(Channel):
         self.core.emit("etat", "repos")
 
     def _limit(self, request: str) -> int:
-        """Nombre de phrases dites au plus (voix.phrases_max) ; 0 = tout, aussi quand il demande du détail."""
+        """Nombre de phrases dites au plus (voix.phrases_max) ; 0 = tout, aussi quand il demande du détail.
+        En style conversation (d'origine depuis la 0.38) tout est dit : le plafond ne vaut qu'en style bref."""
+        from .brain import style_of
+        if style_of(self.core.config) == "conversation":
+            return 0
         try:
             n = int(self.core.config["voix"].get("phrases_max", 3) or 0)
         except (TypeError, ValueError):

@@ -77,10 +77,81 @@ def anthropic_tools() -> list[dict]:
             for t in sorted(TOOLS.values(), key=lambda t: t.name)]
 
 
-def ollama_tools() -> list[dict]:
+def ollama_tools(names=None) -> list[dict]:
     return [{"type": "function",
              "function": {"name": t.name, "description": t.description, "parameters": schema(t)}}
-            for t in sorted(TOOLS.values(), key=lambda t: t.name)]
+            for t in sorted(TOOLS.values(), key=lambda t: t.name) if names is None or t.name in names]
+
+
+# --- choix des outils pour un modèle local (0.38) --------------------------------------------------------------
+# Tous les outils décrits pèsent plus de 50 000 caractères, soit plus que la fenêtre de 16 000 jetons d'un modèle
+# local : Ollama tronquait sans prévenir, et le modèle, privé de sa consigne ou de ses outils, n'agissait pas.
+# Le modèle local reçoit donc un socle, plus les familles d'outils que la demande évoque.
+SOCLE = ("ouvrir_application", "fermer_application", "ouvrir_url", "recherche_navigateur", "chercher_web",
+         "lire_page_web", "telecharger", "meteo", "volume", "media", "memoriser", "se_souvenir", "minuteur", "rappel",
+         "lister_dossier", "lire_fichier", "ecrire_fichier", "chercher_fichiers", "ouvrir_fichier", "chercher_index",
+         "executer_powershell", "afficher", "reglages", "profil_modele", "calculer", "taches", "agenda",
+         "presse_papiers", "infos_systeme")
+FAMILLES = [
+    (r"copi|deplac|renomm|supprim|effac|corbeille|dossier|fichier|zip|compress|archive|taille|espace|imprim|range|\btri",
+     ("copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),
+    (r"mail|courriel|boite|ecris a|reponds a|envoie a|contact|numero|adresse",
+     ("lire_emails", "emails_a_traiter", "envoyer_email", "repondre_email", "contacts")),
+    (r"cliqu|souris|fenetre|bouton|\btape|raccourci|touche|capture|ecran|interface|champ|menu|coche|selectionn|"
+     r"site|page|navigateur|onglet|formulaire|connecte",
+     ("interface", "souris", "capture_ecran", "fenetres", "taper_texte", "raccourci_clavier", "navigateur")),
+    (r"image|photo|video|dessin|gener|anime|comfy|visage|montage|workflow|civitai|lora|retouch|illustr|portrait",
+     ("creer", "verifier_workflow", "liberer_carte_graphique")),
+    (r"wifi|bluetooth|reseau|luminosite|etein|redemarr|veille|verrouill|batterie|install|logiciel|mise a jour|"
+     r"a jour|parametre|sombre|notif|service|memoire vive|carte graphique|ressource|ollama",
+     ("reglage_windows", "reseau", "alimentation", "logiciels", "notification", "services", "ressources",
+      "liberer_carte_graphique")),
+    (r"planifi|planning|tous les|chaque|routine|regle|habitude|procedure|refai|apprend|bilan|historique|hier|"
+     r"oubli|annul|defai|derniere|rapport|souvien|memoire|attend",
+     ("planifier", "planning", "lister_rappels", "regle", "apprendre_procedure", "refaire", "procedures",
+      "historique", "oublier", "lire_memoire", "faire_le_bilan", "rapport_du_matin", "dernieres_actions", "annuler",
+      "attendre", "proposition_procedure")),
+    (r"\btele\b|television|chaine|netflix", ("tele",)),
+    (r"lumiere|lampe|chauffage|maison|prise|volet|thermostat", ("maison",)),
+    (r"maree|\bport\b|coefficient", ("marees",)),
+    (r"projet|programme|application|code|script|blender|3d|hermes|mission|approfondi|travail|extension|\bapi\b|\bcle\b",
+     ("projet", "blender", "confier_a_hermes", "hermes", "lancer_mission", "missions", "lancer_travail", "travaux",
+      "creer_extension", "extensions", "api_externe")),
+    (r"claude|renfort|forfait|en ligne", ("renfort_claude",)),
+    (r"index", ("index_pc",)),
+]
+_CONNUS = set(SOCLE) | {n for _, names in FAMILLES for n in names}
+
+
+def _weight(name: str) -> int:
+    t = TOOLS.get(name)
+    return len(t.description) + len(str(t.params)) + 120 if t else 0
+
+
+def pick(text: str, budget: int, keep=()) -> set[str] | None:
+    """Les outils à donner à un modèle local pour cette demande, dans la limite de `budget` caractères.
+    None = tous (ils tiennent). `keep` : outils déjà donnés ou utilisés dans la conversation, gardés s'il reste
+    de la place (une liste stable évite au modèle de tout relire)."""
+    if sum(_weight(n) for n in TOOLS) <= budget:
+        return None
+    import unicodedata
+    f = unicodedata.normalize("NFKD", str(text).lower()).encode("ascii", "ignore").decode()
+    order = [n for n in SOCLE if n in TOOLS]
+    for pattern, names in FAMILLES:
+        if re.search(pattern, f):
+            order += [n for n in names if n in TOOLS]
+    order += [n for n in TOOLS if n not in _CONNUS]   # extensions ajoutées par lui
+    order += list(keep)
+    out, used = set(), 0
+    for n in order:
+        if n in out or n not in TOOLS:
+            continue
+        w = _weight(n)
+        if used + w > budget:
+            continue
+        out.add(n)
+        used += w
+    return out
 
 
 def _coerce(value: Any, spec: dict) -> Any:

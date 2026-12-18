@@ -524,6 +524,22 @@ avant le premier mot, débit du modèle, occupation mémoire. Chaque essai finit
 (avec la raison). Rapport : `data\validation-rapport.txt`. Composants installés, ports, fichiers et dépannage :
 `docs/COMPOSANTS.md`.
 
+### Conversation et gros modèle (0.38)
+- **Elle répond pour de bon.** Réglage d'origine `assistant.reponses: conversation` : un ordre reste confirmé en une
+  phrase, mais une question, un avis ou une discussion reçoit une vraie réponse développée, dite en entier.
+  À la voix : « réponds plus longuement », « sois bref ». En local, la première phrase est dite pendant que le
+  modèle écrit la suite.
+- **Le modèle local agit enfin.** Les 90 outils décrits pesaient plus que sa fenêtre de 16 000 jetons : Ollama
+  coupait sans prévenir et le modèle répondait « je n'ai rien fait ». Il reçoit maintenant un socle d'une
+  trentaine d'outils plus ceux que la demande évoque ; la conversation et les résultats d'outils sont tenus dans
+  la fenêtre.
+- **Télécharger** : l'outil accepte l'adresse d'une page et renvoie les fichiers qu'elle propose.
+- **Profil « gros »** (27 milliards) : « installe le gros modèle » (ou `Installer-gros-modele.bat`) télécharge trois
+  candidats (≈ 42 Go), les mesure sur ce PC avec la vraie consigne de Jarvis et garde le premier qui appelle les
+  outils et tient 12 jetons par seconde ; « passe en mode gros », « passe en mode généraliste ». Sur une carte
+  de 16 Go, un 27 milliards en 4 bits (18 Go) déborde sur le processeur : attendre 4 à 10 jetons par seconde,
+  contre plusieurs dizaines pour un modèle qui tient en entier (estimation, à lire dans `data/local-rapport.txt`).
+
 ### Lancement, démarrage automatique, mise à jour
 
 - **Un seul fichier : `Jarvis-Installer.bat`.** Double-clic : il télécharge la version validée, installe ce

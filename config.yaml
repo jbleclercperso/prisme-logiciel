@@ -6,6 +6,7 @@ assistant:
   tutoiement: true             # true = il te tutoie ; false = il vouvoie
   langue: fr
   ton: sobre                   # sobre | familier | cru (facon de parler ; « cru » prend tout son sens avec un modele local sans filtre)
+  reponses: conversation       # conversation = elle repond pour de bon, comme dans une discussion (ordres : toujours une phrase) | bref = une ou deux phrases. A la voix : « reponds plus longuement », « sois bref »
 
 cerveau:
   # Qui reflechit :
@@ -33,12 +34,13 @@ cerveau:
     abliterated:   {modele: "huihui_ai/qwen3.5-abliterated:9b"}   # conversation ouverte, sans filtre
     developpement: {modele: "mimo-v2.6:9b-q4_K_M"}                # programmation
     rapide:        {modele: "qwen3.5:4b-q4_K_M"}                  # reponses simples, tres faible delai
+    gros:          {modele: "qwen3.8:27b-q4_K_M"}                 # 27 milliards : plus fin, plus lent (18 Go : deborde d'une carte de 16 Go). « installe le gros modele » le telecharge, le mesure et garde le meilleur candidat ; puis « passe en mode gros »
     # par profil, au besoin : contexte: 32768   reflexion: true   alias: [mot, autre mot]
   ollama_demarrage: true       # lancer Ollama s'il est installe mais arrete
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
   ollama_garde: 30m            # le modele reste charge sur la carte entre deux demandes
-  ollama_contexte: 16384       # fenetre de Jarvis (consigne + outils) ; baisser si la carte manque de memoire
+  ollama_contexte: 16384       # fenetre de Jarvis ; elle ne recoit que les outils utiles a la demande, pour que tout y tienne
 
 # Hermes Agent : le moteur des taches complexes (creer une application, recherche approfondie, Blender...).
 # Installe et regle par Installer-hermes.bat, sur le modele local d'Ollama. Jarvis lui confie seul ce qui est
@@ -99,7 +101,7 @@ voix:
   coupure_sensibilite: 1.8     # « plus fort qu'elle » = ce multiple du niveau que le micro capte d'elle (monter si elle se coupe seule, baisser si elle ne t'entend pas)
   coupure_modele: principal    # qui ecoute pendant qu'elle parle : principal (entend mieux) | reveil (petit modele, pour un PC lent)
   coupure_mots: []             # tes mots a toi pour l'arreter, en plus, ex. ["minute papillon"]
-  phrases_max: 3               # nombre de phrases dites au plus par reponse (le texte entier reste dans la bulle ; « la suite » dit le reste ; 0 = tout dire)
+  phrases_max: 3               # en reponses « bref » seulement : nombre de phrases dites au plus par reponse (le texte entier reste dans la bulle ; « la suite » dit le reste ; 0 = tout dire)
   flux: true                   # la premiere phrase est dite pendant que Claude ecrit la suite (false = reponse entiere d'abord)
   micro: null                  # null = micro par defaut, sinon numero (voir: python -m jarvis --micros)
 

@@ -166,18 +166,59 @@ def reseau() -> str:
     return "\n".join(lines)
 
 
-@tool("telecharger", "Télécharge un fichier depuis une URL dans le dossier Téléchargements (ou 'dossier').",
-      {"url": {"type": "string"}, "dossier": {"type": "string"}}, ["url"])
-def telecharger(url: str, dossier: str = "telechargements") -> str:
+FICHIERS = (".pdf", ".zip", ".7z", ".rar", ".exe", ".msi", ".iso", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+            ".odt", ".csv", ".txt", ".epub", ".mp3", ".wav", ".flac", ".mp4", ".mkv", ".avi", ".mov", ".jpg", ".jpeg",
+            ".png", ".gif", ".webp", ".svg", ".stl", ".apk", ".safetensors", ".gguf", ".json", ".tar", ".gz", ".torrent")
+
+
+def _file_links(html_text: str, base: str) -> list[str]:
+    """Les liens d'une page qui mènent à des fichiers (pour proposer la bonne adresse au cerveau)."""
+    import re
+    from urllib.parse import urljoin, urlparse
+    out = []
+    for href in re.findall(r"""(?:href|src)\s*=\s*["']([^"'#]+)["']""", html_text, re.I):
+        url = urljoin(base, href.strip())
+        path = urlparse(url).path.lower()
+        if url.startswith("http") and (path.endswith(FICHIERS) or "download" in url.lower() or "telecharg" in url.lower()):
+            if url not in out:
+                out.append(url)
+    return out
+
+
+@tool("telecharger",
+      "Télécharge un fichier d'Internet (document, image, programme, archive, vidéo en lien direct) dans le dossier "
+      "Téléchargements (ou 'dossier'). Donne l'adresse du fichier ; si tu donnes l'adresse d'une page, l'outil "
+      "renvoie la liste des fichiers qu'elle propose : rappelle-le alors avec la bonne adresse. 'nom' = nom du "
+      "fichier, si tu veux le choisir. Sans adresse connue, cherche-la d'abord avec chercher_web.",
+      {"url": {"type": "string"}, "dossier": {"type": "string"}, "nom": {"type": "string"}}, ["url"])
+def telecharger(url: str, dossier: str = "telechargements", nom: str = "") -> str:
+    import mimetypes
     import re
     import requests
     from urllib.parse import unquote, urlparse
+    url = url.strip().strip("<>\"'")
+    if not re.match(r"^https?://", url, re.I):
+        url = "https://" + url
     dest = resolve(dossier)
     dest.mkdir(parents=True, exist_ok=True)
-    with requests.get(url, stream=True, timeout=60, headers={"User-Agent": "Mozilla/5.0"}) as r:
+    with requests.get(url, stream=True, timeout=(15, 120), headers={"User-Agent": "Mozilla/5.0"}) as r:
         r.raise_for_status()
-        cd = re.search(r'filename="?([^";]+)', r.headers.get("content-disposition", ""))
-        name = cd.group(1) if cd else unquote(Path(urlparse(r.url).path).name) or "telechargement"
+        kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
+        cd = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', r.headers.get("content-disposition", ""), re.I)
+        wanted_page = urlparse(r.url).path.lower().endswith((".html", ".htm"))
+        if kind == "text/html" and not cd and not wanted_page:      # une page, pas un fichier : on montre ses fichiers
+            links = _file_links(r.text[:800000], r.url)
+            if links:
+                return ("ERREUR : cette adresse est une page web, pas un fichier ; rien n'est téléchargé. Fichiers "
+                        "proposés par la page, à reprendre avec telecharger :\n" + "\n".join(links[:25]))
+            return ("ERREUR : cette adresse est une page web sans lien direct vers un fichier ; rien n'est "
+                    "téléchargé. Cherche l'adresse du fichier (chercher_web), ou ouvre la page avec ouvrir_url "
+                    "pour qu'il le télécharge lui-même.")
+        name = unquote(cd.group(1)) if cd else unquote(Path(urlparse(r.url).path).name) or "telechargement"
+        if nom.strip():
+            name = nom.strip() + ("" if Path(nom.strip()).suffix else Path(name).suffix)
+        if not Path(name).suffix:
+            name += mimetypes.guess_extension(kind) or ""
         name = re.sub(r'[<>:"/\\|?*]', "_", name)
         path = dest / name
         size = 0
@@ -185,6 +226,9 @@ def telecharger(url: str, dossier: str = "telechargements") -> str:
             for chunk in r.iter_content(1 << 16):
                 f.write(chunk)
                 size += len(chunk)
+    if not size:
+        path.unlink(missing_ok=True)
+        return "ERREUR : le serveur a renvoyé un fichier vide ; rien n'est gardé."
     return f"Téléchargé : {path} ({size / 2**20:.1f} Mo)"
 
 
@@ -258,6 +302,8 @@ SETTINGS = {
     "taille_forme": ("interface_options", "taille", "taille de la forme à l'écran : 1 = normale, 1.5 = moitié plus "
                      "grande (pris en compte au prochain lancement)"),
     "ton": ("assistant", "ton", "sobre, familier ou cru (façon de parler ; pris en compte au prochain lancement)"),
+    "reponses": ("assistant", "reponses", "conversation (réponses développées, naturelles, comme une discussion) ou "
+                 "bref (une ou deux phrases) ; appliqué tout de suite. Pour « réponds plus longuement », « sois bref »"),
     "confirmations": ("securite", "confirmations", "oui ou non"),
     "ordres_directs": (None, "ordres_directs", "oui ou non : ordres simples (volume, pause, heure, minuteur, ouvrir un "
                        "logiciel connu…) exécutés tout de suite, sans passer par le cerveau"),
@@ -322,6 +368,14 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
         if value not in ("sobre", "familier", "cru"):
             return "ERREUR : tons possibles : sobre, familier, cru."
         note = " Ce changement sera pris en compte au prochain lancement de Jarvis."
+    elif reglage == "reponses":
+        from ..brain import style_of
+        value = style_of({"assistant": {"reponses": valeur}})
+        if valeur.strip().lower() in ("long", "longue", "longues", "longuement", "developpe", "développé", "normal"):
+            value = "conversation"
+        core = getattr(runtime, "core", None)
+        if core is not None and hasattr(core, "set_style") and getattr(core, "config", None) is cfg:
+            return core.set_style(value)
     elif reglage == "mot_de_reveil":
         value = "hey_jarvis" if "hey" in valeur.lower() else "jarvis"
     elif reglage == "cerveau":
@@ -374,11 +428,14 @@ def find_profile(cfg: dict, wanted: str) -> str | None:
 
 
 @tool("profil_modele",
-      "Profils de modèles locaux (généraliste, abliterated = sans filtre, développement, rapide). Action 'lister' : "
+      "Profils de modèles locaux (généraliste, abliterated = sans filtre, développement, rapide, gros = 27 "
+      "milliards, plus fin mais plus lent). Action 'lister' : "
       "les profils, leur modèle, lequel est actif, lesquels sont téléchargés. Action 'changer' avec le profil : "
       "change tout de suite de modèle, sans relancer Jarvis (l'ancien quitte la carte graphique). Pour « passe en "
-      "mode développement », « prends le modèle rapide », « mode sans filtre », « quel modèle utilises-tu ».",
-      {"action": {"type": "string", "enum": ["lister", "changer"]}, "profil": {"type": "string"}}, ["action"])
+      "mode développement », « prends le modèle rapide », « mode sans filtre », « quel modèle utilises-tu ». "
+      "Action 'installer_gros' : télécharge et mesure le gros modèle (« installe le gros modèle »).",
+      {"action": {"type": "string", "enum": ["lister", "changer", "installer_gros"]}, "profil": {"type": "string"}},
+      ["action"])
 def profil_modele(action: str, profil: str = "") -> str:
     from .. import local
     from .registry import runtime
@@ -386,6 +443,13 @@ def profil_modele(action: str, profil: str = "") -> str:
     c = cfg["cerveau"]
     brain = getattr(runtime.core, "brain", None)
     is_local = hasattr(brain, "set_profile")
+    if action == "installer_gros":                  # « installe le gros modèle » : téléchargement et mesures, à part
+        bat = _config.ROOT / "Installer-gros-modele.bat"
+        if not IS_WIN or not bat.exists():
+            return "ERREUR : Installer-gros-modele.bat est introuvable dans mon dossier. Dis « mets-toi à jour » d'abord."
+        subprocess.Popen(["cmd", "/c", "start", "Jarvis - gros modele", "cmd", "/c", str(bat)], cwd=str(_config.ROOT))
+        return ("Installation du gros modèle lancée dans une fenêtre à part : une quarantaine de gigas à "
+                "télécharger, puis les mesures. À la fin, la fenêtre dit lequel est gardé ; relance-moi ensuite.")
     if action != "changer" or not profil.strip():
         names = local.models(cfg)
         up = bool(names) or bool(local.version(cfg))
@@ -413,6 +477,8 @@ def profil_modele(action: str, profil: str = "") -> str:
     out = brain.set_profile(name)
     if not out.startswith("ERREUR"):
         _config.save_setting("cerveau", "profil", name)
+    elif name == "gros" and "pas téléchargé" in out:
+        return "ERREUR : le gros modèle n'est pas encore téléchargé. Dis « installe le gros modèle » : je m'en occupe."
     return out
 
 

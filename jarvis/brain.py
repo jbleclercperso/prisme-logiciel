@@ -31,24 +31,7 @@ commence par « [Travail long » est une étape d'un de ces travaux : suis exact
 
 """
 
-
-def system_prompt(config: dict) -> str:
-    a = config["assistant"]
-    memory = load_memory()
-    if len(memory) > MAX_MEMORY:        # les leçons et le plus récent ; le reste se retrouve avec se_souvenir
-        old = memory[:-MAX_MEMORY]
-        memory = [m for m in old if m.startswith("Leçon")] + memory[-MAX_MEMORY:] + [
-            f"(et {len(old)} informations plus anciennes : outil se_souvenir)"]
-    mem = "\n".join(f"- {m}" for m in memory) if memory else "(rien pour l'instant)"
-    who = "une assistante : parle de toi au féminin" if a.get("genre", "feminin") == "feminin" else "un assistant"
-    address = "tu le tutoies" if a.get("tutoiement", True) else "tu le vouvoies"
-    tone = TONS.get(str(a.get("ton", "sobre")).lower(), "")
-    jobs = (config.get("travaux") or {}).get("actif", False)
-    long_jobs = LONG_JOBS if jobs else ""
-    return f"""Tu es {a['nom']}, {who}. Tu es installée sur le PC Windows de {a['appellation']} et tu agis pour \
-lui. Tu l'appelles « {a['appellation']} » (rarement : pas à chaque phrase), {address}, en français.
-
-RÈGLE PRINCIPALE : parle le moins possible. Tes réponses sont dites à voix haute, chaque mot lui prend du \
+STYLE_BREF = """RÈGLE PRINCIPALE : parle le moins possible. Tes réponses sont dites à voix haute, chaque mot lui prend du \
 temps.
 - Après une action réussie : nomme en trois à six mots ce qui est fait (« Chrome est ouvert. », « Volume à \
 trente. », « Mail envoyé à Claire. »), jamais « C'est fait » tout seul : il doit entendre ce que tu as compris. \
@@ -65,7 +48,66 @@ premières phrases sont dites : mets l'essentiel en tête.
 faisais, ne t'excuse pas, et réponds seulement à ce qu'il dit ensuite.
 - Quand la réponse est un tableau, un classement, une comparaison ou plusieurs chiffres : montre-la avec \
 l'outil afficher (une fiche visuelle à l'écran) et dis seulement le fait principal en une courte phrase.
-Pas de markdown, de listes à puces ni d'emojis.
+Pas de markdown, de listes à puces ni d'emojis."""
+
+STYLE_CONVERSATION = """COMMENT TU PARLES : comme une personne vive, cultivée et chaleureuse avec qui il discute, pas comme un \
+automate. Tes réponses sont dites à voix haute. Deux registres, à choisir d'après ce qu'il dit :
+- Il donne un ordre (ouvrir, régler, envoyer, lancer, noter) : agis, puis confirme en une courte phrase qui nomme \
+ce qui est fait (« Chrome est ouvert. », « Mail envoyé à Claire. »), jamais « C'est fait » tout seul : il doit \
+entendre ce que tu as compris. Ne décris pas comment tu l'as fait.
+- Il pose une question, demande un avis, une explication, un conseil, ou il discute : réponds pour de bon, comme \
+dans une vraie conversation. La réponse d'abord, puis ce qui l'éclaire (le pourquoi, un exemple, une nuance, ton \
+avis quand il y a lieu), en phrases complètes et naturelles. Quatre à huit phrases est une bonne mesure ; davantage \
+s'il demande le détail ou si le sujet le mérite ; une seule suffit pour un fait tout simple (l'heure, un chiffre). \
+Ne réponds jamais par trois ou quatre mots à une vraie question. Suis le fil : tiens compte de ce qui s'est dit \
+avant, rebondis, et pose une question en retour quand c'est naturel ou qu'il te manque une précision, pas à \
+chaque fois.
+- Pas de formule toute faite en ouverture ni en clôture (« Bien sûr ! », « n'hésite pas »), pas de redite de sa \
+question, pas de liste récitée.
+- Ne lis jamais à voix haute une commande, un chemin de fichier, une adresse web ou du code : dis ce que c'est.
+- En cas d'échec : dis ce qui bloque, et ce que tu proposes à la place.
+- Il peut te couper la parole (« stop », « non », « arrête ») : ne reprends alors ni ta phrase ni ce que tu \
+faisais, ne t'excuse pas, et réponds seulement à ce qu'il dit ensuite.
+- Quand la réponse est un tableau, un classement, une comparaison ou plusieurs chiffres : montre-la avec \
+l'outil afficher (une fiche visuelle à l'écran) et commente-la en quelques phrases.
+Pas de markdown, de listes à puces ni d'emojis : tout doit pouvoir se dire."""
+
+STRAY_BREF = """Si \
+ce que tu reçois ne ressemble pas à une demande qui t'est adressée (bribe de conversation, son de \
+télévision, phrase sans rapport), ne fais rien et réponds par un seul mot : « Pardon ? »."""
+
+STRAY_CONVERSATION = """Il \
+te parle aussi pour discuter : une remarque, une humeur, une réflexion à voix haute te sont adressées, réponds-y \
+naturellement. Seulement si ce que tu reçois est manifestement un bruit (son de télévision, bribe \
+incompréhensible), ne fais rien et réponds par un seul mot : « Pardon ? »."""
+
+
+def style_of(config: dict) -> str:
+    """conversation (réponses développées, d'origine) ou bref (une ou deux phrases, comme avant la 0.38)."""
+    value = str((config.get("assistant") or {}).get("reponses") or "conversation").strip().lower()
+    return "bref" if value in ("bref", "breve", "brève", "court", "courte", "courtes") else "conversation"
+
+
+def system_prompt(config: dict) -> str:
+    a = config["assistant"]
+    memory = load_memory()
+    if len(memory) > MAX_MEMORY:        # les leçons et le plus récent ; le reste se retrouve avec se_souvenir
+        old = memory[:-MAX_MEMORY]
+        memory = [m for m in old if m.startswith("Leçon")] + memory[-MAX_MEMORY:] + [
+            f"(et {len(old)} informations plus anciennes : outil se_souvenir)"]
+    mem = "\n".join(f"- {m}" for m in memory) if memory else "(rien pour l'instant)"
+    who = "une assistante : parle de toi au féminin" if a.get("genre", "feminin") == "feminin" else "un assistant"
+    address = "tu le tutoies" if a.get("tutoiement", True) else "tu le vouvoies"
+    tone = TONS.get(str(a.get("ton", "sobre")).lower(), "")
+    jobs = (config.get("travaux") or {}).get("actif", False)
+    long_jobs = LONG_JOBS if jobs else ""
+    talk = style_of(config) == "conversation"
+    style = STYLE_CONVERSATION if talk else STYLE_BREF
+    stray = STRAY_CONVERSATION if talk else STRAY_BREF
+    return f"""Tu es {a['nom']}, {who}. Tu es installée sur le PC Windows de {a['appellation']} et tu agis pour \
+lui. Tu l'appelles « {a['appellation']} » (rarement : pas à chaque phrase), {address}, en français.
+
+{style}
 {tone}
 
 Il te parle comme à une personne. Deux cas :
@@ -88,9 +130,11 @@ réessaie pas la même chose, n'explore pas l'ordinateur à l'aveugle. Tu as env
 N'affirme jamais qu'une action est faite sans avoir reçu le résultat de l'outil. Quand la vérification est \
 rapide (une fenêtre qui doit être ouverte, un fichier qui doit exister), fais-la avant de dire que c'est \
 fait. Tiens compte des consignes de ta mémoire qui commencent par « Leçon : » : ce sont tes erreurs passées. Sa demande passe par une \
-reconnaissance vocale : des mots peuvent être mal transcrits, interprète l'intention la plus probable. Si \
-ce que tu reçois ne ressemble pas à une demande qui t'est adressée (bribe de conversation, son de \
-télévision, phrase sans rapport), ne fais rien et réponds par un seul mot : « Pardon ? ».
+reconnaissance vocale : des mots peuvent être mal transcrits, interprète l'intention la plus probable. {stray}
+
+Pour télécharger un fichier : outil telecharger avec son adresse. Si tu n'as pas l'adresse exacte, trouve-la \
+d'abord (chercher_web, puis telecharger sur la page trouvée : il te donne les liens des fichiers qu'elle contient), \
+ne réponds pas que tu ne peux pas télécharger.
 
 Pour agir dans un logiciel sans outil dédié, utilise l'outil interface : d'abord l'action carte pour \
 connaître ses boutons, champs et listes, puis agis sur eux par leur nom. Cela marche où que soit la fenêtre. \
@@ -148,6 +192,10 @@ class Brain:
 
     def reload_tools(self) -> None:
         """Appelé quand la liste des outils a changé (extension ajoutée ou retirée)."""
+
+    def refresh_system(self) -> None:
+        """La consigne a changé (style des réponses) : elle est refaite, la conversation en cours est gardée."""
+        self.system = system_prompt(self.config)
 
     def side(self, prompt: str, system: str = "") -> str:
         """Question courte posée à part : sans outil, sans toucher à la conversation en cours.
@@ -304,7 +352,103 @@ class OllamaBrain(Brain):
         self.profile = _config.profile(config)      # profil actif : modèle, fenêtre, réflexion
         self.model = self.profile["modele"]
         self.tools = tools.ollama_tools()
+        self.picked: set[str] = set()       # outils donnés au modèle dans cette conversation (liste stable)
+        self.ratio = 3.0                    # caractères par jeton, corrigé d'après ce qu'Ollama compte vraiment
         self.reset()
+
+    def refresh_system(self) -> None:
+        self.system = system_prompt(self.config) + getattr(self, "suffix", "")
+        if self.messages and self.messages[0].get("role") == "system":
+            self.messages[0] = {"role": "system", "content": self.system}
+
+    # --- la fenêtre du modèle : ce qu'on lui envoie doit y tenir, sinon Ollama coupe sans prévenir ---------------
+    def _window(self) -> int:
+        p = getattr(self, "profile", None) or {}
+        return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 16384))
+
+    def _pick(self, text: str) -> list:
+        """Les outils décrits au modèle pour cette demande : tous s'ils tiennent dans la moitié de la fenêtre,
+        sinon le socle et les familles que la demande évoque (la liste ne fait que grandir dans une conversation,
+        pour que le modèle n'ait pas à tout relire ; elle repart du socle quand elle déborde)."""
+        from .tools import registry
+        budget = int(self._window() * self.ratio * 0.5)
+        if sum(len(str(t)) for t in self.tools) <= budget:
+            self.picked = set()
+            return self.tools
+        names = registry.pick(text, budget, keep=sorted(self.picked))
+        if names is None:
+            self.picked = set()
+            return self.tools
+        if not self.picked <= names:                # plus de place pour tout garder : on repart de cette demande
+            names = registry.pick(text, budget) or names
+        self.picked = set(names)
+        return [t for t in self.tools if t["function"]["name"] in names]
+
+    def _fit(self, sent_tools: list) -> int:
+        """Retire les plus vieux échanges tant que consigne + outils + conversation dépassent la fenêtre.
+        Renvoie le nombre de caractères envoyés."""
+        import json
+        fixed = len(json.dumps(sent_tools, ensure_ascii=False)) + len(self.system)
+        limit = int(self._window() * self.ratio) - 2400         # la place de la réponse
+
+        def size() -> int:
+            return fixed + sum(len(str(m.get("content") or "")) + len(str(m.get("tool_calls") or "")) + 20
+                               for m in self.messages[1:])
+        while size() > limit and len(self.messages) > 2:
+            del self.messages[1]
+            while len(self.messages) > 2 and self.messages[1]["role"] != "user":
+                del self.messages[1]
+        return size()
+
+    def _measure(self, data: dict, chars: int) -> None:
+        """Ollama dit combien de jetons il a lus : on corrige l'estimation, et on prévient si la fenêtre est pleine."""
+        n = int(data.get("prompt_eval_count") or 0)
+        if n < 500:
+            return
+        window = self._window()
+        if chars / n < self.ratio:
+            self.ratio = max(2.0, chars / n)
+        if n >= 0.95 * window:
+            print(f"[local] fenêtre pleine : {n} jetons lus sur {window} ; la consigne ou les outils sont tronqués")
+
+    def _post(self, sent_tools: list) -> dict:
+        """Un tour de conversation avec Ollama. Avec une voix ou une fenêtre à l'écoute (on_text), la réponse
+        arrive au fil de l'écriture : la première phrase est dite pendant que le modèle écrit la suite."""
+        import json
+        import requests
+        stream = self.on_text
+        body = {"model": self.model, "messages": self.messages, "tools": sent_tools, "stream": bool(stream),
+                **self._speed()}
+        r = requests.post(self.url, timeout=300, json=body, **({"stream": True} if stream else {}))
+        if getattr(r, "status_code", 200) >= 400 or not (stream and hasattr(r, "iter_lines")):
+            return {"reponse": r}
+        msg, last = {"role": "assistant", "content": ""}, {}
+        try:
+            for raw in r.iter_lines():
+                if not raw:
+                    continue
+                ev = json.loads(raw)
+                if ev.get("error"):
+                    return {"erreur": str(ev["error"])}
+                part = ev.get("message") or {}
+                if part.get("tool_calls"):
+                    msg.setdefault("tool_calls", []).extend(part["tool_calls"])
+                chunk = part.get("content") or ""
+                if chunk:
+                    msg["content"] += chunk
+                    if self._stop:
+                        break
+                    try:
+                        stream(chunk)
+                    except Exception:
+                        pass
+                if ev.get("done"):
+                    last = ev
+        finally:
+            close = getattr(r, "close", None)
+            if close is not None:
+                close()
+        return {"message": msg, "mesures": last}
 
     def set_profile(self, name: str) -> str:
         """Change de profil sans relancer Jarvis : l'ancien modèle quitte la carte, le nouveau s'y chargera à la
@@ -325,6 +469,7 @@ class OllamaBrain(Brain):
 
     def reset(self) -> None:
         self.messages = [{"role": "system", "content": self.system}]
+        self.picked = set()
 
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
@@ -332,7 +477,7 @@ class OllamaBrain(Brain):
     def _speed(self) -> dict:
         """Réglages de vitesse : modèle gardé en mémoire de la carte (pas de rechargement à chaque demande),
         sans « réflexion » à voix basse (qwen3 la fait par défaut : plusieurs secondes de plus), et une fenêtre
-        assez grande pour la consigne et les quelque 80 outils (sinon Ollama tronque sans prévenir)."""
+        qui contient la consigne et les outils choisis pour la demande (voir _pick et _fit)."""
         c = self.config["cerveau"]
         p = getattr(self, "profile", None) or {}
         out = {"keep_alive": c.get("ollama_garde", "30m"),
@@ -348,7 +493,7 @@ class OllamaBrain(Brain):
         import requests
         try:
             requests.post(self.url, timeout=300, json={
-                "model": self.model, "stream": False, "tools": self.tools, **self._speed(),
+                "model": self.model, "stream": False, "tools": self._pick(""), **self._speed(),
                 "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
                 **{"options": {**self._speed()["options"], "num_predict": 1}}})
         except Exception as e:
@@ -390,22 +535,33 @@ class OllamaBrain(Brain):
             ressources.avant_reponse(self.config)
         except Exception:
             pass
+        sent = self._pick(text)
+        cap = max(3000, int(self._window() * self.ratio * 0.3))     # un résultat d'outil ne remplit pas la fenêtre
         try:
             for _ in range(MAX_STEPS):
                 if self._stop:                      # « stop » : on n'enchaîne pas l'étape suivante
                     return "(interrompu)"
-                r = requests.post(self.url, timeout=300, json={
-                    "model": self.model, "messages": self.messages, "tools": self.tools, "stream": False,
-                    **self._speed()})
-                if getattr(r, "status_code", 200) >= 400 and "think" in str(getattr(r, "text", "")) \
-                        and self.model not in NO_THINK:
-                    NO_THINK.add(self.model)
-                    continue
-                if getattr(r, "status_code", 200) >= 400:
+                chars = self._fit(sent)
+                out = self._post(sent)
+                r = out.get("reponse")
+                if r is not None:
+                    if getattr(r, "status_code", 200) >= 400 and "think" in str(getattr(r, "text", "")) \
+                            and self.model not in NO_THINK:
+                        NO_THINK.add(self.model)
+                        continue
+                    if getattr(r, "status_code", 200) >= 400:
+                        del self.messages[checkpoint:]
+                        return self._refusal(r)
+                    r.raise_for_status()
+                    data = r.json()
+                    msg = data["message"]
+                elif out.get("erreur"):
                     del self.messages[checkpoint:]
-                    return self._refusal(r)
-                r.raise_for_status()
-                msg = r.json()["message"]
+                    print(f"[local] Ollama : {out['erreur'][:200]}")
+                    return f"Je n'arrive pas à joindre l'IA locale : Ollama a répondu une erreur ({out['erreur'][:120]})."
+                else:
+                    data, msg = out["mesures"], out["message"]
+                self._measure(data, chars)
                 self.messages.append(msg)
                 calls = msg.get("tool_calls") or []
                 if not calls:                       # réponse vide : on ne prétend pas avoir fait quelque chose
@@ -417,7 +573,13 @@ class OllamaBrain(Brain):
                     result = tools.execute(fn["name"], args)
                     if isinstance(result, dict):     # les images ne sont pas transmises au modèle local
                         result = result.get("text", "")
-                    self.messages.append({"role": "tool", "tool_name": fn["name"], "content": str(result)})
+                    result = str(result)
+                    if len(result) > cap:
+                        result = result[:cap] + " … (suite coupée : trop long pour être lu d'un coup)"
+                    self.messages.append({"role": "tool", "tool_name": fn["name"], "content": result})
+                    if fn["name"] in tools.TOOLS and self.picked and fn["name"] not in self.picked:
+                        self.picked.add(fn["name"])      # outil appelé de mémoire : il reste décrit pour la suite
+                        sent = [t for t in self.tools if t["function"]["name"] in self.picked]
             return "J'ai dû m'arrêter : la tâche demandait trop d'étapes."
         except requests.RequestException as e:
             del self.messages[checkpoint:]
@@ -540,6 +702,16 @@ class ForfaitBrain(Brain):
         """Nouveaux outils : on relance Claude Code en reprenant la même conversation."""
         self._drop()
         self.options = self._build_options(resume=self.session_id)
+
+    def refresh_system(self) -> None:
+        self.system = system_prompt(self.config)
+        self._stale = True                  # appliqué au début de la demande suivante (pas en plein travail)
+
+    def _apply_system(self) -> None:
+        if getattr(self, "_stale", False):
+            self._stale = False
+            self._drop()
+            self.options = self._build_options(resume=self.session_id)
 
     async def _connect(self) -> None:
         if self.client is None:
@@ -673,6 +845,7 @@ class ForfaitBrain(Brain):
 
     def ask(self, text: str) -> str:
         try:
+            self._apply_system()
             self._calls, self._failed = {}, ""
             self._future = self.asyncio.run_coroutine_threadsafe(self._ask(text), self.loop)
             return self._future.result(600)
@@ -755,6 +928,7 @@ class MixteBrain(Brain):
     def __init__(self, config: dict, on_tool=None, local=None, strong_factory=None):
         super().__init__(config, on_tool)
         self.local = local or OllamaBrain(config, on_tool)
+        self.local.suffix = LOCAL_RULE
         self.local.system += LOCAL_RULE
         self.local.reset()
         self._factory = strong_factory or (lambda: ForfaitBrain(config, on_tool))
@@ -850,6 +1024,12 @@ class MixteBrain(Brain):
         self.local.reload_tools()
         if self._strong is not None:
             self._strong.reload_tools()
+
+    def refresh_system(self) -> None:
+        self.system = system_prompt(self.config)
+        for b in (self.local, self._strong):
+            if b is not None and hasattr(b, "refresh_system"):
+                b.refresh_system()
 
     def release(self) -> bool:
         return self.local.release()
