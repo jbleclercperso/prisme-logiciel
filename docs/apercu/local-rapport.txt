@@ -1,19 +1,19 @@
-Rapport du moteur local de Jarvis — 18/12/2026 04:21 — ESSAI COURT
+Rapport du moteur local de Jarvis — 18/12/2026 07:26 — ESSAI COURT
 
 == Machine ==
 Système : Windows-2025Server-10.0.26100-SP0
 Processeur : AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
-Mémoire : 16.0 Go, dont 13.2 Go libres
-Disque (dossier personnel) : 27 Go libres
+Mémoire : 16.0 Go, dont 13.1 Go libres
+Disque (dossier personnel) : 26 Go libres
 Carte graphique NVIDIA : aucune vue par nvidia-smi (les modèles tourneront sur le processeur)
 
 == Ollama ==
 Ollama absent : téléchargement de l'installateur officiel (ollama.com/download/OllamaSetup.exe, environ 2 Go)…
-  téléchargé : 2014 Mo
+  téléchargé : 1985 Mo
   installateur terminé (code 0)
 Programme : C:\Users\runneradmin\AppData\Local\Programs\Ollama\ollama.exe
-Version du programme : Warning: client version is 0.40.23
-Service : répond à http://localhost:11434, version 0.40.23
+Version du programme : Warning: client version is 0.40.24
+Service : répond à http://localhost:11434, version 0.40.24
 Modèles déjà présents : aucun
 
 == Téléchargements : 1 modèles ==
@@ -21,15 +21,15 @@ Modèles déjà présents : aucun
 
 == Mesures ==
 -- qwen3:1.7b (profil essai court) --
-  Fenêtre de Jarvis (16384) : chargement 1.8 s ; premier mot à froid 4.2 s, à chaud 2.41 s ; débit 26 jetons/s
+  Fenêtre de Jarvis (16384) : chargement 2.3 s ; premier mot à froid 4.8 s, à chaud 2.43 s ; débit 24 jetons/s
   Occupation : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Français : "Le ciel est bleu parce que la lumière du Soleil se diffracte dans l'atmosphère terrestre. Cette lumière se disperse en plusieurs couleurs, et seule la couleur bleue est réfléchie par les molécules de l'air. Le bleu est perçu par les yeux humains en raison de la manière dont les cellules de réception"
+  Français : "Le ciel est bleu parce que la lumière du soleil se diffuses dans l'atmosphère terrestre. Cette lumière est composée de toutes les couleurs, et seule la couleur bleue est renforcée par les molécules de l'air. Enfin, le bleu est perçu par les yeux humains en raison de la manière dont les ondes lumineu"
   Appel d'outil : OUI
-  Variante qwen3:1.7b-8k : chargement 1.6 s, premier mot 4.0 s, débit 26 jetons/s
+  Variante qwen3:1.7b-8k : chargement 1.8 s, premier mot 4.3 s, débit 23 jetons/s
   Occupation à 8192 : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
 
 == Résumé ==
 profil | modèle | premier mot | débit | outil | à 8192
-essai court | qwen3:1.7b | 2.41 s | 26 jetons/s | oui | processeur seul
+essai court | qwen3:1.7b | 2.43 s | 24 jetons/s | oui | processeur seul
 
 Le choix des modèles se fait d'après ce rapport (qualité du français à lire dans les réponses ci-dessus) ; rien n'a été changé dans config.yaml.

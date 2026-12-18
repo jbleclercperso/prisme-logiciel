@@ -1,16 +1,16 @@
-Installation de Hermes Agent pour Jarvis — 18/12/2026 04:25
+Installation de Hermes Agent pour Jarvis — 18/12/2026 07:30
 
 == 1. Modèle local pour Hermes ==
-Ollama 0.40.23 ; modèle demandé : qwen3:1.7b
+Ollama 0.40.24 ; modèle demandé : qwen3:1.7b
 qwen3:1.7b : IMPOSSIBLE, sa fenêtre maximale est 40960 jetons, Hermes en exige 64000.
 Modèle de secours qwen3.5:2b : téléchargement…
 Variante qwen3.5:2b-64k créée (64000 jetons de contexte ; fenêtre maximale du modèle : 262144).
 
 == 2. Hermes Agent ==
 Hermes absent : installateur officiel (https://hermesagent.com/install.ps1), sans question. Plusieurs minutes…
-  installateur terminé en 375 s (code 0)
+  installateur terminé en 384 s (code 0)
 Programme : C:\Users\runneradmin\AppData\Local\hermes\bin\hermes.exe
-Version : Hermes Agent v1.0.6 (2026.9.24) · stable · local bfc3c81caa28
+Version : Hermes Agent v1.0.7 (2026.9.24) · stable · local 364f6582025d
 Dossier de Hermes : C:\Users\runneradmin\AppData\Local\hermes
 
 == 3. Configuration de Hermes ==
@@ -19,7 +19,7 @@ Modèle d'avant : auto anthropic/claude-opus-4.6 (en ligne) → remplacé par le
 Modèle : qwen3.5:2b-64k par http://localhost:11434/v1 (fenêtre 64000)
 Accords : manuels (une commande dangereuse te sera demandée par Jarvis)
 Serveur API : activé, clé locale de 48 caractères dans C:\Users\runneradmin\AppData\Local\hermes\.env
-Outils de Jarvis : http://127.0.0.1:8765/mcp (23 outils offerts)
+Outils de Jarvis : http://127.0.0.1:8765/mcp (24 outils offerts)
 
 == 4. Passerelle ==
 hermes gateway install --start-now --no-start-on-login : code 0
@@ -30,8 +30,8 @@ Outils de Jarvis vus par Hermes : pas dans cette liste (vérifié par l'essai pl
 Outils réduits (--outils-min) : 10 groupes coupés, restent terminal, file, skills, todo, memory ; passerelle relancée : oui
 
 == 5. Essai réel ==
-Réponse simple : OK en 237 s (fini) : 'prêt' ; modèle servi : non indiqué
-Outil de Jarvis appelé par Hermes : NON en 223 s (fini) ; outils utilisés : tool_call, tool_call, tool_search, tool_call, tool_call, tool_call, tool_call, tool_call, tool_call ; réponse : "Outil échoué car le paramètre 'name' est requis mais la spécification indique aucun paramètre obligatoire."
+Réponse simple : OK en 240 s (fini) : 'prêt' ; modèle servi : non indiqué
+Outil de Jarvis appelé par Hermes : OUI en 136 s (fini) ; outils utilisés : mcp__jarvis__infos_systeme, tool_call, mcp__jarvis__infos_systeme ; réponse : 'La mémoire vive est utilisée à 33,9 % sur 16 Go.'
 Occupation pendant l'essai : qwen3.5:2b-64k : 0.0 Go sur la carte sur 3.3 Go, fenêtre 64000
 
-RÉSULTAT : Hermes répond, mais n'a pas appelé l'outil de Jarvis demandé (à revoir : modèle trop petit, ou outils non vus).
+RÉSULTAT : Hermes répond et se sert des outils de Jarvis.
