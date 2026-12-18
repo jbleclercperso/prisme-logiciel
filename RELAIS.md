@@ -3,9 +3,23 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.34 — interface unique », lot H3).
+Mis à jour : 18/12/2026 (session « Jarvis 0.35 — voix naturelle », lot H4).
 
 ## État
+- **Jarvis 0.35 « voix naturelle »** (18/12, lot H4 de la mission) : détail dans `SUITE.md` (« Version 0.35 »)
+  et README (« Voix naturelle »). Module nouveau `jarvis/ecoute.py`.
+  - Conversation continue d'origine (`voix.conversation: continue`, veille après 45 s de silence ou « merci ») ;
+    `suivi` rend l'ancien comportement ; bascule à la voix (« mode conversation »).
+  - Pauses tolérées selon la longueur (`pause_longue` 2,5 s à partir de 12 s de parole), phrase en suspens
+    attendue et recollée, longue demande (« écoute-moi jusqu'au bout » … « à toi »), prise de parole jusqu'à 300 s.
+  - Appui-pour-parler : Ctrl droite tenue (`voix.appui_parler`), ou bouton 🎙 de la fenêtre tenu.
+  - Dans la fenêtre : ce qu'il dit s'écrit pendant qu'il parle, la réponse pendant qu'elle s'écrit (Claude
+    seulement ; un modèle local répond d'un bloc), pastille « ● à l'écoute ».
+  - Sa voix : `voix.volume`, « parle plus fort / moins fort / plus vite / plus lentement », écran Voix complété.
+  - Raccourcis posés par Windows (`RegisterHotKey`) : **Ctrl+Alt+Espace enfin vérifié sur le banc** avec de
+    vraies touches (range puis remontre la fenêtre).
+  - **Banc 0.35 : premier passage 45 / 46** (le seul échec était le contrôle de l'essai, pas Jarvis : Whisper a
+    écrit « défacturé » ; l'appui-pour-parler avait bien tout entendu). Second passage en cours : BANC_A_REMPLIR
 - **Jarvis 0.34 « interface unique »** (18/12, lot H3 de la mission) : détail dans `SUITE.md` (« Version 0.34 »)
   et README (« L'interface »).
   - Une seule fenêtre (`jarvis/hud.py`, `hud.html`) à trois niveaux : carte compacte, conversation (historique,
@@ -144,7 +158,15 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.34 — interface unique », lot H3
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
-- **Interface unique (0.34)** : jamais vue sur son PC. Le raccourci Ctrl+Alt+Espace n'a marché nulle part encore. Essayée ici dans Chromium avec un faux cerveau, et sur le
+- **Voix naturelle (0.35)** : jamais essayée avec un vrai micro. Banc : vraies phrases de synthèse, vrai Whisper
+  (`small`, processeur), vrai détecteur de voix, sans micro ni enceintes. À voir chez lui : la conversation
+  continue prend-elle la télé ou une autre personne pour une demande pendant les 45 s (sinon baisser
+  `conversation_veille` ou `conversation: suivi`) ; s'entend-elle elle-même en conversation ouverte ; la patience
+  (2,5 s après une longue phrase) est-elle trop lente ou encore trop courte ; Ctrl droite tenue sur son clavier
+  (et pas de déclenchement quand il s'en sert pour un raccourci) ; bouton 🎙 tenu ; texte en direct sur sa carte
+  (grand modèle) : délai et justesse ; réponse mot à mot avec le vrai Claude (ici : morceaux simulés) ;
+  volume de la voix avec Edge et Piper ; Ctrl+Alt+J posé par Windows (seul Ctrl+Alt+Espace a été essayé).
+- **Interface unique (0.34)** : jamais vue sur son PC. Le raccourci Ctrl+Alt+Espace n'a marché que sur le banc (0.35), pas encore chez lui. Essayée ici dans Chromium avec un faux cerveau, et sur le
   banc Windows (vraie fenêtre Edge, sans cerveau Claude). À voir chez lui : ouverture par clic sur la goutte,
   par l'icône près de l'horloge (peut être rangée par Windows dans « icônes masquées ») et par Ctrl+Alt+Espace ;
   tailles des trois niveaux avec sa mise à l'échelle et son grand écran ; premier plan ; lisibilité ; vue travail
@@ -255,10 +277,11 @@ Lots, un zip par version (tout le code se fait ici ; chaque lot a sa part « sur
   passerelle au démarrage) ; `jarvis/hermes.py` (API runs : lancer, suivre le flux, arrêter, accord) ; serveur
   MCP de Jarvis pour que Hermes se serve de ses outils ; routage : demande complexe → Hermes. Banc Windows :
   installer Hermes pour de vrai et faire un tour complet avec un petit modèle.
-- **H3 (0.34) Interface unique** : FAIT (voir « État »). Reste possible : réponses écrites mot à mot dans la
-  fenêtre, accord d'une demande vocale par bouton, analyse d'images jointes.
-- **H4 (0.35) Voix naturelle** : conversation continue, longue dictée tolérante aux pauses, appui-pour-parler,
-  transcription affichée en direct, réglages voix / volume / vitesse.
+- **H3 (0.34) Interface unique** : FAIT (voir « État »). Reste possible : accord d'une demande vocale par
+  bouton, analyse d'images jointes.
+- **H4 (0.35) Voix naturelle** : FAIT (voir « État »). Reste possible : réponse en flux avec un modèle local
+  (`OllamaBrain` répond d'un bloc : c'est le premier gain de délai à faire en local), touche d'appui-pour-parler
+  prise en compte sans relancer, accord d'une demande vocale par bouton.
 - **H5 (0.36) Vibe coding** : espace par projet (dossier, Git, historique, mémoire), créer / lancer / tester /
   corriger par Hermes, reprise à la voix ; Blender par script.
 - **H6 (0.37) Finitions** : surveillance RAM / VRAM et partage avec ComfyUI, démarrage automatique des
