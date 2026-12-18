@@ -87,15 +87,56 @@ def machine(config: dict) -> None:
     say()
 
 
+def wait_program(seconds: float) -> str | None:
+    end = time.time() + seconds
+    while time.time() < end:
+        exe = local.program()
+        if exe:
+            return exe
+        time.sleep(3)
+    return local.program()
+
+
+def install_ollama() -> str | None:
+    """Installe Ollama sous Windows : script officiel, puis, s'il n'a rien posé, l'installateur lancé en direct."""
+    import os
+    import tempfile
+    say("Ollama absent : installation par le script officiel (ollama.com/install.ps1)…")
+    out = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+               "irm https://ollama.com/install.ps1 | iex"], timeout=1800)
+    for line in [ln for ln in out.splitlines() if ln.strip() and "#" not in ln][-6:]:
+        say("  | " + line.strip()[:160])
+    exe = wait_program(90)
+    if exe:
+        return exe
+    say("Le script officiel n'a rien installé : téléchargement direct de OllamaSetup.exe…")
+    setup = Path(tempfile.gettempdir()) / "OllamaSetup.exe"
+    try:
+        with requests.get("https://ollama.com/download/OllamaSetup.exe", stream=True, timeout=(15, 600)) as r:
+            r.raise_for_status()
+            with open(setup, "wb") as f:
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+        say(f"  téléchargé : {setup.stat().st_size / 2**20:.0f} Mo")
+        done = subprocess.run([str(setup), "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"], timeout=1800)
+        say(f"  installateur terminé (code {done.returncode})")
+    except (OSError, requests.RequestException, subprocess.SubprocessError) as e:
+        say(f"  échec : {type(e).__name__}: {e}")
+    exe = wait_program(60)
+    if not exe:
+        for root in (os.environ.get("LOCALAPPDATA", ""), os.environ.get("ProgramFiles", "")):
+            for sub in ("Programs", ""):
+                d = Path(root) / sub / "Ollama" if root else None
+                if d:
+                    say(f"  {d} : {'présent, ' + str(len(list(d.iterdir()))) + ' fichiers' if d.exists() else 'absent'}")
+    return exe
+
+
 def ensure_ollama(config: dict, install: bool) -> bool:
     say("== Ollama ==")
     exe = local.program()
     if not exe and install and sys.platform == "win32":
-        say("Ollama absent : installation par l'installateur officiel (ollama.com/install.ps1)…")
-        out = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                   "irm https://ollama.com/install.ps1 | iex"], timeout=1800)
-        say("  " + (out.splitlines()[-1] if out else "(sans message)"))
-        exe = local.program()
+        exe = install_ollama()
     if not exe:
         say("Ollama n'est pas installé" + ("." if sys.platform == "win32" else
                                              " (installation automatique prévue sous Windows seulement)."))

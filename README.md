@@ -1,8 +1,9 @@
 # Jarvis — assistant vocal personnel pour Windows
 
 Vous dites « Hey Jarvis », vous parlez, il agit sur le PC et répond à voix haute.
-Le cerveau est Claude, **sur votre forfait** (Pro / Max) : aucune clé API, aucune facturation à l'usage.
-Un réglage suffit pour passer sur une IA locale (Ollama).
+Depuis la 0.32, le cerveau est **local** (Ollama, sur votre carte graphique) : rien ne part en ligne sans votre
+accord. Claude, **sur votre forfait** (Pro / Max, sans clé API), reste possible : en renfort sur un oui, ou en
+mode forfait comme avant.
 
 ## Installation (5 minutes)
 
@@ -230,7 +231,8 @@ dans la bulle.
 
 - `cerveau.modele_forfait` : `sonnet` (défaut), `haiku` (plus rapide, consomme très peu de forfait),
   `opus` (le plus fort, consomme davantage).
-- `cerveau.fournisseur` : `forfait` (défaut), `ollama` (IA locale), `api` (clé API payante, facultatif).
+- `cerveau.fournisseur` : `auto` (défaut : local, sauf installation déjà en service sur le forfait), `ollama`,
+  `mixte`, `forfait`, `api` (clé API payante, facultatif). Voir « Faire tourner Jarvis en local ».
 - `voix.tts_voix` : `fr-FR-DeniseNeural` (femme, par défaut), `fr-FR-VivienneMultilingualNeural`, `fr-FR-EloiseNeural`, `fr-FR-HenriNeural` (homme)…
 - `voix.whisper_modele` : `small` par défaut (sur le processeur) ; `medium` ou `large-v3` avec un bon PC.
 - `voix.whisper_device` : `auto` (défaut) essaie la carte NVIDIA et retombe seul sur le processeur si la carte
@@ -320,15 +322,31 @@ Dans `.env`, renseignez `JARVIS_EMAIL_ADDRESS` et `JARVIS_EMAIL_PASSWORD`. Pour 
 **mot de passe d'application** (https://myaccount.google.com/apppasswords), pas le mot de passe habituel.
 Sans cela, Jarvis ouvre un brouillon pré-rempli dans votre messagerie et vous cliquez sur Envoyer.
 
-### Faire tourner Jarvis en local
+### Faire tourner Jarvis en local (réglage d'origine depuis la 0.32)
 
-1. Installer Ollama (https://ollama.com), puis `ollama pull qwen3:14b` (ou un autre modèle sachant appeler
-   des outils, à choisir selon la mémoire de la carte graphique).
-2. Dans `config.yaml`, choisir le mode :
-   - `fournisseur: mixte` : le modèle local répond d'abord ; quand une demande le dépasse, Claude prend le
-     relais. Ce renfort se coupe ou se remet à la voix (« reste en local », « tu peux repasser par Claude »).
-   - `fournisseur: ollama` : tout en local, jamais Claude.
-3. Pour une voix hors ligne aussi : `tts: sapi`.
+1. Double-cliquer sur **`Installer-local.bat`** : il relève la carte graphique et la mémoire, installe Ollama
+   s'il manque (installateur officiel), télécharge les modèles candidats (`outils/modeles-candidats.yaml`,
+   une cinquantaine de Go), crée leur variante à 64 000 jetons (exigée par Hermes), mesure le délai du premier
+   mot, le débit, l'appel d'outil et l'occupation de la carte, et écrit `data/local-rapport.txt`.
+   Essai rapide avec un seul petit modèle : `Installer-local.bat --court`.
+2. Qui réfléchit (`cerveau.fournisseur`) :
+   - `auto` (d'origine) : local sur une installation neuve. Une installation déjà en service sur le forfait
+     Claude y reste ; Jarvis propose le local une fois, et rien ne change tant qu'on n'a pas dit
+     « passe en mode local » (refusé, sans rien casser, si Ollama ou le modèle ne sont pas prêts).
+   - `ollama` : tout sur ce PC, jamais Claude (les missions de fond, qui passent par Claude, sont refusées).
+   - `mixte` : local ; quand le modèle cale, Jarvis **demande** « veux-tu que je passe par Claude ? » et
+     n'y va que sur un oui, pour cette demande. « Tu peux repasser par Claude » l'autorise une fois pour
+     toutes (`renfort_claude`), « reste en local » le coupe. Le modèle ne peut pas se l'autoriser seul.
+   - `forfait` : tout par l'abonnement Claude, comme avant.
+3. Profils de modèles (`cerveau.profils`) : `generaliste`, `abliterated` (sans filtre), `developpement`,
+   `rapide`. On en change à la voix, sans relancer (« passe en mode développement », « mode rapide »,
+   « mode sans filtre », « mode généraliste », « quel modèle utilises-tu ») ; l'ancien modèle quitte la carte :
+   un seul gros modèle chargé à la fois. Le nom du modèle de chaque profil se change dans `config.yaml`
+   (on peut aussi ajouter ses propres profils, avec `contexte`, `reflexion`, `alias`).
+4. Au lancement, Jarvis vérifie qu'Ollama répond (il le relance s'il est installé mais arrêté) et que le
+   modèle du profil est téléchargé ; sinon il le dit en clair. `Jarvis-debug.bat` et le diagnostic montrent
+   l'état de chaque profil.
+5. Pour une voix hors ligne aussi : `tts: piper`.
 
 Tout le reste (outils, mémoire, agenda, extensions, interface) est identique. En local, Jarvis garde l'accès
 à Internet par ses propres outils (recherche, lecture de page, météo, navigateur). Limites : un modèle local
