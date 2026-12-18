@@ -63,6 +63,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "apprendre_procedure": "Je retiens comment faire", "proposition_procedure": "Je m'occupe de la procédure",
     "lancer_travail": "Je prépare le travail", "travaux": "Je regarde les travaux",
     "confier_a_hermes": "Je confie le travail à Hermes", "projet": "Je m'occupe du projet", "blender": "Je pilote Blender",
+    "ressources": "Je regarde la mémoire", "services": "Je vérifie mes services",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
 }
 
@@ -469,6 +470,9 @@ class Core:
         stop = self.hermes_stop = threading.Event()
         self.hermes_actif = True
         t0 = time.monotonic()
+        from . import services
+        if not cle:                             # travail libre : noté pour être repris après une coupure du PC
+            services.travail_debut("hermes", task)
         try:
             res = hermes.run(self.config, task, confirm=self.confirm, on_event=self._hermes_event, cancel=stop,
                              ask=lambda q, choices=None: self.question(q, choices, default=SANS_REPONSE),
@@ -477,6 +481,8 @@ class Core:
         finally:
             self.hermes_actif = False
             self.hermes_stop = None
+            if not cle:
+                services.travail_fin()
         if chrono.current is not None:
             chrono.current.mesure("hermes", time.monotonic() - t0)
         journal("hermes", f"{res['etat']} en {res['duree']:.0f} s, {len(res['outils'])} outil(s), "

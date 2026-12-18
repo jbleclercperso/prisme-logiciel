@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -20,6 +21,7 @@ from .config import DATA
 
 IS_WIN = sys.platform == "win32"
 results: list[tuple[str, str, str]] = []
+etapes: dict[str, tuple[str, str]] = {}     # nom de la fonction d'étape -> (statut, détail) : repris par la validation
 
 
 def step(name: str, fn, optional: bool = False) -> None:
@@ -34,6 +36,7 @@ def step(name: str, fn, optional: bool = False) -> None:
         detail = f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}"
     line = str(detail or "").strip()
     results.append((status, name, line))
+    etapes[getattr(fn, "__name__", name)] = (status, line)
     first = line.splitlines()[0][:110] if line else ""
     print(f"[{status:7}] {name} ({time.time() - t0:.1f}s) {first}", flush=True)
 
@@ -861,6 +864,203 @@ def t_projet_hermes():
         except Exception:
             pass
         restore()
+
+
+def t_ressources():
+    """0.37 : mémoire vive et carte graphique mesurées pour de vrai ; partage de la carte avec un ComfyUI SIMULÉ
+    (petit serveur local qui tient sa place) et, s'il est là, le vrai Ollama dont le modèle est déchargé."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from . import local, ressources as R
+    config = tools.runtime.config
+    r = R.ram()
+    if not (r["total"] > 500 and 0 < r["pct"] <= 100 and r["jarvis"] > 10):
+        raise RuntimeError(f"mesure de la mémoire vive incohérente : {r}")
+    R._smi_cache["vu"] = False
+    cards = R.cartes(cache=0)
+    detail = [f"mémoire vive {r['utilise'] / 1024:.1f} / {r['total'] / 1024:.1f} Go ({r['pct']:.0f} %), Jarvis {r['jarvis']} Mo",
+              (f"carte {cards[0]['nom']} : {cards[0]['utilise']} / {cards[0]['total']} Mo" if cards else
+               "pas de carte NVIDIA sur ce PC (nvidia-smi " + ("présent mais muet" if R.smi() else "absent") + ")")]
+    seen = {"free": 0, "busy": False}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, data):
+            body = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/queue":
+                return self._send({"queue_running": [[1]] if seen["busy"] else [], "queue_pending": []})
+            self._send({"devices": [{"vram_total": 16 * 1024 ** 3, "vram_free": 3 * 1024 ** 3}]})
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path == "/free":
+                seen["free"] += 1
+            self._send({})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    saved = (config["creation"].get("comfyui_url"), dict(R.dernier))
+    config["creation"]["comfyui_url"] = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        state = local.check(config, launch=True)
+        if state["ok"]:                                     # vrai Ollama : modèle chargé, puis rendu avant une génération
+            import requests
+            requests.post(local.base(config) + "/api/generate", timeout=600,
+                          json={"model": state["modele"], "prompt": "ok", "stream": False, "keep_alive": "10m",
+                                "options": {"num_predict": 1}})
+            before = [m["nom"] for m in local.loaded(config)]
+            if not before:
+                raise RuntimeError("le modèle local ne s'est pas chargé")
+            snap = R.snapshot(config)
+            after_ram = snap["ram"]["utilise"]
+            gone = R.avant_generation(config)
+            time.sleep(2)
+            left = [m["nom"] for m in local.loaded(config)]
+            if left or not gone:
+                raise RuntimeError(f"avant une génération, le modèle local est resté en mémoire : {left}")
+            freed = after_ram - R.ram()["utilise"]
+            detail.append(f"vrai Ollama : {before[0]} chargé ({snap['modeles'][0]['taille'] / 1024 ** 3:.1f} Go) puis "
+                          "déchargé avant une génération" + (f" ({freed} Mo de mémoire vive rendus)" if freed > 0 else ""))
+        else:
+            detail.append("Ollama absent : déchargement du modèle non essayé ici")
+        if not R.apres_generation(config) or seen["free"] != 1:
+            raise RuntimeError("après une génération, ComfyUI (simulé) n'a pas reçu la demande de rendre la carte")
+        seen["busy"] = True
+        if R.apres_generation(config) or seen["free"] != 1:
+            raise RuntimeError("ComfyUI (simulé) vidé alors qu'il générait encore")
+        text = R.text(R.snapshot(config))
+        if "ComfyUI : génère" not in text:
+            raise RuntimeError(f"état de ComfyUI mal lu : {text!r}")
+        detail.append("ComfyUI simulé : rend la carte après une génération, laissé tranquille quand il génère")
+        out = str(call("ressources", action="etat"))
+        if "Mémoire vive" not in out:
+            raise RuntimeError(out[:200])
+    finally:
+        server.shutdown()
+        server.server_close()
+        config["creation"]["comfyui_url"] = saved[0]
+        R.dernier.clear()
+        R.dernier.update(saved[1])
+    return " ; ".join(detail)
+
+
+def t_services():
+    """0.37 : garde des services (Ollama arrêté pour de vrai sur le banc, relancé seul), démarrage avec Windows
+    (clé de registre écrite, relue, remise), lanceur de session, reprise après un arrêt brutal."""
+    import psutil
+    from . import config as cfgmod
+    from . import local, services as S
+    config = tools.runtime.config
+    detail = []
+    states = S.etat(config)
+    detail.append("état : " + ", ".join(f"{s['nom']} {'en marche' if s['ok'] else 'arrêté'}" for s in states))
+    exposed = S.local_only(config)
+    if exposed:
+        raise RuntimeError("un service n'est pas réservé à cette machine : " + " ; ".join(exposed))
+    # garde : un service utile arrêté est relancé
+    if local.program() and (os.environ.get("JARVIS_CI") or os.environ.get("JARVIS_OLLAMA_EXIGE")):
+        if not local.version(config) and not local.start(config):
+            raise RuntimeError("Ollama ne démarre pas")
+        for p in psutil.process_iter(["name"]):
+            try:
+                if (p.info["name"] or "").lower().startswith("ollama"):
+                    p.kill()
+            except psutil.Error:
+                pass
+        time.sleep(3)
+        if local.version(config) is not None:
+            raise RuntimeError("Ollama répond encore après avoir été arrêté")
+        saved = S.utiles
+        S.utiles = lambda c: ["ollama"]
+        S._garde.clear()
+        try:
+            t0 = time.time()
+            said = S.tick(config)
+        finally:
+            S.utiles = saved
+        if local.version(config) is None:
+            raise RuntimeError("la garde n'a pas relancé Ollama")
+        detail.append(f"Ollama arrêté pour de vrai puis relancé par la garde en {time.time() - t0:.1f} s"
+                      + (f" ({said[0]})" if said else ""))
+    else:
+        up, calls = {"x": False}, []
+        saved = (S.utiles, S.en_marche, S.relancer)
+        S.utiles, S.en_marche = (lambda c: ["ollama"]), (lambda c, n: up["x"])
+        S.relancer = lambda c, n: calls.append(n) or up.update(x=True) or True
+        S._garde.clear()
+        try:
+            S.tick(config)
+        finally:
+            S.utiles, S.en_marche, S.relancer = saved
+            S._garde.clear()
+        if calls != ["ollama"]:
+            raise RuntimeError("la garde n'a pas relancé le service arrêté")
+        detail.append("garde : panne SIMULÉE relancée (Ollama de ce PC non touché)")
+    # lanceur de session : il doit marcher depuis n'importe quel dossier (Windows n'en donne pas)
+    launcher = cfgmod.ROOT / "outils" / "demarrage.pyw"
+    elsewhere = tempfile.mkdtemp(prefix="jarvis_ailleurs_")
+    try:
+        r = subprocess.run([sys.executable, str(launcher), "--demarrage-windows", "etat"], cwd=elsewhere,
+                           capture_output=True, text=True, timeout=180, encoding="utf-8", errors="replace")
+    finally:
+        shutil.rmtree(elsewhere, ignore_errors=True)
+    if r.returncode != 0 or "Windows" not in r.stdout:
+        raise RuntimeError(f"le lanceur de session échoue hors du dossier de Jarvis : {(r.stderr or r.stdout)[-300:]}")
+    detail.append("lanceur de session exécuté depuis un autre dossier")
+    if IS_WIN:
+        was = S.autostart()
+        try:
+            if S.autostart(True) is not True:
+                raise RuntimeError("Windows n'a pas gardé l'entrée de démarrage")
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, S.RUN_KEY) as k:
+                value = winreg.QueryValueEx(k, S.RUN_NAME)[0]
+            if "demarrage.pyw" not in value or not Path(value.split('"')[1]).exists():
+                raise RuntimeError(f"entrée de démarrage incorrecte : {value!r}")
+            if S.autostart(False) is not False:
+                raise RuntimeError("l'entrée de démarrage ne s'enlève pas")
+        finally:
+            S.autostart(bool(was))
+        detail.append(f"démarrage avec Windows : entrée écrite dans le registre, relue ({Path(value.split(chr(34))[1]).name}), "
+                      f"retirée, état d'origine remis ({'oui' if was else 'non'})")
+    else:
+        detail.append("démarrage avec Windows : non essayé ici (Windows uniquement)")
+    # reprise : session interrompue en plein travail, retrouvée au lancement suivant
+    saved_data, saved_session = cfgmod.DATA, dict(S._session)
+    cfgmod.DATA = Path(tempfile.mkdtemp(prefix="jarvis_session_"))
+    try:
+        S._session.clear()
+        S.ouvrir_session()
+        S.travail_debut("projet", "ajoute un bouton Quitter", "morpion")
+        prev = S.ouvrir_session(boot=time.time() + 5)       # comme si Windows avait redémarré entre-temps
+        notes = S.notes_reprise(prev, config)
+        if not (prev["redemarre"] and notes and "morpion" in notes[0] and S.a_reprendre()):
+            raise RuntimeError(f"travail interrompu non retrouvé : {prev} {notes}")
+        from . import direct
+        order = direct.match("reprends", config)
+        if order is None or order.tool != "services":
+            raise RuntimeError("« reprends » n'est pas reconnu alors qu'un travail attend")
+        S.fermer_session()
+        if S.notes_reprise(S.ouvrir_session(), config):
+            raise RuntimeError("reprise proposée après un arrêt voulu")
+        detail.append(f"reprise : travail interrompu retrouvé et proposé ({notes[0][:60]}…), « reprends » reconnu, "
+                      "rien après un arrêt voulu")
+    finally:
+        shutil.rmtree(cfgmod.DATA, ignore_errors=True)
+        cfgmod.DATA = saved_data
+        S._session.clear()
+        S._session.update(saved_session)
+    return " ; ".join(detail)
 
 
 def t_blender():
@@ -1729,6 +1929,8 @@ def run(config: dict, audio: bool = True) -> int:
     step("Projets : dossier, Git, tests, correction, retour en arrière (agent simulé)", t_projets)
     step("Projet : Hermes écrit un programme pour de vrai, Jarvis le lance", t_projet_hermes, optional=True)
     step("Blender par script (cube créé, enregistré, relu)", t_blender, optional=not os.environ.get("JARVIS_BLENDER_EXIGE"))
+    step("Mémoire et carte graphique : mesure, partage avec ComfyUI (simulé)", t_ressources)
+    step("Services : garde et relance, démarrage avec Windows, reprise après un arrêt", t_services)
     step("Fichiers (écrire, lire, copier, zip, corbeille)", t_fichiers)
     step("État du système", t_systeme)
     step("PowerShell", t_powershell)

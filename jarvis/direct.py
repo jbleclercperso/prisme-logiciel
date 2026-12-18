@@ -101,7 +101,8 @@ VERBS = {"mets": "mettre", "monte": "monter", "baisse": "baisser", "augmente": "
          "demarre": "demarrer", "fais": "faire", "refais": "refaire", "relance": "relancer", "reprends": "reprendre",
          "passe": "passer", "programme": "programmer", "ajoute": "ajouter", "retiens": "retenir", "note": "noter",
          "previens": "prevenir", "rappelle": "rappeler", "execute": "executer", "arrete": "arreter",
-         "retablis": "retablir", "reduis": "reduire", "fixe": "fixer", "donne": "donner", "dis": "dire"}
+         "retablis": "retablir", "libere": "liberer", "vide": "vider", "decharge": "decharger",
+         "redemarre": "redemarrer", "reduis": "reduire", "fixe": "fixer", "donne": "donner", "dis": "dire"}
 
 
 def v(*names: str) -> str:
@@ -169,6 +170,21 @@ RULES = [
     ("projet_etat", full(r"(?:ou en est|ou en est on (?:sur|avec)) (?:le|ce|mon) projet|(?:l')?etat du projet|"
                          rf"{v('resume')}(?: moi)? (?:le|ce|mon) projet|c'est quoi le projet (?:ouvert|en cours)|"
                          r"quel projet est ouvert|quel est le projet (?:ouvert|en cours)")),
+    # mémoire, carte graphique, services (0.37)
+    ("ressources_etat", full(r"(?:combien de memoire (?:il reste|reste t il|est utilisee|tu utilises|est prise)|"
+                             r"(?:quel est |c'est quoi |donne moi )?(?:l')?(?:etat|occupation) de la (?:memoire|carte graphique|carte|vram)|"
+                             r"(?:ou en est|comment va) la (?:memoire|carte graphique|vram)|"
+                             r"la carte(?: graphique)? est (?:elle )?(?:pleine|libre|occupee))")),
+    ("ressources_liberer", full(rf"{v('libere', 'vide', 'decharge')} (?:la |de la )?(?:memoire de la )?(?:carte graphique|carte|vram)|"
+                                rf"{v('fais')} de la place sur la carte(?: graphique)?")),
+    ("services_etat", full(rf"(?:quel est |c'est quoi |donne moi )?(?:l')?etat (?:des|de tes) services|"
+                           r"(?:est ce que )?tout tourne(?: bien)?|(?:est ce que )?(?:tes|les) services tournent")),
+    ("services_relancer", full(rf"{v('relance', 'redemarre')} (?:les|tes) services")),
+    ("demarrage_oui", full(rf"(?:{v('demarre', 'lance')}(?: toi)?|tu (?:te lances|demarres)) (?:avec windows|au demarrage(?: de windows| du pc)?|"
+                           r"a l'ouverture de (?:la )?session)")),
+    ("demarrage_non", full(r"ne (?:demarre|te lance) (?:plus|pas) (?:avec windows|au demarrage(?: de windows| du pc)?)")),
+    ("reprise", full(rf"(?:oui,? |ok,? |d.accord,? )?(?:{v('reprends')}|vas y reprends)(?: le travail| ce travail| ou tu en etais| la ou tu en etais)?|"
+                     rf"{v('relance')} le travail(?: interrompu)?")),
     ("projet_versions", full(rf"(?:quelles sont|{v('montre', 'liste', 'donne')}(?: moi)?) les versions(?: du projet)?")),
 ]
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
@@ -237,6 +253,11 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
             return Order("profil", "profil_modele", {"action": "changer", "profil": name}, f"Profil {name}.")
         if kind.startswith("voix_"):                        # sa voix à elle : volume et vitesse, par crans
             return _voice_order(kind, config)
+        if kind == "reprise":                               # seulement s'il y a un travail interrompu à reprendre
+            from . import services
+            if services.a_reprendre() is None:
+                continue
+            return Order("reprise", "services", {"action": "reprendre"}, "", verbatim=True)
         if kind.startswith("projet_"):
             order = _project_order(kind, g, config)
             if order is None:
@@ -319,6 +340,16 @@ def _voice_order(kind: str, config: dict) -> Order | None:
 def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
     if kind == "profil":
         return None                                         # traité dans match() : il faut la configuration
+    if kind == "ressources_etat":
+        return Order(kind, "ressources", {"action": "etat"}, "", verbatim=True)
+    if kind == "ressources_liberer":
+        return Order(kind, "ressources", {"action": "liberer"}, "", verbatim=True)
+    if kind == "services_etat":
+        return Order(kind, "services", {"action": "etat"}, "", verbatim=True)
+    if kind == "services_relancer":
+        return Order(kind, "services", {"action": "relancer"}, "", verbatim=True)
+    if kind in ("demarrage_oui", "demarrage_non"):
+        return Order(kind, "services", {"action": "demarrage_windows", "actif": kind == "demarrage_oui"}, "", verbatim=True)
     if kind == "volume_haut":
         return Order(kind, "volume", {"action": "monter"}, "Volume monté.")
     if kind == "volume_bas":

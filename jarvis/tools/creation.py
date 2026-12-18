@@ -157,13 +157,22 @@ def creer(action: str, recette: str = "", texte: str = "", image: str = "", imag
     missing = [m for m in recipe["reperes"] if m in given and not given[m]]
     if missing:
         return f"ERREUR : la recette « {name} » a besoin de : {', '.join(missing)}."
+    from .. import ressources, services
     try:
         requests.get(f"{_url()}/system_stats", timeout=5).raise_for_status()
     except requests.RequestException:
-        return (f"ERREUR : ComfyUI ne répond pas à {_url()}. Il faut qu'il soit lancé sur ce PC "
-                "(lance-le avec l'outil d'ouverture d'application si un raccourci « comfyui » existe, puis réessaie).")
+        started_it = False
+        if services.comfy_command(runtime.config) and _settings().get("demarrage", "demande"):
+            started_it = services.comfy_start(runtime.config)       # lancé par Jarvis (creation.lancement)
+        if not started_it:
+            return (f"ERREUR : ComfyUI ne répond pas à {_url()}. Il faut qu'il soit lancé sur ce PC "
+                    + ("(la commande de creation.lancement ne l'a pas fait démarrer)."
+                       if services.comfy_command(runtime.config) else
+                       "(pour que je le lance moi-même, mets le chemin de son lanceur dans creation.lancement de config.yaml)."))
     brain = getattr(runtime.core, "brain", None)                # la carte graphique entière pour la génération
-    if hasattr(brain, "release"):
+    if ressources.settings(runtime.config)["partage"]:
+        ressources.avant_generation(runtime.config, brain)
+    elif hasattr(brain, "release"):
         brain.release()
     try:
         values: dict = {"texte": given["texte"], "graine": random.randint(1, 2**31 - 1),
@@ -177,7 +186,9 @@ def creer(action: str, recette: str = "", texte: str = "", image: str = "", imag
         started = time.time()
         files = _run(graph, int(_settings().get("delai_max", 1800)))
     except (requests.RequestException, OSError, RuntimeError, TimeoutError, KeyError, ValueError) as e:
+        ressources.apres_generation(runtime.config)
         return f"ERREUR : {e}"
+    ressources.apres_generation(runtime.config)                 # ComfyUI rend la carte : le modèle local y revient
     if not files:
         return "ERREUR : la recette s'est terminée sans produire de fichier (il lui manque un nœud d'enregistrement)."
     if ouvrir:

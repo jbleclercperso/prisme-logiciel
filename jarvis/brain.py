@@ -370,6 +370,11 @@ class OllamaBrain(Brain):
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": stamp(text)})
         self._stop = False
+        try:                                        # carte graphique gardée par ComfyUI au repos : il la rend
+            from . import ressources
+            ressources.avant_reponse(self.config)
+        except Exception:
+            pass
         try:
             for _ in range(MAX_STEPS):
                 if self._stop:                      # « stop » : on n'enchaîne pas l'étape suivante

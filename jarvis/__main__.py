@@ -105,6 +105,19 @@ def diagnostic(config: dict) -> None:
     print(f"  Telegram : {'configuré' if os.environ.get('JARVIS_TELEGRAM_TOKEN') else 'non configuré'}")
     print(f"  Outils disponibles : {len(tools.TOOLS)}")
     try:
+        from . import ressources, services
+        for line in ressources.text(ressources.snapshot(config)).splitlines():
+            print(f"  {line}")
+        for s in services.etat(config):
+            print(f"  Service {s['libelle']} : {s['detail']}" + ("" if s["utile"] or s["ok"] else " (pas nécessaire ici)"))
+        auto = services.autostart()
+        if auto is not None:
+            print(f"  Démarrage avec Windows : {'oui' if auto else 'non (dis « démarre avec Windows », ou demarrage-auto.bat)'}")
+        exposed = services.local_only(config)
+        print("  Réseau : " + ("; ".join(exposed) if exposed else "tous les services restent sur cette machine"))
+    except Exception as e:
+        print(f"  Ressources et services : {type(e).__name__}: {e}")
+    try:
         from .voice import cuda_devices, whisper_plan
         v = config["voix"]
         plan = whisper_plan(v)
@@ -147,6 +160,9 @@ def boot(config: dict) -> Core:
     index.start(core)                       # index du PC : mis à jour au calme
     from .tools import travaux
     travaux.start(core)                     # travaux longs : une étape à la fois, au calme
+    from . import ressources, services
+    ressources.start(core)                  # mémoire vive et carte graphique : mesure, alertes, partage avec ComfyUI
+    services.start(core)                    # garde des services (relance) et battement de la session
     threading.Thread(target=hermes_boot, args=(config,), daemon=True).start()
     if telegram.start(core):
         print("Telegram : bot actif, Jarvis est joignable depuis le téléphone.")
@@ -202,6 +218,13 @@ def announce_missed(core: Core) -> None:
     from .tools.extras import restore_reminders
     for item in restore_reminders():
         core.notify(f"Rappel manqué pendant que j'étais éteint : {item}")
+
+
+def quit_now() -> None:
+    """Arrêt voulu depuis la fenêtre : la session est fermée proprement (rien à reprendre au prochain lancement)."""
+    from . import services
+    services.fermer_session()
+    os._exit(0)
 
 
 # --------------------------------------------------------------------------- mode texte
@@ -529,7 +552,7 @@ def run_app(core: Core) -> None:
         try:
             from .hud import Hud
             hud = Hud(core)
-            hud.on_quit = lambda: os._exit(0)
+            hud.on_quit = lambda: quit_now()
         except Exception as e:
             print(f"[interface] fenêtre indisponible ({type(e).__name__}: {e}).")
     try:
@@ -548,7 +571,7 @@ def run_app(core: Core) -> None:
             if widget is not None:
                 stop.set()
                 return widget.events.put(("fermer", ""))
-            os._exit(0)
+            quit_now()
         hud.on_quit = leave
         from . import fenetre
         if options.get("zone_notification", True):
@@ -682,6 +705,12 @@ def _main(silent: bool) -> None:
     ap.add_argument("--sans-audio", action="store_true", help="autotest sans micro ni haut-parleur")
     ap.add_argument("--micros", action="store_true", help="liste les microphones")
     ap.add_argument("-c", "--commande", help="exécute une seule demande puis quitte")
+    ap.add_argument("--validation", action="store_true",
+                    help="les 17 essais de validation de la mission, avec mesures (rapport data/validation-rapport.txt)")
+    ap.add_argument("--sans-autotest", action="store_true", help="validation sans refaire l'autotest complet")
+    ap.add_argument("--demarrage", action="store_true", help="lancé par Windows à l'ouverture de session")
+    ap.add_argument("--demarrage-windows", choices=["oui", "non", "etat"],
+                    help="Jarvis se lance (ou non) à l'ouverture de session Windows")
     args = ap.parse_args()
 
     config = load_config()
@@ -693,12 +722,32 @@ def _main(silent: bool) -> None:
     if args.autotest:
         from .autotest import run
         sys.exit(run(config, audio=not args.sans_audio))
+    if args.validation:
+        from .validation import run as validate
+        sys.exit(validate(config, audio=not args.sans_audio, autotest=not args.sans_autotest))
+    if args.demarrage_windows:
+        from . import services
+        state = services.autostart(None if args.demarrage_windows == "etat" else args.demarrage_windows == "oui")
+        return print("Le démarrage avec Windows n'existe que sous Windows." if state is None else
+                     "Jarvis se lancera à chaque ouverture de session Windows." if state else
+                     "Jarvis ne se lance pas avec Windows.")
     if args.micros:
         from .voice import list_microphones
         return print(list_microphones())
     interactive = not (args.commande or args.texte)
     if interactive and already_running():
+        if args.demarrage:                      # lancé par Windows alors qu'il tourne déjà : rien à dire
+            return None
         return popup("Jarvis est déjà lancé (la forme est dans le coin de l'écran).")
+    from . import services
+    previous = None
+    if interactive or args.texte:
+        if args.demarrage:
+            try:
+                services.attendre_session(config)
+            except Exception as e:
+                print(f"[services] {type(e).__name__}: {e}")
+        previous = services.ouvrir_session()
     if config["cerveau"]["fournisseur"] == "forfait" and not logged_in():
         if silent:
             return popup("Jarvis n'est pas encore connecté à ton compte Claude.\n"
@@ -713,6 +762,14 @@ def _main(silent: bool) -> None:
         core = boot(config)
     except RuntimeError as e:
         sys.exit(f"\n[!] {e}")
+    if previous is not None:
+        try:
+            if previous["existe"] and not previous["propre"]:
+                print("Session précédente : " + ("le PC a redémarré" if previous["redemarre"] else "arrêt brutal")
+                      + (" pendant un travail." if previous["travail"] else ", aucun travail en cours."))
+            notes = notes + services.notes_reprise(previous, config)
+        except Exception as e:
+            print(f"[services] reprise : {type(e).__name__}: {e}")
     core.startup_notes = notes if interactive or args.texte else []
     if args.commande:
         for note in notes:
@@ -720,13 +777,15 @@ def _main(silent: bool) -> None:
     if args.commande:
         return print(core.ask(args.commande))
     if args.texte:
-        return run_text(core)
+        run_text(core)
+        return services.fermer_session()
     try:
         run_app(core)
     except ImportError as e:
         print(f"\n[!] Module voix manquant ({e}). Relancez install.bat, ou utilisez Jarvis-texte.bat.")
         print("    Passage en mode texte.\n")
         run_text(core)
+    services.fermer_session()                   # sortie voulue (« au revoir », menu Quitter)
 
 
 if __name__ == "__main__":

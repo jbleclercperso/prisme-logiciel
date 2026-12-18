@@ -367,6 +367,8 @@ class Hud(Channel):
             return self.models()
         if path == "/parametres":
             return self.settings()
+        if path == "/systeme":
+            return self.system()
         return None
 
     def status(self) -> dict:
@@ -461,6 +463,37 @@ class Hud(Channel):
                           "clic": (cfg.get("interface_options") or {}).get("clic", "carte")},
         }
 
+    def system(self) -> dict:
+        """Onglet « Système » : mémoire, carte graphique, services, démarrage avec Windows."""
+        from . import ressources, services
+        cfg = self.core.config
+        snap = ressources.snapshot(cfg)
+        return {"ram": snap["ram"], "cartes": snap["cartes"], "comfyui": snap["comfyui"],
+                "modeles": [{"nom": m["nom"], "mo": round(m["taille"] / ressources.MO),
+                             "carte": round(100 * m["carte"] / m["taille"]) if m["taille"] else 0} for m in snap["modeles"]],
+                "pics": dict(ressources.pics), "services": services.etat(cfg), "demarrage": services.autostart(),
+                "reseau": services.local_only(cfg), "partage": bool(ressources.settings(cfg)["partage"])}
+
+    def _system(self, body: dict) -> dict:
+        from . import tools as _tools
+        action = str(body.get("action") or "")
+        if action == "liberer":
+            args = ("ressources", {"action": "liberer", "cible": str(body.get("cible") or "tout")})
+        elif action == "relancer":
+            args = ("services", {"action": "relancer", "nom": str(body.get("nom") or "")})
+        elif action == "demarrage":
+            args = ("services", {"action": "demarrage_windows", "actif": bool(body.get("actif"))})
+        elif action == "partage":
+            from .config import save_setting
+            self.core.config.setdefault("ressources", {})["partage"] = bool(body.get("actif"))
+            save_setting("ressources", "partage", bool(body.get("actif")))
+            return {"ok": True, "message": "Partage de la carte " + ("activé." if body.get("actif") else "coupé.")}
+        else:
+            raise ValueError("action inconnue")
+        out = _tools.execute(*args)
+        text = out.get("text", "") if isinstance(out, dict) else str(out)
+        return {"ok": not text.startswith("ERREUR"), "message": text.removeprefix("ERREUR : ")[:300]}
+
     # --- actions (POST) ------------------------------------------------------
     def post(self, path: str, body: dict):
         text = str(body.get("text", "")).strip()
@@ -518,6 +551,8 @@ class Hud(Channel):
             return self._voice(body)
         elif path == "/parametres/memoire":
             return self._memory(body)
+        elif path == "/parametres/systeme":
+            return self._system(body)
         else:
             return None
         return {"ok": True}

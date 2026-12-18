@@ -3648,6 +3648,270 @@ def test_projets_0_36():
                 os.environ[k] = v
 
 
+def test_finitions_0_37():
+    """0.37 : mémoire et carte graphique, partage avec ComfyUI, garde des services, reprise après un arrêt,
+    démarrage avec Windows, essais de validation."""
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from jarvis import direct, ressources as R, services as S, validation as V
+    from jarvis import projets as P
+
+    # --- lecture de nvidia-smi ---
+    cards = R.parse_cartes("NVIDIA GeForce RTX 5070 Ti, 16303, 12040, 37, 61\nGPU sans mesure, [N/A], [N/A], [N/A], [N/A]\n")
+    assert len(cards) == 1 and cards[0]["total"] == 16303 and cards[0]["libre"] == 4263 and cards[0]["pct"] == 73.9
+    assert cards[0]["charge"] == 37 and cards[0]["temperature"] == 61
+    apps = R.parse_programmes("4120, C:\\Program Files\\Ollama\\ollama.exe, [N/A]\n5310, python.exe, 6200\nrien\n")
+    assert apps == [{"pid": 4120, "nom": "ollama.exe", "mo": None}, {"pid": 5310, "nom": "python.exe", "mo": 6200}]
+    assert R.parse_cartes("") == [] and R.ram()["total"] > 0
+
+    # --- faux Ollama et faux ComfyUI sur cette machine ---
+    state = {"ps": [], "queue": {"queue_running": [], "queue_pending": []}, "free": 0, "unload": [],
+             "vram_free": 2 * 1024 ** 3}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, data):
+            body = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/api/ps":
+                return self._send({"models": state["ps"]})
+            if self.path == "/api/version":
+                return self._send({"version": "9.9"})
+            if self.path == "/queue":
+                return self._send(state["queue"])
+            if self.path == "/system_stats":
+                return self._send({"devices": [{"vram_total": 16 * 1024 ** 3, "vram_free": state["vram_free"]}]})
+            self._send({})
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            if self.path == "/free":
+                state["free"] += 1
+                state["vram_free"] = 16 * 1024 ** 3
+            if self.path == "/api/generate" and data.get("keep_alive") == 0:
+                state["unload"].append(data["model"])
+                state["ps"] = [m for m in state["ps"] if m["name"] != data["model"]]
+            self._send({})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    cfg = json.loads(json.dumps(CONFIG))
+    cfg["cerveau"]["ollama_url"] = url
+    cfg["creation"]["comfyui_url"] = url
+    saved_data = cfgmod.DATA
+    saved_cache = dict(R._smi_cache)
+    try:
+        go = 1024 ** 3
+        state["ps"] = [{"name": "qwen3.5:9b", "size": 7 * go, "size_vram": 7 * go}]
+        snap = R.snapshot(cfg)
+        assert snap["comfyui"] == {"en_cours": 0, "en_attente": 0, "vram_total": 16384, "vram_libre": 2048}
+        assert snap["modeles"][0]["nom"] == "qwen3.5:9b"
+        said = R.text(dict(snap, cartes=cards))
+        assert "RTX 5070 Ti" in said and "en entier sur la carte" in said and "ComfyUI : au repos, occupe 14,0 Go" in said
+        assert "aucune carte NVIDIA" in R.text(dict(snap, cartes=[]))
+
+        # avant une génération : le modèle local quitte la carte
+        assert R.avant_generation(cfg) == ["qwen3.5:9b"] and state["unload"] == ["qwen3.5:9b"]
+        # après : ComfyUI rend la carte, sauf s'il a encore du travail
+        state["queue"] = {"queue_running": [[1]], "queue_pending": []}
+        assert R.apres_generation(cfg) is False and state["free"] == 0
+        state["queue"] = {"queue_running": [], "queue_pending": []}
+        assert R.apres_generation(cfg) is True and state["free"] == 1
+        cfg["ressources"]["partage"] = False
+        assert R.apres_generation(cfg) is False and R.avant_generation(cfg) == [] and state["free"] == 1
+        cfg["ressources"]["partage"] = True
+
+        # avant une réponse locale : d'après la dernière mesure
+        R.dernier.clear()
+        assert R.avant_reponse(cfg) == ""                               # pas encore de mesure : rien, aucun appel
+        state["vram_free"] = 2 * go
+        R.dernier.update(dict(R.snapshot(cfg), cartes=cards))
+        assert R.avant_reponse(cfg) == "libere" and state["free"] == 2  # ComfyUI au repos gardait 14 Go
+        state["vram_free"] = 2 * go
+        state["queue"] = {"queue_running": [[1]], "queue_pending": []}
+        R.dernier.update(dict(R.snapshot(cfg), cartes=cards))
+        assert R.avant_reponse(cfg) == "occupe" and state["free"] == 2  # il génère : on n'y touche pas
+        state["queue"] = {"queue_running": [], "queue_pending": []}
+        state["ps"] = [{"name": "qwen3.5:9b", "size": 7 * go, "size_vram": 7 * go}]
+        R.dernier.update(dict(R.snapshot(cfg), cartes=cards))
+        assert R.avant_reponse(cfg) == "" and state["free"] == 2        # modèle déjà en entier sur la carte
+
+        # « libère la carte »
+        out = R.liberer(cfg, "tout")
+        assert "qwen3.5:9b" in out and "ComfyUI a rendu la mémoire" in out and state["free"] == 3
+
+        # alertes : une fois par sujet
+        R._alertes.clear()
+        base = {"ram": dict(R.ram(), pct=95.0), "cartes": cards, "comfyui": None,
+                "modeles": [{"nom": "m", "taille": 7 * go, "carte": 3 * go, "contexte": 0}]}
+        first = R.alertes(base, cfg, now=1e6)
+        assert len(first) == 2 and "presque pleine" in first[0] and "ne tient pas en entier" in first[1]
+        assert R.alertes(base, cfg, now=1e6 + 2000) == [] and len(R.alertes(base, cfg, now=1e6 + 7 * 3600)) == 2
+        calm = {"ram": dict(R.ram(), pct=40.0), "cartes": cards, "comfyui": None, "modeles": []}
+        assert R.alertes(calm, cfg, now=9e9) == []
+
+        # --- machine seule ---
+        assert S.local_only(cfg, env={}) == []
+        far = json.loads(json.dumps(cfg))
+        far["cerveau"]["ollama_url"] = "http://192.168.1.20:11434"
+        notes = S.local_only(far, env={"OLLAMA_HOST": "0.0.0.0:11434"})
+        assert len(notes) == 2 and "autre machine" in notes[0] and "OLLAMA_HOST" in notes[1]
+        assert S.local_only(cfg, env={"OLLAMA_HOST": "127.0.0.1:11434"}) == []
+
+        # --- garde des services ---
+        up = {"ollama": False}
+        calls, told = [], []
+        saved = (S.utiles, S.en_marche, S.relancer)
+        S.utiles = lambda c: ["ollama"]
+        S.en_marche = lambda c, n: up[n]
+        S.relancer = lambda c, n: calls.append(n) or up[n]
+        S._garde.clear()
+        try:
+            for i in range(3):
+                S.tick(cfg, told.append, now=100.0 + i)
+            assert calls == ["ollama"] * 3 and len(told) == 1 and "ne répond plus" in told[0]
+            S.tick(cfg, told.append, now=200.0)                         # en pause : pas de nouvelle relance
+            assert len(calls) == 3
+            S.relancer = lambda c, n: calls.append(n) or up.update({n: True}) or True
+            S.tick(cfg, told.append, now=100.0 + 700)                   # pause finie : relancé, et dit
+            assert len(calls) == 4 and told[-1].endswith("est reparti.") and len(told) == 2
+            S.tick(cfg, told.append, now=1000.0)
+            assert len(calls) == 4 and len(told) == 2
+            S._garde.clear()
+            up["ollama"] = False                                        # panne courte : relancé du premier coup, rien de dit
+            S.tick(cfg, told.append, now=2000.0)
+            assert len(calls) == 5 and len(told) == 2
+        finally:
+            S.utiles, S.en_marche, S.relancer = saved
+            S._garde.clear()
+        states = S.etat(cfg)
+        assert [s["nom"] for s in states] == ["ollama", "hermes", "outils", "comfyui"]
+        assert states[0]["ok"] and states[0]["detail"] == "version 9.9" and states[3]["ok"]
+        assert "ComfyUI" in S.text(states)
+
+        # --- démarrage avec Windows ---
+        assert "demarrage.pyw" in S.autostart_command() and (cfgmod.ROOT / "outils" / "demarrage.pyw").exists()
+        if sys.platform != "win32":
+            assert S.autostart() is None and S.autostart(True) is None
+            assert tools.execute("services", {"action": "demarrage_windows", "actif": True}).startswith("ERREUR")
+
+        # --- session et reprise ---
+        cfgmod.DATA = tmp / "data37"
+        S._session.clear()
+        prev = S.ouvrir_session(now=1000.0, boot=500.0)
+        assert prev == {"existe": False, "propre": True, "travail": None, "arret": 0.0, "redemarre": False}
+        S.fermer_session()
+        prev = S.ouvrir_session(now=2000.0, boot=500.0)                 # arrêt voulu : rien à reprendre
+        assert prev["existe"] and prev["propre"] and S.notes_reprise(prev, cfg) == []
+        S.travail_debut("projet", "ajoute un bouton Quitter", "morpion")
+        S.battement(now=2100.0)
+        seen = json.loads((cfgmod.DATA / "session.json").read_text(encoding="utf-8"))
+        assert seen["propre"] is False and seen["travail"]["projet"] == "morpion"
+        prev = S.ouvrir_session(now=5000.0, boot=4000.0)                # Windows a redémarré depuis le dernier battement
+        assert prev["redemarre"] and not prev["propre"] and prev["travail"]["texte"] == "ajoute un bouton Quitter"
+        notes = S.notes_reprise(prev, cfg)
+        assert len(notes) == 1 and "Le PC a redémarré" in notes[0] and "morpion" in notes[0] and "reprends" in notes[0]
+        assert S.a_reprendre()["projet"] == "morpion"
+        order = direct.match("reprends", cfg)
+        assert order is not None and (order.tool, order.args) == ("services", {"action": "reprendre"})
+        assert direct.match("Oui, reprends le travail", cfg) is not None
+        assert S.a_reprendre(now=time.time() + 25 * 3600) is None       # périmé au bout d'un jour
+        assert direct.match("reprends", cfg) is None                    # plus rien à reprendre : phrase ordinaire
+        S.travail_debut("hermes", "range mes factures")
+        prev = S.ouvrir_session(now=6000.0, boot=4000.0)                # arrêt brutal sans redémarrage
+        assert not prev["redemarre"] and "J'ai été arrêté" in S.notes_reprise(prev, cfg)[0]
+        S.oublier_reprise()
+        S.travail_debut("hermes", "x")
+        S.travail_fin()
+        prev = S.ouvrir_session(now=7000.0, boot=4000.0)                # travail fini avant l'arrêt : rien
+        assert S.notes_reprise(prev, cfg) == []
+        off = json.loads(json.dumps(cfg))
+        off["services"]["reprise"] = False
+        assert S.notes_reprise({"existe": True, "propre": False, "travail": {"texte": "x", "debut": time.time()}}, off) == []
+
+        # un travail de projet est noté dans la session pendant qu'il tourne, effacé ensuite
+        during = []
+        saved_work = P._work
+        P._work = lambda core, project, demande: during.append(dict(S._session["travail"])) or "fait"
+        try:
+            assert P.work(None, {"nom": "morpion"}, "ajoute un score") == "fait"
+        finally:
+            P._work = saved_work
+        assert during[0]["genre"] == "projet" and during[0]["projet"] == "morpion" and S._session["travail"] is None
+
+        # --- ordres à la voix ---
+        for phrase, tool_name, args in [
+                ("libère la carte graphique", "ressources", {"action": "liberer"}),
+                ("Jarvis, état de la mémoire", "ressources", {"action": "etat"}),
+                ("combien de mémoire il reste ?", "ressources", {"action": "etat"}),
+                ("est-ce que tout tourne ?", "services", {"action": "etat"}),
+                ("relance les services", "services", {"action": "relancer"}),
+                ("démarre avec Windows", "services", {"action": "demarrage_windows", "actif": True}),
+                ("ne démarre plus avec Windows", "services", {"action": "demarrage_windows", "actif": False})]:
+            order = direct.match(phrase, cfg)
+            assert order is not None and (order.tool, order.args) == (tool_name, args), phrase
+        assert direct.match("libère de la place sur le disque", cfg) is None
+        saved_cfg = tools.runtime.config
+        tools.runtime.config = cfg
+        try:
+            out = tools.execute("ressources", {"action": "etat"})
+            assert "Mémoire vive" in out and "ComfyUI" in out
+            out = tools.execute("services", {"action": "etat"})
+            assert "Ollama (modèles locaux) : version 9.9" in out
+            assert tools.execute("services", {"action": "relancer", "nom": "truc"}).startswith("ERREUR")
+            assert "aucun travail interrompu" in tools.execute("services", {"action": "reprendre"}) \
+                or tools.execute("services", {"action": "reprendre"}).startswith("ERREUR")
+        finally:
+            tools.runtime.config = saved_cfg
+        assert "ressources" in tools.TOOLS and "services" in tools.TOOLS and len(tools.TOOLS) >= 88
+
+        # --- fenêtre : onglet Système ---
+        from jarvis.hud import Hud
+        from jarvis.core import Core
+        hud = Hud(Core(cfg))
+        sysd = hud.get("/systeme", {})
+        assert sysd["ram"]["total"] > 0 and [s["nom"] for s in sysd["services"]][0] == "ollama" and sysd["partage"] is True
+        assert "data-p=\"systeme\"" in (cfgmod.ROOT / "jarvis" / "hud.html").read_text(encoding="utf-8")
+
+        # --- validation : coupure d'Internet dans le programme, la machine reste joignable ---
+        import requests
+        with V.HorsLigne() as net:
+            assert requests.get(url + "/api/version", timeout=5).json()["version"] == "9.9"
+            try:
+                requests.get("https://example.com", timeout=5)
+                raise AssertionError("la coupure ne coupe pas")
+            except requests.RequestException:
+                pass
+            assert net.refus
+        assert os.environ.get("HF_HUB_OFFLINE") is None
+        assert len([n for n in dir(V) if re.fullmatch(r"e\d\d_\w+", n)]) == 17
+        try:
+            V.modele_pret(far)
+            raise AssertionError("modèle dit prêt alors qu'Ollama est injoignable")
+        except V.NonEssaye:
+            pass
+    finally:
+        server.shutdown()
+        server.server_close()
+        cfgmod.DATA = saved_data
+        S._session.clear()
+        R.dernier.clear()
+        R._alertes.clear()
+        R._smi_cache.update(saved_cache)
+
+
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

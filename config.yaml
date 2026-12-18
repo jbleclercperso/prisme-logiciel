@@ -115,6 +115,23 @@ creation:                      # images et videos creees sur ce PC par ComfyUI (
   largeur: 1024
   hauteur: 1024
   delai_max: 1800              # secondes avant d'abandonner une generation
+  lancement: ""                # chemin du lanceur de ComfyUI (son .bat) : Jarvis le lance quand il en a besoin
+  demarrage: demande           # demande = lance a la premiere creation | toujours = garde en marche | false
+
+ressources:                    # memoire du PC et de la carte graphique (0.37)
+  actif: true                  # mesure toutes les `periode` secondes, alerte si ca deborde
+  periode: 20
+  partage: true                # un seul gros occupant sur la carte : le modele local OU ComfyUI
+  liberer_comfyui: true        # apres une image ou une video, ComfyUI rend la carte (le modele local y revient)
+  alerte_ram: 92               # % de memoire vive a partir duquel Jarvis previent
+  alerte_carte: 97
+
+services:                      # Ollama, Hermes, outils de Jarvis, ComfyUI (0.37)
+  actif: true                  # un service utile qui s'arrete est relance tout seul
+  periode: 60                  # secondes entre deux tours de garde
+  essais: 3                    # relances avant de prevenir, puis pause de `repos` secondes
+  repos: 600
+  reprise: true                # apres une coupure du PC, proposer de reprendre le travail interrompu
 
 tele:                          # television Android TV / Google TV commandee par le reseau
   adresse: ""                  # vide = Jarvis la cherche elle-meme (« cherche la tele ») ; sinon son adresse IP

@@ -484,10 +484,50 @@ code dépend du modèle local choisi (à mesurer chez toi) ; un programme à fen
 secondes après son lancement (un plantage plus tardif n'est pas vu) ; les commandes de lancement et de test
 viennent de Hermes ou sont devinées d'après les fichiers (Python, npm, page HTML).
 
+### Finitions (0.37) : mémoire, services, reprise, validation
+
+**Mémoire du PC et de la carte graphique.** Jarvis mesure toutes les 20 secondes la mémoire vive, la carte
+NVIDIA (par `nvidia-smi`, fourni avec le pilote), le modèle local chargé dans Ollama et l'état de ComfyUI.
+« État de la mémoire », « combien de mémoire il reste ? », « libère la carte » se disent à la voix ; le détail
+est dans la fenêtre : Paramètres, onglet **Système**. Il prévient (une fois par sujet, toutes les 6 heures au
+plus) quand la mémoire vive est presque pleine ou quand son modèle ne tient plus en entier sur la carte.
+
+**Partage de la carte avec ComfyUI** (`ressources.partage`) : un seul gros occupant à la fois.
+
+| Moment | Ce que fait Jarvis |
+|---|---|
+| avant une image ou une vidéo | décharge les modèles d'Ollama (le sien et celui de Hermes) |
+| après la génération | demande à ComfyUI de rendre la carte (`liberer_comfyui`), sauf s'il a encore du travail en file |
+| avant une réponse locale | si ComfyUI garde la carte sans rien générer, il la lui fait rendre ; s'il génère, il n'y touche pas |
+
+`creation.lancement` (chemin du `.bat` de ComfyUI) : Jarvis lance ComfyUI lui-même à la première création.
+
+**Services.** Ollama, la passerelle de Hermes et le serveur d'outils de Jarvis sont lancés au démarrage et
+surveillés : un service utile qui s'arrête est relancé (3 essais, puis une pause de 10 minutes) ; la panne et
+le retour sont dits une fois. « Est-ce que tout tourne ? », « relance les services ». Tout écoute sur la
+machine seule ; le diagnostic signale un réglage qui ouvrirait un service au réseau (`OLLAMA_HOST`, adresse
+distante).
+
+**Démarrage avec Windows.** « Démarre avec Windows » / « ne démarre plus avec Windows », la case de l'onglet
+Système, ou `demarrage-auto.bat` (`demarrage-auto.bat non` pour annuler). Entrée dans la clé « Run » de ta
+session : sans droits d'administrateur, sans fenêtre noire.
+
+**Reprise après un redémarrage.** Jarvis note en continu qu'il tourne et le travail en cours (projet, tâche
+confiée à Hermes). Après une coupure ou un redémarrage de Windows : il se relance (démarrage avec Windows),
+relance ses services, retrouve la conversation et le projet ouverts, les rappels manqués, les travaux longs ;
+si un travail a été coupé en route, il le dit et « reprends » le relance (pendant 24 heures). Après un arrêt
+voulu (« au revoir », Quitter), rien n'est proposé.
+
+**Validation : les 17 essais de la mission.** `Validation.bat` (Jarvis fermé) passe l'autotest complet puis
+les 17 essais du cahier des charges, pour de vrai sur ton PC, et mesure : latence de transcription, délai
+avant le premier mot, débit du modèle, occupation mémoire. Chaque essai finit par OK, ÉCHEC ou NON ESSAYÉ
+(avec la raison). Rapport : `data\validation-rapport.txt`. Composants installés, ports, fichiers et dépannage :
+`docs/COMPOSANTS.md`.
+
 ### Lancement, démarrage automatique, mise à jour
 
 - `install.bat` crée un raccourci **Jarvis** sur le Bureau (lancement sans fenêtre noire).
-- `demarrage-auto.bat` : Jarvis démarre avec Windows.
+- `demarrage-auto.bat` : Jarvis démarre avec Windows (0.37 : sans fenêtre noire ; `demarrage-auto.bat non` l'annule).
 - `Mise-a-jour.bat` : récupère la dernière version, si le dossier a été installé avec git :
   `git clone -b ccr-4ebd9c8f-428bf3 https://github.com/jbleclercperso/prisme-logiciel Jarvis`
 
@@ -500,6 +540,7 @@ viennent de Hermes ou sont devinées d'après les fichiers (Python, npm, page HT
 - Jarvis puise dans le même quota que vos autres usages de Claude : forfait épuisé, il le dit et reprend
   quand le quota se recharge (ou passez sur `haiku`, ou sur Ollama).
 
+- **`Validation.bat`** : l'autotest, puis les 17 essais de validation avec mesures (`data/validation-rapport.txt`).
 - **`Autotest.bat`** : teste une à une toutes les fonctions sur votre PC (Claude, fichiers, applications,
   clavier, capture, voix, micro, haut-parleur) et écrit le rapport `data/autotest.txt`. À lancer en premier
   si quelque chose cloche ; le rapport dit exactement quoi.

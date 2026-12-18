@@ -83,7 +83,25 @@ DEFAULTS = {
     "veille": [],
     "tele": {"adresse": "", "adb": ""},
     "creation": {"comfyui_url": "http://127.0.0.1:8188", "dossier": "", "recettes": "", "largeur": 1024,
-                 "hauteur": 1024, "delai_max": 1800},
+                 "hauteur": 1024, "delai_max": 1800,
+                 "lancement": "",       # chemin du lanceur de ComfyUI (.bat) : Jarvis le lance quand il en a besoin
+                 "demarrage": "demande"},   # demande = lancé à la première création | toujours = gardé en marche | false
+    "ressources": {
+        "actif": True,                  # surveillance de la mémoire vive et de la carte graphique
+        "periode": 20,                  # secondes entre deux mesures
+        "partage": True,                # un seul gros occupant sur la carte : modèle local OU ComfyUI
+        "liberer_comfyui": True,        # après une génération, ComfyUI rend la carte (le modèle local y revient)
+        "alerte_ram": 92,               # % de mémoire vive à partir duquel Jarvis prévient
+        "alerte_carte": 97,
+        "marge_mo": 1500,
+    },
+    "services": {
+        "actif": True,                  # relancer seul un service utile qui s'est arrêté (Ollama, Hermes, outils)
+        "periode": 60,
+        "essais": 3,
+        "repos": 600,
+        "reprise": True,                # proposer de reprendre le travail interrompu par un arrêt du PC
+    },
     "projets": {
         "actif": True,                  # espace de travail par projet (dossier, Git, historique, mémoire)
         "dossier": "",                  # vide = Documents/Jarvis/projets

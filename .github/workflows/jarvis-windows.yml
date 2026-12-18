@@ -75,14 +75,14 @@ jobs:
           choco install blender -y --no-progress --limit-output
           Get-ChildItem "C:\Program Files\Blender Foundation" -ErrorAction SilentlyContinue | Select-Object Name
           git --version
-      - name: Autotest sur Windows
+      - name: Autotest puis validation (les 17 essais de la mission) sur Windows
         env:
           JARVIS_PROJET_DELAI: "600"
           JARVIS_OLLAMA_MODELE: "qwen3:1.7b"
           JARVIS_OLLAMA_EXIGE: "1"
           JARVIS_HERMES_EXIGE: "1"
           JARVIS_HERMES_DELAI: "900"
-        run: python -m jarvis --autotest --sans-audio
+        run: python -m jarvis --validation --sans-audio
       - name: Aperçu de l'interface
         if: always()
         run: python outils/apercu_interface.py docs/apercu
@@ -93,6 +93,7 @@ jobs:
           git config user.email "github-actions@users.noreply.github.com"
           if (Test-Path data/local-rapport.txt) { Copy-Item data/local-rapport.txt docs/apercu/ }
           if (Test-Path data/autotest.txt) { Copy-Item data/autotest.txt docs/apercu/ }
+          if (Test-Path data/validation-rapport.txt) { Copy-Item data/validation-rapport.txt docs/apercu/ }
           if (Test-Path data/hermes-rapport.txt) { Copy-Item data/hermes-rapport.txt docs/apercu/ }
           git add -f docs/apercu
           git diff --cached --quiet
@@ -107,5 +108,6 @@ jobs:
           if (Test-Path data/local-rapport.txt) { Get-Content data/local-rapport.txt -Encoding utf8 }
           if (Test-Path data/hermes-rapport.txt) { Get-Content data/hermes-rapport.txt -Encoding utf8 }
           if (Test-Path data/autotest.txt) { Get-Content data/autotest.txt -Encoding utf8 }
+          if (Test-Path data/validation-rapport.txt) { Get-Content data/validation-rapport.txt -Encoding utf8 }
           $log = "$env:LOCALAPPDATA\hermes\logs\gateway.log"
           if (Test-Path $log) { "--- fin de gateway.log ---"; Get-Content $log -Tail 60 }

@@ -109,6 +109,8 @@
   .err { border-left: 3px solid var(--bad); padding: 5px 9px; margin: 6px 0; background: #2a161a; font-size: 13px; overflow-wrap: anywhere; }
 
   /* paramètres */
+  .jauge { width: 110px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; flex: none; }
+  .jauge i { display: block; height: 100%; background: var(--accent); } .jauge i.haut { background: #d9534f; }
   #param { position: fixed; inset: 0; background: var(--bg); z-index: 4; display: flex; flex-direction: column; }
   #param .tete { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg2); }
   #param .tete b { flex: 1; } #p-onglets { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -200,7 +202,7 @@
 <div id="param" class="hide">
   <div class="tete"><b>Paramètres</b><div id="p-onglets">
     <button data-p="cles" class="on">Clés et API</button><button data-p="voix">Voix</button>
-    <button data-p="memoire">Mémoire</button><button data-p="interface">Interface</button></div>
+    <button data-p="memoire">Mémoire</button><button data-p="interface">Interface</button><button data-p="systeme">Système</button></div>
     <button id="p-fermer">Fermer</button></div>
   <div id="p-corps"></div>
 </div>
@@ -467,11 +469,15 @@ $('no').onclick = () => { $('confirm').style.display = 'none'; post('/confirm', 
 
 // --- paramètres ------------------------------------------------------------
 let ptab = 'cles', P = null;
-for (const b of $('p-onglets').children) b.onclick = () => { ptab = b.dataset.p; showParam(); };
+for (const b of $('p-onglets').children) b.onclick = () => { ptab = b.dataset.p; showParam(); if (ptab === 'systeme') loadSys(); };
 $('reglages').onclick = () => openParam();
 $('p-fermer').onclick = () => $('param').classList.add('hide');
 async function openParam(tabName) { if (tabName) ptab = tabName; $('param').classList.remove('hide'); await loadParam(); }
-async function loadParam() { P = await get('/parametres'); showParam(); }
+async function loadParam() { P = await get('/parametres'); showParam(); if (ptab === 'systeme') loadSys(); }
+let SY = null;
+async function loadSys() { try { SY = await get('/systeme'); } catch (e) { SY = null; } if (ptab === 'systeme') showParam(); }
+const go = mo => (mo / 1024).toFixed(1).replace('.', ',') + ' Go';
+function jauge(parent, name, help, pct) { const l = line(parent, name, help), j = el('div', 'jauge'), f = el('i'); f.style.width = Math.min(100, pct) + '%'; if (pct >= 90) f.className = 'haut'; j.appendChild(f); l.append(j, el('span', 'pastille', Math.round(pct) + ' %')); return l; }
 function card(title, help) { const c = el('div', 'carte'); c.appendChild(el('h3', '', title)); if (help) c.appendChild(el('p', 'aide', help)); $('p-corps').appendChild(c); return c; }
 function line(parent, name, help) { const l = el('div', 'ligne'), n = el('div', 'nom', name); if (help) n.appendChild(el('small', '', help)); l.appendChild(n); parent.appendChild(l); return l; }
 const field = (type, ph) => { const i = el('input'); i.type = type; if (ph) i.placeholder = ph; return i; };
@@ -542,6 +548,23 @@ function showParam() {
     const j = card('Résumés des journées (' + M.resumes.length + ')');
     if (!M.resumes.length) j.appendChild(el('p', 'aide', 'Aucun pour l\'instant.'));
     for (const res of M.resumes) { const d = el('details'), s = el('summary', '', res.jour.split('-').reverse().join('/')), x = el('button', 'ghost', '🗑'); x.style.float = 'right'; x.onclick = e => { e.preventDefault(); confirm('Supprimer le résumé du ' + s.textContent + ' ?') && act('/parametres/memoire', {action: 'supprimer_resume', jour: res.jour}, 'Résumé supprimé.'); }; s.appendChild(x); d.append(s, el('pre', '', res.texte)); j.appendChild(d); }
+  } else if (ptab === 'systeme') {
+    if (!SY) { card('Système', 'Mesure en cours…'); return; }
+    const m = card('Mémoire', 'Mémoire vive du PC et mémoire de la carte graphique. La carte ne peut porter qu\'un gros occupant à la fois : mon modèle local ou ComfyUI.');
+    jauge(m, 'Mémoire vive', go(SY.ram.utilise) + ' sur ' + go(SY.ram.total) + ' · Jarvis : ' + go(SY.ram.jarvis), SY.ram.pct);
+    if (!SY.cartes.length) line(m, 'Carte graphique', 'Aucune carte NVIDIA vue sur ce PC.');
+    for (const c of SY.cartes) jauge(m, c.nom, go(c.utilise) + ' sur ' + go(c.total) + (c.temperature != null ? ' · ' + Math.round(c.temperature) + ' °C' : '') + (c.charge != null ? ' · charge ' + Math.round(c.charge) + ' %' : ''), c.pct);
+    for (const x of SY.modeles) line(m, 'Modèle chargé : ' + x.nom, go(x.mo) + ' · ' + (x.carte >= 100 ? 'en entier sur la carte' : x.carte ? x.carte + ' % sur la carte, le reste sur le processeur (lent)' : 'sur le processeur'));
+    if (!SY.modeles.length) line(m, 'Modèle local', 'Aucun en mémoire.');
+    line(m, 'ComfyUI', SY.comfyui ? ((SY.comfyui.en_cours || SY.comfyui.en_attente) ? 'Génère (' + SY.comfyui.en_cours + ' en cours, ' + SY.comfyui.en_attente + ' en attente)' : 'Au repos') + (SY.comfyui.vram_total ? ' · occupe ' + go(SY.comfyui.vram_total - SY.comfyui.vram_libre) + ' de la carte' : '') : 'Arrêté.');
+    let l = line(m, 'Partage automatique de la carte', 'Avant une image ou une vidéo, mon modèle se décharge ; après, ComfyUI rend la carte.'), i = field('checkbox'); i.checked = SY.partage; i.onchange = () => act('/parametres/systeme', {action: 'partage', actif: i.checked}); l.appendChild(i);
+    l = line(m, 'Faire de la place', 'Décharge mon modèle local et vide ComfyUI s\'il ne génère pas.'); let b = el('button', '', 'Libérer la carte'); b.onclick = () => act('/parametres/systeme', {action: 'liberer'}); l.appendChild(b);
+    b = el('button', 'ghost', 'Mesurer'); b.onclick = loadSys; l.appendChild(b);
+    const sv = card('Services', 'Je relance seule ceux dont j\'ai besoin quand ils s\'arrêtent.');
+    for (const x of SY.services) { l = line(sv, x.libelle, x.detail + (x.utile || x.ok ? '' : ' · pas nécessaire ici')); l.appendChild(el('span', 'pastille' + (x.ok ? ' oui' : ''), x.ok ? 'en marche' : 'arrêté')); if (!x.ok && x.installe) { const r = el('button', '', 'Relancer'); r.onclick = () => act('/parametres/systeme', {action: 'relancer', nom: x.nom}); l.appendChild(r); } }
+    for (const n of SY.reseau) line(sv, 'Attention', n);
+    if (!SY.reseau.length) line(sv, 'Réseau', 'Tous les services restent sur cette machine.');
+    if (SY.demarrage !== null) { const d = card('Démarrage'); l = line(d, 'Me lancer avec Windows', 'À chaque ouverture de session, sans fenêtre noire.'); i = field('checkbox'); i.checked = SY.demarrage; i.onchange = () => act('/parametres/systeme', {action: 'demarrage', actif: i.checked}); l.appendChild(i); }
   } else {
     const I = P.interface, c = card('Fenêtre');
     let l = line(c, 'Niveau d\'affichage', 'Carte compacte, conversation ou travail.'), s = el('select');

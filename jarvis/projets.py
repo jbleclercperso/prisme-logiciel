@@ -815,6 +815,16 @@ def verdict(chk: dict, rounds: int = 0) -> str:
 
 
 def work(core, project: dict, demande: str) -> str:
+    """Un travail dans le projet (voir _work). Noté dans la session : repris sur demande après une coupure du PC."""
+    from . import services
+    services.travail_debut("projet", demande, project.get("nom", ""))
+    try:
+        return _work(core, project, demande)
+    finally:
+        services.travail_fin()
+
+
+def _work(core, project: dict, demande: str) -> str:
     """Un travail dans le projet : version d'avant, Hermes au travail, contrôle réel (tests, lancement), corrections
     redemandées à Hermes tant que ça échoue (`corrections_max`), version d'après, historique. Renvoie la phrase à dire."""
     from . import hermes
