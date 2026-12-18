@@ -346,7 +346,7 @@ async function loadModels() {
     o.value = p.nom; o.selected = p.actif; sel.appendChild(o);
   }
   const noms = {forfait: 'Claude (forfait)', ollama: 'local (Ollama)', mixte: 'mixte (local, Claude sur accord)'};
-  let m = 'Moteur : ' + (noms[d.fournisseur] || d.fournisseur) + (d.local ? '' : ' — le profil servira en mode local');
+  let m = 'Moteur : ' + (noms[d.fournisseur] || d.fournisseur) + (d.fournisseur === 'forfait' ? ' — le profil servira en mode local' : '');
   if (!d.ollama) m += ' · Ollama ne répond pas';
   if (d.hermes) m += ' · Hermes : ' + (d.hermes.ok ? 'prêt' : d.hermes.etat);
   $('moteur').textContent = m; sel.title = m;

@@ -18,7 +18,13 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.34 — interface unique », lot H3
   - Acquis H2 branchés : événements de Hermes dans la vue travail, arrêt par le bouton, question ouverte de
     Hermes posée à la voix ou à l'écran (`core.question`), sans réponse = « décide toi-même ».
   - Clic sur la goutte = ouvre la fenêtre (`interface_options.clic: parler` rend l'ancien comportement).
-  - **Banc 0.34 : BANC_A_COMPLETER**
+  - **Banc 0.34 : 45 / 45 sans échec** (2 passages). Pour de vrai sous Windows : fenêtre Edge ouverte et
+    connectée en 3 s, trois niveaux (écran du banc 1024×768 : le niveau travail est borné à l'écran), premier
+    plan, rangée puis remontrée, icône dans la zone de notification et son menu, clé chiffrée par DPAPI et
+    relue ; captures dans `docs/apercu/jarvis_*.png`. **Non vérifié sur le banc : le raccourci Ctrl+Alt+Espace**
+    (les touches simulées n'y déclenchent pas la bibliothèque `keyboard` ; même bibliothèque que Ctrl+Alt+J).
+    Avertissement sans rapport, déjà là en 0.33 : le petit modèle du banc n'appelle pas l'outil. Zip 0.34
+    envoyé à JB le 18/12.
 - **Jarvis 0.33 « pont Hermes »** (18/12, lot H2 de la mission) : détail dans `SUITE.md` (« Version 0.33 »),
   README (« Tâches complexes : Hermes Agent ») et `docs/HERMES.md` (API relevée dans le code de Hermes 1.0.6).
   - `Installer-hermes.bat` (`outils/installer_hermes.py`) : variante 64k du modèle de `hermes.profil` (ou
@@ -138,7 +144,7 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.34 — interface unique », lot H3
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
-- **Interface unique (0.34)** : jamais vue sur son PC. Essayée ici dans Chromium avec un faux cerveau, et sur le
+- **Interface unique (0.34)** : jamais vue sur son PC. Le raccourci Ctrl+Alt+Espace n'a marché nulle part encore. Essayée ici dans Chromium avec un faux cerveau, et sur le
   banc Windows (vraie fenêtre Edge, sans cerveau Claude). À voir chez lui : ouverture par clic sur la goutte,
   par l'icône près de l'horloge (peut être rangée par Windows dans « icônes masquées ») et par Ctrl+Alt+Espace ;
   tailles des trois niveaux avec sa mise à l'échelle et son grand écran ; premier plan ; lisibilité ; vue travail
