@@ -616,6 +616,36 @@ def t_modele_local():
         detail.append(f"avec les {len(every)} outils de Jarvis : non mesuré ici (processeur seul : plus de 4 minutes)")
     except Exception as e:
         detail.append(f"avec les {len(every)} outils : {type(e).__name__} après {time.time() - t0:.0f} s")
+    # 0.38 : ce que le modèle lit vraiment. Tous les outils (dans une fenêtre assez grande pour compter), puis
+    # les outils choisis pour une demande : ceux-là doivent tenir dans la fenêtre de Jarvis.
+    def count(sent, ctx):
+        r = requests.post(brain.url, timeout=420, json={
+            "model": brain.model, "stream": False, "tools": sent, **brain._speed(),
+            "options": {"num_ctx": ctx, "num_predict": 1},
+            "messages": [{"role": "system", "content": system_prompt_for(config)},
+                         {"role": "user", "content": "Bonjour."}]})
+        return int(r.json().get("prompt_eval_count") or 0)
+    window = brain._window()
+    brain.tools = every
+    chosen = brain._pick("télécharge-moi le manuel de la machine à laver en PDF")
+    brain.tools = [t for t in every if t["function"]["name"] in ("lire_memoire", "etat_systeme")]
+    if len(chosen) >= len(every) or "telecharger" not in [t["function"]["name"] for t in chosen]:
+        raise RuntimeError(f"choix d'outils incorrect : {len(chosen)} sur {len(every)}")
+    try:
+        n = count(chosen, window)
+    except Exception as e:
+        n = 0
+        detail.append(f"jetons lus avec les outils choisis : non mesuré ({type(e).__name__})")
+    if n:
+        detail.append(f"consigne + {len(chosen)} outils choisis = {n} jetons lus sur une fenêtre de {window}")
+        if n >= 0.9 * window:
+            raise RuntimeError(f"les outils choisis ne tiennent pas dans la fenêtre : {n} jetons sur {window}")
+    try:
+        total = count(every, 40000)
+        detail.append(f"consigne + les {len(every)} outils = {total} jetons"
+                      + (" : PLUS que la fenêtre (c'est ce qui était envoyé avant la 0.38)" if total >= window else ""))
+    except Exception as e:
+        detail.append(f"jetons lus avec tous les outils : non mesuré ({type(e).__name__})")
     if not brain.release():
         raise RuntimeError("le modèle ne se décharge pas")
     time.sleep(2)
