@@ -1563,7 +1563,7 @@ def test_gpu_listening_and_stopwatch():
     cfg = dict(CONFIG["voix"])
     assert cfg["whisper_device"] == "auto" and cfg["whisper_modele"] == "small"      # PC d'attente : comme avant
     assert whisper_plan(cfg, cards=0) == [("cpu", "small")]
-    assert whisper_plan(cfg, cards=1) == [("cuda", "large-v3-turbo"), ("cpu", "small")]
+    assert whisper_plan(cfg, cards=1) == [("cuda", "large-v3"), ("cpu", "small")]
     assert whisper_plan(dict(cfg, whisper_device="cpu"), cards=1) == [("cpu", "small")]
     assert whisper_plan(dict(cfg, whisper_device="cuda"), cards=0)[0][0] == "cuda"
 
@@ -1579,11 +1579,11 @@ def test_gpu_listening_and_stopwatch():
                 raise RuntimeError("Library cublas64_12.dll is not found")
             return iter([]), None
     model, device, name = load_whisper(cfg, factory=Model, cards=1)       # bibliothèques CUDA absentes : repli
-    assert (device, name) == ("cpu", "small") and made == [("large-v3-turbo", "cuda", "float16"), ("small", "cpu", "int8")]
+    assert (device, name) == ("cpu", "small") and made == [("large-v3", "cuda", "int8_float16"), ("small", "cpu", "int8")]
     Model.transcribe = lambda self, audio, **kw: (iter([]), None)
-    assert load_whisper(cfg, factory=Model, cards=1)[1:] == ("cuda", "large-v3-turbo")
+    assert load_whisper(cfg, factory=Model, cards=1)[1:] == ("cuda", "large-v3")
 
-    assert beam_for(cfg, 2.0) == 1 and beam_for(cfg, 12.0) == 5 and beam_for(dict(cfg, phrase_courte=0), 2.0) == 5
+    assert beam_for(cfg, 2.0) == 5 and beam_for(dict(cfg, faisceau_court=1), 2.0) == 1 and beam_for(cfg, 12.0) == 5 and beam_for(dict(cfg, phrase_courte=0), 2.0) == 5
 
     # détecteur de voix (faux) : la parole s'arrête à 1,0 s dans une fenêtre qui en fait 1,6
     win = int(1.6 * SR)
@@ -3964,16 +3964,16 @@ def test_menu_mode_model_and_adoption():
                 assert type(core.brain).__name__ == "OllamaBrain" and core.mode() == "ollama"
                 assert core.local_models() == [mine]
                 out = core.set_mode("mixte")
-                assert out.startswith("Mode mixte") and type(core.brain).__name__ == "MixteBrain", out
+                assert out.startswith("C'est fait : je tourne en mixte") and type(core.brain).__name__ == "MixteBrain", out
                 assert cfgmod.load_config()["cerveau"]["fournisseur"] == "mixte"         # gardé au prochain lancement
-                assert core.set_mode("ollama").startswith("Mode tout local") and type(core.brain).__name__ == "OllamaBrain"
+                assert core.set_mode("ollama").startswith("C'est fait : je tourne en local") and type(core.brain).__name__ == "OllamaBrain"
                 fake.models.append("gemma4:12b")
                 assert core.local_models() == [mine, "gemma4:12b"]
                 assert core.set_model("gemma4:12b") == "Modèle gemma4:12b (profil generaliste)." and core.brain.model == "gemma4:12b"
                 assert cfgmod.profile(cfgmod.load_config())["modele"] == "gemma4:12b"
                 assert core.set_model("absent:1b").startswith("ERREUR")
                 coremod.make_brain = lambda config, on_tool=None: FakeBrain()
-                assert core.set_mode("forfait") == "Mode claude (forfait)." and core.mode() == "forfait"
+                assert core.set_mode("forfait") == "C'est fait : je passe par Claude, le forfait." and core.mode() == "forfait"
             finally:
                 coremod.make_brain = saved
         with FakeOllama(up=False):                      # Ollama arrêté : on ne quitte pas ce qui marche

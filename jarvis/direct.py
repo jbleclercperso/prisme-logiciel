@@ -245,14 +245,32 @@ _MODE_ORDRES = [
 
 
 def mode_order(text: str) -> str | None:
-    """« passe en local », « mode local », « reviens sur Claude », « mode mixte » : le mode voulu, ou None."""
+    """Qui réfléchit, dit en peu de mots : « passe en local », « passons local », « reste en local », « mode
+    mixte », « reviens sur Claude »… → 'ollama' | 'mixte' | 'forfait' ; « tu es en local ? » → 'etat' ; sinon None.
+    Tolérant aux à-peu-près de la transcription : une phrase courte qui parle du mode suffit."""
     f = fold(" ".join(str(text or "").replace("’", "'").split()))
-    if not f or len(f) > 80:
+    f = re.sub(r"^(?:(?:hey |ok |dis )?jarvis\b[ ,.!]*)", "", f).strip(" .!,")
+    if not f or len(f.split()) > 12:
         return None
     for kind, rule in _MODE_ORDRES:
         if rule.match(f):
             return kind
-    return None
+    if re.search(r"\b(?:pas|plus|jamais|sans) (?:en |le |du )?(?:mode )?local", f):
+        return None                                     # « ne passe pas en local » : au cerveau
+    local = re.search(r"\b(?:local|locale|localement|ollama|hors ligne|sur (?:le|ce|mon) pc)\b", f)
+    claude = re.search(r"\b(?:claude|clode|claud|cloud|clou|forfait|en ligne|abonnement)\b", f)
+    mixte = re.search(r"\bmixte?\b", f)
+    question = f.endswith("?") or re.match(r"(?:est ce que |es tu |t'es |t es |tu es |tu tournes |tu marches |"
+                                           r"tu fonctionnes |tu utilises |on est |c'est quoi )", f)
+    if question and not re.search(r"\b(?:bascul|rebascul|passe|passer|repass|met|rest|reviens|reven|retourn|change)", f):
+        return "etat" if (local or claude or mixte or re.search(r"\bmode\b|quel (?:modele|cerveau)|sur quoi", f)) else None
+    if sum(bool(x) for x in (local, claude, mixte)) != 1:
+        return None
+    if not re.search(r"\b(?:pass|bascul|repass|rebascul|met|rest|reviens|reven|retourn|va |vas |utilis|activ|tourn|"
+                     r"travaill|fonctionn|chang|mode|modele|cerveau|tout|100|cent|purement|uniquement|seulement|"
+                     r"je veux|on |allez|go)", f):
+        return None
+    return "mixte" if mixte else ("ollama" if local else "forfait")
 
 
 def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:

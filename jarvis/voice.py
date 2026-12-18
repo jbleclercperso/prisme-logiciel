@@ -794,6 +794,7 @@ class Listener:
             return ""
         beam = beam_for(self.cfg, len(audio) / SR)
         options = dict(language="fr", beam_size=beam, vad_filter=True, condition_on_previous_text=False)
+        hotwords = vocabulary(self.cfg, hotwords)       # ses mots à lui : Jarvis, ComfyUI, « passe en local »…
         try:
             segments, _ = self.whisper.transcribe(audio, hotwords=hotwords, **options) if hotwords \
                 else self.whisper.transcribe(audio, **options)
@@ -1140,8 +1141,12 @@ def piper_to_wav(voice, text: str, path: str, rate: str = "+0%") -> None:
 
 
 # --------------------------------------------------------------------------- carte graphique et détecteur de voix
-def _compute(device: str) -> str:
-    return "float16" if device == "cuda" else "int8"
+def _compute(device: str, cfg: dict | None = None) -> str:
+    """Précision de calcul : sur la carte, voix.whisper_calcul_carte (int8_float16 = moitié de mémoire, même
+    justesse mesurée ; float16 sinon)."""
+    if device == "cuda":
+        return str((cfg or {}).get("whisper_calcul_carte") or "float16")
+    return "int8"
 
 
 def add_cuda_dlls() -> list[str]:
@@ -1205,7 +1210,7 @@ def load_whisper(cfg: dict, factory=None, cards: int | None = None):
         try:
             print(f"[voix] chargement de Whisper '{name}' sur {'la carte graphique' if device == 'cuda' else 'le processeur'}"
                   " (1er lancement : téléchargement)...")
-            model = factory(name, device=device, compute_type=_compute(device))
+            model = factory(name, device=device, compute_type=_compute(device, cfg))
             if device == "cuda":
                 import numpy as np
                 list(model.transcribe(np.zeros(SR // 2, dtype="float32"), language="fr", beam_size=1)[0])
@@ -1217,6 +1222,18 @@ def load_whisper(cfg: dict, factory=None, cards: int | None = None):
                 print(f"[voix] carte graphique inutilisable pour Whisper ({type(e).__name__}: {str(e)[:160]}) : "
                       "repli sur le processeur.")
     raise error
+
+
+VOCABULAIRE = ["Jarvis", "ComfyUI", "Claude", "Ollama", "Qwen", "Hermes", "Civitai", "passe en local",
+               "mode local", "mode mixte", "reviens sur Claude", "tu es en local", "forfait", "monte le volume",
+               "baisse le volume", "ouvre", "anime cette photo", "recette"]
+
+
+def vocabulary(cfg: dict, extra: str | None = None) -> str:
+    """Mots que Whisper doit reconnaître en priorité (noms propres, ordres de Jarvis) : voix.vocabulaire
+    s'ajoute à la liste de base. Gardé court : c'est un indice donné au modèle, pas un texte à recopier."""
+    words = [w for w in ([extra] if extra else []) + VOCABULAIRE + list(cfg.get("vocabulaire") or []) if w]
+    return ", ".join(dict.fromkeys(words))[:400]
 
 
 def beam_for(cfg: dict, seconds: float) -> int:

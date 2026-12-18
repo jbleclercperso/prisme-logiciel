@@ -448,3 +448,12 @@ maintenant DANS le dépôt — ne pas les retirer :
   `huihui_ai/qwen3-abliterated:14b` ; doublon `qwen3.5-abliterated:9b` (même modèle, copié sans accord) retiré.
 - JB est excédé : ne rien ouvrir à son écran, ne lancer aucune vidéo ni téléchargement sans qu'il le demande.
 - STABLE pointe toujours sur la 0.36 : à avancer seulement après le banc Windows de cette version.
+- Suite du 18/12 (après « passe en local » mal compris) : Whisper avait entendu « Passons local ». Corrigé :
+  transcription large-v3 en int8_float16 (moitié de mémoire), faisceau 5 aussi pour les phrases courtes, vocabulaire
+  de Jarvis donné à Whisper (`voice.vocabulary`, `voix.vocabulaire`) : 19/36 → 34/36 phrases exactes, 0,26 s par phrase.
+  `direct.mode_order` tolérant (« passons local », « reste en local », « tu es en local ? » → état) ; profil_modele
+  « local »/« claude » → change le mode ; réponses claires (« C'est fait : je tourne en local, sur … »).
+  Préchauffage du cerveau local (consigne + outils lus d'avance) : 2,3–2,8 s par réponse au lieu de 13 s la 1re fois.
+  Réponse vide du modèle local : plus de « C'est fait. » inventé. Point « ecoute » ajouté à verifier_tout.py.
+- Non vérifié : micro réel (le son des haut-parleurs est filtré par l'anti-écho, test fait par voix de synthèse
+  injectée dans le Whisper de Jarvis) ; vidéo texte_vers_video.

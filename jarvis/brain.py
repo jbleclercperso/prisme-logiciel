@@ -342,6 +342,18 @@ class OllamaBrain(Brain):
             del out["think"]
         return out
 
+    def warm(self) -> None:
+        """Prépare la première réponse : le modèle est chargé ET la consigne et les outils (≈ 10 000 jetons) déjà
+        lus, gardés en cache par Ollama ; sinon la première demande après le démarrage attend 10 à 15 secondes."""
+        import requests
+        try:
+            requests.post(self.url, timeout=300, json={
+                "model": self.model, "stream": False, "tools": self.tools, **self._speed(),
+                "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
+                **{"options": {**self._speed()["options"], "num_predict": 1}}})
+        except Exception as e:
+            print(f"[local] préparation : {type(e).__name__}: {e}")
+
     def side(self, prompt: str, system: str = "") -> str:
         import requests
         r = requests.post(self.url, timeout=180, json={
@@ -396,8 +408,8 @@ class OllamaBrain(Brain):
                 msg = r.json()["message"]
                 self.messages.append(msg)
                 calls = msg.get("tool_calls") or []
-                if not calls:
-                    return (msg.get("content") or "").strip() or "C'est fait."
+                if not calls:                       # réponse vide : on ne prétend pas avoir fait quelque chose
+                    return (msg.get("content") or "").strip() or "Je n'ai pas compris. Redis-le-moi autrement."
                 for call in calls:
                     fn = call["function"]
                     args = fn.get("arguments") or {}

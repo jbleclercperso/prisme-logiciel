@@ -3,7 +3,7 @@
 Lancer depuis le dossier de Jarvis (Jarvis peut rester ouvert à côté) :
     .venv\\Scripts\\python.exe outils\\verifier_tout.py            tout
     .venv\\Scripts\\python.exe outils\\verifier_tout.py docs mode  seulement ces points
-Points : cerveau honnete depot docs recettes civitai outils mode (+ videos, seulement si on l'écrit : 8 min)
+Points : ecoute cerveau honnete depot docs recettes civitai outils mode (+ videos, seulement si on l'écrit : 8 min)
 Rien ne s'ouvre à l'écran : les images produites restent dans Images\\Jarvis.
 Aucun envoi réel : toute confirmation (mail, message, téléchargement, suppression) est refusée d'office.
 Verdict par point (VERT / ROUGE), détail dans data/verification.txt.
@@ -119,6 +119,61 @@ def sha(path: Path) -> str:
 
 
 # --------------------------------------------------------------------------- les points
+def p_ecoute(core):
+    log("\n[0] Écoute : voix de synthèse (3 voix, bruit de pièce) → Whisper de Jarvis → texte et ordres compris")
+    import asyncio
+    import types
+    import edge_tts
+    import numpy as np
+    from jarvis import direct, voice
+    phrases = ["Passe en local.", "Passons en local.", "Reviens sur Claude.", "Passe en mode mixte.", "Tu es en local ?",
+               "Mets-lui une veste en cuir rouge.", "Anime cette photo.", "Combien je dois payer au total TTC ?",
+               "Ouvre ComfyUI.", "Monte le volume.", "Crée-moi une image d'un renard dans la neige.",
+               "Rédige-moi un mail à l'équipe pour rappeler les décisions."]
+    modes = {0: "ollama", 1: "ollama", 2: "forfait", 3: "mixte", 4: "etat"}
+    voices = ["fr-FR-HenriNeural", "fr-FR-DeniseNeural", "fr-FR-RemyMultilingualNeural"]
+    folder = cfgmod.DATA / "verification-voix"
+    folder.mkdir(exist_ok=True)
+
+    async def synth():
+        for vi, v in enumerate(voices):
+            for pi, ph in enumerate(phrases):
+                f = folder / f"{vi}_{pi}.mp3"
+                if not f.exists():
+                    await edge_tts.Communicate(ph, v).save(str(f))
+    asyncio.run(synth())
+    voice.add_cuda_dlls()
+    model, device, name = voice.load_whisper(core.config["voix"])
+    me = types.SimpleNamespace(cfg=core.config["voix"], whisper=model)
+    rng = np.random.default_rng(0)
+    exact = understood = n = 0
+    took = 0.0
+
+    def norm(t):
+        return " ".join(direct.fold(t).replace("-", " ").replace(",", " ").replace("12 x 7", "douze fois sept")
+                        .strip(" .?!").split())
+    for vi in range(len(voices)):
+        for pi, ph in enumerate(phrases):
+            audio = voice.decode_file(str(folder / f"{vi}_{pi}.mp3"))
+            audio = audio + rng.normal(0, 0.01, audio.shape).astype("float32")
+            t0 = time.monotonic()
+            heard = voice.Listener.transcribe(me, audio)
+            took += time.monotonic() - t0
+            n += 1
+            ok = norm(heard) == norm(ph)
+            exact += ok
+            if pi in modes:
+                good = direct.mode_order(heard) == modes[pi]
+                understood += good
+                ok = ok or good
+            if not ok:
+                log(f"   {voices[vi][6:-6]} : « {ph} » entendu « {heard} »")
+    log(f"   {name} ({device}) : {exact}/{n} phrases exactes, ordres de mode compris {understood}/{3 * len(modes)}, "
+        f"{took / n:.2f} s par phrase")
+    verdict("ecoute", exact >= n - 3 and understood == 3 * len(modes),
+            f"{exact}/{n} exactes, ordres de mode {understood}/{3 * len(modes)}, {took / n:.2f} s par phrase")
+
+
 def p_cerveau(core):
     log("\n[1] Cerveau en service")
     from jarvis import local
@@ -305,7 +360,7 @@ def p_mode(core):
     verdict("mode", all(steps), "local → Claude → local, tout de suite et sans relancer" if all(steps) else f"étapes {steps}")
 
 
-POINTS = {"cerveau": p_cerveau, "honnete": p_honnete, "depot": p_depot, "docs": p_docs, "recettes": p_recettes,
+POINTS = {"ecoute": p_ecoute, "cerveau": p_cerveau, "honnete": p_honnete, "depot": p_depot, "docs": p_docs, "recettes": p_recettes,
           "videos": p_videos, "civitai": p_civitai, "outils": p_outils, "mode": p_mode}
 
 

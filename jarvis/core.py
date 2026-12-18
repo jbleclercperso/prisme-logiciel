@@ -9,6 +9,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from . import config as _cfgmod
 from . import chrono, direct, tools
 from .brain import make_brain
 from .config import DATA
@@ -205,6 +206,13 @@ class Core:
         tools.runtime.confirm = self.confirm
         tools.runtime.notify = self.notify
         self.brain = make_brain(config, on_tool=self._on_tool)
+        self.warm()
+
+    def warm(self) -> None:
+        """Cerveau local : consigne et outils lus d'avance, en fond (première réponse rapide)."""
+        target = getattr(self.brain, "local", None) or self.brain
+        if hasattr(target, "warm"):
+            threading.Thread(target=target.warm, daemon=True, name="prechauffage").start()
 
     # --- événements -------------------------------------------------------
     def emit(self, kind: str, text: str) -> None:
@@ -427,6 +435,11 @@ class Core:
             kind = direct.mode_order(text)
         except Exception:
             kind = None
+        if kind == "etat":
+            mode = self.mode()
+            where = "par Claude, le forfait" if mode == "forfait" else (
+                ("en local" if mode == "ollama" else "en mixte") + f", sur {_cfgmod.profile(self.config)['modele']}")
+            return f"Je tourne {where}."
         if kind:
             self._on_tool("reglages", {"action": "changer", "reglage": "cerveau", "valeur": kind})
             answer = self.set_mode(kind)
@@ -659,7 +672,9 @@ class Core:
         if kind not in self.MODES:
             return f"ERREUR : mode inconnu ({kind})."
         if kind == self.mode():
-            return f"Déjà en mode {self.MODES[kind].lower()}."
+            where = "par Claude, le forfait" if kind == "forfait" else (
+                ("en local" if kind == "ollama" else "en mixte") + f", sur {_config.profile(self.config)['modele']}")
+            return f"C'est déjà le cas : je tourne {where}."
         if kind in ("ollama", "mixte"):
             local.adopt(self.config)
             state = local.check(self.config)
@@ -680,8 +695,10 @@ class Core:
                 except Exception:
                     pass
         _config.save_setting("cerveau", "fournisseur", kind)
-        model = f", modèle {_config.profile(self.config)['modele']}" if kind != "forfait" else ""
-        return f"Mode {self.MODES[kind].lower()}{model}."
+        self.warm()
+        if kind == "forfait":
+            return "C'est fait : je passe par Claude, le forfait."
+        return f"C'est fait : je tourne {'en local' if kind == 'ollama' else 'en mixte'}, sur {_config.profile(self.config)['modele']}."
 
     def local_models(self) -> list[str]:
         """Modèles installés dans Ollama qu'on peut choisir (sans les modèles d'index ni les variantes -64k)."""

@@ -399,6 +399,10 @@ def profil_modele(action: str, profil: str = "") -> str:
                 "Jarvis tourne sur Claude (mode forfait) ; profils locaux prévus :")
         return "\n".join([head] + lines + ([] if up else ["Ollama ne répond pas : état des téléchargements inconnu."]))
     name = find_profile(cfg, profil)
+    kind = {"local": "ollama", "ollama": "ollama", "mixte": "mixte", "claude": "forfait", "forfait": "forfait",
+            "cloud": "forfait"}.get(profil.strip().lower())
+    if name is None and kind and hasattr(runtime.core, "set_mode"):    # « profil local » : c'est le MODE qu'il veut
+        return runtime.core.set_mode(kind)
     if name is None:
         return f"ERREUR : profil inconnu. Profils : {', '.join(c['profils'])}."
     if not is_local:
