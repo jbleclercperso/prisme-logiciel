@@ -419,7 +419,7 @@ class OllamaBrain(Brain):
         stream = self.on_text
         body = {"model": self.model, "messages": self.messages, "tools": sent_tools, "stream": bool(stream),
                 **self._speed()}
-        r = requests.post(self.url, timeout=300, json=body, **({"stream": True} if stream else {}))
+        r = requests.post(self.url, timeout=self._timeout(), json=body, **({"stream": True} if stream else {}))
         if getattr(r, "status_code", 200) >= 400 or not (stream and hasattr(r, "iter_lines")):
             return {"reponse": r}
         msg, last = {"role": "assistant", "content": ""}, {}
@@ -487,10 +487,37 @@ class OllamaBrain(Brain):
             del out["think"]
         return out
 
+    def _room(self) -> str:
+        """Place pour le modèle sur la carte graphique, mesurée en direct avant de l'interroger. "" = on peut y
+        aller ; sinon la phrase à dire tout de suite (au lieu d'attendre des minutes en silence)."""
+        try:
+            from . import ressources
+            state = ressources.place_pour_modele(self.config, self.model)
+        except Exception as e:
+            print(f"[local] place sur la carte : {type(e).__name__}: {e}")
+            return ""
+        if state == "occupe":
+            return ("ComfyUI est en train de générer et occupe la carte graphique : je ne peux pas réfléchir en local "
+                    "avant qu'il ait fini. Redemande dans un moment, ou dis « reviens sur Claude ».")
+        if state == "plein":
+            return ("La carte graphique est pleine, prise par un autre programme : je ne peux pas charger mon modèle "
+                    "local. Ferme le gros programme (le gestionnaire des tâches le montre), ou dis « reviens sur Claude ».")
+        return ""
+
+    def _timeout(self) -> tuple:
+        """Connexion 5 s ; lecture bornée sous le délai d'une demande : jamais 5 minutes en silence."""
+        try:
+            limit = float(self.config["cerveau"].get("delai_max", 90) or 90)
+        except (TypeError, ValueError):
+            limit = 90.0
+        return (5, max(45.0, limit - 15))       # avant le délai de la demande : c'est le cerveau qui dit pourquoi
+
     def warm(self) -> None:
         """Prépare la première réponse : le modèle est chargé ET la consigne et les outils (≈ 10 000 jetons) déjà
         lus, gardés en cache par Ollama ; sinon la première demande après le démarrage attend 10 à 15 secondes."""
         import requests
+        if self._room():
+            return                                  # carte prise : rien à préparer maintenant
         try:
             requests.post(self.url, timeout=300, json={
                 "model": self.model, "stream": False, "tools": self._pick(""), **self._speed(),
@@ -530,11 +557,10 @@ class OllamaBrain(Brain):
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": stamp(text)})
         self._stop = False
-        try:                                        # carte graphique gardée par ComfyUI au repos : il la rend
-            from . import ressources
-            ressources.avant_reponse(self.config)
-        except Exception:
-            pass
+        blocked = self._room()                      # carte graphique prise par ComfyUI : il la rend, ou on le dit
+        if blocked:
+            del self.messages[checkpoint:]
+            return blocked
         sent = self._pick(text)
         cap = max(3000, int(self._window() * self.ratio * 0.3))     # un résultat d'outil ne remplit pas la fenêtre
         try:
@@ -581,6 +607,22 @@ class OllamaBrain(Brain):
                         self.picked.add(fn["name"])      # outil appelé de mémoire : il reste décrit pour la suite
                         sent = [t for t in self.tools if t["function"]["name"] in self.picked]
             return "J'ai dû m'arrêter : la tâche demandait trop d'étapes."
+        except requests.Timeout as e:
+            del self.messages[checkpoint:]
+            print(f"[local] {type(e).__name__}: {e}")
+            if not getattr(self, "_retried", False) and not self._stop:     # carte reprise entre-temps : on libère, un essai
+                self._retried = True
+                try:
+                    from . import ressources
+                    if ressources.place_pour_modele(self.config, self.model) == "libere":
+                        return self.ask(text)
+                    blocked = self._room()
+                    if blocked:
+                        return blocked
+                finally:
+                    self._retried = False
+            return ("Mon modèle local n'a pas répondu à temps : la carte graphique est sans doute prise (ComfyUI ou un "
+                    "autre programme). Ferme-le, ou dis « reviens sur Claude ».")
         except requests.RequestException as e:
             del self.messages[checkpoint:]
             print(f"[local] {type(e).__name__}: {e}")

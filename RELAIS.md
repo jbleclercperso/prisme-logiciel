@@ -501,3 +501,10 @@ maintenant DANS le dépôt — ne pas les retirer :
   propre serveur sur 8189 (`creation.port_jarvis`), arrêté après 10 min sans création (`services.comfy_stop`).
   Vérifié sur le PC : création via le Comfy Desktop de JB, puis serveur de Jarvis sur 8189 EN MÊME TEMPS, arrêt propre.
 - Raccourci « Modèles ComfyUI (checkpoints, loras) » sur le bureau de JB → ComfyUI-Shared\models.
+- Jarvis muet le soir du 18/12 (signalé par la session « IA locale intégrée à ComfyUI ») : Comfy Desktop gardait
+  11,6 Go de carte après les créations de JB, Qwen ne pouvait plus se charger, la demande attendait 300 s en silence.
+  Corrigé : `ressources.place_pour_modele` mesure la carte EN DIRECT avant chaque réponse locale et fait /free sur
+  tout ComfyUI joignable au repos (8188 et 8189) ; génération en cours → phrase claire tout de suite ; lecture Ollama
+  bornée sous le délai (75 s), un essai de plus si la carte a été libérée ; préchauffage relancé après une création.
+  Vérifié sur le PC (point « carte » de verifier_tout.py) : réponse en ~30 s (rechargement de Qwen compris) au lieu
+  de 300 s ; explication en 8 s pendant une génération.

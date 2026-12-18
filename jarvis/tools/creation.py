@@ -224,6 +224,8 @@ def _finish(graph: dict, ouvrir: bool) -> str:
     ressources.apres_generation(runtime.config)                 # ComfyUI rend la carte : le modèle local y revient
     from .. import services
     services.comfy_touch()                                      # le ComfyUI de Jarvis s'arrête après 10 min sans travail
+    if runtime.core is not None and hasattr(runtime.core, "warm"):
+        runtime.core.warm()                                     # le modèle local revient sur la carte, prêt à répondre
     if not files:
         return "ERREUR : la recette s'est terminée sans produire de fichier (il lui manque un nœud d'enregistrement)."
     if ouvrir:

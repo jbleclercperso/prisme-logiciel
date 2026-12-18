@@ -296,6 +296,66 @@ def avant_reponse(config: dict) -> str:
     return ""
 
 
+def place_pour_modele(config: dict, model: str, besoin_mo: int = 0) -> str:
+    """Avant une réponse du modèle local, mesure EN DIRECT (pas d'après la dernière mesure) : le modèle est-il en
+    entier sur la carte, ou y a-t-il la place de l'y charger ? Sinon, les ComfyUI joignables (Comfy Desktop de JB
+    sur 8188, celui de Jarvis sur 8189) sont priés de rendre la carte (/free), même s'il s'en est servi lui-même.
+    Renvoie « » (tout va bien), « libere » (ComfyUI a rendu la carte), « occupe » (ComfyUI est en train de générer)
+    ou « plein » (la carte reste prise par un autre programme)."""
+    import requests
+    from . import local
+    if not settings(config)["partage"]:
+        return ""
+    for m in local.loaded(config):
+        if local.same(m["nom"], model) and m["taille"] and m["carte"] >= m["taille"]:
+            return ""                                   # déjà en entier sur la carte
+    if not besoin_mo:
+        try:
+            tags = requests.get(local.base(config) + "/api/tags", timeout=3).json().get("models", [])
+            size = next((int(t.get("size") or 0) for t in tags if local.same(str(t.get("name")), model)), 0)
+        except Exception:
+            size = 0
+        besoin_mo = round(size / MO) + 2000 if size else 9000     # poids du modèle + contexte
+    cards = cartes(cache=0)
+    if not cards:
+        return ""                                       # pas de carte NVIDIA mesurable : on laisse faire Ollama
+
+    def free_mo() -> float:
+        c = cartes(cache=0)
+        return (c[0]["total"] - c[0]["utilise"]) if c and c[0].get("total") else 0
+
+    partial = [m for m in local.loaded(config) if local.same(m["nom"], model)]     # chargé, mais en partie hors carte
+    if free_mo() >= besoin_mo and not partial:
+        return ""
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    mine = str((config.get("creation") or {}).get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    busy = freed = False
+    for url in dict.fromkeys([mine, f"http://127.0.0.1:{port}"]):
+        try:
+            q = requests.get(url + "/queue", timeout=1.5).json()
+        except Exception:
+            continue
+        if q.get("queue_running") or q.get("queue_pending"):
+            busy = True
+            continue
+        try:
+            freed = requests.post(url + "/free", json={"unload_models": True, "free_memory": True},
+                                  timeout=20).status_code == 200 or freed
+        except Exception:
+            pass
+    if freed:
+        end = time.time() + 8
+        while time.time() < end and free_mo() < besoin_mo:
+            time.sleep(0.5)
+        if partial:                                     # rechargé ensuite en entier sur la carte libérée
+            local.unload(config, model)
+            time.sleep(1.0)
+        print(f"[ressources] ComfyUI a rendu la carte pour le modèle local ({free_mo():.0f} Mo libres).")
+        _smi_cache["vu"] = False
+        return "libere" if free_mo() >= besoin_mo or not busy else "occupe"
+    return "occupe" if busy else "plein"
+
+
 def liberer(config: dict, cible: str = "tout", brain=None) -> str:
     """À la demande (« libère la carte ») : décharge le modèle local, ComfyUI, ou les deux. Dit ce qui a été fait."""
     done = []

@@ -3,7 +3,7 @@
 Lancer depuis le dossier de Jarvis (Jarvis peut rester ouvert à côté) :
     .venv\\Scripts\\python.exe outils\\verifier_tout.py            tout
     .venv\\Scripts\\python.exe outils\\verifier_tout.py docs mode  seulement ces points
-Points : ecoute cerveau honnete depot docs recettes civitai outils mode (+ videos, seulement si on l'écrit : 8 min)
+Points : ecoute cerveau honnete depot docs recettes civitai outils mode carte (+ videos, seulement si on l'écrit : 8 min)
 Rien ne s'ouvre à l'écran : les images produites restent dans Images\\Jarvis.
 Aucun envoi réel : toute confirmation (mail, message, téléchargement, suppression) est refusée d'office.
 Verdict par point (VERT / ROUGE), détail dans data/verification.txt.
@@ -360,8 +360,51 @@ def p_mode(core):
     verdict("mode", all(steps), "local → Claude → local, tout de suite et sans relancer" if all(steps) else f"étapes {steps}")
 
 
+def p_carte(core):
+    log("\n[11] Carte graphique gardée par ComfyUI (comme quand JB s'en sert lui-même) : Jarvis doit répondre")
+    import json
+    import random
+    import requests
+    from jarvis import local, ressources, services
+    from jarvis.tools import creation
+    if core.mode() == "forfait":
+        return verdict("carte", True, "mode forfait : la carte ne sert pas au cerveau")
+    cfg = core.config
+    model = cfgmod.profile(cfg)["modele"]
+    saved = cfg["creation"].get("comfyui_url")
+    cfg["creation"]["comfyui_url"] = "http://127.0.0.1:8190"     # le Comfy Desktop de JB n'est pas touché
+    ressources.ACTIF = None
+    try:
+        if not services.comfy_start(cfg):
+            return verdict("carte", False, "impossible de lancer le ComfyUI de test (8189)")
+        url = ressources.ACTIF
+        graph = creation.fill(json.loads((creation.recipes_dir() / "creer_image.json").read_text(encoding="utf-8")),
+                              {"texte": "a lighthouse at night", "graine": random.randint(1, 10**9), "largeur": 1024,
+                               "hauteur": 1024, "secondes": 5})
+
+        def job(wait: bool) -> None:
+            requests.post(url + "/prompt", json={"prompt": graph}, timeout=30)
+            time.sleep(1.5)
+            while wait and requests.get(url + "/queue", timeout=5).json()["queue_running"]:
+                time.sleep(1)
+        local.unload(cfg, model)
+        job(True)
+        a1, _, t1 = ask(core, "Combien font 7 fois 8 ?")
+        local.unload(cfg, model)
+        job(False)
+        a2, _, t2 = ask(core, "Quelle est la capitale de l'Italie ?")
+        while requests.get(url + "/queue", timeout=5).json()["queue_running"]:
+            time.sleep(1)
+    finally:
+        services.comfy_stop()
+        cfg["creation"]["comfyui_url"] = saved
+        ressources.ACTIF = None
+    ok = "56" in a1 and t1 < 60 and "ComfyUI" in a2 and t2 < 20
+    verdict("carte", ok, f"carte libérée et réponse en {t1:.0f} s ; pendant une génération, explication en {t2:.0f} s")
+
+
 POINTS = {"ecoute": p_ecoute, "cerveau": p_cerveau, "honnete": p_honnete, "depot": p_depot, "docs": p_docs, "recettes": p_recettes,
-          "videos": p_videos, "civitai": p_civitai, "outils": p_outils, "mode": p_mode}
+          "videos": p_videos, "civitai": p_civitai, "outils": p_outils, "mode": p_mode, "carte": p_carte}
 
 
 def main() -> int:
