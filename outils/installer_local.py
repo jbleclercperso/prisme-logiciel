@@ -98,18 +98,10 @@ def wait_program(seconds: float) -> str | None:
 
 
 def install_ollama() -> str | None:
-    """Installe Ollama sous Windows : script officiel, puis, s'il n'a rien posé, l'installateur lancé en direct."""
+    """Installe Ollama sous Windows avec l'installateur officiel, sans fenêtre ni question."""
     import os
     import tempfile
-    say("Ollama absent : installation par le script officiel (ollama.com/install.ps1)…")
-    out = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-               "irm https://ollama.com/install.ps1 | iex"], timeout=1800)
-    for line in [ln for ln in out.splitlines() if ln.strip() and "#" not in ln][-6:]:
-        say("  | " + line.strip()[:160])
-    exe = wait_program(90)
-    if exe:
-        return exe
-    say("Le script officiel n'a rien installé : téléchargement direct de OllamaSetup.exe…")
+    say("Ollama absent : téléchargement de l'installateur officiel (ollama.com/download/OllamaSetup.exe, environ 2 Go)…")
     setup = Path(tempfile.gettempdir()) / "OllamaSetup.exe"
     try:
         with requests.get("https://ollama.com/download/OllamaSetup.exe", stream=True, timeout=(15, 600)) as r:
@@ -143,7 +135,8 @@ def ensure_ollama(config: dict, install: bool) -> bool:
         say("À faire : installer Ollama depuis https://ollama.com/download puis relancer ce script.")
         return False
     say(f"Programme : {exe}")
-    say(f"Version du programme : {run([exe, '--version'])}")
+    shown = [ln for ln in run([exe, "--version"]).splitlines() if "version" in ln.lower()]
+    say(f"Version du programme : {shown[-1].strip() if shown else 'inconnue'}")
     if not local.start(config, wait=40):
         say(f"Le service Ollama ne répond pas à {local.base(config)} : lancer Ollama depuis le menu Démarrer.")
         return False

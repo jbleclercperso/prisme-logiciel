@@ -112,10 +112,8 @@ Jarvis depuis les enceintes.
 
 - Déjà en local : écoute, reconnaissance vocale, tous les outils, mémoire, agenda, extensions.
 - En ligne aujourd'hui : le raisonnement (Claude, sur le forfait) et la voix de synthèse.
-- Trois modes dans `config.yaml` (`fournisseur`) : `forfait` (Claude, actuel), `ollama` (tout en local),
-  `mixte` (le modèle local répond d'abord ; s'il cale, Claude prend le relais).
-- En mode mixte, le renfort de Claude s'autorise ou se coupe à la voix (« reste en local », « tu peux
-  repasser par Claude ») ou par `renfort_claude` dans `config.yaml`.
+- Depuis la 0.32 le local est le réglage d'origine (`fournisseur: auto`), voir « Version 0.32 » en bas :
+  `ollama` (tout local), `mixte` (local, Claude seulement sur un oui), `forfait` (comme avant).
 - Internet en local : Jarvis a ses propres outils (recherche, lecture de page, météo, navigateur piloté),
   indépendants de Claude.
 - **Consigne : laisser la carte graphique au programme qui travaille.** Avant de lancer une génération
@@ -125,8 +123,9 @@ Jarvis depuis les enceintes.
 - Apprentissage : quand Claude réussit une manipulation en plusieurs étapes, il l'enregistre comme
   procédure (outil `apprendre_procedure`) ; le modèle local la rejoue avec `refaire`. Si le rejeu échoue en
   mode mixte, Claude reprend la main et réenregistre.
-- Jamais essayé avec un vrai modèle local : les modes `ollama` et `mixte` ne sont testés qu'avec de faux
-  modèles. À faire : essayer deux ou trois modèles sur les demandes types et mesurer ce qui se dégrade.
+- Essayé pour de vrai sur le banc Windows depuis la 0.32, avec un tout petit modèle sur le processeur
+  (qwen3:1.7b). Jamais essayé sur une carte graphique ni avec les modèles candidats : c'est l'objet du rapport
+  d'`Installer-local.bat` chez JB.
 
 ## Préférences de JB à respecter
 
@@ -220,4 +219,50 @@ et rien ne se passe ». Défauts trouvés dans `tools/system.py` et `direct.py` 
 - consigne : un seul appel à `ouvrir_application`, ne pas fouiller le disque après une ERREUR.
 Inconnu : où est NapBuild sur son PC (raccourci, dossier de projet ?) ; s'il n'est pas trouvé, lui demander
 l'emplacement et l'ajouter à `applications`.
+
+## Version 0.32 — local d'abord (18/12/2026, lot H1 de la mission)
+
+Mission de JB (`MISSION.md`, §5, §9, §11) : Ollama moteur principal, plusieurs profils de modèles, jamais de
+bascule vers un modèle en ligne sans son accord.
+
+- **Qui réfléchit** (`cerveau.fournisseur`) : `auto` d'origine. Installation neuve → `ollama`. Installation
+  qui a déjà servi (traces dans `data/` : `session.json`, `journal`, `memoire.json`, `console.log`) → reste
+  `forfait` ; le choix est écrit une fois dans `data/cerveau_auto.json`. Une config qui dit `forfait` en toutes
+  lettres reste aussi sur le forfait. Au premier lancement en forfait, Jarvis propose le local une fois
+  (`data/local_propose.json`). « Passe en mode local » (outil `reglages`) est refusé sans rien changer tant
+  qu'Ollama ou le modèle du profil ne sont pas prêts.
+- **Jamais Claude sans un oui** : `renfort_claude: false` d'origine. En `mixte`, quand le modèle local cale
+  (mot DELEGUER, Ollama injoignable, trop d'étapes), Jarvis demande « veux-tu que je passe par Claude, en
+  ligne, pour cette demande ? » ; un oui ne vaut que pour cette demande ; ni oui ni non = demande suivante.
+  « Tu peux repasser par Claude » l'autorise une fois pour toutes : l'outil vérifie que le mot vient de la
+  phrase de JB (`runtime.phrase`), le modèle ne peut pas se l'accorder. Même garde pour repasser en mode
+  forfait ou mixte. En mode `ollama`, les missions de fond (agent Claude) sont refusées.
+- **Profils** (`cerveau.profils`, `cerveau.profil`) : generaliste, abliterated, developpement, rapide ; chacun
+  a `modele` et au besoin `contexte`, `reflexion`, `alias`. Changement à la voix sans relancer : ordre direct
+  (« passe en mode développement », « mode rapide », « mode sans filtre ») ou outil `profil_modele`
+  (lister / changer). L'ancien modèle est déchargé (`local.unload_others`) : un seul gros modèle à la fois ; la
+  conversation est gardée ; le choix est gardé dans `data/reglages_voix.json`. L'ancien réglage
+  `ollama_modele` d'une config d'avant est repris comme modèle du profil généraliste.
+- **Modèles d'origine** (noms relevés sur ollama.com le 18/12, 4 bits, badge « tools », fenêtre 256 000) :
+  generaliste `qwen3.5:9b-q4_K_M` (6,6 Go), abliterated `huihui_ai/qwen3.5-abliterated:9b` (6,6 Go),
+  developpement `mimo-v2.6:9b-q4_K_M` (6,6 Go), rapide `qwen3.5:4b-q4_K_M` (3,3 Go). Ce ne sont que des
+  candidats de départ, pas un choix : aucun n'a tourné ici. Autres candidats mesurés par le script :
+  `gemma4:12b-it-q4_K_M`, `huihui_ai/qwen3-abliterated:14b` (fenêtre maximale 40 000 : inutilisable par
+  Hermes), `ornith:9b`, `qwen3:4b-instruct`. Les Qwen plus récents (3.6, 3.8, 4) commencent à 17 Go : trop
+  gros pour 16 Go. Qualité du français et fiabilité des appels d'outils : à lire dans le rapport de JB.
+- **Vérification au lancement** (`jarvis/local.py`) : service joignable (relancé par `ollama serve` s'il est
+  installé mais arrêté), modèle du profil téléchargé ; sinon message clair dit et affiché, les ordres directs
+  restent en service. Modèle préchargé en arrière-plan. Le diagnostic liste l'état de chaque profil.
+  Erreurs d'Ollama dites en clair (modèle absent, modèle sans outils) ; réglage `think` retiré tout seul pour
+  un modèle qui le refuse.
+- **`Installer-local.bat`** (`outils/installer_local.py`, liste dans `outils/modeles-candidats.yaml`) : relève
+  machine, carte (`nvidia-smi`), mémoire, disque ; installe Ollama par l'installateur officiel
+  (`OllamaSetup.exe /VERYSILENT`) s'il manque ; télécharge les 8 candidats (environ 48 Go, question avant) ;
+  pour chacun : chargement, premier mot à froid et à chaud, débit, réponse en français, appel d'outil,
+  occupation (`/api/ps` : part sur la carte, fenêtre réellement chargée ; `nvidia-smi`), puis variante
+  `<modèle>-64k` (`/api/create`, `num_ctx 64000`) et les mêmes mesures à 64 000 ; résumé ; rien n'est changé
+  dans `config.yaml`. Options `--court`, `--modeles`, `--profils`, `--sans-telechargement`, `--oui`.
+- **Banc Windows** : Ollama installé pour de vrai, `qwen3:1.7b` sur le processeur, script en mode court,
+  relance automatique du service, et l'étape d'autotest « Cerveau local » (réponse, appel d'outil réel,
+  changement de profil, déchargement). Les rapports sont déposés dans `docs/apercu/`.
 

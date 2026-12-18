@@ -596,6 +596,8 @@ def t_modele_local():
     import requests
     t0 = time.time()
     try:
+        if os.environ.get("JARVIS_CI"):                     # 2 cœurs sans carte : plus de 4 minutes, mesuré une fois le 18/12
+            raise Skip("non mesuré sur le banc")
         r = requests.post(brain.url, timeout=240, json={
             "model": brain.model, "stream": False, "tools": every, **brain._speed(),
             "messages": [{"role": "system", "content": system_prompt_for(config)},
@@ -606,8 +608,10 @@ def t_modele_local():
         detail.append(f"avec la consigne et les {len(every)} outils de Jarvis ({data.get('prompt_eval_count', '?')} jetons) : "
                       f"{time.time() - t0:.0f} s, " + (f"voulait appeler {wanted} (non exécuté)" if wanted else
                                                        f"réponse {(msg.get('content') or '')[:50]!r}"))
+    except Skip:
+        detail.append(f"avec les {len(every)} outils de Jarvis : non mesuré ici (processeur seul : plus de 4 minutes)")
     except Exception as e:
-        detail.append(f"avec les {len(every)} outils : {type(e).__name__} après {time.time() - t0:.0f} s (processeur seul)")
+        detail.append(f"avec les {len(every)} outils : {type(e).__name__} après {time.time() - t0:.0f} s")
     if not brain.release():
         raise RuntimeError("le modèle ne se décharge pas")
     time.sleep(2)
