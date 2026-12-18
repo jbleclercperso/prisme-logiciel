@@ -3,9 +3,24 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.36 — vibe coding », lot H5).
+Mis à jour : 18/12/2026 (session « Jarvis 0.37 — finitions », lot H6 + installation en un clic).
 
 ## État
+- **Installation en un clic (18/12, demandée par JB, excédé par les zips à déplacer)** : `Jarvis-Installer.bat`,
+  un seul fichier. Il lit `STABLE` (« <commit> <version> » = version validée sur le banc), télécharge ce commit,
+  pose les fichiers en gardant `data`, `.env`, `config.yaml`, installe Python/bibliothèques si besoin, refait
+  l'icône du Bureau, lance Jarvis. Dossier : celui du fichier s'il contient Jarvis, sinon celui de l'icône
+  existante, sinon `%USERPROFILE%\Jarvis`. « Mets-toi à jour » / « es-tu à jour » (`jarvis/maj.py`) ; annonce
+  d'une version neuve au lancement. **Règle : ne plus envoyer de zip ; après un banc vert, mettre le commit
+  dans `STABLE` (push `[skip ci]`) et JB dit « mets-toi à jour ».** Fichier envoyé à JB le 18/12.
+  - Vu sur le banc (passage 50281238514) : dossier neuf installé, diagnostic, « déjà à jour », mise à jour forcée
+    qui garde `config.yaml`. **Pas vu** : le lancement final, l'arrêt d'un Jarvis en marche, Python absent
+    (winget), le PC de JB. `STABLE` = 0.36 (04192a2) tant que la 0.37 n'a pas un banc vert.
+- **Jarvis 0.37 « finitions »** (lot H6) : codée (détail `SUITE.md`, « Version 0.37 »). **Banc : 1er passage
+  46 / 51** — l'étape « Services » arrêtait le vrai Ollama en plein autotest, machine saturée ensuite (4 échecs
+  en cascade : PowerShell, pilotage, réglages, animation). Corrigé (panne simulée ; relance réelle essayée dans
+  l'étape du banc « Ollama relancé tout seul ») ; lanceur de session : délai 90 s et processus gourmands nommés.
+  **2e passage 50281238514 en cours : verdict à lire, puis `STABLE` → 0.37 si vert, SUITE.md (ligne BANC_0_37).**
 - **Jarvis 0.36 « vibe coding »** (18/12, lot H5 de la mission) : détail dans `SUITE.md` (« Version 0.36 »),
   README (« Créer des logiciels en parlant : les projets ») et `docs/VIBE.md` (Hermes seul ou OpenCode : Hermes
   seul, contrôlé par Jarvis ; à rouvrir après les essais chez JB).
