@@ -266,3 +266,50 @@ bascule vers un modèle en ligne sans son accord.
   relance automatique du service, et l'étape d'autotest « Cerveau local » (réponse, appel d'outil réel,
   changement de profil, déchargement). Les rapports sont déposés dans `docs/apercu/`.
 
+
+## Version 0.33 — pont Hermes (18/12/2026, lot H2 de la mission)
+
+Mission de JB (`MISSION.md`, §4, §10, §11) : Hermes Agent moteur des tâches complexes, relié à Jarvis, qui
+garde sa voix, ses ordres directs et son cerveau. Ce qui a été lu chez Hermes : `docs/HERMES.md`.
+
+- **Routage** (`core.ask`) : ordre direct (`direct.py`) → Hermes si la phrase est un travail à construire
+  (`hermes.COMPLEXE` : créer / écrire / développer une application, un script, un site, un jeu, un modèle 3D ;
+  recherche approfondie ; « dans Blender » ; corriger / tester un code) ou si JB dit « demande à Hermes de… »
+  → sinon le cerveau, qui peut lui-même confier un travail (outil `confier_a_hermes`). Hermes absent, coupé ou
+  arrêté : la demande revient au cerveau sans erreur (sauf demande nommée : la raison est dite). Une simple
+  « cherche sur Internet » reste au cerveau (outil Brave de Jarvis) : c'est plus rapide.
+- **Pont** (`jarvis/hermes.py`) : `check` (installé, clé, passerelle relancée au besoin, modèle lu dans la
+  configuration de Hermes), `launch`, `events` (flux SSE, reprise par `Last-Event-ID`, repli sur l'état si le
+  flux casse), `stop`, `approve`, `clarify`, et `run` qui suit un travail jusqu'au bout (délai
+  `hermes.delai_max`, arrêt par « stop » ou le menu). Une conversation Hermes par jour (`hermes.session`).
+- **Accords** : Hermes est réglé en `approvals.mode: manual` ; sa demande d'accord devient une question de
+  Jarvis (voix ou écran), réponse `once` ou `deny` ; personne pour répondre = refus. Une question ouverte de
+  Hermes (`clarify`) reçoit « décide toi-même et continue » (à reprendre avec l'interface du lot H3).
+- **Jamais en ligne sans un oui** : `hermes.model_route` lit `model`, `fallback_providers`, `auxiliary`,
+  `compression`, `delegation` ; tout ce qui ne vise pas une adresse locale déclenche une question avant chaque
+  envoi. Le modèle réellement servi (champ `runtime` de Hermes) est écrit dans `data/journal.log`.
+- **Outils de Jarvis pour Hermes** (`jarvis/mcp_serveur.py`) : serveur MCP écrit à la main (HTTP, JSON-RPC,
+  sans dépendance), `127.0.0.1:8765/mcp`, clé = celle du serveur API de Hermes, appels d'une page web refusés.
+  Sélection d'origine de 23 outils (`hermes.outils`, ou « tous ») ; jamais offerts : ceux qui rappelleraient
+  Hermes, changeraient Jarvis ou lui retireraient son modèle. Un outil délicat (liste `SENSIBLES` des travaux
+  longs, ou question propre à l'outil) demande toujours l'accord, même si les confirmations sont coupées
+  (`registry.forcer`). Éprouvé ici avec le vrai client MCP (paquet `mcp` 2.3).
+- **Installateur** (`Installer-hermes.bat`, `outils/installer_hermes.py`) : variante 64k du modèle de
+  `hermes.profil` (ou `--modele`, `--secours`) ; installateur officiel `-NonInteractive` ; fusion dans le
+  `config.yaml` de Hermes (sauvegarde `config.yaml.avant-jarvis`, le reste intact) : `model` (custom, Ollama,
+  `context_length`), `approvals.mode: manual`, `mcp_servers.jarvis` ; `.env` : `API_SERVER_ENABLED`,
+  `API_SERVER_KEY` (48 caractères au hasard, gardée d'un passage à l'autre), `HERMES_API_TIMEOUT` ;
+  `hermes gateway install --start-now --start-on-login` ; essai réel (réponse, puis outil de Jarvis appelé) ;
+  `data/hermes-rapport.txt`. Options de banc : `--leger`, `--outils-min`, `--sans-demarrage-auto`.
+- **Au lancement de Jarvis** : si Hermes est installé, serveur d'outils démarré et passerelle relancée si elle
+  est arrêtée (fil de fond) ; diagnostic : ligne « Hermes ». Un seul gros modèle sur la carte : celui de
+  Jarvis est retiré pendant un travail de Hermes.
+- Le délai de 90 s par demande ne coupe pas un travail confié à Hermes par le cerveau (il a son propre délai).
+- Tests : `test_hermes_bridge_0_33` (fausse passerelle : flux, accord avec identité, arrêt, délai, échec, clé
+  refusée, routage dans le cœur, modèle en ligne refusé puis accepté, serveur MCP, configuration écrite).
+
+Limites connues : le choix du modèle de Hermes attend le rapport de JB (`data/local-rapport.txt`) ; un modèle
+de 9 milliards de paramètres avec 64 000 jetons de contexte est à la limite de 16 Go de carte ; la consigne et
+les outils de Hermes pèsent lourd au premier tour ; pendant un travail Jarvis ne répond pas à autre chose
+(sauf « stop ») ; la réponse de Hermes n'est dite qu'à la fin ; l'espace de travail par projet, l'affichage du
+travail en cours et les conversations multiples sont les lots H3 et H5.

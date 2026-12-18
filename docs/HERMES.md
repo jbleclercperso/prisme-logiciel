@@ -58,3 +58,27 @@ Rien de ce qui suit n'a été essayé sur le PC de JB.
   tant que personne ne répond : `unattended_mode: deny`).
 - Recherche web : fournisseurs au choix (page `features/web-search`, Brave à vérifier à l'installation) ;
   sinon l'outil Brave de Jarvis passe par MCP.
+
+## Ce que Jarvis 0.33 en fait (lot H2) — relevé dans le code de Hermes 1.0.6 (branche principale, 18/12/2026)
+- Fichiers lus : `gateway/platforms/api_server.py`, `api_server_runs.py`, `hermes_cli/auth.py`, `scripts/install.ps1`.
+- `POST /v1/runs` → 202 `{run_id, status}` ; corps `input`, `session_id`, `instructions` ; en-tête
+  `X-Hermes-Session-Key` (mémoire). Une session créée par l'API ne peut pas reprendre celle d'une autre surface (409).
+- Flux `GET /v1/runs/{id}/events` : trames `id: N` + `data: {json}` ; le champ `event` vaut `message.delta`
+  (`delta`), `message.interim`, `tool.started` (`tool`, `preview`), `tool.completed` (`tool`, `duration`,
+  `error`, `preview` ≤ 500 caractères), `approval.request`, `approval.responded`, `run.completed` (`output`,
+  `usage`, `runtime` = fournisseur et modèle réellement servis), `run.failed` (`error`), `run.cancelled`,
+  `run.interrupted`. Reprise après coupure : en-tête `Last-Event-ID`. Tampon gardé 5 minutes sans lecteur.
+- Accord : `POST /v1/runs/{id}/approval` avec `{choice: once | session | always | deny}` ; les versions à
+  « autorité de session » exigent en plus l'identité exacte `{request_id, execution_generation}` (donnée par
+  l'événement, ou par `pending_controls` de `GET /v1/runs/{id}`). Jarvis envoie l'identité quand il l'a,
+  et ne répond jamais que `once` ou `deny`. Question de l'agent : `POST …/clarify` (`answer`).
+- Arrêt : `POST /v1/runs/{id}/stop` → `stopping`, puis `cancelled`.
+- Clé : `API_SERVER_KEY` obligatoire même en local, refusée si elle ressemble à un exemple (`change-me…`).
+- `approvals.unattended_mode: deny` ne bloque pas l'API runs : le client reçoit bien la demande d'accord.
+- Modèles auxiliaires (`auxiliary.*.provider: auto`) : ils suivent le modèle principal, donc Ollama.
+- MCP par HTTP : `mcp_servers.<nom>.url` + `headers` (`${VARIABLE}` lue dans le `.env` de Hermes) ; outils vus
+  sous `mcp_<serveur>_<outil>` ; `lazy: true` = outils repris du cache, connexion au premier appel (il faut une
+  première connexion réussie : Installer-hermes ouvre le serveur de Jarvis pendant l'installation).
+- Passerelle sous Windows : `hermes gateway install --start-now --start-on-login` (tâche planifiée, une
+  demande d'autorisation Windows) ; `hermes gateway start | stop | restart | status`.
+- Outils de Hermes : `GET /v1/toolsets` les liste ; `agent.disabled_toolsets` en coupe partout.

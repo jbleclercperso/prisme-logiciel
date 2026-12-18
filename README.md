@@ -356,6 +356,40 @@ suit moins bien les demandes à plusieurs étapes, et ne lit les captures d'écr
 Le modèle local occupe la carte graphique. Avant une génération d'image ou de vidéo, Jarvis le décharge pour
 laisser la place (« libère la carte graphique ») ; il se recharge à la demande suivante.
 
+### Tâches complexes : Hermes Agent (0.33)
+
+Hermes Agent (Nous Research) est le moteur des tâches longues : créer une application, un script ou un site,
+programmer et tester, mener une recherche approfondie, piloter Blender par script. Jarvis garde sa voix, ses
+ordres directs et son cerveau ; il confie à Hermes ce qui est complexe et dit sa réponse.
+
+1. D'abord `Installer-local.bat` (Ollama et les modèles), puis double-cliquer sur **`Installer-hermes.bat`** :
+   il crée la variante à 64 000 jetons du modèle du profil `hermes.profil` (Hermes refuse moins), installe
+   Hermes par son installateur officiel (sans droits d'administrateur, dans `%LOCALAPPDATA%\hermes`), le règle
+   sur Ollama (rien en ligne), active son serveur local avec une clé tirée au hasard, lui déclare les outils
+   de Jarvis, lance sa passerelle (et la relance à chaque ouverture de session : Windows demande une fois
+   l'autorisation), puis fait un essai réel. Rapport : `data/hermes-rapport.txt`.
+   Autre modèle : `Installer-hermes.bat --modele <nom dans Ollama>`. La configuration d'origine de Hermes est
+   gardée dans `config.yaml.avant-jarvis`.
+2. Qui fait quoi, sans rien choisir :
+   - « monte le volume », « ouvre Android Studio » : ordre direct, sans IA ;
+   - « explique-moi… », « retrouve ma facture… » : le cerveau de Jarvis et ses outils ;
+   - « crée-moi une application… », « écris-moi un script… », « fais une recherche approfondie sur… »,
+     « …dans Blender », « corrige le bug de mon script » : Hermes ;
+   - « demande à Hermes de… » force le passage ; le cerveau peut aussi lui confier un travail de lui-même
+     (outil `confier_a_hermes`). Si Hermes n'est pas installé ou ne répond pas, le cerveau prend la demande.
+3. Pendant le travail, la bulle montre ce que fait Hermes ; « stop » ou « arrête » l'arrête pour de bon.
+   Une commande dangereuse te vaut une question (oui / non) ; sans réponse, c'est non. Durée maximale :
+   `hermes.delai_max` (30 minutes).
+4. Hermes se sert des outils de Jarvis (logiciels, volume, index des documents, mémoire, agenda, e-mails,
+   recherche web…) par un petit serveur local protégé par la même clé. La liste se règle dans `hermes.outils`.
+   Un outil délicat (e-mail, fermer un logiciel, supprimer…) demande toujours ton accord.
+5. **Rien ne part vers un modèle en ligne sans ton oui** : si la configuration de Hermes désigne autre chose
+   qu'Ollama (modèle principal, repli, modèle auxiliaire), Jarvis pose la question avant chaque envoi.
+6. Un seul gros modèle sur la carte : Jarvis retire le sien pendant que Hermes travaille ; il revient à la
+   demande suivante. « Hermes est-il prêt ? » donne son état ; le diagnostic aussi.
+
+Réglages : section `hermes` de `config.yaml` (`actif`, `aiguillage`, `profil`, `delai_max`, `session`, `outils`).
+
 ### Lancement, démarrage automatique, mise à jour
 
 - `install.bat` crée un raccourci **Jarvis** sur le Bureau (lancement sans fenêtre noire).
@@ -392,6 +426,9 @@ jarvis/
   telegram.py     pilotage depuis le téléphone
   autotest.py     autotest complet du PC
   brain.py        cerveau : forfait Claude (Claude Agent SDK), Ollama, ou API ; mêmes outils
+  local.py        Ollama : service, modèles, un seul chargé à la fois
+  hermes.py       pont vers Hermes Agent (tâches complexes) : lancer, suivre, arrêter, accord, routage
+  mcp_serveur.py  les outils de Jarvis offerts à Hermes (protocole MCP, machine seule)
   voice.py        micro → mot de réveil (openWakeWord) → faster-whisper → edge-tts / SAPI
   tools/          les outils (fichiers, système, PC, missions, planning, extensions...)
 extensions/       vos outils supplémentaires, chargés au démarrage
