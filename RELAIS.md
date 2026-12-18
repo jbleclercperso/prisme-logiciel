@@ -20,7 +20,13 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.37 — finitions », lot H6 + inst
   46 / 51** — l'étape « Services » arrêtait le vrai Ollama en plein autotest, machine saturée ensuite (4 échecs
   en cascade : PowerShell, pilotage, réglages, animation). Corrigé (panne simulée ; relance réelle essayée dans
   l'étape du banc « Ollama relancé tout seul ») ; lanceur de session : délai 90 s et processus gourmands nommés.
-  **2e passage annulé par le push 7a5f688 (autre session) ; passage sur 7a5f688 en cours : verdict à lire, puis `STABLE` → 0.37 si vert, SUITE.md (ligne BANC_0_37).**
+  **Aucun verdict depuis : 4 passages annulés d'affilée par les pushes d'autres sessions.** Corrigé le 18/12 :
+  `cancel-in-progress: false` dans le banc (un passage en cours va au bout ; seul le dernier en attente est gardé).
+  **À faire : lire le verdict du passage 50294852799 (510ff2f) ou du suivant ; si vert, écrire
+  `<commit complet> 0.37.0` dans `STABLE` (push `[skip ci]`), remplacer la ligne BANC_0_37 de SUITE.md, prévenir JB
+  qu'il peut double-cliquer `Jarvis-Installer.bat` / dire « mets-toi à jour ». Si rouge : corriger, un seul push.**
+  JB a reçu la consigne de NE PAS lancer l'installateur tant que STABLE est en 0.36 (il effacerait les retouches
+  faites sur son PC).
 - **Retour de JB le 18/12 (matin), corrigé après la 0.37** : il tournait DÉJÀ en local avec un modèle abliterated ;
   le zip a écrasé son `config.yaml` et l'a remis en forfait avec un modèle Qwen 3.5 non installé (« passe en mode
   local » refusé). Corrigé : `auto` = local dès qu'Ollama a un modèle (`config._auto_choice`), les profils
