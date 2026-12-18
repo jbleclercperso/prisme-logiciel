@@ -508,3 +508,7 @@ maintenant DANS le dépôt — ne pas les retirer :
   bornée sous le délai (75 s), un essai de plus si la carte a été libérée ; préchauffage relancé après une création.
   Vérifié sur le PC (point « carte » de verifier_tout.py) : réponse en ~30 s (rechargement de Qwen compris) au lieu
   de 300 s ; explication en 8 s pendant une génération.
+- 18/12, 22 h 50 : PC de JB passé en 0.38 + correctif carte (bc939b5), sauvegarde `sauvegarde-avant-038\`.
+  `verifier_tout.py` sur le PC : TOUT VERT (15 points : écoute, cerveau, honnêteté, dépôts, documents, recettes
+  d'images, Civitai, 91 outils, mode, carte). STABLE pointe sur 1114a95 (0.38 SANS le correctif carte) : à avancer
+  sur bc939b5 ou suivant après le banc, sinon « mets-toi à jour » ramènerait le défaut de la carte.
