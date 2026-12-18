@@ -526,10 +526,14 @@ avant le premier mot, débit du modèle, occupation mémoire. Chaque essai finit
 
 ### Lancement, démarrage automatique, mise à jour
 
-- `install.bat` crée un raccourci **Jarvis** sur le Bureau (lancement sans fenêtre noire).
+- **Un seul fichier : `Jarvis-Installer.bat`.** Double-clic : il télécharge la version validée, installe ce
+  qui manque, garde tes réglages et ta mémoire (`data`, `.env`, `config.yaml`), pose l'icône **Jarvis** sur le
+  Bureau et lance Jarvis. Rien à dézipper ni à déplacer. Le même fichier sert à la mise à jour.
+- Ensuite : l'icône **Jarvis** du Bureau pour lancer ; « mets-toi à jour » quand Jarvis annonce une version neuve
+  (il se ferme, se met à jour et revient). `maj.verifier: false` dans `config.yaml` coupe l'annonce.
+- `install.bat` : installation à la main dans le dossier courant (ancienne méthode).
 - `demarrage-auto.bat` : Jarvis démarre avec Windows (0.37 : sans fenêtre noire ; `demarrage-auto.bat non` l'annule).
-- `Mise-a-jour.bat` : récupère la dernière version, si le dossier a été installé avec git :
-  `git clone -b ccr-4ebd9c8f-428bf3 https://github.com/jbleclercperso/prisme-logiciel Jarvis`
+- `Mise-a-jour.bat` : appelle `Jarvis-Installer.bat` (version validée, celle du fichier `STABLE`).
 
 ## Dépannage
 

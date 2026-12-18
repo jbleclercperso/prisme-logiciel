@@ -95,6 +95,7 @@ DEFAULTS = {
         "alerte_carte": 97,
         "marge_mo": 1500,
     },
+    "maj": {"verifier": True},        # regarder s'il existe une version validée plus récente (annoncée, jamais installée seule)
     "services": {
         "actif": True,                  # relancer seul un service utile qui s'est arrêté (Ollama, Hermes, outils)
         "periode": 60,

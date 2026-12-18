@@ -163,6 +163,8 @@ def boot(config: dict) -> Core:
     from . import ressources, services
     ressources.start(core)                  # mémoire vive et carte graphique : mesure, alertes, partage avec ComfyUI
     services.start(core)                    # garde des services (relance) et battement de la session
+    from . import maj
+    maj.start(core)                         # version validée plus récente : annoncée, installée sur demande
     threading.Thread(target=hermes_boot, args=(config,), daemon=True).start()
     if telegram.start(core):
         print("Telegram : bot actif, Jarvis est joignable depuis le téléphone.")

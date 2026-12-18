@@ -967,32 +967,9 @@ def t_services():
     exposed = S.local_only(config)
     if exposed:
         raise RuntimeError("un service n'est pas réservé à cette machine : " + " ; ".join(exposed))
-    # garde : un service utile arrêté est relancé
-    if local.program() and (os.environ.get("JARVIS_CI") or os.environ.get("JARVIS_OLLAMA_EXIGE")):
-        if not local.version(config) and not local.start(config):
-            raise RuntimeError("Ollama ne démarre pas")
-        for p in psutil.process_iter(["name"]):
-            try:
-                if (p.info["name"] or "").lower().startswith("ollama"):
-                    p.kill()
-            except psutil.Error:
-                pass
-        time.sleep(3)
-        if local.version(config) is not None:
-            raise RuntimeError("Ollama répond encore après avoir été arrêté")
-        saved = S.utiles
-        S.utiles = lambda c: ["ollama"]
-        S._garde.clear()
-        try:
-            t0 = time.time()
-            said = S.tick(config)
-        finally:
-            S.utiles = saved
-        if local.version(config) is None:
-            raise RuntimeError("la garde n'a pas relancé Ollama")
-        detail.append(f"Ollama arrêté pour de vrai puis relancé par la garde en {time.time() - t0:.1f} s"
-                      + (f" ({said[0]})" if said else ""))
-    else:
+    # garde : un service utile arrêté est relancé. Panne simulée : arrêter le vrai Ollama au milieu de l'autotest
+    # dérange Hermes, qui s'en sert (la relance réelle est essayée à part, sur le banc, avant l'installation de Hermes).
+    if True:
         up, calls = {"x": False}, []
         saved = (S.utiles, S.en_marche, S.relancer)
         S.utiles, S.en_marche = (lambda c: ["ollama"]), (lambda c, n: up["x"])
@@ -1009,11 +986,32 @@ def t_services():
     # lanceur de session : il doit marcher depuis n'importe quel dossier (Windows n'en donne pas)
     launcher = cfgmod.ROOT / "outils" / "demarrage.pyw"
     elsewhere = tempfile.mkdtemp(prefix="jarvis_ailleurs_")
+    proc = subprocess.Popen([sys.executable, str(launcher), "--demarrage-windows", "etat"], cwd=elsewhere,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     try:
-        r = subprocess.run([sys.executable, str(launcher), "--demarrage-windows", "etat"], cwd=elsewhere,
-                           capture_output=True, text=True, timeout=180, encoding="utf-8", errors="replace")
+        out, err = proc.communicate(timeout=90)
+    except subprocess.TimeoutExpired:
+        busy = []
+        try:                                        # qui occupe la machine ? (dit dans le rapport, pour comprendre)
+            procs = list(psutil.process_iter(["name"]))
+            for p in procs:
+                try: p.cpu_percent(None)
+                except psutil.Error: pass
+            time.sleep(1.0)
+            for p in procs:
+                try: busy.append((p.cpu_percent(None), p.info["name"]))
+                except psutil.Error: pass
+            for child in psutil.Process(proc.pid).children(recursive=True):
+                child.kill()
+        except psutil.Error:
+            pass
+        proc.kill()
+        out, err = proc.communicate()
+        top = ", ".join(f"{n} {c:.0f} %" for c, n in sorted(busy, reverse=True)[:4])
+        raise RuntimeError(f"le lanceur de session ne rend pas la main en 90 s ; processeur : {top} ; sortie : {(err or out)[-300:]}")
     finally:
         shutil.rmtree(elsewhere, ignore_errors=True)
+    r = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     if r.returncode != 0 or "Windows" not in r.stdout:
         raise RuntimeError(f"le lanceur de session échoue hors du dossier de Jarvis : {(r.stderr or r.stdout)[-300:]}")
     detail.append("lanceur de session exécuté depuis un autre dossier")

@@ -180,6 +180,8 @@ RULES = [
     ("services_etat", full(rf"(?:quel est |c'est quoi |donne moi )?(?:l')?etat (?:des|de tes) services|"
                            r"(?:est ce que )?tout tourne(?: bien)?|(?:est ce que )?(?:tes|les) services tournent")),
     ("services_relancer", full(rf"{v('relance', 'redemarre')} (?:les|tes) services")),
+    ("maj_faire", full(r"(?:mets toi a jour|mets a jour jarvis|fais (?:la|ta) mise a jour|installe la (?:nouvelle|derniere) version)")),
+    ("maj_etat", full(r"(?:es tu a jour|tu es a jour|y a t il une (?:mise a jour|nouvelle version)|quelle est ta version|quelle version (?:es tu|as tu))")),
     ("demarrage_oui", full(rf"(?:{v('demarre', 'lance')}(?: toi)?|tu (?:te lances|demarres)) (?:avec windows|au demarrage(?: de windows| du pc)?|"
                            r"a l'ouverture de (?:la )?session)")),
     ("demarrage_non", full(r"ne (?:demarre|te lance) (?:plus|pas) (?:avec windows|au demarrage(?: de windows| du pc)?)")),
@@ -348,6 +350,8 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return Order(kind, "services", {"action": "etat"}, "", verbatim=True)
     if kind == "services_relancer":
         return Order(kind, "services", {"action": "relancer"}, "", verbatim=True)
+    if kind in ("maj_faire", "maj_etat"):
+        return Order(kind, "services", {"action": "mettre_a_jour" if kind == "maj_faire" else "version"}, "", verbatim=True)
     if kind in ("demarrage_oui", "demarrage_non"):
         return Order(kind, "services", {"action": "demarrage_windows", "actif": kind == "demarrage_oui"}, "", verbatim=True)
     if kind == "volume_haut":

@@ -30,12 +30,16 @@ def ressources(action: str, cible: str = "tout") -> str:
       "Action 'etat' : ce qui tourne. 'relancer' : relance un service arrêté (nom : ollama, hermes, outils, "
       "comfyui ; vide = tous ceux qui sont utiles). 'demarrage_windows' : avec actif oui/non, Jarvis se lance "
       "ou non à l'ouverture de session ; sans 'actif', dit l'état. 'reprendre' : relance le travail interrompu "
-      "par un arrêt du PC.",
-      {"action": {"type": "string", "enum": ["etat", "relancer", "demarrage_windows", "reprendre"]},
+      "par un arrêt du PC. 'version' : dit si une version plus récente est prête. 'mettre_a_jour' : "
+      "installe la version validée et relance Jarvis (réglages et mémoire gardés).",
+      {"action": {"type": "string", "enum": ["etat", "relancer", "demarrage_windows", "reprendre", "version", "mettre_a_jour"]},
        "nom": {"type": "string", "description": "Service à relancer."},
        "actif": {"type": "boolean", "description": "Pour demarrage_windows."}}, ["action"])
 def services(action: str, nom: str = "", actif: bool | None = None) -> str:
     config = runtime.config
+    if action in ("version", "mettre_a_jour"):
+        from .. import maj
+        return maj.text() if action == "version" else maj.lancer()
     if action == "etat":
         auto = S.autostart()
         notes = S.local_only(config)

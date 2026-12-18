@@ -34,6 +34,27 @@ jobs:
         run: |
           $p = Start-Process pythonw -ArgumentList '-m','jarvis','--diagnostic' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "pythonw a echoue : $($p.ExitCode)" }
+      - name: Installation en un clic (Jarvis-Installer.bat dans un dossier neuf, puis mise à jour)
+        shell: cmd
+        env:
+          JARVIS_INSTALL_SANS_LANCER: "1"
+          JARVIS_INSTALL_SHA: ${{ github.sha }}
+        run: |
+          set "JARVIS_INSTALL_DOSSIER=%RUNNER_TEMP%\Jarvis neuf"
+          mkdir "%RUNNER_TEMP%\clic"
+          copy Jarvis-Installer.bat "%RUNNER_TEMP%\clic\" >nul
+          call "%RUNNER_TEMP%\clic\Jarvis-Installer.bat" || exit /b 1
+          if not exist "%JARVIS_INSTALL_DOSSIER%\data\version-installee.txt" (echo marque de version absente & exit /b 1)
+          if not exist "%JARVIS_INSTALL_DOSSIER%\.venv\Scripts\pythonw.exe" (echo pythonw absent & exit /b 1)
+          cd /d "%JARVIS_INSTALL_DOSSIER%"
+          .venv\Scripts\python.exe -m jarvis --diagnostic || exit /b 1
+          echo --- deuxieme passage : deja a jour ---
+          call "%JARVIS_INSTALL_DOSSIER%\Jarvis-Installer.bat" | findstr /c:"a jour" || exit /b 1
+          echo --- mise a jour forcee : les reglages restent ---
+          echo # reglage: garde>> "%JARVIS_INSTALL_DOSSIER%\config.yaml"
+          del "%JARVIS_INSTALL_DOSSIER%\data\version-installee.txt"
+          call "%JARVIS_INSTALL_DOSSIER%\Jarvis-Installer.bat" || exit /b 1
+          findstr /c:"reglage: garde" "%JARVIS_INSTALL_DOSSIER%\config.yaml" || exit /b 1
       - name: Tests unitaires
         run: python tests/test_core.py
       - name: Diagnostic
@@ -51,6 +72,9 @@ jobs:
           Get-Process | Where-Object { $_.ProcessName -like "ollama*" } | Stop-Process -Force
           Start-Sleep -Seconds 3
           python -c "from jarvis.config import load_config; from jarvis import local; c = load_config(); assert local.version(c) is None, 'Ollama repond encore'; s = local.check(c); print(s['message']); assert s['ok'], s"
+          Get-Process | Where-Object { $_.ProcessName -like "ollama*" } | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          python -c "from jarvis.config import load_config; from jarvis import local, services as S; c = load_config(); assert local.version(c) is None, 'Ollama repond encore'; S.utiles = lambda c: ['ollama']; print(S.tick(c)); assert local.version(c), 'la garde n a pas relance Ollama'"
       - name: Moteur local - installation neuve = locale, diagnostic
         env:
           JARVIS_OLLAMA_MODELE: "qwen3:1.7b"

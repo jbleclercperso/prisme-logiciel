@@ -3648,6 +3648,29 @@ def test_projets_0_36():
                 os.environ[k] = v
 
 
+def test_mise_a_jour_un_clic():
+    from jarvis import maj, direct
+    from jarvis.config import DEFAULTS, ROOT
+    import copy
+    cfg = copy.deepcopy(DEFAULTS)
+    sha = "a" * 40
+    assert maj.parse(sha + " 0.38.0\n") == (sha, "0.38.0") and maj.parse("pas un commit") == ("", "") and maj.parse("") == ("", "")
+    assert maj.nouvelle((sha, "0.38.0"), ("b" * 40, "0.37.0")) == "0.38.0"
+    assert maj.nouvelle((sha, "0.38.0"), (sha, "0.38.0")) == ""
+    assert maj.nouvelle(("", ""), ("b" * 40, "0.37.0")) == ""                      # sans réseau : rien
+    assert maj.nouvelle((sha, "0.36.0"), ("", "0.37.0")) == ""                     # installation à la main : jamais redescendue
+    assert maj.nouvelle((sha, "0.38.0"), ("", "0.37.0")) == "0.38.0"
+    o = direct.match("Mets-toi à jour", cfg)
+    assert o and o.tool == "services" and o.args == {"action": "mettre_a_jour"}, o
+    o = direct.match("Jarvis, es-tu à jour ?", cfg)
+    assert o and o.args == {"action": "version"}, o
+    stable = (ROOT / "STABLE").read_text().strip()
+    assert maj.parse(stable)[0], stable
+    bat = (ROOT / "Jarvis-Installer.bat").read_bytes()
+    assert b"#PS#" in bat and b"\r\n" in bat and all(c < 128 for c in bat), "installateur : ASCII et fins de ligne Windows"
+    print("OK  mise à jour en un clic")
+
+
 def test_finitions_0_37():
     """0.37 : mémoire et carte graphique, partage avec ComfyUI, garde des services, reprise après un arrêt,
     démarrage avec Windows, essais de validation."""
