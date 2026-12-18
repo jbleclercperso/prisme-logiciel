@@ -1,10 +1,10 @@
-Rapport du moteur local de Jarvis — 18/12/2026 08:42 — ESSAI COURT
+Rapport du moteur local de Jarvis — 18/12/2026 19:40 — ESSAI COURT
 
 == Machine ==
 Système : Windows-2025Server-10.0.26100-SP0
 Processeur : AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
-Mémoire : 16.0 Go, dont 13.1 Go libres
-Disque (dossier personnel) : 24 Go libres
+Mémoire : 16.0 Go, dont 12.9 Go libres
+Disque (dossier personnel) : 23 Go libres
 Carte graphique NVIDIA : aucune vue par nvidia-smi (les modèles tourneront sur le processeur)
 
 == Ollama ==
@@ -21,15 +21,17 @@ Modèles déjà présents : aucun
 
 == Mesures ==
 -- qwen3:1.7b (profil essai court) --
-  Fenêtre de Jarvis (16384) : chargement 1.8 s ; premier mot à froid 4.1 s, à chaud 2.31 s ; débit 26 jetons/s
+  Fenêtre de Jarvis (16384) : chargement 1.8 s ; premier mot à froid 4.1 s, à chaud 2.30 s ; débit 29 jetons/s
   Occupation : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Français : "Le ciel est bleu parce que les rayons du soleil, lorsqu'ils pénètrent dans la atmosphère terrestre, sont diffractés par les molécules d'air. Ce phénomène s'appelle la diffraction. Le bleu est particulièrement répandu car les longueurs d'onde du bleu sont plus longues que celles du vert et du rouge, "
+  Français : "Le ciel est bleu parce que les rayons du soleil sont décomposez en spectres de lumière appelés colorants. Lorsque ces rayons passent par l'atmosphère, ils sont diffusés par les molécules de l'air, ce qui fait que tout le ciel semble bleu. Enfin, la lumière bleue est plus répandue que la lumière roug"
   Appel d'outil : OUI
-  Variante qwen3:1.7b-8k : chargement 1.3 s, premier mot 3.6 s, débit 27 jetons/s
+  En vrai (consigne et outils de Jarvis) : 29 outils, 5871 jetons lus en 76.6 s ; réponse de 192 jetons à 9 jetons/s, 99 s en tout : 'Je ne sais pas exactement ce que tu penses, mais je vais essayer de te proposer une vision. La Bretagne est une région de montagne, avec des paysages variés, des villes pittoresques et des villages charmants. Les Alpes, en revanche, sont des montagnes enneigées, des pistes de ski, des villages alsaciens et des forêts de montagne. \n\nPour toi, qui as peut-être des préférences en fonction de ton clim'
+  Occupation en vrai : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
+  Variante qwen3:1.7b-8k : chargement 1.5 s, premier mot 3.9 s, débit 27 jetons/s
   Occupation à 8192 : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
 
 == Résumé ==
 profil | modèle | premier mot | débit | outil | à 8192
-essai court | qwen3:1.7b | 2.31 s | 26 jetons/s | oui | processeur seul
+essai court | qwen3:1.7b | 2.30 s | 29 jetons/s | oui | processeur seul
 
 Le choix des modèles se fait d'après ce rapport (qualité du français à lire dans les réponses ci-dessus) ; rien n'a été changé dans config.yaml.

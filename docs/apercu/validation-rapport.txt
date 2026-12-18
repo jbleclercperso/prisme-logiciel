@@ -1,0 +1,56 @@
+Validation Jarvis 0.38.0 — 18/12/2026 20:43 — Python 3.12.10 — win32
+Les 17 essais de la mission (MISSION.md, §17). Rien n'est déclaré bon sans avoir tourné.
+
+[OK] 1. Lancement de Jarvis depuis son icône Windows (9 s)
+    raccourci du Bureau ouvert comme par un double-clic (D:\a\_temp\Jarvis neuf\.venv\Scripts\pythonw.exe -m jarvis) : Jarvis lancé en 1.0 s (verrou d'instance pris), puis arrêté (2 processus)
+[OK] 2. Ouverture de la carte flottante (0 s)
+    ouverte et connectée en 3.4 s ; niveaux 400×580, 1000×720, 1024×720 ; premier plan, rangée puis remontrée ; raccourci ctrl+alt+espace : range puis remontre la fenêtre (posé par Windows (RegisterHotKey)) ; icône dans la zone de notification, menu actif
+[OK] 3. Conversation textuelle avec un modèle local (20 s)
+    qwen3:1.7b : première réponse 'prête' en 4.4 s ; réponse de 175 caractères, premier mot après 2.42 s, 28.4 jetons/s : "La mémoire vive permet de stocker les programmes et les données en cours d'exécution. Elle"
+[OK] 4. Conversation vocale bidirectionnelle en français (11 s)
+    question dite (Edge (en ligne)), entendue 'Jarvis, quelle est la capitale de la France ?' en 1.96 s ; réponse de qwen3:1.7b : 'La capitale de la France est Paris.' (premier mot 2.39 s) ; réponse dite par Edge (en ligne) (15 Ko en 0.60 s)
+[OK] 5. Interruption d'une réponse vocale (0 s)
+    10 contrôles, décision en 0.04 ms par trame
+[NON ESSAYÉ] 6. Conversation avec un modèle Abliterated (4 s)
+    modèle imposé pour l'essai (JARVIS_OLLAMA_MODELE) : pas de modèle abliterated ici
+[NON ESSAYÉ] 7. Recherche Internet avec Brave (1 s)
+    pas de clé Brave enregistrée (fenêtre de Jarvis, Paramètres, Clés et API). La recherche gratuite de secours : - Panthers Home | Carolina Panthers - Panthers.com
+[OK] 8. Recherche d'un fichier sur le PC (0 s)
+    essai-validation-jarvis-1797626316.txt retrouvé dans C:\Users\runneradmin\Documents en 0.0 s ; par le contenu (index) : 4 documents indexés (FTS5), retrouvés par nom et par contenu, secrets écartés, mise à jour faite, tout effacé
+[OK] 9. Ouverture d'une application (0 s)
+    fenêtre « Untitled - Notepad » ; texte tapé et relu ; notepad fermé et vérifié (1 processus).
+[OK] 10. Création d'un petit logiciel complet à partir d'une demande orale (3 s)
+    demande dite (Edge (en ligne)), entendue 'Créer un projet nommé Bonjour, un programme Python qui affiche Bonjour GB.', reconnue : création du projet « nomme bonjour » ; écriture réelle : Hermes 1.0.7, modèle qwen3.5:2b-64k : 1 travail(s) en 209 s, outils ['write_file'] ; bonjour.py créé par Hermes dans le projet, lancé par Jarvis : 'Bonjour JB' ; 2 versions Git ; verdict dit : ')` — ça affiche exactement ce que vous avez demandé dans le terminal.\n\n**commandes.txt** (41 bytes) avec les deux lignes exactes que vous avez demandées :\n\n\n```'
+[OK] 11. Modification d'un projet existant (230 s)
+    Hermes 1.0.7, modèle qwen3.5:2b-64k : 1 travail(s) en 208 s ; salut.py modifié, lancé par Jarvis : 'Bonjour JB / Au revoir JB' ; versions Git 1 → 2 ; verdict dit : 'Bonjour JB", la deuxième "Au revoir JB". Fichier vérifié : salut.py est à jour. Aucune autre création de fichiers effectuée dans ce dossier.'
+[OK] 12. Exécution et vérification de tests logiciels (1 s)
+    tests lancés par Jarvis : réussite vue en 0.1 s, puis échec vu après une faute ('FAILED (failures=1)') ; avec correction redemandée à l'agent : projet « calcul tva » créé, test en échec vu par Jarvis, 1 correction, tests et lancement réussis en 0.9 s ; 4
+[OK] 13. Création d'un objet simple dans Blender (0 s)
+    Blender 5.3.0 (C:\Program Files\Blender Foundation\Blender 5.3\blender.exe) : cube créé en 2.6 s, cube.blend 88283 octets, cube.stl 684 octets, relu dans Blender (objet et matière retrouvés), script faux signalé (code 1)
+[OK] 14. Mémorisation et récupération d'une préférence (0 s)
+    fait retenu, retrouvé par recherche, oublié
+[OK] 15. Changement de modèle (29 s)
+    qwen3:1.7b → qwen3.5:2b-64k (profil essai) : réponse 'prête' après 12.9 s ; un seul modèle en mémoire (qwen3.5:2b-64k)
+[OK] 16. Fonctionnement conversationnel hors connexion (14 s)
+    connexions vers l'extérieur coupées dans ce programme ; réponse de qwen3:1.7b : 'Deux plus deux font quatre.' ; écoute Whisper : 'Jarvis, combien font 2 plus 2 ?' ; voix locale : NON (aucune voix n'a pu fabriquer la phrase (piper : RuntimeError: voix Piper fr_FR-siwis-mediu) ; hors connexion Jarvis parle alors avec la voix de Windows ; pour une belle voix sans Internet : voix.tts: piper ; réglage actuel voix.tts: edge = voix en ligne (repli automatique sur la voix de Windows sans Internet) ; 0 tentative(s) vers l'extérieur pendant l'essai
+[OK] 17. Absence de régression dans le Jarvis initial (0 s)
+    autotest complet : 51 / 51 sans échec ; 1 avertissement(s) : Cerveau local (Ollama) : réponse, appel  ; 1 ignorée(s) : Claude répond et appelle un outil (détail : data/autotest.txt)
+
+MESURES
+  - Occupation mémoire, au départ : mémoire vive 4.0 / 16.0 Go (25 %) ; pas de carte NVIDIA
+  - Modèle local qwen3:1.7b (profil generaliste, contexte 16384) : chargement 1.8 s ; premier mot après 2.42 s ; 28.4 jetons/s (40 jetons en 3.8 s) ; en mémoire : 3.2 Go, sur le processeur
+  - Occupation mémoire, après l'essai 3 (modèle local chargé s'il existe) : mémoire vive 7.1 / 16.0 Go (45 %) ; pas de carte NVIDIA
+  - Transcription (Whisper small sur le processeur, chargé en 1.2 s) : 3.5 s de parole écrites en 1.96 s
+  - Aller-retour vocal : écoute 1.96 s + premier mot 2.39 s + voix Edge (en ligne) 0.60 s
+  - Modification d'un projet par Hermes (qwen3.5:2b-64k) : 208 s
+  - Changement de modèle qwen3:1.7b → qwen3.5:2b-64k : 12.9 s jusqu'à la première réponse
+  - Occupation mémoire, à la fin : mémoire vive 6.4 / 16.0 Go (40 %) ; pas de carte NVIDIA
+  - Plus haut pendant les essais : mémoire vive 45 %
+
+À FAIRE À LA VOIX (ce programme ne peut pas le juger à ta place)
+  - Dire « Jarvis, quelle heure est-il ? » dans ton micro : il doit répondre dans tes enceintes (ton micro et ton haut-parleur ne sont pas jugés par ce programme).
+  - Pendant qu'il parle, dire « stop » : il doit se taire tout de suite.
+  - Dire « crée un projet nommé essai : un programme Python qui affiche l'heure », puis « lance-le ».
+  - Couper le Wi-Fi ou débrancher le câble, puis lui parler : il doit entendre, répondre et parler.
+
+BILAN : 15 OK, 0 en échec, 2 non essayé(s), sur 17.
