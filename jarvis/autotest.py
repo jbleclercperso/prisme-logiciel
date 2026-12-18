@@ -710,7 +710,7 @@ def _projet_env():
             config.pop("projets", None)
         else:
             config["projets"] = old
-        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(folder, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
     return config, folder, restore
 
 

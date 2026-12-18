@@ -195,8 +195,14 @@ def discard(project: dict) -> bool:
         return False
     if any(p.name not in (".git", ".jarvis", ".gitignore") for p in folder.iterdir()):
         return False
-    shutil.rmtree(folder, ignore_errors=True)
-    return True
+    def writable(func, path, _exc):                 # Git pose ses objets en lecture seule sous Windows
+        try:
+            os.chmod(path, 0o700)
+            func(path)
+        except OSError:
+            pass
+    shutil.rmtree(folder, onerror=writable)
+    return not folder.exists()
 
 
 def create(config: dict, nom: str, description: str = "", dossier: str | Path | None = None) -> dict:
