@@ -13,15 +13,18 @@ DEFAULTS = {
     "assistant": {"nom": "Jarvis", "appellation": "JB", "tutoiement": True, "genre": "feminin", "langue": "fr",
                   "ton": "sobre"},
     "cerveau": {
-        "fournisseur": "forfait",
-        "renfort_claude": True,
+        "fournisseur": "auto",          # auto = local, sauf installation déjà en service sur le forfait Claude
+        "renfort_claude": False,        # jamais de relais vers Claude sans un oui explicite
         "modele_forfait": "sonnet",
         "modele": "claude-opus-5-5",
         "effort": "medium",
         "delai_max": 90,
         "recherche_web": True,
         "ollama_url": "http://localhost:11434",
-        "ollama_modele": "qwen3:14b",
+        "ollama_modele": "",            # ancien réglage (avant les profils) : repris comme modèle du profil généraliste
+        "ollama_demarrage": True,       # lancer le service Ollama s'il est installé mais arrêté
+        "profil": "generaliste",
+        "profils": {},                  # complétés par PROFILS ci-dessous
         "aiguillage": True,
         "ollama_reflexion": False,
         "ollama_garde": "30m",
@@ -76,6 +79,95 @@ DEFAULTS = {
 }
 
 
+# Profils de modèles locaux. Les noms de modèles se changent dans config.yaml (cerveau.profils), jamais ici.
+PROFILS = {
+    "generaliste": {"modele": "qwen3.5:9b-q4_K_M", "pour": "conversation, outils, documents",
+                    "alias": ["general", "generale", "normal", "normale", "standard", "principal"]},
+    "abliterated": {"modele": "huihui_ai/qwen3.5-abliterated:9b", "pour": "conversation ouverte, sans filtre",
+                    "alias": ["sans filtre", "libre", "ouvert", "non censure", "sans censure", "abliterate",
+                              "oblitere", "debride"]},
+    "developpement": {"modele": "mimo-v2.6:9b-q4_K_M", "pour": "programmation et problèmes techniques",
+                      "alias": ["dev", "code", "codage", "programmation", "developpeur", "technique"]},
+    "rapide": {"modele": "qwen3.5:4b-q4_K_M", "pour": "réponses simples, très faible délai",
+               "alias": ["leger", "legere", "vite", "express", "petit"]},
+}
+LOCAL = ("ollama", "mixte")
+
+
+def resolve(config: dict, user: dict | None = None) -> dict:
+    """Complète la configuration du cerveau : profils de modèles, et sens de « fournisseur: auto ».
+    auto = local d'abord ; mais une installation déjà en service sur le forfait Claude (une conversation
+    Claude y a été gardée) reste sur le forfait tant que son propriétaire n'a pas demandé le local."""
+    c = config["cerveau"] = dict(config["cerveau"])     # copie : les réglages d'origine ne sont jamais modifiés
+    asked = dict((user or {}).get("cerveau") or {})
+    given_all = c.get("profils") or {}
+    profils = {}
+    for name in list(PROFILS) + [n for n in given_all if n not in PROFILS]:
+        given = given_all.get(name)
+        given = {"modele": given} if isinstance(given, str) else dict(given or {})
+        profils[str(name)] = {**PROFILS.get(name, {}), **given}
+    old = str(asked.get("ollama_modele") or "").strip()
+    if old and "generaliste" not in (asked.get("profils") or {}):
+        profils["generaliste"]["modele"] = old          # config d'avant la 0.32 : son modèle reste le sien
+    c["profils"] = profils
+    if c.get("profil") not in profils:
+        c["profil"] = "generaliste"
+    kind = str(c.get("fournisseur") or "auto").strip().lower()
+    kind = {"local": "ollama"}.get(kind, kind)
+    c["fournisseur_choisi"] = kind != "auto"
+    if kind == "auto":
+        kind = _auto_choice()
+    c["fournisseur"] = kind
+    return config
+
+
+def _auto_choice() -> str:
+    """« auto », décidé une fois et gardé dans data/cerveau_auto.json : une installation qui a déjà servi (avant
+    la 0.32 tout passait par le forfait Claude) reste sur le forfait ; une installation neuve est locale."""
+    import json
+    path = DATA / "cerveau_auto.json"
+    try:
+        kind = json.loads(path.read_text(encoding="utf-8"))["fournisseur"]
+        if kind in ("forfait", "ollama"):
+            return kind
+    except (OSError, ValueError, KeyError):
+        pass
+    used = any((DATA / n).exists() for n in ("session.json", "journal", "memoire.json", "console.log"))
+    kind = "forfait" if used else "ollama"
+    try:
+        DATA.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"fournisseur": kind, "pourquoi": "installation déjà en service" if used
+                                    else "installation neuve"}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return kind
+
+
+def profile(config: dict, name: str | None = None) -> dict:
+    """Le profil actif (ou celui demandé) : nom, modele, contexte, reflexion."""
+    c = config["cerveau"]
+    name = name or c.get("profil") or "generaliste"
+    p = dict((c.get("profils") or {}).get(name) or PROFILS["generaliste"])
+    forced = os.environ.get("JARVIS_OLLAMA_MODELE", "").strip()
+    return {"nom": name, "modele": forced or str(p.get("modele") or ""),
+            "contexte": int(p.get("contexte") or c.get("ollama_contexte", 16384)),
+            "reflexion": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
+            "pour": str(p.get("pour") or ""), "alias": list(p.get("alias") or [])}
+
+
+def save_setting(section: str | None, name: str, value) -> None:
+    """Réglage changé à la voix : gardé dans data/reglages_voix.json, il prime sur config.yaml."""
+    import json
+    path = DATA / "reglages_voix.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    (saved.setdefault(section, {}) if section else saved)[name] = value
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def _merge(base: dict, extra: dict) -> dict:
     out = dict(base)
     for k, v in (extra or {}).items():
@@ -111,7 +203,9 @@ def load_config(path: Path | None = None) -> dict:
     config = _merge(DEFAULTS, user)
     try:                                    # réglages changés à la voix : ils priment sur config.yaml
         import json
-        config = _merge(config, json.loads((DATA / "reglages_voix.json").read_text(encoding="utf-8")))
+        voice = json.loads((DATA / "reglages_voix.json").read_text(encoding="utf-8"))
+        config = _merge(config, voice)
+        user = _merge(user, voice)
     except (OSError, ValueError):
         pass
-    return config
+    return resolve(config, user)

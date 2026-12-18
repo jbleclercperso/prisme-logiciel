@@ -15,8 +15,9 @@ if not exist .env copy .env.example .env >nul
 echo.
 echo === Termine. ===
 powershell -NoProfile -ExecutionPolicy Bypass -File outils\raccourci.ps1
-python -m jarvis --connexion
 python -m jarvis --diagnostic
 echo.
-echo Lancez Jarvis.bat (voix) ou Jarvis-texte.bat (clavier).
+echo Jarvis reflechit en local, sur ce PC : lancez maintenant Installer-local.bat (Ollama et les modeles).
+echo Pour passer par l abonnement Claude a la place : Connexion-Claude.bat, puis fournisseur: forfait dans config.yaml.
+echo Ensuite : Jarvis.bat (voix) ou Jarvis-texte.bat (clavier).
 pause

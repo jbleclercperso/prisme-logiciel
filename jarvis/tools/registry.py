@@ -31,6 +31,7 @@ class Runtime:
     confirm: Callable[[str], bool] = lambda question: True
     log: Callable[[str, str], None] = lambda kind, text: None      # écrit dans le journal
     demande: int = 0                # numéro de la demande en cours (regroupe les actions à annuler)
+    phrase: str = ""                # ce que l'utilisateur vient de dire (pour les accords qui doivent venir de lui)
     notify: Callable[[str], None] = print
     suivi: list | None = None       # appels d'outils de la demande en cours : {outil, arguments, ok}
     garde: Callable[[str, dict], str] | None = None    # pendant une étape de travail long : refuse (texte) ou laisse passer ('')

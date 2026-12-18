@@ -141,6 +141,8 @@ RULES = [
     ("retenir", full(rf"{v('retiens', 'note')} (?:bien )?(?:que|qu') ?(?P<x>.+)|souviens toi (?:que|qu') ?(?P<x2>.+)")),
     ("tache", full(rf"{v('ajoute', 'note', 'mets')} (?P<x>.+?) (?:a|dans|sur) (?:ma|la|mes) "
                    r"(?:liste(?: de choses a faire| des taches| de taches| de trucs a faire)?|taches|choses a faire|todo)")),
+    ("profil", full(rf"(?:{v('passe', 'mets', 'bascule', 'repasse', 'prends', 'utilise', 'change')} (?:toi )?)?"
+                    r"(?:en |au |sur |le |pour le )?(?:mode|profil|modele) (?P<x>[a-z' ]{3,30})")),
     ("encore", full(r"encore(?: une fois| un peu| un coup| plus)?|(?:une )?autre fois")),
 ]
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
@@ -200,6 +202,12 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
         if not m:
             continue
         g = {k: orig[m.start(k):m.end(k)].strip(" .!?,") for k, val in m.groupdict().items() if val}
+        if kind == "profil":                                # « passe en mode développement » : seulement en local
+            from .tools.pc import find_profile
+            name = find_profile(config, m.group("x")) if config["cerveau"].get("fournisseur") in ("ollama", "mixte") else None
+            if name is None:
+                continue                                    # pas un profil (« mode sombre »…) : règles suivantes, puis cerveau
+            return Order("profil", "profil_modele", {"action": "changer", "profil": name}, f"Profil {name}.")
         order = _build(kind, g, f, m, now)
         if order is not None:
             return order
@@ -231,6 +239,8 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
 
 
 def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
+    if kind == "profil":
+        return None                                         # traité dans match() : il faut la configuration
     if kind == "volume_haut":
         return Order(kind, "volume", {"action": "monter"}, "Volume monté.")
     if kind == "volume_bas":

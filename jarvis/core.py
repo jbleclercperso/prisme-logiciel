@@ -54,7 +54,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "memoriser": "Je le retiens", "se_souvenir": "Je cherche dans ma mémoire", "chercher_index": "Je cherche dans tes documents",
     "index_pc": "Je regarde l'index", "historique": "Je cherche dans l'historique", "lancer_mission": "Je lance la mission",
     "planifier": "Je le programme", "minuteur": "Je lance le minuteur", "rappel": "Je note le rappel",
-    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
+    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "profil_modele": "Je change de modèle", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire", "proposition_procedure": "Je m'occupe de la procédure",
     "lancer_travail": "Je prépare le travail", "travaux": "Je regarde les travaux",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
@@ -122,6 +122,8 @@ class Core:
         with self.lock:
             self.channel = channel or self.default
             tools.runtime.demande += 1
+            if note:
+                tools.runtime.phrase = text
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
             self.interrupted = False
             try:

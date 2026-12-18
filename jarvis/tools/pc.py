@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -256,7 +257,8 @@ SETTINGS = {
                        "logiciel connu…) exécutés tout de suite, sans passer par le cerveau"),
     "rapport_du_matin": (None, "rapport_matin", "heure HH:MM, ou vide pour le couper"),
     "ville": (None, "ville", "ta ville, pour la météo"),
-    "cerveau": ("cerveau", "fournisseur", "forfait, mixte ou ollama (pris en compte au prochain lancement)"),
+    "cerveau": ("cerveau", "fournisseur", "local (tout sur ce PC), mixte (local, et Claude seulement quand il dit "
+                "oui) ou forfait (tout par Claude) ; pris en compte au prochain lancement"),
 }
 
 
@@ -311,39 +313,106 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
     elif reglage == "cerveau":
         value = {"local": "ollama"}.get(valeur.strip().lower(), valeur.strip().lower())
         if value not in ("forfait", "mixte", "ollama"):
-            return "ERREUR : modes possibles : forfait, mixte, local."
+            return "ERREUR : modes possibles : local, mixte, forfait."
         note = " Ce changement sera pris en compte au prochain lancement de Jarvis."
+        if value != "ollama" and not said_by_user(r"claude|clode|claud|forfait|mixte|en ligne"):
+            return ("ERREUR : passer par Claude ne se décide pas à sa place. Il doit le demander lui-même "
+                    "(« passe en mode forfait », « passe en mode mixte »).")
         if value != "forfait":
-            import psutil
-            ram = psutil.virtual_memory().total / 2**30
-            note += (" Il faut qu'Ollama et un modèle local soient installés sur ce PC."
-                     + (f" Attention : ce PC n'a que {ram:.0f} Go de mémoire, c'est trop peu pour un modèle local "
-                        "utilisable." if ram < 15 else ""))
-    target = cfg.setdefault(section, {}) if section else cfg
-    target[name] = value                                    # effet immédiat (la voix relit ce réglage à chaque phrase)
-    path = _config.DATA / "reglages_voix.json"
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = {}
-    (saved.setdefault(section, {}) if section else saved)[name] = value
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+            from .. import local
+            state = local.check(cfg)
+            if not state["ok"]:                             # pas prêt : on ne casse pas ce qui marche
+                return f"ERREUR : le mode local n'est pas prêt, je ne change rien. {state['message']}"
+            note += f" {state['message']}"
+    if reglage != "cerveau":                                # le mode du cerveau ne change qu'au prochain lancement
+        target = cfg.setdefault(section, {}) if section else cfg
+        target[name] = value                                # effet immédiat (la voix relit ce réglage à chaque phrase)
+    _config.save_setting(section, name, value)
     return f"Réglage « {reglage} » : {value!r}.{note}"
 
 
-# --- cerveau local : renfort de Claude et mémoire de la carte graphique
+# --- cerveau local : profils de modèles, renfort de Claude et mémoire de la carte graphique
+def said_by_user(pattern: str) -> bool:
+    """Vrai si la phrase que l'utilisateur vient de dire contient ce mot : certains accords doivent venir de lui."""
+    import re
+    from ..direct import fold
+    from .registry import runtime
+    return bool(re.search(rf"\b(?:{pattern})\b", fold(runtime.phrase or "")))
+
+
+def find_profile(cfg: dict, wanted: str) -> str | None:
+    """Le profil désigné par ce mot : son nom, un de ses alias (« sans filtre », « code »…), ou son début."""
+    from ..direct import fold
+    w = fold(wanted).strip()
+    w = re.sub(r"^(?:le |la |l'|en |au |a |mode |profil |modele )+", "", w).strip()
+    profils = cfg["cerveau"].get("profils") or {}
+    for name, p in profils.items():
+        if w == fold(name) or w in [fold(a) for a in (p.get("alias") or [])]:
+            return name
+    for name in profils:
+        if len(w) >= 3 and fold(name).startswith(w):
+            return name
+    return None
+
+
+@tool("profil_modele",
+      "Profils de modèles locaux (généraliste, abliterated = sans filtre, développement, rapide). Action 'lister' : "
+      "les profils, leur modèle, lequel est actif, lesquels sont téléchargés. Action 'changer' avec le profil : "
+      "change tout de suite de modèle, sans relancer Jarvis (l'ancien quitte la carte graphique). Pour « passe en "
+      "mode développement », « prends le modèle rapide », « mode sans filtre », « quel modèle utilises-tu ».",
+      {"action": {"type": "string", "enum": ["lister", "changer"]}, "profil": {"type": "string"}}, ["action"])
+def profil_modele(action: str, profil: str = "") -> str:
+    from .. import local
+    from .registry import runtime
+    cfg = runtime.config
+    c = cfg["cerveau"]
+    brain = getattr(runtime.core, "brain", None)
+    is_local = hasattr(brain, "set_profile")
+    if action != "changer" or not profil.strip():
+        names = local.models(cfg)
+        up = bool(names) or bool(local.version(cfg))
+        lines = []
+        for name in c["profils"]:
+            p = _config.profile(cfg, name)
+            here = "" if not up else (" — téléchargé" if local.present(p["modele"], names) else " — PAS téléchargé")
+            mark = " (actif)" if name == c.get("profil") and is_local else ""
+            lines.append(f"- {name}{mark} : {p['modele']}{here} — {p['pour']}")
+        head = ("Profils de modèles locaux :" if is_local else
+                "Jarvis tourne sur Claude (mode forfait) ; profils locaux prévus :")
+        return "\n".join([head] + lines + ([] if up else ["Ollama ne répond pas : état des téléchargements inconnu."]))
+    name = find_profile(cfg, profil)
+    if name is None:
+        return f"ERREUR : profil inconnu. Profils : {', '.join(c['profils'])}."
+    if not is_local:
+        _config.save_setting("cerveau", "profil", name)
+        c["profil"] = name
+        return (f"Profil {name} retenu pour le mode local. Jarvis tourne en ce moment sur Claude : il servira "
+                "quand le mode local sera en service.")
+    out = brain.set_profile(name)
+    if not out.startswith("ERREUR"):
+        _config.save_setting("cerveau", "profil", name)
+    return out
+
+
 @tool("renfort_claude",
-      "Autorise ou interdit le recours à Claude (en ligne) quand le modèle local ne sait pas faire. "
-      "Pour « n'utilise plus Claude », « reste en local », « tu peux repasser par Claude ».",
+      "Autorise ou interdit, une fois pour toutes, le recours à Claude (en ligne) quand le modèle local ne sait pas "
+      "faire. Coupé d'origine : sans cette autorisation, Jarvis demande à chaque fois. N'autoriser QUE si "
+      "l'utilisateur vient de le demander lui-même (« tu peux repasser par Claude ») ; « n'utilise plus Claude », "
+      "« reste en local » le coupent.",
       {"actif": {"type": "boolean"}}, ["actif"])
 def renfort_claude(actif: bool) -> str:
     from .registry import runtime
     brain = getattr(runtime.core, "brain", None)
     if not hasattr(brain, "set_renfort"):
+        if hasattr(brain, "set_profile"):
+            return ("Jarvis est en mode tout local : Claude n'est jamais appelé. Pour pouvoir lui passer la main "
+                    "sur accord, il faut le mode mixte (outil reglages, réglage « cerveau »).")
         return ("ERREUR : il n'y a pas de modèle local en service : Jarvis tourne entièrement sur Claude (mode "
                 "forfait). Pour un mode local ou mixte, utiliser l'outil reglages (réglage « cerveau »), ce qui "
                 "demande Ollama et un modèle installés sur le PC.")
+    if actif and not said_by_user(r"claude|clode|claud|renfort|en ligne"):
+        return ("ERREUR : cette autorisation ne se donne pas à sa place. Il doit le dire lui-même "
+                "(« tu peux repasser par Claude »).")
     brain.set_renfort(actif)
     return "Renfort de Claude autorisé." if actif else "Renfort de Claude coupé : je reste en local."
 

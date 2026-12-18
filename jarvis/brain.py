@@ -287,16 +287,38 @@ class ClaudeBrain(Brain):
 
 
 # --------------------------------------------------------------------------- IA locale
+NO_THINK: set[str] = set()         # modèles qui refusent le réglage « think »
+
+
 class OllamaBrain(Brain):
     """IA locale via Ollama (http://localhost:11434). Nécessite un modèle sachant appeler des outils."""
 
     def __init__(self, config: dict, on_tool=None):
         super().__init__(config, on_tool)
+        from . import config as _config
         c = config["cerveau"]
         self.url = c["ollama_url"].rstrip("/") + "/api/chat"
-        self.model = c["ollama_modele"]
+        self.profile = _config.profile(config)      # profil actif : modèle, fenêtre, réflexion
+        self.model = self.profile["modele"]
         self.tools = tools.ollama_tools()
         self.reset()
+
+    def set_profile(self, name: str) -> str:
+        """Change de profil sans relancer Jarvis : l'ancien modèle quitte la carte, le nouveau s'y chargera à la
+        prochaine demande (un seul gros modèle à la fois). La conversation en cours est gardée."""
+        from . import config as _config
+        from . import local
+        wanted = _config.profile(self.config, name)
+        names = local.models(self.config)
+        if not local.version(self.config):
+            return "ERREUR : Ollama ne répond pas ; je ne peux pas changer de modèle."
+        if not local.present(wanted["modele"], names):
+            return (f"ERREUR : le modèle du profil {name} ({wanted['modele']}) n'est pas téléchargé. "
+                    f"Lancer Installer-local.bat, ou : ollama pull {wanted['modele']}")
+        self.config["cerveau"]["profil"] = name
+        self.profile, self.model = wanted, wanted["modele"]
+        local.unload_others(self.config, keep=self.model)
+        return f"Profil {name} : {self.model}."
 
     def reset(self) -> None:
         self.messages = [{"role": "system", "content": self.system}]
@@ -309,8 +331,13 @@ class OllamaBrain(Brain):
         sans « réflexion » à voix basse (qwen3 la fait par défaut : plusieurs secondes de plus), et une fenêtre
         assez grande pour la consigne et les quelque 80 outils (sinon Ollama tronque sans prévenir)."""
         c = self.config["cerveau"]
-        return {"keep_alive": c.get("ollama_garde", "30m"), "think": bool(c.get("ollama_reflexion", False)),
-                "options": {"num_ctx": int(c.get("ollama_contexte", 16384))}}
+        p = getattr(self, "profile", None) or {}
+        out = {"keep_alive": c.get("ollama_garde", "30m"),
+               "think": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
+               "options": {"num_ctx": int(p.get("contexte") or c.get("ollama_contexte", 16384))}}
+        if getattr(self, "model", "") in NO_THINK:      # modèle sans « réflexion » réglable : ne pas l'envoyer
+            del out["think"]
+        return out
 
     def side(self, prompt: str, system: str = "") -> str:
         import requests
@@ -350,6 +377,13 @@ class OllamaBrain(Brain):
                 r = requests.post(self.url, timeout=300, json={
                     "model": self.model, "messages": self.messages, "tools": self.tools, "stream": False,
                     **self._speed()})
+                if getattr(r, "status_code", 200) >= 400 and "think" in str(getattr(r, "text", "")) \
+                        and self.model not in NO_THINK:
+                    NO_THINK.add(self.model)
+                    continue
+                if getattr(r, "status_code", 200) >= 400:
+                    del self.messages[checkpoint:]
+                    return self._refusal(r)
                 r.raise_for_status()
                 msg = r.json()["message"]
                 self.messages.append(msg)
@@ -367,7 +401,24 @@ class OllamaBrain(Brain):
             return "J'ai dû m'arrêter : la tâche demandait trop d'étapes."
         except requests.RequestException as e:
             del self.messages[checkpoint:]
-            return f"Je n'arrive pas à joindre l'IA locale Ollama : {e}"
+            print(f"[local] {type(e).__name__}: {e}")
+            return ("Je n'arrive pas à joindre l'IA locale : Ollama ne répond pas. Lance Ollama depuis le menu "
+                    "Démarrer, ou Installer-local.bat s'il n'est pas installé.")
+
+    def _refusal(self, r) -> str:
+        """Ollama a répondu par une erreur : la dire en clair (modèle absent, modèle sans appel d'outils…)."""
+        try:
+            detail = str(r.json().get("error") or "")
+        except Exception:
+            detail = str(getattr(r, "text", ""))[:200]
+        print(f"[local] Ollama {r.status_code} : {detail}")
+        if r.status_code == 404 or "not found" in detail:
+            return (f"Je n'arrive pas à joindre l'IA locale : le modèle {self.model} n'est pas téléchargé dans "
+                    f"Ollama. Lance Installer-local.bat, ou choisis un autre profil.")
+        if "does not support tools" in detail:
+            return (f"Je n'arrive pas à joindre l'IA locale : le modèle {self.model} ne sait pas appeler d'outils. "
+                    "Choisis un autre profil.")
+        return f"Je n'arrive pas à joindre l'IA locale : Ollama a répondu une erreur ({detail[:120]})."
 
 # --------------------------------------------------------------------------- Forfait Claude
 def isolate_env() -> None:
@@ -667,8 +718,19 @@ def complex_request(text: str) -> bool:
     return len(text.split()) > 30 or bool(COMPLEX.search(text))
 
 
+YES = re.compile(r"^(?:oui|ouais|ok|okay|d'accord|vas y|allez|go|bien sur|volontiers|je veux bien|fais le|"
+                 r"passe par claude|demande a claude|oui vas y|oui passe par claude)\b")
+NO = re.compile(r"^(?:non|nan|pas la peine|laisse|reste en local|surtout pas|pas besoin)\b")
+
+
+def _fold(text: str) -> str:
+    from .direct import fold
+    return fold(text).strip(" .!,")
+
+
 class MixteBrain(Brain):
-    """Le modèle local répond d'abord. S'il cale et que le renfort est autorisé, Claude prend le relais."""
+    """Le modèle local répond d'abord. S'il cale, Jarvis le dit et DEMANDE avant de passer par Claude : rien ne
+    part en ligne sans un oui (pour cette demande), sauf si JB a autorisé le renfort une fois pour toutes."""
 
     def __init__(self, config: dict, on_tool=None, local=None, strong_factory=None):
         super().__init__(config, on_tool)
@@ -679,6 +741,7 @@ class MixteBrain(Brain):
         self._strong = None
         self.recent: list[tuple[str, str]] = []         # derniers échanges, pour donner le contexte au renfort
         self.last_route = ""
+        self.pending: str | None = None                 # demande restée en plan, en attente de son oui
 
     @staticmethod
     def _settings():
@@ -690,7 +753,7 @@ class MixteBrain(Brain):
         try:
             return bool(json.loads(self._settings().read_text(encoding="utf-8"))["renfort_claude"])
         except (OSError, ValueError, KeyError):
-            return bool(self.config["cerveau"].get("renfort_claude", True))
+            return bool(self.config["cerveau"].get("renfort_claude", False))
 
     def set_renfort(self, on: bool) -> None:
         import json
@@ -702,18 +765,30 @@ class MixteBrain(Brain):
                 or answer.startswith("J'ai dû m'arrêter"))
 
     def ask(self, text: str) -> str:
+        waiting, self.pending = self.pending, None
+        if waiting is not None:                     # il répond à « veux-tu que je passe par Claude ? »
+            said = _fold(text)
+            if len(said.split()) <= 8 and YES.match(said):
+                answer = self._claude(waiting)      # oui : pour cette demande seulement
+                self.recent = (self.recent + [(waiting, answer[:300])])[-6:]
+                return answer
+            if len(said.split()) <= 8 and NO.match(said):
+                self.last_route = "local"
+                return "D'accord, je reste en local."
         if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(text):
-            answer = self._claude(text)             # trop riche pour le petit modèle : droit à Claude
+            answer = self._claude(text)             # renfort autorisé par JB : le riche va droit à Claude
             self.recent = (self.recent + [(text, answer[:300])])[-6:]
             return answer
         answer = self.local.ask(text)
         self.last_route = "local"
         if self._stuck(answer):
-            if not self.renfort():
-                answer = ("Ça dépasse ce que je sais faire en local, et le renfort de Claude est coupé."
-                          if DELEGATE in answer[:40].upper() else answer)
-            else:
+            if self.renfort():
                 answer = self._claude(text)
+            else:
+                self.pending = text
+                why = ("Ça dépasse ce que je sais faire en local." if DELEGATE in answer[:40].upper()
+                       else answer.rstrip(". ") + ".")
+                answer = f"{why} Veux-tu que je passe par Claude, en ligne, pour cette demande ?"
         self.recent = (self.recent + [(text, answer[:300])])[-6:]
         return answer
 
@@ -741,9 +816,13 @@ class MixteBrain(Brain):
             answer = self._strong.side(prompt, system)
         return answer
 
+    def set_profile(self, name: str) -> str:
+        return self.local.set_profile(name)
+
     def reset(self) -> None:
         self.local.reset()
         self.recent = []
+        self.pending = None
         if self._strong is not None:
             self._strong.reset()
 

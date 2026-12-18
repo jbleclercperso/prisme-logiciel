@@ -8,8 +8,14 @@ assistant:
   ton: sobre                   # sobre | familier | cru (facon de parler ; « cru » prend tout son sens avec un modele local sans filtre)
 
 cerveau:
-  fournisseur: forfait         # forfait (abonnement Claude) | ollama (tout en local) | mixte (local d'abord, Claude en renfort) | api
-  renfort_claude: true         # en mode mixte : autoriser Claude quand le modele local cale (se change aussi a la voix)
+  # Qui reflechit :
+  #   auto    = local (Ollama) sur une installation neuve ; une installation deja en service sur le forfait Claude
+  #             y reste tant que tu n'as pas dit « passe en mode local »
+  #   ollama  = tout sur ce PC, jamais Claude
+  #   mixte   = local ; si le modele cale, Jarvis DEMANDE avant de passer par Claude (rien ne part sans ton oui)
+  #   forfait = tout par l'abonnement Claude      |  api = cle payante
+  fournisseur: auto
+  renfort_claude: false        # mode mixte : true = Claude autorise une fois pour toutes (« tu peux repasser par Claude »)
   modele_forfait: sonnet       # sonnet (equilibre) | haiku (rapide, consomme peu) | opus (le plus fort, consomme plus)
   effort: medium               # low | medium | high  (low = plus rapide mais comprend moins bien)
   delai_max: 90                # secondes au plus par demande : au-dela Jarvis s'arrete et le dit (« prends ton temps » = 5 minutes ; 0 = sans limite)
@@ -18,11 +24,21 @@ cerveau:
   modele: claude-opus-5-5
   # IA locale (Ollama, gratuit, hors-ligne) : https://ollama.com
   ollama_url: http://localhost:11434
-  ollama_modele: qwen3:14b     # modele avec "tool calling" ; a choisir selon votre RAM/GPU
-  aiguillage: true             # en mode mixte : les demandes riches (recherche, mails, plusieurs etapes) vont droit a Claude
+  # Profils de modeles : un seul charge a la fois sur la carte. On en change a la voix (« passe en mode
+  # developpement », « mode rapide », « mode sans filtre », « mode generaliste ») ou ici, sans toucher au code.
+  # Les noms sont ceux d'ollama.com ; Installer-local.bat les telecharge et les mesure sur ce PC.
+  profil: generaliste
+  profils:
+    generaliste:   {modele: "qwen3.5:9b-q4_K_M"}                  # conversation, outils, documents
+    abliterated:   {modele: "huihui_ai/qwen3.5-abliterated:9b"}   # conversation ouverte, sans filtre
+    developpement: {modele: "mimo-v2.6:9b-q4_K_M"}                # programmation
+    rapide:        {modele: "qwen3.5:4b-q4_K_M"}                  # reponses simples, tres faible delai
+    # par profil, au besoin : contexte: 32768   reflexion: true   alias: [mot, autre mot]
+  ollama_demarrage: true       # lancer Ollama s'il est installe mais arrete
+  aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
   ollama_garde: 30m            # le modele reste charge sur la carte entre deux demandes
-  ollama_contexte: 16384       # taille de la fenetre (consigne + outils) ; baisser si la carte manque de memoire
+  ollama_contexte: 16384       # fenetre de Jarvis (consigne + outils) ; baisser si la carte manque de memoire
 
 voix:
   mot_reveil: jarvis           # jarvis = il suffit de dire "Jarvis" (seul ou en debut de phrase) ; hey_jarvis = seulement "Hey Jarvis"

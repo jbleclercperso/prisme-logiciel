@@ -64,6 +64,24 @@ def diagnostic(config: dict) -> None:
         print(f"  Compte Claude : {'connecté' if logged_in() else 'NON CONNECTÉ -> lancez Connexion-Claude.bat'}")
     elif kind == "api":
         print(f"  Clé API : {'présente' if os.environ.get('ANTHROPIC_API_KEY') else 'ABSENTE (remplir .env)'}")
+    try:
+        from . import local
+        from .config import profile
+        state = local.check(config, launch=False)
+        if kind in ("ollama", "mixte"):
+            print(f"  Moteur local : {state['message']}")
+            if kind == "mixte":
+                print("  Claude : seulement sur un oui (renfort "
+                      f"{'autorisé une fois pour toutes' if config['cerveau'].get('renfort_claude') else 'coupé'})")
+        else:
+            print(f"  Moteur local (non utilisé) : {'Ollama ' + state['version'] if state['version'] else 'Ollama absent ou arrêté'}")
+        names = state["installes"]
+        for name in config["cerveau"]["profils"]:
+            p = profile(config, name)
+            here = "" if not state["version"] else (" — téléchargé" if local.present(p["modele"], names) else " — pas téléchargé")
+            print(f"    profil {name}{' (actif)' if name == config['cerveau']['profil'] else ''} : {p['modele']}{here}")
+    except Exception as e:
+        print(f"  Moteur local : vérification impossible ({type(e).__name__}: {e})")
     print(f"  E-mail : {'configuré' if os.environ.get('JARVIS_EMAIL_PASSWORD') else 'non configuré (brouillons mailto)'}")
     print(f"  Telegram : {'configuré' if os.environ.get('JARVIS_TELEGRAM_TOKEN') else 'non configuré'}")
     print(f"  Outils disponibles : {len(tools.TOOLS)}")
@@ -115,7 +133,39 @@ def boot(config: dict) -> Core:
     return core
 
 
+LOCAL_OFFER = ("Nouveau : je peux maintenant tourner entièrement sur ce PC, sans Claude. Rien ne change tant que "
+               "tu ne le demandes pas. Pour essayer : lance Installer-local.bat dans mon dossier, puis dis-moi "
+               "« passe en mode local ».")
+
+
+def local_notes(config: dict) -> list[str]:
+    """Ce qu'il faut dire au lancement à propos du moteur local : un souci clair (Ollama absent, modèle manquant),
+    ou, une seule fois, la proposition de passer au local à une installation restée sur le forfait."""
+    from . import local
+    from .config import DATA
+    kind = config["cerveau"]["fournisseur"]
+    if kind in ("ollama", "mixte"):
+        state = local.check(config)
+        print(f"Moteur local : {state['message']}")
+        if state["ok"]:
+            threading.Thread(target=local.warm, args=(config,), daemon=True).start()
+            return []
+        return ["Je ne peux pas réfléchir pour l'instant : " + state["message"]
+                + " Les ordres simples (volume, heure, ouvrir un logiciel) marchent quand même."]
+    flag = DATA / "local_propose.json"
+    if kind == "forfait" and not flag.exists():
+        try:
+            flag.write_text('{"propose": true}', encoding="utf-8")
+        except OSError:
+            return []
+        return [LOCAL_OFFER]
+    return []
+
+
 def announce_missed(core: Core) -> None:
+    for note in getattr(core, "startup_notes", []):
+        core.notify(note)
+    core.startup_notes = []
     from .tools.extras import restore_reminders
     for item in restore_reminders():
         core.notify(f"Rappel manqué pendant que j'étais éteint : {item}")
@@ -534,9 +584,18 @@ def _main(silent: bool) -> None:
                          "Double-clique sur Connexion-Claude.bat, puis relance Jarvis.")
         login()
     try:
+        notes = local_notes(config)
+    except Exception as e:
+        notes = []
+        print(f"[local] {type(e).__name__}: {e}")
+    try:
         core = boot(config)
     except RuntimeError as e:
         sys.exit(f"\n[!] {e}")
+    core.startup_notes = notes if interactive or args.texte else []
+    if args.commande:
+        for note in notes:
+            print(f"[!] {note}")
     if args.commande:
         return print(core.ask(args.commande))
     if args.texte:

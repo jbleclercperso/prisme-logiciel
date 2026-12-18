@@ -93,6 +93,13 @@ def _thread(m: dict) -> None:
       confirm=lambda a: f"Lancer la mission de fond « {a['nom']} » ? Elle consommera une partie du forfait.")
 def lancer_mission(nom: str, description: str, dossier: str = "") -> str:
     nom = re.sub(r"[^\w-]", "_", nom.strip())[:40] or "mission"
+    from .registry import runtime
+    brain = getattr(runtime.core, "brain", None)
+    kind = (runtime.config.get("cerveau") or {}).get("fournisseur")
+    if kind == "ollama" or (kind == "mixte" and not getattr(brain, "renfort", lambda: False)()):
+        return ("ERREUR : les missions de fond passent par Claude, en ligne, et Jarvis est en mode local : rien "
+                "ne part sans l'accord de l'utilisateur. Fais le travail toi-même avec tes outils, ou dis-lui "
+                "qu'il peut autoriser Claude (« tu peux repasser par Claude », en mode mixte).")
     if nom in _missions and _missions[nom]["etat"] == "en cours":
         return f"ERREUR : une mission « {nom} » est déjà en cours."
     folder = resolve(dossier) if dossier else _workdir(nom)

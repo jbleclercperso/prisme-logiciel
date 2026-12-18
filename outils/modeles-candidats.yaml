@@ -1,0 +1,19 @@
+# Modeles candidats pour les profils de Jarvis. Noms et tailles releves sur ollama.com le 18/12/2026
+# (4 bits, appel d'outils indique sur la page). Rien n'est choisi d'avance : Installer-local.bat les
+# telecharge, les mesure sur ce PC et ecrit data/local-rapport.txt. On peut ajouter ou retirer des lignes.
+contexte_hermes: 64000        # Hermes refuse un modele dont la fenetre fait moins de 64 000 jetons
+contexte_jarvis: 16384        # fenetre de Jarvis seul (cerveau.ollama_contexte)
+court: ["qwen3:1.7b"]         # essai court (banc d'essai, processeur seul)
+candidats:
+  generaliste:
+    - {modele: "qwen3.5:9b-q4_K_M", taille_go: 6.6}
+    - {modele: "gemma4:12b-it-q4_K_M", taille_go: 8.0}
+  abliterated:
+    - {modele: "huihui_ai/qwen3.5-abliterated:9b", taille_go: 6.6}
+    - {modele: "huihui_ai/qwen3-abliterated:14b", taille_go: 9.0}    # fenetre annoncee : 40 000 (trop peu pour Hermes)
+  developpement:
+    - {modele: "mimo-v2.6:9b-q4_K_M", taille_go: 6.6}
+    - {modele: "ornith:9b", taille_go: 5.6}
+  rapide:
+    - {modele: "qwen3.5:4b-q4_K_M", taille_go: 3.3}
+    - {modele: "qwen3:4b-instruct", taille_go: 2.5}

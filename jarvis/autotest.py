@@ -548,32 +548,71 @@ def t_voix_locale():
 
 
 def t_modele_local():
-    """V5 : petit modèle local (Ollama) pour les demandes simples, s'il est installé. Aucun outil appelé."""
-    import requests
+    """0.32 : le cerveau local pour de vrai (Ollama) : réponse, appel d'outil, changement de profil, un seul
+    modèle chargé. Avec peu d'outils d'abord (sûr), puis avec tous les outils de Jarvis (mesure)."""
+    import os
+    from . import local
     from .brain import OllamaBrain, complex_request
-    c = tools.runtime.config["cerveau"]
+    from .config import profile
+    config = tools.runtime.config
     if complex_request("ouvre chrome") or not complex_request("résume mes mails de ce matin"):
         raise RuntimeError("aiguillage simple / riche incorrect")
-    base = str(c.get("ollama_url", "http://localhost:11434")).rstrip("/")
-    try:
-        names = [m.get("name", "") for m in requests.get(base + "/api/tags", timeout=3).json().get("models", [])]
-    except Exception:
-        raise Skip("Ollama absent : aiguillage vérifié, modèle local non essayé")
-    model = str(c.get("ollama_modele", ""))
-    if not any(n == model or n.split(":")[0] == model for n in names):
-        raise Skip(f"modèle {model} absent d'Ollama (présents : {', '.join(names[:6]) or 'aucun'})")
-    brain = object.__new__(OllamaBrain)
-    brain.config, brain.model, brain.url = tools.runtime.config, model, base + "/api/chat"
-    times = []
-    for _ in range(2):                                   # le premier essai charge le modèle sur la carte
-        t0 = time.time()
-        r = requests.post(brain.url, timeout=300, json={
-            "model": model, "stream": False, **brain._speed(),
-            "messages": [{"role": "user", "content": "Réponds seulement par le mot : prête."}]})
-        r.raise_for_status()
-        times.append(time.time() - t0)
-    answer = (r.json().get("message", {}).get("content") or "").strip()
-    return f"{model} : chargement + réponse en {times[0]:.1f} s, puis réponse en {times[1]:.2f} s ({answer[:30]!r})"
+    state = local.check(config, launch=True)
+    if not state["ok"]:
+        if os.environ.get("JARVIS_OLLAMA_EXIGE"):
+            raise RuntimeError(f"moteur local exigé mais pas prêt : {state['message']}")
+        raise Skip(f"moteur local non essayé : {state['message']}")
+    model = profile(config)["modele"]
+    seen = []
+    brain = OllamaBrain(config, on_tool=lambda n, a: seen.append(n))
+    every = brain.tools
+    brain.tools = [t for t in every if t["function"]["name"] in ("lire_memoire", "etat_systeme")]
+    brain.system = "Tu es Jarvis, assistant en français. Réponds en une phrase courte. Sers-toi des outils quand on te le demande."
+    brain.reset()
+    t0 = time.time()
+    hello = brain.ask("Réponds seulement par le mot : prête.")
+    cold = time.time() - t0
+    if hello.startswith("Je n'arrive pas"):
+        raise RuntimeError(hello)
+    t0 = time.time()
+    answer = brain.ask("Appelle l'outil lire_memoire, puis dis-moi en une phrase ce qu'il a répondu.")
+    took = time.time() - t0
+    roles = [m.get("role") for m in brain.messages]
+    if "lire_memoire" not in seen or "tool" not in roles:
+        raise RuntimeError(f"aucun appel d'outil par {model} (réponse : {answer[:120]!r})")
+    if not answer or answer.startswith(("Je n'arrive pas", "J'ai dû m'arrêter")):
+        raise RuntimeError(f"pas de réponse après l'outil : {answer[:120]!r}")
+    detail = [f"Ollama {state['version']}, {model} : première réponse en {cold:.1f} s ({hello[:20]!r}) ; "
+              f"outil appelé puis réponse en {took:.1f} s ({answer[:60]!r})"]
+    here = [m["nom"] for m in local.loaded(config)]
+    if not any(local.same(model, n) for n in here):
+        raise RuntimeError(f"modèle non gardé chargé après la réponse (chargés : {here})")
+    out = brain.set_profile("rapide")                       # changement de profil à chaud, pour de vrai
+    if out.startswith("ERREUR"):
+        detail.append(f"changement de profil non essayé ({out[9:80]})")
+    else:
+        detail.append(f"changement de profil : {out}")
+    brain.tools, brain.system = every, system_prompt_for(config)
+    brain.reset()
+    t0 = time.time()
+    try:                                                    # tous les outils de Jarvis : mesure, pas un verdict
+        full = brain.ask("Bonjour, dis-moi juste bonjour.")
+        detail.append(f"avec les {len(every)} outils de Jarvis : réponse en {time.time() - t0:.0f} s ({full[:60]!r})")
+    except Exception as e:
+        detail.append(f"avec les {len(every)} outils : {type(e).__name__} après {time.time() - t0:.0f} s")
+    if not brain.release():
+        raise RuntimeError("le modèle ne se décharge pas")
+    time.sleep(2)
+    left = [m["nom"] for m in local.loaded(config)]
+    if left:
+        raise RuntimeError(f"modèle encore en mémoire après libération : {left}")
+    detail.append("modèle déchargé à la demande")
+    return " ; ".join(detail)
+
+
+def system_prompt_for(config: dict) -> str:
+    from .brain import system_prompt
+    return system_prompt(config)
 
 
 def t_ecoute_rapide():
@@ -1122,7 +1161,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Modules installés", t_imports)
     step("Claude Code (forfait)", t_claude)
     step("Claude répond et appelle un outil", t_claude_reponse)
-    step("Petit modèle local (Ollama) et aiguillage", t_modele_local, optional=True)
+    step("Cerveau local (Ollama) : réponse, appel d'outil, profil", t_modele_local, optional=True)
     step("Fichiers (écrire, lire, copier, zip, corbeille)", t_fichiers)
     step("État du système", t_systeme)
     step("PowerShell", t_powershell)

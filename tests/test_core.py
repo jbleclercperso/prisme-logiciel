@@ -23,6 +23,8 @@ pc.DATA = tmp / "data"
 from jarvis.brain import ClaudeBrain, OllamaBrain  # noqa: E402
 
 CONFIG = cfgmod.load_config()
+assert CONFIG["cerveau"]["fournisseur"] == "ollama"     # installation neuve : locale d'office (0.32)
+CONFIG["cerveau"]["fournisseur"] = "forfait"            # la suite des tests couvre l'installation de JB (forfait)
 CONFIG["securite"]["confirmations"] = True      # les tests couvrent le mode avec confirmations
 CONFIG["competences_automatiques"] = True         # coupées par défaut depuis la 0.30, toujours couvertes ici
 CONFIG["travaux"]["actif"] = True
@@ -281,7 +283,7 @@ def test_ollama_loop(monkeypatch=None):
         requests.post = orig
 
 
-def test_forfait_is_default_and_wraps_all_tools():
+def test_forfait_wraps_all_tools():
     from jarvis.brain import ForfaitBrain, make_brain
     os.environ["ANTHROPIC_API_KEY"] = "sk-test"
     brain = make_brain(CONFIG)
@@ -420,16 +422,28 @@ def test_mixed_brain_and_release():
     assert "DELEGUER" in local.system
     local.replies = ["Chrome est ouvert.", "DELEGUER", "DELEGUER."]
     assert brain.ask("ouvre chrome") == "Chrome est ouvert." and brain.last_route == "local" and strong.asked == []
-    out = brain.ask("analyse ce contrat")                     # le local cale : Claude prend le relais
+    out = brain.ask("analyse ce contrat")                     # le local cale : il DEMANDE, rien ne part
+    assert "Veux-tu que je passe par Claude" in out and strong.asked == [] and brain.last_route == "local"
+    out = brain.ask("oui vas-y")                              # son oui vaut pour cette demande seulement
     assert brain.last_route == "claude" and seen == ["renfort_claude"]
     assert "analyse ce contrat" in strong.asked[0] and "ouvre chrome" in strong.asked[0], strong.asked
-    brain.set_renfort(False)                                  # renfort coupé : il reste en local et le dit
-    assert "renfort de Claude est coupé" in brain.ask("autre chose") and len(strong.asked) == 1
-    brain.set_renfort(True)
+    assert "Veux-tu" in brain.ask("autre chose") and len(strong.asked) == 1      # redemande à chaque fois
+    assert brain.ask("non merci") == "D'accord, je reste en local." and len(strong.asked) == 1
+    local.replies = ["DELEGUER", "Il est midi."]
+    assert "Veux-tu" in brain.ask("encore autre chose")
+    assert brain.ask("quelle heure est-il") == "Il est midi." and len(strong.asked) == 1   # ni oui ni non : demande suivante
     core = make_core()
     core.brain = brain
-    assert "coupé" in tools.execute("renfort_claude", {"actif": "false"}) and brain.renfort() is False
+    assert brain.renfort() is False                           # coupé d'origine
+    tools.runtime.phrase = "ouvre chrome"                     # le modèle ne peut pas s'autoriser Claude tout seul
+    assert tools.execute("renfort_claude", {"actif": True}).startswith("ERREUR") and brain.renfort() is False
+    tools.runtime.phrase = "tu peux repasser par Claude"
     assert "autorisé" in tools.execute("renfort_claude", {"actif": True}) and brain.renfort() is True
+    local.replies = ["DELEGUER"]
+    brain.ask("range ça")                                     # autorisé une fois pour toutes : relais sans question
+    assert brain.last_route == "claude" and len(strong.asked) == 2
+    assert "coupé" in tools.execute("renfort_claude", {"actif": "false"}) and brain.renfort() is False
+    brain.set_renfort(True)
     assert "libérée" in tools.execute("liberer_carte_graphique", {}) and local.released == 1
     core.brain = FakeBrain()
     assert "déjà disponible" in tools.execute("liberer_carte_graphique", {})
@@ -996,7 +1010,9 @@ def test_fixes_from_first_real_session():
     assert tools.execute("reglages", {"action": "changer", "reglage": "voix", "valeur": "Zorglub"}).startswith("ERREUR")
     tools.execute("reglages", {"action": "changer", "reglage": "vitesse_voix", "valeur": "+15%"})
     assert CONFIG["voix"]["tts_vitesse"] == "+15%"
-    assert "prochain lancement" in tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "local"})
+    with FakeOllama(models=[cfgmod.profile(CONFIG)["modele"]]):      # Ollama prêt : le passage au local est accepté
+        out = tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "local"})
+    assert "prochain lancement" in out and CONFIG["cerveau"]["fournisseur"] == "forfait"   # rien ne change à chaud
     reloaded = cfgmod.load_config()
     assert reloaded["voix"]["tts_voix"] == "fr-FR-EloiseNeural" and reloaded["cerveau"]["fournisseur"] == "ollama"
     (tmp / "data" / "reglages_voix.json").unlink()
@@ -2263,6 +2279,169 @@ def make_brain_options():
     o = b._build_options()
     assert o.include_partial_messages is True
     return o
+
+
+class FakeOllama:
+    """Faux service Ollama : remplace requests.get / requests.post le temps d'un test."""
+    def __init__(self, models=(), up=True):
+        self.models, self.up, self.loaded, self.posts = list(models), up, [], []
+
+    class R:
+        def __init__(self, data, code=200): self.data, self.status_code, self.text = data, code, str(data)
+        def raise_for_status(self): pass
+        def json(self): return self.data
+
+    def get(self, url, **kw):
+        import requests
+        if not self.up:
+            raise requests.ConnectionError("refus")
+        if url.endswith("/api/version"):
+            return self.R({"version": "0.40.23"})
+        if url.endswith("/api/tags"):
+            return self.R({"models": [{"name": m} for m in self.models]})
+        if url.endswith("/api/ps"):
+            return self.R({"models": [{"name": m, "size": 10, "size_vram": 10} for m in self.loaded]})
+        raise AssertionError(url)
+
+    def post(self, url, **kw):
+        import requests
+        if not self.up:
+            raise requests.ConnectionError("refus")
+        body = kw["json"]
+        self.posts.append((url.rsplit("/", 1)[-1], body))
+        if url.endswith("/api/generate"):
+            if body.get("keep_alive") == 0:
+                self.loaded = [m for m in self.loaded if m != body["model"]]
+            return self.R({})
+        if body["model"] not in self.models:
+            return self.R({"error": f"model '{body['model']}' not found"}, 404)
+        self.loaded.append(body["model"])
+        return self.R({"message": {"role": "assistant", "content": f"réponse de {body['model']}"}})
+
+    def __enter__(self):
+        import requests
+        self.saved = (requests.get, requests.post)
+        requests.get, requests.post = self.get, self.post
+        return self
+
+    def __exit__(self, *a):
+        import requests
+        requests.get, requests.post = self.saved
+
+
+def test_local_first_0_32():
+    """0.32 : local d'office sur une installation neuve, forfait gardé sur une installation en service,
+    profils de modèles, un seul modèle chargé, vérification d'Ollama, jamais Claude sans accord."""
+    import json
+    import shutil
+    from jarvis import direct, local
+    from jarvis.brain import MixteBrain, make_brain
+    from jarvis.tools import pc as _pc
+    data = cfgmod.DATA
+    saved_files = {n: (data / n).read_text(encoding="utf-8") for n in ("cerveau_auto.json", "reglages_voix.json")
+                   if (data / n).exists()}
+    try:
+        # --- qui réfléchit : neuf = local ; déjà en service = forfait, sans rien imposer
+        for n in ("cerveau_auto.json", "reglages_voix.json"):
+            (data / n).unlink(missing_ok=True)
+        fresh = tmp / "neuf"
+        fresh.mkdir(exist_ok=True)
+        cfgmod.DATA = fresh
+        c = cfgmod.load_config()
+        assert c["cerveau"]["fournisseur"] == "ollama" and c["cerveau"]["renfort_claude"] is False
+        assert c["cerveau"]["fournisseur_choisi"] is False
+        used = tmp / "en_service"
+        (used / "journal").mkdir(parents=True, exist_ok=True)
+        cfgmod.DATA = used
+        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"
+        shutil.rmtree(used / "journal")                      # le choix est gardé, même si les traces disparaissent
+        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"
+        cfgmod.save_setting("cerveau", "fournisseur", "ollama")     # « passe en mode local » : son choix prime
+        c = cfgmod.load_config()
+        assert c["cerveau"]["fournisseur"] == "ollama" and c["cerveau"]["fournisseur_choisi"] is True
+        # --- profils : quatre d'origine, modèle changé dans la config sans toucher au code, ancien réglage repris
+        cfgmod.DATA = fresh
+        c = cfgmod.load_config()
+        assert list(c["cerveau"]["profils"]) == ["generaliste", "abliterated", "developpement", "rapide"]
+        assert cfgmod.profile(c)["nom"] == "generaliste" and cfgmod.profile(c)["contexte"] == 16384
+        old = cfgmod.resolve(cfgmod._merge(cfgmod.DEFAULTS, {"cerveau": {"ollama_modele": "mistral:7b"}}),
+                             {"cerveau": {"ollama_modele": "mistral:7b"}})
+        assert cfgmod.profile(old)["modele"] == "mistral:7b"
+        own = cfgmod.resolve(cfgmod._merge(cfgmod.DEFAULTS, {"cerveau": {"profil": "juriste", "profils": {
+            "juriste": {"modele": "droit:8b", "contexte": 32768, "alias": ["droit"]}, "rapide": "petit:1b"}}}))
+        assert cfgmod.profile(own) == {"nom": "juriste", "modele": "droit:8b", "contexte": 32768, "reflexion": False,
+                                       "pour": "", "alias": ["droit"]}
+        assert cfgmod.profile(own, "rapide")["modele"] == "petit:1b" and _pc.find_profile(own, "le droit") == "juriste"
+        assert _pc.find_profile(c, "sans filtre") == "abliterated" and _pc.find_profile(c, "mode code") == "developpement"
+        assert _pc.find_profile(c, "dévelop") == "developpement" and _pc.find_profile(c, "sombre") is None
+        assert local.same("qwen3", "qwen3:latest") and not local.same("qwen3:4b", "qwen3:14b")
+        # --- vérification d'Ollama : absent, arrêté, modèle manquant, prêt
+        gen, dev = cfgmod.profile(c)["modele"], cfgmod.profile(c, "developpement")["modele"]
+        saved_prog = local.program
+        local.program = lambda: None
+        try:
+            with FakeOllama(up=False):
+                st = local.check(c)
+                assert st["etat"] == "absent" and "Installer-local.bat" in st["message"]
+                local.program = lambda: "/x/ollama"
+                saved_start, local.start = local.start, lambda cfg, wait=20.0: False
+                st = local.check(c)
+                local.start = saved_start
+                assert st["etat"] == "arrete" and "menu Démarrer" in st["message"]
+            with FakeOllama(models=[dev]):
+                st = local.check(c)
+                assert st["etat"] == "sans_modele" and gen in st["message"] and "profil developpement" in st["message"]
+            with FakeOllama(models=[gen, dev]) as fake:
+                assert local.check(c)["ok"]
+                # --- cerveau local : profil changé à chaud, l'ancien modèle quitte la carte
+                seen = []
+                brain = make_brain(c, on_tool=lambda n, a: seen.append(n))
+                assert type(brain).__name__ == "OllamaBrain" and brain.model == gen
+                core = make_core()
+                core.config = tools.runtime.config = c
+                core.brain = brain
+                assert brain.ask("bonjour") == f"réponse de {gen}" and fake.loaded == [gen]
+                assert fake.posts[-1][1]["options"]["num_ctx"] == 16384 and fake.posts[-1][1]["think"] is False
+                out = tools.execute("profil_modele", {"action": "lister"})
+                assert "generaliste (actif)" in out and "abliterated" in out and "PAS téléchargé" in out
+                order = direct.match("passe en mode développement", c)
+                assert order and order.tool == "profil_modele" and order.args["profil"] == "developpement"
+                assert direct.match("mets le mode sombre", c) is None
+                assert direct.run(order, tools.execute) == "Profil developpement."
+                assert brain.model == dev and fake.loaded == []          # un seul gros modèle à la fois
+                assert brain.ask("écris une fonction") == f"réponse de {dev}" and len(brain.messages) == 5
+                assert json.loads((fresh / "reglages_voix.json").read_text(encoding="utf-8"))["cerveau"]["profil"] == "developpement"
+                assert cfgmod.load_config()["cerveau"]["profil"] == "developpement"     # gardé au prochain lancement
+                out = tools.execute("profil_modele", {"action": "changer", "profil": "rapide"})
+                assert out.startswith("ERREUR") and "pas téléchargé" in out and brain.model == dev
+                # --- en local, rien ne part chez Claude : ni mission de fond, ni changement de mode non demandé
+                assert tools.execute("lancer_mission", {"nom": "x", "description": "y"}).startswith("ERREUR")
+                tools.runtime.phrase = "range mon bureau"
+                assert tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "forfait"}).startswith("ERREUR")
+                assert "tout local" in tools.execute("renfort_claude", {"actif": True})
+                fake.models.remove(dev)                                   # modèle retiré d'Ollama : message clair
+                assert "n'est pas téléchargé" in brain.ask("encore") and len(brain.messages) == 5
+            with FakeOllama(up=False):
+                assert "Ollama ne répond pas" in brain.ask("allô") and len(brain.messages) == 5
+                # passer en local quand rien n'est prêt : refusé, l'installation en service n'est pas cassée
+                tools.runtime.phrase = "passe en mode local"
+                out = tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "local"})
+                assert out.startswith("ERREUR") and "je ne change rien" in out
+        finally:
+            local.program = saved_prog
+        # --- au lancement : la proposition du local est faite une fois à l'installation restée sur le forfait
+        from jarvis.__main__ import LOCAL_OFFER, local_notes
+        cfgmod.DATA = tmp / "propose"
+        cfgmod.DATA.mkdir(exist_ok=True)
+        import jarvis.config as _c
+        forfait = {"cerveau": {"fournisseur": "forfait"}}
+        assert local_notes(forfait) == [LOCAL_OFFER] and local_notes(forfait) == []
+    finally:
+        cfgmod.DATA = data
+        tools.runtime.config = CONFIG
+        for n, text in saved_files.items():
+            (data / n).write_text(text, encoding="utf-8")
+        (data / "cerveau_auto.json").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
