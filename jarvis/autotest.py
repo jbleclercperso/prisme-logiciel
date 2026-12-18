@@ -710,7 +710,13 @@ def _projet_env():
             config.pop("projets", None)
         else:
             config["projets"] = old
-        shutil.rmtree(folder, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+        for _ in range(3):                                  # Windows : un dossier encore tenu par un programme
+            try:
+                shutil.rmtree(folder, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+                break
+            except OSError:
+                time.sleep(1.0)
+        shutil.rmtree(folder, ignore_errors=True)           # le nettoyage ne doit jamais masquer le résultat
     return config, folder, restore
 
 
@@ -811,6 +817,7 @@ def t_projet_hermes():
     secret = hermes.key() or "cle-autotest-0123456789"
     mcp_serveur.stop()
     mcp_serveur.start(config, secret=secret)
+    project = {}
     try:
         try:
             local.unload_others(config, keep=state["modele"])
@@ -845,6 +852,14 @@ def t_projet_hermes():
                 f"{len(P.versions(project, 10))} versions Git ; verdict dit : {said[-160:]!r}")
     finally:
         mcp_serveur.stop()
+        try:                                                # ne rien laisser tourner pour les étapes suivantes
+            P.stop_launched(project)
+        except Exception:
+            pass
+        try:
+            local.unload(config, state["modele"])
+        except Exception:
+            pass
         restore()
 
 
@@ -1487,7 +1502,9 @@ def t_fenetre():
             notes.append(f"raccourci non vérifié ({type(e).__name__}: {e})")
         tray = fenetre.Tray(hud, "Jarvis-essai")
         tray.start()
-        time.sleep(1.5)
+        end = time.time() + 8                               # l'icône arrive plus ou moins vite selon la charge
+        while time.time() < end and not getattr(tray.icon, "visible", False):
+            time.sleep(0.25)
         shown = bool(getattr(tray.icon, "visible", False))
         tray.entries[2][1]()                                # « Conversation » du menu
         wait(lambda: close_to("conversation"), 10, "le menu de la zone de notification ne change pas le niveau")
