@@ -389,3 +389,62 @@ Limites connues :
 - Les réponses ne s'écrivent pas mot à mot dans la fenêtre : elles arrivent entières (la voix, elle, est en flux).
 - Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
+
+## Version 0.35 — voix naturelle (18/12/2026, lot H4 de la mission)
+
+Mission de JB (`MISSION.md`, §7) : converser comme avec un mode vocal, sans cliquer ni redire le mot de réveil,
+parler longtemps avec des hésitations sans être coupé, appui-pour-parler facultatif, transcription simultanée,
+réglage de la voix, du volume et de la vitesse. La voix native de Hermes ne se branche pas sur une autre
+interface (`docs/HERMES.md`) : c'est la voix de Jarvis qui est étendue. Module nouveau : `jarvis/ecoute.py`
+(tout ce qui s'essaie sans micro).
+
+- **Conversation continue** (`voix.conversation: continue`, d'origine) : après le réveil, l'écoute reste ouverte
+  sans mot de réveil pendant `conversation_veille` secondes de silence (45) après chaque réponse ; « merci » met
+  en veille. Dans cette écoute (transcription stricte), un bruit ou des mots douteux sont ignorés et ne
+  referment plus la conversation (`hear` dans `run_voice`) ; un mot seul n'est accepté que s'il est une réponse
+  courante (`voice.SHORT_OK` : oui, non, merci, d'accord, stop…). « Mode conversation » / « arrête la
+  conversation continue » basculent à la voix (gardé dans `data/reglages_voix.json`) ; `conversation: suivi`
+  rend l'ancien comportement. Événement `conversation` (ouverte / veille) → pastille « ● à l'écoute ».
+- **Pauses tolérées** (`ecoute.patience`) : silence de fin = `fin_vad` jusqu'à 4 s de parole, puis croissant
+  jusqu'à `pause_longue` (2,5 s) à 12 s de parole ; le repli au silence suit (patience + 0,6 s). Durée maximale
+  d'une prise de parole : `duree_max` (300 s, au lieu de 30).
+- **Phrase en suspens** (`ecoute.unfinished`) : texte fini par « et », « que », « de », « euh »…, une virgule
+  ou des points de suspension (même si la transcription a mis un point après « et ») → nouvelle écoute de
+  `pause_longue` secondes, morceaux recollés (`ecoute.join`), jusqu'à 6 reprises ; ce qui est dit pendant la
+  transcription n'est pas perdu.
+- **Longue demande** : « écoute-moi jusqu'au bout », « laisse-moi t'expliquer »… → `Listener.dictate` avec la
+  formule de fin « à toi », « j'ai fini », « c'est tout » (ou 12 s de silence) ; le tout part comme une seule
+  demande. La dictée à recopier reste à part.
+- **Appui-pour-parler** : `voix.appui_parler` (« ctrl droite » d'origine, vide = aucune). `ecoute.KeyWatch` lit
+  l'état du clavier 40 fois par seconde (`GetAsyncKeyState`, pas de crochet clavier) : tenue 0,25 s = écoute
+  ouverte ; relâchée = phrase finie ; une frappe brève ou Ctrl droite prise dans un raccourci (Ctrl+C) ne fait
+  rien. Pendant l'appui : ni seuil ni silence ; la dernière demi-seconde d'avant est gardée (`Listener.ring`) ;
+  si Jarvis parlait, elle se tait. Le bouton 🎙 de la fenêtre tenu 0,3 s fait pareil (`/micro {appui}`, relâché
+  d'office après 3 min si la page disparaît) ; clic bref = comme avant.
+- **Transcription en direct** (`ecoute.Live`, `voix.transcription_directe`) : pendant l'enregistrement, un
+  calcul à part (un seul à la fois, toutes les 0,7 s ; petit modèle sur le processeur, grand sur la carte)
+  transcrit ce qui est dit ; par blocs de 10 s figés aux pauses pour borner le coût ; événement `dictee` →
+  bulle provisoire dans la fenêtre, remplacée par la demande retenue (transcription finale).
+- **Réponse au fil de l'eau dans la fenêtre** : `core.ask` relaie chaque morceau écrit par le cerveau
+  (événement `flux`) à la fenêtre en plus de la voix ; bulle provisoire remplacée par la réponse finale.
+  Cerveau Claude seulement : `OllamaBrain` répond d'un bloc (`stream: False`).
+- **Sa voix** : `voix.volume` (0 à 100, appliqué à la lecture : pygame et SAPI) ; ordres directs « parle plus
+  fort / moins fort / plus vite / plus lentement » (crans de 20 % et 12 %) ; réglages `volume_voix`,
+  `conversation`, `veille_conversation`, `pauses_tolerees` dans l'outil `reglages` ; écran Voix : volume,
+  conversation, veille, pauses, transcription en direct, touche d'appui-pour-parler.
+- **Raccourcis** : `ecoute.native_hotkey` (`RegisterHotKey` de Windows) pour Ctrl+Alt+J et Ctrl+Alt+Espace,
+  bibliothèque `keyboard` en secours.
+- Robustesse : un micro muet ne bloque plus l'écoute jusqu'à la durée maximale.
+
+Essayé ici (Linux) : 2 tests nouveaux (`test_voix_naturelle_0_35`, `test_boucle_vocale_0_35`) ; la page
+pilotée dans un vrai Chromium (bulle provisoire, réponse mot à mot, bouton tenu, pastille, écran Voix) sans
+erreur de page. Ni Whisper ni la synthèse ne sont joignables d'ici : l'essai réel est celui du banc Windows
+(étape « Voix naturelle », voir `RELAIS.md`).
+
+Limites connues :
+- En conversation continue, une autre voix dans la pièce (télé, appel) peut être prise pour une demande pendant
+  les 45 s : dire « merci », baisser `conversation_veille`, ou repasser en `suivi`.
+- La patience coûte du délai : après une longue phrase (12 s et plus), elle attend 2,5 s de silence avant de répondre.
+- Le texte affiché en direct vient d'un petit modèle sur le processeur : il peut différer du texte retenu.
+- La touche d'appui-pour-parler n'est prise en compte qu'au lancement.
+- Pendant qu'une demande est en cours, l'appui-pour-parler n'interrompt pas (dire « stop »).
