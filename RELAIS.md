@@ -3,9 +3,27 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Mission Hermes — audit et plan »).
+Mis à jour : 18/12/2026 (session « Jarvis 0.32 — local d'abord », lot H1).
 
 ## État
+- **Jarvis 0.32 « local d'abord »** (18/12, lot H1 de la mission) : détail dans `SUITE.md` (« Version 0.32 »)
+  et README (« Faire tourner Jarvis en local »).
+  - `fournisseur: auto` : installation neuve = locale (Ollama) ; **l'installation de JB reste sur le forfait**
+    (traces dans `data/`, choix gardé dans `data/cerveau_auto.json`), Jarvis lui propose le local une fois au
+    lancement ; « passe en mode local » est refusé sans rien changer si Ollama ou le modèle manquent.
+  - Jamais Claude sans un oui : `renfort_claude: false` ; en `mixte`, question avant chaque relais ; le modèle
+    ne peut pas s'autoriser Claude seul ; missions de fond refusées en tout local.
+  - Profils generaliste / abliterated / developpement / rapide (`cerveau.profils`), changés à la voix sans
+    relancer (« passe en mode développement »), un seul modèle chargé à la fois.
+  - Vérification d'Ollama au lancement (relance du service, modèle présent, message clair), diagnostic par profil.
+  - `Installer-local.bat` → `data/local-rapport.txt` (8 candidats, environ 48 Go, variantes 64k, mesures).
+  - Banc Windows : Ollama 0.40.23 installé pour de vrai, `qwen3:1.7b` sur le processeur : script en mode court
+    OK (premier mot 2,4 s, 25 jetons/s, appel d'outil oui, variante créée et chargée), service relancé seul OK,
+    autotest « Cerveau local » OK (réponse, vrai appel d'outil par `OllamaBrain`, changement de profil,
+    déchargement). Avec la consigne et les 81 outils de Jarvis, ce petit modèle sur 2 cœurs ne répond pas en
+    4 minutes : normal sans carte, **à mesurer chez JB**. **Banc 0.32 : 42 / 42 sans échec**
+    (au passage précédent, « Bloc-notes » avait échoué une fois pendant que le modèle occupait les 2 cœurs :
+    passager, à surveiller). Zip 0.32 envoyé à JB le 18/12.
 - **Jarvis 0.31** (17/12, soir) : lancement d'un logiciel refait après « lance NapBuild » raté chez JB (entendu
   « une app build », très long, « c'est fait » sans rien) : catalogue des logiciels en mémoire, nom écorché
   rapproché, recherche bornée sur le disque puis mémorisée, vérification qui ne ment plus, « lance une … » en
@@ -92,6 +110,14 @@ Mis à jour : 18/12/2026 (session « Mission Hermes — audit et plan »).
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- **Local (0.32)** : rien n'a tourné sur une carte graphique. Les quatre modèles d'origine des profils sont
+  des noms relevés sur ollama.com, jamais chargés ici : qualité du français, fiabilité des appels d'outils avec
+  les 81 outils (fenêtre de 16 384 jetons : suffisante ?), délai réel, tenue à 64 000 jetons dans 16 Go → tout
+  vient de son `data/local-rapport.txt`. L'installation silencieuse d'Ollama a marché sur le banc (Windows
+  Server), pas essayée sur son Windows ; le script officiel `install.ps1` n'y a rien installé (écarté).
+  Reconnaissance vocale de « passe en mode développement / sans filtre » : non essayée à la voix. La
+  proposition du local au lancement est dite une fois : à voir si elle tombe bien. Le mode `mixte` (question
+  avant Claude) n'est essayé qu'avec de faux cerveaux.
 - Lancement de NapBuild (0.31) : on ne sait pas où il est sur son PC ni sous quel nom ; essayé ici avec des
   dossiers d'essai seulement. S'il n'est pas trouvé : lui demander l'emplacement, l'ajouter à `applications`.
   On ne sait pas non plus s'il avait déjà installé la 0.30 quand il a signalé le problème.
@@ -139,6 +165,17 @@ tâches complexes ; Ollama moteur local ; une seule interface). Étapes 1 à 3 d
   sur ce PC (application Claude de bureau, dossier de Jarvis partagé). Ne rien déclarer opérationnel sans essai.
 - Carte graphique : **RTX 5080 16 Go** (confirmé par JB le 18/12 ; les mentions « 5070 Ti » plus haut sont fausses).
 
+**H1 FAIT (0.32, zip envoyé le 18/12). À faire par JB sur son PC, dans l'ordre :**
+1. Décompresser le zip 0.32 par-dessus son dossier (`data/` reste ; même si `config.yaml` est remplacé par
+   celui du zip, il reste en forfait grâce aux traces de `data/`). Lancer `install.bat` n'est pas nécessaire.
+2. Lancer `Installer-local.bat` (environ 48 Go, une heure ou plus selon sa connexion), renvoyer
+   `data/local-rapport.txt`.
+3. Avec le rapport : choisir le modèle de chaque profil (noms dans `config.yaml`, `cerveau.profils`), puis il
+   dit « passe en mode local » et relance Jarvis.
+**Suite : lot H2 (0.33, pont Hermes), dans une session neuve.** Lire `docs/HERMES.md`. Acquis utiles :
+`jarvis/local.py` (service, modèles, chargés, déchargement), variantes `<modèle>-64k` créées par le script,
+banc Windows avec Ollama + `qwen3:1.7b` déjà en place (y ajouter l'installation de Hermes).
+
 Audit de l'existant face à la mission :
 | Point de la mission | État dans Jarvis 0.31 |
 |---|---|
@@ -146,17 +183,17 @@ Audit de l'existant face à la mission :
 | Index des fichiers et mails (§3) | fait (0.27) ; non éprouvé sur ses vrais dossiers |
 | Voix : réveil, fin de phrase Silero, Whisper sur carte, Piper, coupure, flux (§7) | fait (0.22 à 0.30) ; manque : conversation continue sans mot de réveil, longue dictée avec pauses, réglages voix dans l'interface |
 | Brave, lecture de pages, navigateur (§9) | Brave + pages faits ; pilotage de navigateur partiel (`browser.py`) ; pas d'écran « clés API » |
-| Ollama (§5) | modes `ollama` et `mixte` codés, jamais essayés (Ollama absent ici et sur le banc) ; un seul modèle, pas de profils ; contexte 16 k |
+| Ollama (§5) | FAIT en 0.32 : profils, changement à la voix, vérification au lancement, script d'installation et de mesure ; essayé pour de vrai sur le banc (petit modèle, processeur) ; choix des modèles en attente du rapport de JB ; routage automatique entre profils pas fait |
 | Hermes Agent (§4) | rien |
 | Interface carte / conversation / travail (§6) | forme (goutte) + tableau ; pas de conversations multiples, ni pièces jointes, ni choix du modèle, ni vue travail |
 | Vibe coding, espace par projet (§8) | missions de fond (second agent Claude dans un dossier) ; rien en local |
 | Mémoire, compétences (§12) | faits (0.25, 0.26, K1) ; pas d'écran pour consulter / modifier / supprimer |
 | Studio ComfyUI, mémoire de la carte (§13) | `creation.py` + déchargement d'Ollama (`release`) ; pas de surveillance VRAM |
 | Routage (§11) | direct → cerveau ; aiguillage `mixte` vers Claude (à remplacer par : direct → index → local → Hermes) |
-| Défaut local, pas de cloud sans accord (§9) | NON : défaut `forfait`, `renfort_claude: true` |
+| Défaut local, pas de cloud sans accord (§9) | FAIT en 0.32 (`fournisseur: auto`, question avant Claude) ; JB reste en forfait tant qu'il n'a pas dit « passe en mode local » |
 
 Lots, un zip par version (tout le code se fait ici ; chaque lot a sa part « sur le PC de JB ») :
-- **H1 (0.32) Local d'abord** : profils de modèles (généraliste, abliterated, développement, rapide) dans la
+- **H1 (0.32) Local d'abord — FAIT** : profils de modèles (généraliste, abliterated, développement, rapide) dans la
   config, changement à la voix et sans toucher au code, un seul gros modèle chargé à la fois ; `renfort_claude`
   coupé par défaut et jamais de relais vers Claude sans oui explicite ; vérification d'Ollama au lancement ;
   script `Installer-local.bat` (relève `nvidia-smi`, RAM, version d'Ollama ; télécharge les modèles candidats ;
