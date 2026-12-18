@@ -3,9 +3,23 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.35 — voix naturelle », lot H4).
+Mis à jour : 18/12/2026 (session « Jarvis 0.36 — vibe coding », lot H5).
 
 ## État
+- **Jarvis 0.36 « vibe coding »** (18/12, lot H5 de la mission) : détail dans `SUITE.md` (« Version 0.36 »),
+  README (« Créer des logiciels en parlant : les projets ») et `docs/VIBE.md` (Hermes seul ou OpenCode : Hermes
+  seul, contrôlé par Jarvis ; à rouvrir après les essais chez JB).
+  - Espace par projet (`jarvis/projets.py`) : dossier `Documents\Jarvis\projets\<nom>`, Git (version avant et
+    après chaque travail, retour en arrière sans perte), historique et mémoire dans `.jarvis/` du projet,
+    conversation Hermes à part par projet.
+  - Créer / lancer / tester / corriger : Hermes écrit, **Jarvis lance lui-même les tests et le programme** et
+    redemande une correction avec la vraie erreur (2 au plus) ; le constat dit vient du code de retour.
+  - Reprise à la voix : projet ouvert → « ajoute… », « corrige », « dans le projet X, … » ; sans IA : « lance-le »,
+    « lance les tests », « reviens en arrière », « où en est le projet », « ouvre / ferme le projet », « ouvre le
+    projet dans VS Code ». Projet existant : « adopte le dossier … ».
+  - Blender par script : outil `blender` (trouve Blender, exécute un script bpy sans fenêtre, relève les fichiers).
+  - Fenêtre : projet ouvert affiché (📁). Outils : `projet`, `blender` (86 outils).
+  - **Banc 0.36 : en cours au moment de cette note** (résultat à écrire ici ; zip 0.36 pas encore envoyé).
 - **Jarvis 0.35 « voix naturelle »** (18/12, lot H4 de la mission) : détail dans `SUITE.md` (« Version 0.35 »)
   et README (« Voix naturelle »). Module nouveau `jarvis/ecoute.py`.
   - Conversation continue d'origine (`voix.conversation: continue`, veille après 45 s de silence ou « merci ») ;
@@ -166,6 +180,16 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.35 — voix naturelle », lot H4).
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- **Projets (0.36)** : jamais essayés avec un modèle capable. Tests et banc : la mécanique (dossier, Git, tests,
+  correction, retour en arrière) est réelle, mais l'agent est simulé ou tenu par le tout petit modèle du banc.
+  À voir chez lui, avec le modèle du profil choisi : Hermes travaille-t-il bien dans le dossier du projet (l'API
+  de Hermes n'a pas de « dossier de travail » par demande : le chemin est donné dans la consigne) ; écrit-il
+  `.jarvis/commandes.txt` (sinon Jarvis devine : Python, npm, page HTML) ; écrit-il un test ; les corrections
+  aboutissent-elles ; durée d'un vrai logiciel (délai `hermes.delai_max` 30 min par travail) ; un programme à
+  fenêtre est-il bien lancé et laissé ouvert ; « ajoute… » pris à tort pour une suite du projet (sinon
+  `projets.suite: false` ou « ferme le projet ») ; Git for Windows présent (ligne « Projets » du diagnostic) ;
+  VS Code / Android Studio trouvés. Blender : trouvé tout seul chez lui ? (sinon `blender.chemin`) ; rendu d'image
+  non essayé (le banc n'a pas de carte) ; Hermes pense-t-il au script sans fenêtre.
 - **Voix naturelle (0.35)** : jamais essayée avec un vrai micro. Banc : vraies phrases de synthèse, vrai Whisper
   (`small`, processeur), vrai détecteur de voix, sans micro ni enceintes. À voir chez lui : la conversation
   continue prend-elle la télé ou une autre personne pour une demande pendant les 45 s (sinon baisser
@@ -290,8 +314,9 @@ Lots, un zip par version (tout le code se fait ici ; chaque lot a sa part « sur
 - **H4 (0.35) Voix naturelle** : FAIT (voir « État »). Reste possible : réponse en flux avec un modèle local
   (`OllamaBrain` répond d'un bloc : c'est le premier gain de délai à faire en local), touche d'appui-pour-parler
   prise en compte sans relancer, accord d'une demande vocale par bouton.
-- **H5 (0.36) Vibe coding** : espace par projet (dossier, Git, historique, mémoire), créer / lancer / tester /
-  corriger par Hermes, reprise à la voix ; Blender par script.
+- **H5 (0.36) Vibe coding** : FAIT (voir « État »). Reste possible : liste des projets et de leur historique dans
+  la fenêtre (aujourd'hui : seulement le projet ouvert), environnement Python par projet créé par Jarvis (laissé
+  à Hermes), rendu Blender, essai d'OpenCode si Hermes déçoit (`docs/VIBE.md`), plusieurs travaux en parallèle.
 - **H6 (0.37) Finitions** : surveillance RAM / VRAM et partage avec ComfyUI, démarrage automatique des
   services, reprise après redémarrage, les 17 essais de validation et les mesures chez JB, documentation.
 
