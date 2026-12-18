@@ -390,6 +390,43 @@ Limites connues :
 - Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
 
+## Version 0.37 — finitions (18/12/2026, lot H6 de la mission)
+
+Mission de JB (`MISSION.md`, §14, §16, §17) : surveiller la mémoire vive et celle de la carte, la partager avec
+ComfyUI, démarrer seul les services, se relever d'un redémarrage de Windows, passer les 17 essais de
+validation avec mesures, documenter les composants.
+
+- `jarvis/ressources.py` : mémoire vive (psutil), carte NVIDIA (`nvidia-smi`, absent = pas de carte), modèles
+  d'Ollama en mémoire, ComfyUI (`/queue`, `/system_stats`, `/free`) ; fil de mesure (20 s), pics, alertes (une
+  par sujet toutes les 6 h : mémoire vive pleine, modèle à cheval carte / processeur, carte pleine sans raison) ;
+  partage : `avant_generation` (Ollama déchargé), `apres_generation` (ComfyUI rend la carte s'il n'a plus de
+  file), `avant_reponse` (d'après la dernière mesure, sans appel réseau quand ComfyUI est arrêté), `liberer`.
+- `jarvis/services.py` : état et relance d'Ollama, Hermes, serveur d'outils, ComfyUI (`creation.lancement`) ;
+  garde (`tick` : 3 essais, pause 10 min, panne et retour dits une fois) ; `local_only` (services ouverts au
+  réseau) ; démarrage avec Windows (clé « Run » de la session → `outils/demarrage.pyw`, l'ancien `.bat` du
+  dossier Démarrage est retiré) ; session (`data/session.json` : battement, travail en cours, arrêt voulu ou
+  non, redémarrage reconnu par l'heure de démarrage de Windows) ; reprise (`data/reprise.json`, « reprends »).
+- `jarvis/tools/ressources.py` : outils `ressources` (etat, liberer) et `services` (etat, relancer,
+  demarrage_windows, reprendre) : 88 outils. `direct.py` : 7 ordres sans IA de plus.
+- Branchements : `creation.py` (ComfyUI lancé à la demande, carte rendue avant et après), `brain.py`
+  (`avant_reponse` avant chaque réponse locale), `core.hermes_run` et `projets.work` (travail noté dans la
+  session), `__main__` (session ouverte et fermée, `--demarrage`, `--demarrage-windows`, `--validation`,
+  diagnostic complété), `hud.py` / `hud.html` (Paramètres → onglet Système).
+- `jarvis/validation.py` + `Validation.bat` : autotest complet puis les 17 essais de §17, chacun OK / ÉCHEC /
+  NON ESSAYÉ avec la raison, mesures (transcription, premier mot, débit, mémoire), rubrique « à faire à la
+  voix ». L'essai 16 coupe Internet dans le programme (connexions et noms extérieurs refusés, relais retirés),
+  pas sur le PC. Rapport `data/validation-rapport.txt`.
+- Réglages : `ressources` (actif, periode, partage, liberer_comfyui, alerte_ram, alerte_carte, marge_mo),
+  `services` (actif, periode, essais, repos, reprise), `creation.lancement`, `creation.demarrage`.
+- Documentation : `docs/COMPOSANTS.md` (composants, ports, fichiers, essais, dépannage), README (« Finitions »).
+- Essais : `test_finitions_0_37` (faux Ollama et faux ComfyUI locaux) ; autotest : « Mémoire et carte
+  graphique » (ComfyUI simulé, vrai Ollama déchargé), « Services » (sur le banc : Ollama arrêté pour de vrai
+  puis relancé par la garde ; registre Windows écrit, relu, remis ; lanceur exécuté depuis un autre dossier).
+- Pas fait dans ce lot : réponse en flux d'un modèle local (`OllamaBrain` répond d'un bloc) ; réouverture de la
+  fenêtre au niveau où elle était ; vrai ComfyUI et vraie carte NVIDIA (ni l'un ni l'autre sur le banc).
+
+- **Banc Windows 0.37 : en cours** (résultat à reporter ici).  <!-- BANC_0_37 -->
+
 ## Version 0.36 — vibe coding (18/12/2026, lot H5 de la mission)
 
 Mission de JB (`MISSION.md`, §8) : créer des logiciels en discutant, un espace par projet avec contexte,
