@@ -1,0 +1,14 @@
+Rapport du moteur local de Jarvis — 18/12/2026 01:05 — ESSAI COURT
+
+== Machine ==
+Système : Windows-2025Server-10.0.26100-SP0
+Processeur : AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
+Mémoire : 16.0 Go, dont 13.2 Go libres
+Disque (dossier personnel) : 27 Go libres
+Carte graphique NVIDIA : aucune vue par nvidia-smi (les modèles tourneront sur le processeur)
+
+== Ollama ==
+Ollama absent : installation par l'installateur officiel (ollama.com/install.ps1)…
+  ######################################## 100.0%
+Ollama n'est pas installé.
+À faire : installer Ollama depuis https://ollama.com/download puis relancer ce script.
