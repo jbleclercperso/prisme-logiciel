@@ -407,3 +407,21 @@ Lots, un zip par version (tout le code se fait ici ; chaque lot a sa part « sur
 | Jarvis (assistant vocal) | ce fichier, `SUITE.md` |
 | Création d'images et vidéo en local | `creation/`, `kit-ia-video/` |
 | NapBuild piloté par Jarvis | `SUITE.md`, section NapBuild |
+
+## Fusion des retouches faites sur le PC de JB (17-18/12, session locale « IA locale intégrée à ComfyUI »)
+Le zip 0.36 décompressé sur le PC le 18/12 à 10:19 avait effacé ces retouches (faites hors dépôt). Elles sont
+maintenant DANS le dépôt — ne pas les retirer :
+- Glisser-déposer de fichiers sur la forme (bulle) : `widget.py` FileDrop (WM_DROPFILES) + `add_files` ;
+  `core.attachments`, ajoutés aux `pieces` de la demande suivante (`Core.ask`).
+- `attachments_block` : documents jusqu'à 12 000 caractères donnés en entier (sinon début 8 000), fichiers
+  numérotés (« la première »), consignes : calculer pour tout calcul, rédiger dans la réponse, ne jamais
+  modifier les fichiers ; pour les images, noms EXACTS des recettes (`_recettes`) et règle visage image/image2.
+  Essai réel Qwen fait sur le PC : facture TTC juste, question Word juste, mail rédigé sans toucher au fichier.
+- `files.py` : ecrire_fichier refuse pdf/docx/xlsx/pptx/images/zip (Qwen avait écrit un mail par-dessus un .docx).
+- Nouveaux outils intégrés : `tools/calcul.py` (calculer, calcul exact par ast) et `tools/civitai.py`
+  (verifier_workflow : lien Civitai → type, dossier, nœuds/modèles présents ou manquants, puis téléchargement
+  et rangement après confirmation, « tout le pack », mots déclencheurs).
+- `creation/` : recettes creer_image (Z-Image Turbo), modifier_image et visage_flux (FLUX.2 Klein 4B),
+  animer_photo et texte_vers_video (MiniMax H3), visage (ReActor). Modèles déjà installés chez JB.
+- Tests : mêmes 3 échecs qu'avant la fusion sur le PC de JB (Ollama installé, fenêtre Jarvis ouverte) :
+  test_local_first_0_32, test_interface_unique_0_34, test_menu_mode_model_and_adoption.

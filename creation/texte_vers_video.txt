@@ -1,0 +1,1 @@
+Crée une courte vidéo avec le son à partir d'une description (MiniMax H3, format 16:9, 2 à 3 minutes pour 5 s). texte = en anglais : scène, personnages, actions, caméra, style, sons et dialogues ; secondes = 3 à 12 (5 par défaut).

@@ -1,0 +1,1 @@
+Échange de visage sur une photo (ReActor) : image = la photo à modifier, image2 = la photo dont on reprend le visage. Pour « échange les visages entre ces deux photos », lancer deux fois en inversant image et image2.

@@ -1,0 +1,11 @@
+{
+  "1": {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}, "_meta": {"title": "Photo à modifier"}},
+  "2": {"class_type": "LoadImage", "inputs": {"image": "{{image2}}"}, "_meta": {"title": "Visage à reprendre"}},
+  "3": {"class_type": "ReActorFaceSwap", "inputs": {
+        "enabled": true, "input_image": ["1", 0], "source_image": ["2", 0],
+        "swap_model": "inswapper_128.onnx", "facedetection": "retinaface_resnet50",
+        "face_restore_model": "GFPGANv1.4.pth", "face_restore_visibility": 1, "codeformer_weight": 0.5,
+        "detect_gender_input": "no", "detect_gender_source": "no",
+        "input_faces_index": "0", "source_faces_index": "0", "console_log_level": 1}},
+  "4": {"class_type": "SaveImage", "inputs": {"images": ["3", 0], "filename_prefix": "Jarvis_visage"}}
+}

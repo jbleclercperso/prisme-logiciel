@@ -134,6 +134,10 @@ def lire_fichier(chemin: str, debut: int = 0) -> str:
 def ecrire_fichier(chemin: str, contenu: str, ajouter: bool = False) -> str:
     from . import annulation
     p = resolve(chemin)
+    if p.suffix.lower() in (".pdf", ".docx", ".doc", ".xlsx", ".xlsm", ".xls", ".pptx", ".odt", ".png", ".jpg",
+                            ".jpeg", ".webp", ".mp4", ".zip"):
+        return (f"ERREUR : ecrire_fichier n'écrit que du texte brut, pas dans un {p.suffix} (cela abîmerait {p.name}). "
+                "Écris le texte dans ta réponse, ou dans un nouveau fichier .txt ou .md.")
     p.parent.mkdir(parents=True, exist_ok=True)
     saved = annulation.backup(p) if p.is_file() else None
     existed = p.exists()

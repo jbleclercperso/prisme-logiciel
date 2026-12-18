@@ -96,13 +96,30 @@ def code_of(name: str, args: dict | None) -> str:
     return ""
 
 
+def _recettes() -> str:
+    """Noms exacts des recettes d'image et de vidéo (le petit modèle invente sinon « veste en cuir rouge »)."""
+    try:
+        from .tools.creation import recipes
+        return " ; ".join(f"{n} ({r['description'].split('.')[0].split(' (')[0]})" for n, r in recipes().items())
+    except Exception:
+        return ""
+
+
+IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".mp4", ".mov", ".webm")
+
+
 def attachments_block(pieces: list) -> str:
-    """Texte glissé devant une demande à laquelle des fichiers sont joints : petit texte donné tel quel,
-    le reste désigné par son chemin (le cerveau le lit avec ses outils)."""
-    lines = []
-    for piece in pieces[:8]:
+    """Texte glissé devant une demande à laquelle des fichiers sont joints (fenêtre de conversation ou dépôt
+    sur la forme) : texte des documents donné tel quel (le petit modèle oublie de lire et invente), images
+    désignées par leur chemin et leur rang (« la première », « la deuxième »)."""
+    lines, docs, images = [], False, False
+    for rang, piece in enumerate(pieces[:8], 1):
         path = Path(str(piece))
         if not path.is_file():
+            continue
+        if path.suffix.lower() in IMAGES:
+            images = True
+            lines.append(f"{rang}) {path.name} ({path}) : image ou vidéo.")
             continue
         text = ""
         try:
@@ -114,14 +131,32 @@ def attachments_block(pieces: list) -> str:
         except Exception:
             text = ""
         text = text.strip()
-        if text and len(text) <= 6000:
-            lines.append(f"- {path.name} ({path}) :\n\"\"\"\n{text}\n\"\"\"")
+        docs = docs or bool(text)
+        if text and len(text) <= 12000:
+            lines.append(f"{rang}) {path.name} ({path}) :\n\"\"\"\n{text}\n\"\"\"")
         elif text:
-            lines.append(f"- {path.name} ({path}) : long document, début ci-dessous ; lis la suite avec lire_fichier."
-                         f"\n\"\"\"\n{text[:3000]}\n\"\"\"")
+            lines.append(f"{rang}) {path.name} ({path}) : long document, début ci-dessous ; lis la suite avec "
+                         f"lire_fichier.\n\"\"\"\n{text[:8000]}\n\"\"\"")
         else:
-            lines.append(f"- {path.name} ({path}) : à ouvrir avec tes outils selon son type.")
-    return ("[Fichiers joints à cette demande :\n" + "\n".join(lines) + "]\n") if lines else ""
+            lines.append(f"{rang}) {path.name} ({path}) : à ouvrir avec tes outils selon son type (illisible tel quel : "
+                         "PDF scanné ou ancien .doc ?).")
+    if not lines:
+        return ""
+    regles = []
+    if docs:
+        regles.append("Réponds à partir de ce contenu, sans inventer. Pour tout calcul (total, TVA, pourcentage), "
+                      "utilise l'outil calculer. Un texte à rédiger (mail, lettre, résumé) s'écrit dans ta réponse : "
+                      "ne l'envoie pas et ne crée pas de fichier sauf s'il le demande. Ne modifie jamais ces fichiers.")
+    if images:
+        noms = _recettes()
+        regles.append("« La première », « la deuxième » désignent ces fichiers dans l'ordre : passe leurs chemins "
+                      "complets aux outils. Pour créer ou retoucher : outil creer, action lancer"
+                      + (", recette = un nom EXACT parmi : " + noms if noms else "")
+                      + ". Le texte d'une recette s'écrit en anglais. Échange de visage : image = la photo à "
+                      "modifier, image2 = celle dont on reprend le visage ; « entre les deux » = deux lancements en "
+                      "inversant image et image2.")
+    return ("[Fichiers joints à cette demande :\n" + "\n".join(lines)
+            + ("\n" + " ".join(regles) if regles else "") + "]\n")
 
 
 class Channel:
@@ -146,6 +181,7 @@ class Core:
         self.last = time.time()                 # fin de la dernière demande (les travaux longs attendent le calme)
         self.trace: list = []                   # appels d'outils de la dernière demande
         self.aside: list[str] = []              # ordres directs exécutés sans le cerveau, à lui raconter ensuite
+        self.attachments: list[str] = []        # fichiers glissés sur la forme, joints à la prochaine demande
         self.late = False                       # la demande en cours a dépassé son délai
         self.interrupted = False                # la demande en cours a été arrêtée (« stop », menu Annuler)
         self.coupee = False                     # il lui a coupé la parole : le cerveau l'apprend à la demande suivante
@@ -199,7 +235,9 @@ class Core:
         """note=False : demande interne (étape d'un travail long), ni retenue ni proposée en procédure.
         stream : fonction(morceau) qui reçoit la réponse pendant qu'elle s'écrit (voix en flux continu).
         pieces : chemins de fichiers joints à la demande (fenêtre de conversation)."""
-        attached = attachments_block(pieces or [])
+        pieces = list(pieces or []) + self.attachments     # + fichiers glissés sur la forme
+        self.attachments = []
+        attached = attachments_block(pieces)
         with self.lock:
             self.channel = channel or self.default
             tools.runtime.demande += 1

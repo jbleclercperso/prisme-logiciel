@@ -1,0 +1,1 @@
+Retouche une photo selon une consigne : changer un vêtement, le décor, le style, ajouter ou enlever un objet (FLUX.2 Klein, une dizaine de secondes). image = la photo ; texte = la consigne en anglais, claire (ex : Change the grey hoodie into a red leather jacket. Keep everything else identical.).

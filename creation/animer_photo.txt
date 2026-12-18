@@ -1,0 +1,1 @@
+Anime une photo en courte vidéo avec le son (MiniMax H3, 3 à 4 minutes pour 5 s). image = la photo ; texte = en anglais, ce qui se passe, la caméra et les sons, en désignant la photo par <Picture 1> ; secondes = 3 à 12 (5 par défaut).

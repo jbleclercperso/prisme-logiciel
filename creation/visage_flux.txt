@@ -1,0 +1,1 @@
+Échange de visage, autre méthode (FLUX.2 Klein, ~10 s) : redessine le visage pour qu'il se fonde dans la lumière et la pose de la photo, plus naturel quand les deux photos sont très différentes ; « visage » (ReActor) colle le visage plus fidèlement. image = la photo dont on garde le corps et le décor ; image2 = la photo dont on reprend le visage.

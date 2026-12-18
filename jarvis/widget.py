@@ -120,6 +120,47 @@ class Layered:
             raise OSError("UpdateLayeredWindow a échoué")
 
 
+class FileDrop:
+    """Glisser-déposer de fichiers sur la forme (Windows) : on écoute WM_DROPFILES sur les fenêtres de Tk."""
+
+    def __init__(self, hwnds, on_files):
+        from ctypes import wintypes
+        u, sh = ctypes.windll.user32, ctypes.windll.shell32
+        LRESULT = ctypes.c_ssize_t
+        WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        u.SetWindowLongPtrW.restype = ctypes.c_void_p
+        u.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+        u.CallWindowProcW.restype = LRESULT
+        u.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        sh.DragQueryFileW.restype = wintypes.UINT
+        sh.DragQueryFileW.argtypes = [ctypes.c_void_p, wintypes.UINT, wintypes.LPWSTR, wintypes.UINT]
+        sh.DragFinish.argtypes = [ctypes.c_void_p]
+        sh.DragAcceptFiles.argtypes = [wintypes.HWND, wintypes.BOOL]
+        self.procs, self.old = [], {}
+        for hwnd in dict.fromkeys(h for h in hwnds if h):
+            def proc(h, msg, wp, lp, hwnd=hwnd):
+                if msg == 0x0233:                       # WM_DROPFILES
+                    files = []
+                    try:
+                        for i in range(sh.DragQueryFileW(wp, 0xFFFFFFFF, None, 0)):
+                            size = sh.DragQueryFileW(wp, i, None, 0) + 1
+                            buf = ctypes.create_unicode_buffer(size)
+                            sh.DragQueryFileW(wp, i, buf, size)
+                            files.append(buf.value)
+                    finally:
+                        sh.DragFinish(wp)
+                    try:
+                        on_files(files)
+                    except Exception as e:
+                        print(f"[interface] dépôt de fichiers : {e}")
+                    return 0
+                return u.CallWindowProcW(self.old[hwnd], h, msg, wp, lp)
+            cb = WNDPROC(proc)
+            self.procs.append(cb)                       # garder la fonction en vie
+            self.old[hwnd] = u.SetWindowLongPtrW(hwnd, -4, ctypes.cast(cb, ctypes.c_void_p))   # GWLP_WNDPROC
+            sh.DragAcceptFiles(hwnd, True)
+
+
 class Widget:
     def __init__(self, core, on_quit=None):
         import tkinter as tk
@@ -206,6 +247,16 @@ class Widget:
                 target.bind("<B1-Motion>", self._drag)
                 target.bind("<ButtonRelease-1>", self._release)
         self._drag_from, self._moved = None, False
+        self.drop = None
+        if sys.platform == "win32":                     # fichiers glissés sur la forme
+            try:
+                tk_id = root.winfo_id()
+                hwnds = [tk_id, ctypes.windll.user32.GetAncestor(tk_id, 2)]
+                if self.label is not None:
+                    hwnds.append(self.label.winfo_id())
+                self.drop = FileDrop(hwnds, self.add_files)
+            except Exception as e:
+                print(f"[interface] glisser-déposer indisponible ({e}).")
         self._last = time.time()
         root.after(30, self._tick)
 
@@ -400,6 +451,16 @@ class Widget:
             return self.quit()
         self.on_typed()                                 # il a écrit : on arrête d'écouter le micro
         threading.Thread(target=self.core.ask, args=(text, self.channel()), daemon=True).start()
+
+    def add_files(self, files: list[str]) -> None:
+        """Fichiers glissés sur la forme : gardés pour la prochaine demande (tapée ou dite)."""
+        import os
+        if not files:
+            return
+        kept = (self.core.attachments + files)[-10:]
+        self.core.attachments = kept
+        names = ", ".join(os.path.basename(f) for f in kept)
+        self.core.emit("jarvis", f"Reçu ({len(kept)}) : {names}. Dis-moi quoi en faire.")
 
     def cancel(self) -> None:
         threading.Thread(target=self.core.cancel, daemon=True).start()

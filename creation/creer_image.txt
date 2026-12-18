@@ -1,0 +1,1 @@
+Crée une image à partir d'une description (Z-Image Turbo, quelques secondes). texte = description détaillée en anglais ; largeur et hauteur facultatives (1024 par défaut, 832x1216 pour un portrait, 1216x832 pour un paysage).
