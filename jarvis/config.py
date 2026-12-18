@@ -171,31 +171,47 @@ def resolve(config: dict, user: dict | None = None) -> dict:
     kind = {"local": "ollama"}.get(kind, kind)
     c["fournisseur_choisi"] = kind != "auto"
     if kind == "auto":
-        kind = _auto_choice()
+        kind = _auto_choice(c)
     c["fournisseur"] = kind
     return config
 
 
-def _auto_choice() -> str:
-    """« auto », décidé une fois et gardé dans data/cerveau_auto.json : une installation qui a déjà servi (avant
-    la 0.32 tout passait par le forfait Claude) reste sur le forfait ; une installation neuve est locale."""
+def _ollama_ready(c: dict) -> bool:
+    """Ollama est-il déjà en service sur ce PC, avec au moins un modèle ?"""
+    try:
+        from . import local
+        cfg = {"cerveau": c}
+        if not local.version(cfg) and local.program() and c.get("ollama_demarrage", True):
+            local.start(cfg, wait=15)
+        return bool(local.models(cfg))
+    except Exception:
+        return False
+
+
+def _auto_choice(c: dict) -> str:
+    """« auto » = local d'abord. Local dès qu'Ollama est en service sur ce PC avec un modèle, ou sur une
+    installation neuve. Forfait Claude seulement pour une installation qui a déjà servi et n'a pas Ollama.
+    Le choix est gardé dans data/cerveau_auto.json ; un « forfait » gardé est revu si Ollama arrive ensuite."""
     import json
     path = DATA / "cerveau_auto.json"
     try:
         kind = json.loads(path.read_text(encoding="utf-8"))["fournisseur"]
-        if kind in ("forfait", "ollama"):
-            return kind
     except (OSError, ValueError, KeyError):
-        pass
-    used = any((DATA / n).exists() for n in ("session.json", "journal", "memoire.json", "console.log"))
-    kind = "forfait" if used else "ollama"
-    try:
-        DATA.mkdir(exist_ok=True)
-        path.write_text(json.dumps({"fournisseur": kind, "pourquoi": "installation déjà en service" if used
-                                    else "installation neuve"}, ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
-    return kind
+        kind = ""
+    if kind == "ollama":
+        return kind
+    used = kind == "forfait" or any((DATA / n).exists() for n in ("session.json", "journal", "memoire.json", "console.log"))
+    ready = _ollama_ready(c) if used else False
+    new = "ollama" if (ready or not used) else "forfait"
+    if new != kind:
+        try:
+            DATA.mkdir(exist_ok=True)
+            why = "Ollama déjà en service sur ce PC" if ready else ("installation déjà en service, sans Ollama" if used
+                                                                    else "installation neuve")
+            path.write_text(json.dumps({"fournisseur": new, "pourquoi": why}, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+    return new
 
 
 def profile(config: dict, name: str | None = None) -> dict:
@@ -208,6 +224,19 @@ def profile(config: dict, name: str | None = None) -> dict:
             "contexte": int(p.get("contexte") or c.get("ollama_contexte", 16384)),
             "reflexion": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
             "pour": str(p.get("pour") or ""), "alias": list(p.get("alias") or [])}
+
+
+def save_model(profil: str, modele: str) -> None:
+    """Modèle choisi pour un profil (menu, voix) : gardé dans data/reglages_voix.json."""
+    import json
+    path = DATA / "reglages_voix.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    saved.setdefault("cerveau", {}).setdefault("profils", {}).setdefault(profil, {})["modele"] = modele
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def save_setting(section: str | None, name: str, value) -> None:
@@ -268,4 +297,10 @@ def load_config(path: Path | None = None) -> dict:
         coffre.load_into_env()
     except Exception as e:
         print(f"[coffre] {type(e).__name__}: {e}")
-    return resolve(config, user)
+    config = resolve(config, user)
+    try:                                    # modèles déjà présents dans Ollama : repris tels quels
+        from . import local
+        local.adopt(config)
+    except Exception:
+        pass
+    return config

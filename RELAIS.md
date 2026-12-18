@@ -20,7 +20,17 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.37 — finitions », lot H6 + inst
   46 / 51** — l'étape « Services » arrêtait le vrai Ollama en plein autotest, machine saturée ensuite (4 échecs
   en cascade : PowerShell, pilotage, réglages, animation). Corrigé (panne simulée ; relance réelle essayée dans
   l'étape du banc « Ollama relancé tout seul ») ; lanceur de session : délai 90 s et processus gourmands nommés.
-  **2e passage 50281238514 en cours : verdict à lire, puis `STABLE` → 0.37 si vert, SUITE.md (ligne BANC_0_37).**
+  **2e passage annulé par le push 7a5f688 (autre session) ; passage sur 7a5f688 en cours : verdict à lire, puis `STABLE` → 0.37 si vert, SUITE.md (ligne BANC_0_37).**
+- **Retour de JB le 18/12 (matin), corrigé après la 0.37** : il tournait DÉJÀ en local avec un modèle abliterated ;
+  le zip a écrasé son `config.yaml` et l'a remis en forfait avec un modèle Qwen 3.5 non installé (« passe en mode
+  local » refusé). Corrigé : `auto` = local dès qu'Ollama a un modèle (`config._auto_choice`), les profils
+  reprennent un modèle déjà présent dans Ollama (`local.adopt`), et **clic droit sur Jarvis → « Mode » (tout local /
+  mixte / Claude) et « Modèle local »** (liste des modèles d'Ollama), appliqués tout de suite sans relancer
+  (`Core.set_mode`, `Core.set_model`), aussi dans l'icône de la zone de notification. Menus non essayés sur un
+  vrai Windows avec une souris. **JB ne veut ni toucher à `config.yaml`, ni régressions, ni longues explications.**
+  `Jarvis-Installer.bat` ne remplace plus `config.yaml` (voir ci-dessus).
+  Les sessions ouvertes par `create_session` n'apparaissent pas dans sa liste de gauche : il s'en plaint ; lui
+  donner les liens, ou passer par une carte « tâche suggérée ».
 - **Jarvis 0.36 « vibe coding »** (18/12, lot H5 de la mission) : détail dans `SUITE.md` (« Version 0.36 »),
   README (« Créer des logiciels en parlant : les projets ») et `docs/VIBE.md` (Hermes seul ou OpenCode : Hermes
   seul, contrôlé par Jarvis ; à rouvrir après les essais chez JB).
