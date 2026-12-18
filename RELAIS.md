@@ -126,6 +126,17 @@ Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
+**PRIORITÉ (18/12) : mission de JB dans `MISSION.md`** — Jarvis local, généraliste, vocal et agentique, avec
+Hermes Agent (Nous Research) comme moteur des tâches complexes, Ollama comme moteur local, une seule interface
+(carte compacte / conversation / travail), vibe coding à l'oral. À lire avant tout le reste.
+- Change deux décisions passées : le local devient le défaut (plus de bascule vers Claude sans son accord), et
+  Hermes Agent est installé pour de bon (il « enrichit Jarvis, ne le remplace pas »).
+- Limite : une session cloud ne peut rien installer ni essayer sur son PC (aucun dossier du PC n'est relié).
+  Elle fait l'audit, le plan, le code, le banc Windows et un installateur ; les installations, les modèles,
+  les mesures et les 17 essais de validation se font sur son PC (par lui, ou par une session Claude ouverte
+  sur ce PC). Ne rien déclarer opérationnel sans essai réel.
+- Sa mission annonce une RTX 5080 16 Go ; le relais disait 5070 Ti : à relever par `nvidia-smi` chez lui.
+
 0. **Plan « vitesse, mémoire, mobile » (audit du 16/12) : V1, V3, V2, K1, V4, V5 FAITS (0.29).** Reste : M1 en note ; « bloc-notes commun » et « rappels spontanés » de K1 ; mesurer chez JB (lignes `[chrono]`) et régler.
    Rappel du plan d'origine : Accord de JB le 16/12 : avancer tout de suite sur les
    gains de vitesse (V1, V3, V2, puis K1, V4, V5), le maximum prêt pour la mise en service du nouveau PC ; session
