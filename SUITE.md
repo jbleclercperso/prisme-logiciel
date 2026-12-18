@@ -308,6 +308,26 @@ garde sa voix, ses ordres directs et son cerveau. Ce qui a été lu chez Hermes 
 - Tests : `test_hermes_bridge_0_33` (fausse passerelle : flux, accord avec identité, arrêt, délai, échec, clé
   refusée, routage dans le cœur, modèle en ligne refusé puis accepté, serveur MCP, configuration écrite).
 
+**Banc Windows 0.33 (18/12, 3e passage) : 43 / 43 sans échec.** Pour de vrai, processeur seul (2 cœurs, 16 Go) :
+- `qwen3:1.7b` refusé par l'installateur (fenêtre maximale 40 960 < 64 000) ; secours `qwen3.5:2b` téléchargé,
+  variante `qwen3.5:2b-64k` créée (3,3 Go chargés à 64 000 jetons).
+- Hermes 1.0.6 installé par l'installateur officiel en 355 s, dans `%LOCALAPPDATA%\hermes\bin\hermes.exe` ; sa
+  configuration d'origine visait `anthropic/claude-opus-4.6` (en ligne) → remplacée par Ollama.
+- `hermes gateway install --start-now --no-start-on-login` : passerelle en marche, clé acceptée. 15 groupes
+  d'outils actifs d'origine (40 outils) ; avec `--outils-min` il en reste 5 (terminal, file, skills, todo, memory).
+- Essai de l'installateur : réponse simple en 160 s (« prett » : petit modèle) ; outil de Jarvis appelé par
+  Hermes en 145 s (il cherche l'outil par `tool_search` puis appelle `mcp__jarvis__infos_systeme`), réponse juste.
+- Autotest : travail fini en 94 s, 22 événements suivis, mais cette fois le petit modèle a préféré son terminal à
+  l'outil de Jarvis (avertissement) ; arrêt en route obtenu en 33 s. Diagnostic : « Hermes prêt (…, local) ».
+- Avertissement hors Hermes : « Cerveau local » : `qwen3:1.7b` n'a pas appelé l'outil cette fois (instable).
+- Deux passages perdus avant : l'installateur officiel, lancé depuis PowerShell 7, ne trouvait pas `Get-FileHash`
+  (variable `PSModulePath` héritée ; sous Windows son nom arrive en majuscules) → retirée avant de lancer
+  Windows PowerShell. Ne concerne pas un double-clic sur le .bat, mais le correctif reste.
+- Après ce passage : seules des phrases ont changé (nom des outils de Jarvis vus par Hermes) ; non repassé.
+- **Jamais essayé pour de vrai** : une demande d'accord de Hermes (seulement avec la fausse passerelle), le
+  lancement à l'ouverture de session (`--start-on-login`, avec la question de Windows), une carte graphique, un
+  modèle de taille normale, la voix pendant un travail.
+
 Limites connues : le choix du modèle de Hermes attend le rapport de JB (`data/local-rapport.txt`) ; un modèle
 de 9 milliards de paramètres avec 64 000 jetons de contexte est à la limite de 16 Go de carte ; la consigne et
 les outils de Hermes pèsent lourd au premier tour ; pendant un travail Jarvis ne répond pas à autre chose

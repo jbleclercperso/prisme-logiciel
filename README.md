@@ -388,6 +388,11 @@ ordres directs et son cerveau ; il confie à Hermes ce qui est complexe et dit s
 6. Un seul gros modèle sur la carte : Jarvis retire le sien pendant que Hermes travaille ; il revient à la
    demande suivante. « Hermes est-il prêt ? » donne son état ; le diagnostic aussi.
 
+Essayé pour de vrai sur le banc Windows (18/12, processeur seul, petit modèle `qwen3.5:2b` à 64 000 jetons) :
+Hermes 1.0.6 installé par son installateur officiel en 6 minutes, passerelle lancée, réponse en 160 s, outil de
+Jarvis appelé par Hermes, arrêt en route obtenu. Pas encore essayé : sur une carte graphique avec un vrai
+modèle, la demande d'accord pour de vrai, le lancement à l'ouverture de session.
+
 Réglages : section `hermes` de `config.yaml` (`actif`, `aiguillage`, `profil`, `delai_max`, `session`, `outils`).
 
 ### Lancement, démarrage automatique, mise à jour

@@ -23,7 +23,7 @@ LOCAUX = ("localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal")
 
 CONSIGNE = ("Tu travailles pour Jarvis, l'assistant vocal de {nom}, sur son PC Windows. Fais le travail toi-même "
             "avec tes outils au lieu d'expliquer comment faire ; contrôle le résultat et corrige tes erreurs. "
-            "Les outils dont le nom commence par mcp_jarvis_ sont ceux de Jarvis (logiciels, volume, index des "
+            "Les outils dont le nom contient « jarvis » (serveur MCP jarvis) sont ceux de Jarvis (logiciels, volume, index des "
             "documents, mémoire, recherche web) : préfère-les quand ils conviennent. Réponds en français, en "
             "trois phrases au plus, sans mise en forme : ta réponse sera dite à voix haute. Dis ce qui est fait, "
             "où se trouve le résultat, et ce qui a échoué s'il y a lieu.")

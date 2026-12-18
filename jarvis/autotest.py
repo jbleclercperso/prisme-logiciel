@@ -664,7 +664,7 @@ def t_hermes():
             pass
         del mcp_serveur.calls[:]
         seen = []
-        res = hermes.run(config, "Appelle l'outil mcp_jarvis_infos_systeme (sans argument), puis réponds en une "
+        res = hermes.run(config, "Appelle l'outil infos_systeme de Jarvis (serveur MCP jarvis, sans argument), puis réponds en une "
                                  "phrase : combien de mémoire vive est utilisée ?",
                          on_event=lambda e: seen.append(str(e.get("event"))),
                          session=f"jarvis-autotest-{time.strftime('%H%M%S')}",

@@ -3,9 +3,24 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.32 — local d'abord », lot H1).
+Mis à jour : 18/12/2026 (session « Jarvis 0.33 — pont Hermes », lot H2).
 
 ## État
+- **Jarvis 0.33 « pont Hermes »** (18/12, lot H2 de la mission) : détail dans `SUITE.md` (« Version 0.33 »),
+  README (« Tâches complexes : Hermes Agent ») et `docs/HERMES.md` (API relevée dans le code de Hermes 1.0.6).
+  - `Installer-hermes.bat` (`outils/installer_hermes.py`) : variante 64k du modèle de `hermes.profil` (ou
+    `--modele`), installateur officiel de Hermes, réglage sur Ollama, clé locale, outils de Jarvis déclarés,
+    passerelle lancée et relancée à l'ouverture de session, essai réel → `data/hermes-rapport.txt`.
+  - `jarvis/hermes.py` : API runs (lancer, flux d'événements, arrêter, accord), état, routage.
+  - `jarvis/mcp_serveur.py` : outils de Jarvis offerts à Hermes (23 d'origine, `hermes.outils`), clé exigée,
+    accord toujours demandé pour un outil délicat.
+  - Routage : ordre direct → Hermes si travail à construire ou « demande à Hermes de… » → sinon cerveau (qui a
+    l'outil `confier_a_hermes`). Hermes absent ou arrêté : le cerveau répond. « Stop » arrête le travail.
+  - Jamais en ligne sans un oui : si la configuration de Hermes vise autre chose qu'une adresse locale,
+    question avant chaque envoi.
+  - **Banc 0.33 : 43 / 43 sans échec** ; pour de vrai : Hermes 1.0.6 installé (6 min), passerelle, réponse,
+    outil de Jarvis appelé par Hermes, arrêt en route, avec `qwen3.5:2b-64k` sur processeur (160 s par tour).
+    Zip 0.33 envoyé à JB le 18/12.
 - **Jarvis 0.32 « local d'abord »** (18/12, lot H1 de la mission) : détail dans `SUITE.md` (« Version 0.32 »)
   et README (« Faire tourner Jarvis en local »).
   - `fournisseur: auto` : installation neuve = locale (Ollama) ; **l'installation de JB reste sur le forfait**
@@ -110,6 +125,14 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.32 — local d'abord », lot H1).
   aussi trop bavard (longues phrases). → **fait en 0.30**, à essayer chez lui.
 
 ## Non vérifié chez JB (à confirmer par son `data/console.log` et `data/autotest.txt`)
+- **Hermes (0.33)** : rien n'est installé chez lui. À faire par JB : `Installer-local.bat` (rapport → choix des
+  modèles), puis `Installer-hermes.bat`, et renvoyer `data/hermes-rapport.txt`. Jamais essayé pour de vrai,
+  même sur le banc : une demande d'accord de Hermes (fausse passerelle seulement), le lancement à l'ouverture
+  de session (Windows posera une question d'autorisation), une carte graphique et un modèle de taille normale
+  (9 milliards de paramètres + 64 000 jetons : à la limite de 16 Go), la voix pendant un travail, la qualité
+  du routage sur ses vraies phrases (règle `hermes.COMPLEXE`). Sur le banc, le tout petit modèle a une fois
+  préféré son terminal à l'outil de Jarvis. Les 15 groupes d'outils de Hermes (40 outils) alourdissent le
+  premier tour : à réduire d'après ses mesures (`--outils-min` en garde 5).
 - **Local (0.32)** : rien n'a tourné sur une carte graphique. Les quatre modèles d'origine des profils sont
   des noms relevés sur ollama.com, jamais chargés ici : qualité du français, fiabilité des appels d'outils avec
   les 81 outils (fenêtre de 16 384 jetons : suffisante ?), délai réel, tenue à 64 000 jetons dans 16 Go → tout
@@ -200,7 +223,7 @@ Lots, un zip par version (tout le code se fait ici ; chaque lot a sa part « sur
   crée les variantes 64 k ; mesure débit, délai du premier mot, occupation de la carte ; écrit
   `data/local-rapport.txt`). Banc Windows : installer Ollama + un petit modèle sur le processeur pour essayer
   enfin `OllamaBrain` pour de vrai. Chez JB : lancer le script, renvoyer le rapport → choix des modèles.
-- **H2 (0.33) Pont Hermes** : `Installer-hermes.bat` (installateur officiel, config Ollama, clé d'API locale,
+- **H2 (0.33) Pont Hermes : FAIT le 18/12** (reste sa part chez JB, voir « Non vérifié ») : `Installer-hermes.bat` (installateur officiel, config Ollama, clé d'API locale,
   passerelle au démarrage) ; `jarvis/hermes.py` (API runs : lancer, suivre le flux, arrêter, accord) ; serveur
   MCP de Jarvis pour que Hermes se serve de ses outils ; routage : demande complexe → Hermes. Banc Windows :
   installer Hermes pour de vrai et faire un tour complet avec un petit modèle.

@@ -372,7 +372,7 @@ def trial(config: dict, model: str, limit: float) -> tuple[bool, bool]:
     if not first:
         return False, False
     del mcp_serveur.calls[:]
-    res = hermes.run(config, "Appelle l'outil mcp_jarvis_infos_systeme (sans argument), puis dis en une phrase "
+    res = hermes.run(config, "Appelle l'outil infos_systeme de Jarvis (serveur MCP jarvis, sans argument), puis dis en une phrase "
                              "combien de mémoire vive est utilisée sur ce PC.",
                      on_event=follow, session=f"jarvis-essai-{stamp}-b", instructions=hermes.instructions(config),
                      timeout=limit)

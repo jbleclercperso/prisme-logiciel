@@ -343,7 +343,7 @@ class Core:
             tool = str(event.get("tool") or "")
             print(f"   ⚙ hermes:{tool}({str(event.get('preview') or '')[:80]})")
             self.emit("outil", f"hermes:{tool}({str(event.get('preview') or '')[:120]})")
-            if not tool.startswith("mcp_jarvis_"):      # les outils de Jarvis s'annoncent eux-mêmes
+            if "jarvis" not in tool:      # les outils de Jarvis s'annoncent eux-mêmes
                 self.emit("action", f"Hermes travaille ({tool})")
                 self.emit("etat", "agit")
         elif name == "tool.completed" and event.get("error"):
