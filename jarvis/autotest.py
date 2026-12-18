@@ -938,7 +938,7 @@ def t_voix_naturelle():
     play(l, [0.3, c, 1.6, d, 4.0])
     text = l.listen(start_timeout=5.0)
     low = text.lower()
-    if "facture" in low and "garage" in low:
+    if "dossier" in low and "garage" in low:
         notes.append(f"phrase en suspens : suite attendue et recollée ({l.last.get('reprises', 0)} reprise) : « {text} »")
     else:
         notes.append(f"ATTENTION phrase en suspens non rattrapée : « {text} »")
@@ -949,9 +949,9 @@ def t_voix_naturelle():
     threading.Timer(length + 0.3, l.ptt.clear).start()
     text = l.listen(start_timeout=5.0)
     low = text.lower()
-    if l.last.get("fin_par") != "appui" or not ("facture" in low and "garage" in low):
-        raise RuntimeError(f"appui-pour-parler : fin par {l.last.get('fin_par')}, texte {text!r}")
-    notes.append("appui-pour-parler : 2,2 s de silence au milieu, rien de coupé tant que c'est tenu")
+    if l.last.get("fin_par") != "appui" or not ("dossier" in low and "garage" in low):
+        raise RuntimeError(f"appui-pour-parler : fin par {l.last.get('fin_par')}, texte {text!r}\n" + "\n".join(notes))
+    notes.append(f"appui-pour-parler : 2,2 s de silence au milieu, rien de coupé tant que c'est tenu : « {text} »")
     # 5. la vraie touche, réellement enfoncée
     if sys.platform == "win32":
         events = []
