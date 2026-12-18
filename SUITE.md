@@ -418,6 +418,8 @@ OpenCode » : `docs/VIBE.md` (Hermes seul, contrôle extérieur par Jarvis ; à 
 - Essayé dans le conteneur : le script Blender de l'autotest avec le vrai moteur Blender 5.3.1 (module `bpy`,
   pas le programme Windows) : cube créé, .blend relu, export STL, script faux signalé.
 
+- **Banc Windows : 49 / 49** (a22a4f7). Vrai Hermes 1.0.7 : programme écrit dans le projet puis lancé par Jarvis ; vrai Blender 5.3 : cube créé, enregistré, relu. Non vu : gros projet, gros modèle, PC de JB.
+
 ## Version 0.35 — voix naturelle (18/12/2026, lot H4 de la mission)
 
 Mission de JB (`MISSION.md`, §7) : converser comme avec un mode vocal, sans cliquer ni redire le mot de réveil,

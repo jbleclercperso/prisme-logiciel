@@ -19,7 +19,14 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.36 — vibe coding », lot H5).
     projet dans VS Code ». Projet existant : « adopte le dossier … ».
   - Blender par script : outil `blender` (trouve Blender, exécute un script bpy sans fenêtre, relève les fichiers).
   - Fenêtre : projet ouvert affiché (📁). Outils : `projet`, `blender` (86 outils).
-  - **Banc 0.36 : en cours au moment de cette note** (résultat à écrire ici ; zip 0.36 pas encore envoyé).
+  - **Banc 0.36 : 49 / 49 sans échec** (passage sur a22a4f7 ; un seul avertissement, connu : le petit modèle du
+    « Cerveau local » n'a pas appelé l'outil). Vu pour de vrai sous Windows : projet complet avec agent simulé
+    (Git, test en échec vu, correction, retour en arrière) ; **vrai Hermes 1.0.7** (petit modèle du banc) qui
+    écrit `bonjour.py` dans le projet en 90 s, lancé par Jarvis (« Bonjour JB »), 2 versions Git ; **vrai
+    Blender 5.3** (cube créé, .blend et STL, relu, script faux signalé). Le passage d'avant donnait 47 / 49
+    (icône de notification, texte en direct) : l'essai « projet réel » laissait la machine chargée ; corrigé
+    dans l'autotest seulement. **Zip 0.36 envoyé à JB.** Pas vu : un vrai logiciel de plusieurs fichiers écrit
+    par Hermes avec un gros modèle, la voix sur un projet, rien sur le PC de JB.
 - **Jarvis 0.35 « voix naturelle »** (18/12, lot H4 de la mission) : détail dans `SUITE.md` (« Version 0.35 »)
   et README (« Voix naturelle »). Module nouveau `jarvis/ecoute.py`.
   - Conversation continue d'origine (`voix.conversation: continue`, veille après 45 s de silence ou « merci ») ;
