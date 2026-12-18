@@ -17,7 +17,12 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.38 — conversation et gros modèl
   - Profil « gros » : « installe le gros modèle » ou `Installer-gros-modele.bat` (≈ 42 Go, mesure, garde le
     meilleur, l'active s'il tient 12 jetons/s). Débit attendu d'un 27 milliards 4 bits sur 16 Go : 4 à 10
     jetons/s (estimation, non mesurée) ; `bonsai-2:27b` (8,3 Go) tient en entier.
-  - Tests : 63 fonctions, tout passe. **Banc Windows : voir « Non vérifié » ci-dessous.**
+  - Tests : 63 fonctions, tout passe. **Banc Windows (passage 50362596417, 0160a52) : autotest 51 / 51 sans
+    échec, validation 15 OK / 17** (6 et 7 non essayés : pas de modèle abliterated, pas de clé Brave ; 10 et 11
+    passent maintenant). Mesuré sur le banc : consigne + 29 outils du socle = 5 871 jetons lus (fenêtre 16 384) ;
+    par règle de trois, consigne + 90 outils ≈ 16 000 jetons, soit la fenêtre entière avant même la conversation.
+    La mesure directe « tous les outils » n'a pas tourné (l'étape « Cerveau local » s'arrête avant, sur
+    l'avertissement connu : qwen3:1.7b n'appelle pas l'outil). **`STABLE` = 0160a52 (0.38.0) : JB dit « mets-toi à jour ».**
   - **Non vérifié** : rien sur le PC de JB (ni le débordement constaté dans son `data/console.log`, ni la qualité
     des réponses de son modèle abliterated avec la nouvelle consigne, ni le flux local à la voix, ni les trois
     candidats « gros », jamais téléchargés) ; le choix d'outils par mots-clés peut manquer un outil sur une
