@@ -463,3 +463,8 @@ maintenant DANS le dépôt — ne pas les retirer :
   Réponse vide du modèle local : plus de « C'est fait. » inventé. Point « ecoute » ajouté à verifier_tout.py.
 - Non vérifié : micro réel (le son des haut-parleurs est filtré par l'anti-écho, test fait par voix de synthèse
   injectée dans le Whisper de Jarvis) ; vidéo texte_vers_video.
+- Conflit de port (18/12, 13 h 30) : le ComfyUI lancé par Jarvis prenait le 8188 de Comfy Desktop (« port already
+  in use »). Corrigé : `ressources.comfy_find` utilise Comfy Desktop s'il est ouvert (8188), sinon Jarvis lance son
+  propre serveur sur 8189 (`creation.port_jarvis`), arrêté après 10 min sans création (`services.comfy_stop`).
+  Vérifié sur le PC : création via le Comfy Desktop de JB, puis serveur de Jarvis sur 8189 EN MÊME TEMPS, arrêt propre.
+- Raccourci « Modèles ComfyUI (checkpoints, loras) » sur le bureau de JB → ComfyUI-Shared\models.

@@ -26,7 +26,8 @@ def _settings() -> dict:
 
 
 def _url() -> str:
-    return str(_settings().get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    from .. import ressources
+    return ressources.comfy_url(runtime.config)
 
 
 def recipes_dir() -> Path:
@@ -168,9 +169,7 @@ def creer(action: str, recette: str = "", texte: str = "", image: str = "", imag
     if missing:
         return f"ERREUR : la recette « {name} » a besoin de : {', '.join(missing)}."
     from .. import ressources, services
-    try:
-        requests.get(f"{_url()}/system_stats", timeout=5).raise_for_status()
-    except requests.RequestException:
+    if not ressources.comfy_find(runtime.config):              # Comfy Desktop ouvert (8188) ou celui de Jarvis (8189)
         started_it = False
         if services.comfy_command(runtime.config) and _settings().get("demarrage", "demande"):
             started_it = services.comfy_start(runtime.config)       # lancé par Jarvis (creation.lancement)
@@ -223,6 +222,8 @@ def _finish(graph: dict, ouvrir: bool) -> str:
         ressources.apres_generation(runtime.config)
         return f"ERREUR : {e}"
     ressources.apres_generation(runtime.config)                 # ComfyUI rend la carte : le modèle local y revient
+    from .. import services
+    services.comfy_touch()                                      # le ComfyUI de Jarvis s'arrête après 10 min sans travail
     if not files:
         return "ERREUR : la recette s'est terminée sans produire de fichier (il lui manque un nœud d'enregistrement)."
     if ouvrir:

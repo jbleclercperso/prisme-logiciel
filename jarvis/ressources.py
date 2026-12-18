@@ -148,8 +148,29 @@ def programmes() -> list[dict]:
 
 
 # --------------------------------------------------------------------------- ComfyUI
+ACTIF: str | None = None      # le ComfyUI en service : le tien (8188) ou celui que Jarvis a lancé (8189)
+
+
 def comfy_url(config: dict) -> str:
-    return str((config.get("creation") or {}).get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    return ACTIF or str((config.get("creation") or {}).get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+
+
+def comfy_find(config: dict) -> str | None:
+    """Le ComfyUI qui répond : celui de Comfy Desktop ouvert par JB (creation.comfyui_url, 8188) d'abord, sinon
+    celui que Jarvis a lancé lui-même (port 8189, pour ne jamais prendre la place du sien). None : aucun."""
+    import requests
+    global ACTIF
+    mine = str((config.get("creation") or {}).get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    for url in (mine, f"http://127.0.0.1:{port}"):
+        try:
+            requests.get(url + "/system_stats", timeout=1.5).raise_for_status()
+            ACTIF = url
+            return url
+        except Exception:
+            continue
+    ACTIF = None
+    return None
 
 
 def comfy(config: dict, timeout: float = 2.5) -> dict | None:

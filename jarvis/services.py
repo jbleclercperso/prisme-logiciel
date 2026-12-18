@@ -61,7 +61,7 @@ def comfy_desktop() -> list[str]:
         main = root / "ComfyUI" / "main.py"
         if not (python.is_file() and main.is_file()):
             continue
-        cmd = [str(python), "-s", str(main), "--port", "8188"]
+        cmd = [str(python), "-s", str(main), "--port", "8189"]       # 8188 reste à Comfy Desktop
         paths = sorted((app / "instance-model-paths").glob(f"{inst or '*'}.yaml"))
         if paths:
             cmd += ["--extra-model-paths-config", str(paths[-1])]
@@ -81,9 +81,48 @@ def comfy_command(config: dict) -> str:
     return subprocess.list2cmdline(found) if found else ""
 
 
+_comfy_proc: subprocess.Popen | None = None      # le serveur ComfyUI lancé par Jarvis (s'il y en a un)
+_comfy_used = 0.0
+
+
+def comfy_touch() -> None:
+    """Une création vient d'utiliser ComfyUI : le serveur de Jarvis s'arrêtera après 10 min sans travail."""
+    global _comfy_used
+    _comfy_used = time.time()
+    if _comfy_proc is not None and not any(t.name == "comfy-repos" for t in threading.enumerate()):
+        threading.Thread(target=_comfy_idle, daemon=True, name="comfy-repos").start()
+
+
+def _comfy_idle(idle: float = 600.0) -> None:
+    global _comfy_proc
+    while _comfy_proc is not None and _comfy_proc.poll() is None:
+        time.sleep(30)
+        if time.time() - _comfy_used > idle:
+            comfy_stop()
+            return
+
+
+def comfy_stop() -> bool:
+    """Arrête le serveur ComfyUI que Jarvis a lancé (jamais celui de Comfy Desktop)."""
+    global _comfy_proc
+    proc, _comfy_proc = _comfy_proc, None
+    if proc is None or proc.poll() is not None:
+        return False
+    if ressources.ACTIF and ressources.ACTIF.endswith(":8189"):
+        ressources.ACTIF = None
+    try:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=20,
+                       creationflags=0x08000000 if sys.platform == "win32" else 0)
+        print("[services] ComfyUI de Jarvis arrêté (inactif).")
+        return True
+    except Exception as e:
+        print(f"[services] arrêt de ComfyUI : {type(e).__name__}: {e}")
+        return False
+
+
 def comfy_start(config: dict, wait: float = 180.0) -> bool:
     """Lance ComfyUI par la commande de `creation.lancement` (un .bat, ou une ligne de commande) et attend qu'il réponde."""
-    if ressources.comfy(config, timeout=2.0):
+    if ressources.comfy_find(config):
         return True
     cmd = comfy_command(config)
     if not cmd:
@@ -93,11 +132,16 @@ def comfy_start(config: dict, wait: float = 180.0) -> bool:
     desktop = [] if str((config.get("creation") or {}).get("lancement") or "").strip() else comfy_desktop()
     try:
         if desktop:                                 # ComfyUI Desktop : son serveur seul, journal dans data/
+            global _comfy_proc
+            port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+            desktop[desktop.index("--port") + 1] = str(port)
             log = open(_config.DATA / "comfyui.log", "ab")
             env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-            subprocess.Popen(desktop, cwd=str(Path(desktop[2]).parent.parent), stdin=subprocess.DEVNULL,
-                             stdout=log, stderr=log, creationflags=flags, env=env)
-            print("[services] ComfyUI lancé (serveur de ComfyUI Desktop).")
+            _comfy_proc = subprocess.Popen(desktop, cwd=str(Path(desktop[2]).parent.parent), stdin=subprocess.DEVNULL,
+                                           stdout=log, stderr=log, creationflags=flags, env=env)
+            ressources.ACTIF = f"http://127.0.0.1:{port}"
+            print(f"[services] ComfyUI lancé par Jarvis sur le port {port} (8188 reste libre pour Comfy Desktop).")
+            comfy_touch()
         elif path.is_file():
             if sys.platform == "win32" and path.suffix.lower() in (".bat", ".cmd"):
                 args = ["cmd", "/c", str(path)]
@@ -115,7 +159,7 @@ def comfy_start(config: dict, wait: float = 180.0) -> bool:
         return False
     end = time.time() + wait
     while time.time() < end:
-        if ressources.comfy(config, timeout=2.0):
+        if ressources.comfy_find(config):
             return True
         time.sleep(2.0)
     return False
