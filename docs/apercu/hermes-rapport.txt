@@ -1,0 +1,15 @@
+Installation de Hermes Agent pour Jarvis — 18/12/2026 02:56
+
+== 1. Modèle local pour Hermes ==
+Ollama 0.40.23 ; modèle demandé : qwen3:1.7b
+qwen3:1.7b : IMPOSSIBLE, sa fenêtre maximale est 40960 jetons, Hermes en exige 64000.
+Modèle de secours qwen3.5:2b : téléchargement…
+Variante qwen3.5:2b-64k créée (64000 jetons de contexte ; fenêtre maximale du modèle : 262144).
+
+== 2. Hermes Agent ==
+Hermes absent : installateur officiel (https://hermesagent.com/install.ps1), sans question. Plusieurs minutes…
+  installateur terminé en 3 s (code 0)
+La commande hermes est introuvable (dossier attendu : C:\Users\runneradmin\AppData\Local\hermes).
+  C:\Users\runneradmin\AppData\Local\hermes : telemetry
+  C:\Users\runneradmin\AppData\Local\hermes\bin : absent
+À faire : ouvrir PowerShell et coller la ligne d'installation de hermesagent.com/docs, puis relancer.
