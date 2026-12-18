@@ -1,4 +1,4 @@
-Installation de Hermes Agent pour Jarvis — 18/12/2026 03:05
+Installation de Hermes Agent pour Jarvis — 18/12/2026 03:55
 
 == 1. Modèle local pour Hermes ==
 Ollama 0.40.23 ; modèle demandé : qwen3:1.7b
@@ -8,7 +8,7 @@ Variante qwen3.5:2b-64k créée (64000 jetons de contexte ; fenêtre maximale du
 
 == 2. Hermes Agent ==
 Hermes absent : installateur officiel (https://hermesagent.com/install.ps1), sans question. Plusieurs minutes…
-  installateur terminé en 355 s (code 0)
+  installateur terminé en 270 s (code 0)
 Programme : C:\Users\runneradmin\AppData\Local\hermes\bin\hermes.exe
 Version : Hermes Agent v1.0.6 (2026.9.24) · stable · local bfc3c81caa28
 Dossier de Hermes : C:\Users\runneradmin\AppData\Local\hermes
@@ -30,8 +30,8 @@ Outils de Jarvis vus par Hermes : pas dans cette liste (vérifié par l'essai pl
 Outils réduits (--outils-min) : 10 groupes coupés, restent terminal, file, skills, todo, memory ; passerelle relancée : oui
 
 == 5. Essai réel ==
-Réponse simple : OK en 160 s (fini) : 'prett' ; modèle servi : non indiqué
-Outil de Jarvis appelé par Hermes : OUI en 145 s (fini) ; outils utilisés : tool_call, tool_call, tool_call, tool_call, tool_call, tool_describe, tool_search, mcp__jarvis__infos_systeme ; réponse : 'Mémoire vive utilisée : 5.6 / 16.0 Go (soit environ 5.5 Go).'
+Réponse simple : OK en 109 s (fini) : 'prêt' ; modèle servi : non indiqué
+Outil de Jarvis appelé par Hermes : OUI en 59 s (fini) ; outils utilisés : tool_call, mcp__jarvis__infos_systeme, tool_call ; réponse : 'Le PC a utilisé 7.1 Go de mémoire vive'
 Occupation pendant l'essai : qwen3.5:2b-64k : 0.0 Go sur la carte sur 3.3 Go, fenêtre 64000
 
 RÉSULTAT : Hermes répond et se sert des outils de Jarvis.
