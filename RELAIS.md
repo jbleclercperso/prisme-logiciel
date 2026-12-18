@@ -6,6 +6,12 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 18/12/2026 (session « Jarvis 0.37 — finitions », lot H6 + installation en un clic).
 
 ## État
+- **18/12, 13 h : STABLE avancé sur 510ff2f** (banc Windows réussi sur ce commit) : contient la fusion des retouches
+  du PC de JB (glisser-déposer sur la goutte, recettes ComfyUI, outils calcul et Civitai), le mode local repris
+  d'office et le menu du clic droit « Mode » / « Modèle local ». Le commit suivant (264c891, ComfyUI sans conflit
+  avec Comfy Desktop) est en cours d'essai : avancer STABLE s'il passe. La session locale du PC « IA locale
+  intégrée à ComfyUI » travaille dans le dossier de JB et pousse sur la branche : ne pas écraser son travail,
+  tirer avant tout commit.
 - **Installation en un clic (18/12, demandée par JB, excédé par les zips à déplacer)** : `Jarvis-Installer.bat`,
   un seul fichier. Il lit `STABLE` (« <commit> <version> » = version validée sur le banc), télécharge ce commit,
   pose les fichiers en gardant `data`, `.env`, `config.yaml`, installe Python/bibliothèques si besoin, refait
