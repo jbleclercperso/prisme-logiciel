@@ -1,4 +1,4 @@
-Autotest Jarvis 0.32.0 — 18/12/2026 02:03 — Python 3.12.10 — win32
+Autotest Jarvis 0.32.0 — 18/12/2026 02:27 — Python 3.12.10 — win32
 
 [OK] Modules installés
     tous les modules sont importables
@@ -7,11 +7,11 @@ Autotest Jarvis 0.32.0 — 18/12/2026 02:03 — Python 3.12.10 — win32
 [IGNORÉ] Claude répond et appelle un outil
     pas de compte Claude en intégration continue
 [OK] Cerveau local (Ollama) : réponse, appel d'outil, profil
-    Ollama 0.40.23, qwen3:1.7b : première réponse en 6.1 s ('prête') ; outil appelé puis réponse en 7.0 s ("Il n'y a rien dans la mémoire.") ; changement de profil : Profil rapide : qwen3:1.7b. ; avec les 81 outils : ReadTimeout après 244 s (processeur seul) ; modèle déchargé à la demande
+    Ollama 0.40.23, qwen3:1.7b : première réponse en 7.1 s ('prête') ; outil appelé puis réponse en 6.9 s ('La mémoire est vide.') ; changement de profil : Profil rapide : qwen3:1.7b. ; avec les 81 outils de Jarvis : non mesuré ici (processeur seul : plus de 4 minutes) ; modèle déchargé à la demande
 [OK] Fichiers (écrire, lire, copier, zip, corbeille)
     bureau=C:\Users\runneradmin\Desktop ; téléchargements=C:\Users\runneradmin\Downloads
 [OK] État du système
-    Système : Windows 2025Server (runnervm8z2it) | Processeur : 43.8 % (4 cœurs) | Mémoire : 19.2 % utilisée (3.1 / 16.0 Go) | Disque C:\ : 86.8 % (20 Go libres) | Disque D:\ : 2.0 % (147 Go libres) | Plus gourmands en mémoire : MpSigStub.exe (287 Mo), python.exe (178 Mo), MsMpEng.exe (162 Mo), explorer
+    Système : Windows 2025Server (runnervm8z2it) | Processeur : 4.6 % (4 cœurs) | Mémoire : 18.9 % utilisée (3.0 / 16.0 Go) | Disque C:\ : 86.8 % (20 Go libres) | Disque D:\ : 2.0 % (147 Go libres) | Plus gourmands en mémoire : python.exe (241 Mo), MsMpEng.exe (161 Mo), explorer.exe (157 Mo), StartMenuE
 [OK] PowerShell
     sortie : é5
 [OK] Détection des applications
@@ -20,15 +20,8 @@ Autotest Jarvis 0.32.0 — 18/12/2026 02:03 — Python 3.12.10 — win32
     écriture et lecture identiques
 [OK] Capture d'écran
     Capture d'écran (1024x768). Image fournie en 1024x768 : utilise ces coordonnées avec l'outil souris. (échelle 1.00)
-[ÉCHEC] Bloc-notes : ouvrir, taper, relire, fermer
-    RuntimeError: fenêtre ouverte (Untitled - Notepad) mais texte non retrouvé : 'jarvis-été-42'
-    Traceback (most recent call last):
-      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\autotest.py", line 27, in step
-        detail = fn()
-                 ^^^^
-      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\autotest.py", line 193, in t_bloc_notes
-        raise RuntimeError(f"fenêtre ouverte ({title}) mais texte non retrouvé : {got[:80]!r}")
-    RuntimeError: fenêtre ouverte (Untitled - Notepad) mais texte non retrouvé : 'jarvis-été-42'
+[OK] Bloc-notes : ouvrir, taper, relire, fermer
+    fenêtre « Untitled - Notepad » ; texte tapé et relu ; notepad fermé et vérifié (1 processus).
 [OK] Pilotage d'un logiciel par les noms, appris puis rejoué
     carte lue ; 1er passage : Alpha|Application|Essentiel ; fenêtre déplacée, agrandie et réduite ; 2e passage : Bêta|Logiciel|Ambitieux ; clic repéré dans la fenêtre : Gamma|Logiciel|Ambitieux
 [OK] Souris (coordonnées de capture)
@@ -44,7 +37,7 @@ Autotest Jarvis 0.32.0 — 18/12/2026 02:03 — Python 3.12.10 — win32
 [OK] Mémoire longue (retenir, retrouver, oublier)
     fait retenu, retrouvé par recherche, oublié
 [OK] Rappel automatique avant chaque demande
-    2 souvenirs retrouvés en 2 ms, rien de glissé hors sujet, mémoire d'essai effacée
+    2 souvenirs retrouvés en 0 ms, rien de glissé hors sujet, mémoire d'essai effacée
 [OK] Compétences proposées (relever, proposer, garder, rejouer)
     manipulation relevée, proposée, gardée, rejouée, puis effacée
 [OK] Index du PC (documents retrouvés par leur contenu)
@@ -54,9 +47,9 @@ Autotest Jarvis 0.32.0 — 18/12/2026 02:03 — Python 3.12.10 — win32
 [OK] Taille des dossiers et fiche visuelle
     Analyse de C:\Users\runneradmin : 10 Go au total, soit 6.6 % du disque (disque : 150 Go, d ; fiche écrite (Edge/Chrome trouvé)
 [OK] Réseau
-    Ethernet 3 : 10.1.0.104 | vEthernet (nat) : 172.17.144.1 | Internet : connecté
+    Ethernet 3 : 10.1.0.29 | vEthernet (nat) : 172.29.176.1 | Internet : connecté
 [OK] Météo (Internet)
-    Paris (France) maintenant : 9.9°C (ressenti 7.8°C), couvert, vent 11.6 km/h.
+    Paris (France) maintenant : 9.9°C (ressenti 7.7°C), couvert, vent 12.0 km/h.
 [OK] Recherche Internet de Jarvis
     - METEO PARIS par Météo-France - Prévisions Météo gratuites pour …
 [OK] Minuteur
@@ -66,7 +59,7 @@ Autotest Jarvis 0.32.0 — 18/12/2026 02:03 — Python 3.12.10 — win32
 [OK] Extensions (outil créé à chaud)
     extension créée, exécutée puis supprimée
 [OK] Interface (forme animée)
-    18 images en 0,9 s, transparence complète
+    19 images en 0,9 s, transparence complète
 [OK] Interface tableau
     page servie, commande reçue, accès sans jeton refusé ; fenêtre via C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
 [OK] Navigateur piloté (formulaire)
@@ -74,22 +67,22 @@ Autotest Jarvis 0.32.0 — 18/12/2026 02:03 — Python 3.12.10 — win32
 [OK] Synthèse vocale (fichier)
     voix fr-FR-DeniseNeural : 22 Ko
 [OK] Voix en flux (première phrase avant la fin de la réponse)
-    première phrase confiée à la voix avant la fin de la réponse, dite 0.50 s après le premier mot ; sources non lues ; voix Edge
+    première phrase confiée à la voix avant la fin de la réponse, dite 0.66 s après le premier mot ; sources non lues ; voix Edge
 [OK] Voix locale Piper (hors ligne)
-    voix fr_FR-siwis-medium chargée en 1.4 s (téléchargée pour l’essai, puis effacée) ; 4.1 s de parole fabriquées en 0.29 s
+    voix fr_FR-siwis-medium chargée en 1.6 s (téléchargée pour l’essai, puis effacée) ; 4.2 s de parole fabriquées en 0.25 s
 [OK] Reconnaissance vocale Whisper
-    modèle small chargé en 8s ; 3.8s d'audio transcrites en 2.9s : 'Jarvis, ouvre le bloc note et mets le volume à 30.'
+    modèle small chargé en 6s ; 3.8s d'audio transcrites en 3.0s : 'Jarvis, ouvre le bloc note et mets le volume à 30.'
 [OK] Écoute rapide (carte graphique, faisceau court, fin de phrase)
-    Whisper 'small' sur processeur, chargé en 1.3 s ; 3.8 s d'audio : faisceau 1 en 2.61 s, faisceau 5 en 2.79 s ; fin de phrase vue par le détecteur après 0.7 s de silence (décision en 4 ms)
+    Whisper 'small' sur processeur, chargé en 1.4 s ; 3.8 s d'audio : faisceau 1 en 2.83 s, faisceau 5 en 2.91 s ; fin de phrase vue par le détecteur après 0.7 s de silence (décision en 4 ms)
 [OK] Coupure à la voix (mots, écho, suite de la phrase)
-    10 contrôles, décision en 0.00 ms par trame
+    10 contrôles, décision en 0.07 ms par trame
 [OK] Coupure à la voix avec de vraies voix mélangées
-    modèle base (auto) | [modèle principal small (réglage livré)] 6/10 entendus, 1.0 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » 1.3 s (« Stop ! ») ; 25 % « Arrête, arrête. » 0.7 s (« Arrête ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » 1.3 s (« Tais-toi. ») ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non, pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » 1.2 s (« Arrête, arrête. ») ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 0.5 s (« Demain matin, le ciel sera... Non. ») | [petit modèle base] 3/10 entendus, 1.0 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » PAS ENTENDU ; 25 % « Arrête, arrête. » 0.5 s (« Demain matin, le ciel s'arrête. ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » PAS ENTENDU ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non, pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » PAS ENTENDU ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 1.4 s (« Non, pas ça. »)
+    modèle base (auto) | [modèle principal small (réglage livré)] 6/10 entendus, 0.9 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » 1.3 s (« Stop ! ») ; 25 % « Arrête, arrête. » 0.7 s (« Arrête ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » 0.5 s (« Demain matin, le ciel sera... Tais-toi. ») ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non, pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » 1.2 s (« Arrête, arrête. ») ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 0.5 s (« Demain matin, le ciel sera... Non. ») | [petit modèle base] 3/10 entendus, 1.1 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » PAS ENTENDU ; 25 % « Arrête, arrête. » 0.5 s (« Demain matin, le ciel s'arrête. ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » PAS ENTENDU ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non, pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » PAS ENTENDU ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 1.9 s (« Non, pas ça, j'accueule. »)
 [OK] Mot de réveil « Hey Jarvis »
     silence=0.00 ; « Hey Jarvis » synthétique : score 1.00 (seuil 0.5) -> détecté
 [OK] Réveil au seul mot « Jarvis »
     8/8 : ok « Jarvis. » → entendu « Jarvis » | ok « Jarvis, ouvre le bloc-notes. » → entendu « Jarvis, ouvre le bloc note. » | ok « Jarvis ? » → entendu « Jarvis » | ok « Il fait beau aujourd'hui, on va se promener. » → entendu « Il fait beau aujourd'hui, on va se promener. » | ok « Jarvis. » → entendu « Jarvis » | ok « Jarvis, ouvre le bloc-notes. » → entendu « Jarvis, ouvre le bloc note. » | ok « Jarvis ? » → entendu « Jarvis » | ok « Il fait beau aujourd'hui, on va se promener. » → entendu « Il fait beau aujourd'hui, on va se promener. »
 [OK] Réveil rapide (petit modèle)
-    modèle base, 5/6, 928 ms en moyenne (un raté est rattrapé par le modèle principal, plus lent) : ok « Jarvis. » → « Jarvis » en 707 ms | raté « Jarvis, ouvre le bloc-notes. » → « ouvre le bloc note. » en 752 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 775 ms | ok « Jarvis. » → « Jarvis » en 1818 ms | ok « Jarvis, ouvre le bloc-notes. » → « J'avise ou volet bloc note » en 742 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 772 ms
+    modèle base, 5/6, 854 ms en moyenne (un raté est rattrapé par le modèle principal, plus lent) : ok « Jarvis. » → « Jarvis » en 835 ms | raté « Jarvis, ouvre le bloc-notes. » → « ouvre le bloc note » en 830 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 875 ms | ok « Jarvis. » → « Jarvis » en 846 ms | ok « Jarvis, ouvre le bloc-notes. » → « J'avise ou volet bloc note » en 870 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 871 ms
 
-BILAN : 41 / 42 sans échec.
+BILAN : 42 / 42 sans échec.
