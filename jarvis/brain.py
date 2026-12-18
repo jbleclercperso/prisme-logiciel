@@ -348,7 +348,8 @@ class OllamaBrain(Brain):
         super().__init__(config, on_tool)
         from . import config as _config
         c = config["cerveau"]
-        self.url = c["ollama_url"].rstrip("/") + "/api/chat"
+        from . import local as _local
+        self.url = _local.base(config) + "/api/chat"     # 127.0.0.1 : « localhost » coûte 2 s par appel sous Windows
         self.profile = _config.profile(config)      # profil actif : modèle, fenêtre, réflexion
         self.model = self.profile["modele"]
         self.tools = tools.ollama_tools()

@@ -522,3 +522,9 @@ maintenant DANS le dépôt — ne pas les retirer :
   15 à 67 s (une réponse fausse). Proposé à JB : `huihui_ai/qwen3-abliterated:4b` (2,5 Go) ; 8b (5,0 Go) en option.
   En attente de son OUI : ne rien télécharger avant.
   Trouvé aussi : un test unitaire lançait un vrai ComfyUI (8189) resté orphelin, qui gardait la carte ; corrigé.
+- 18/12, 23 h 30 — lenteur (JB : « il a réfléchi 15 s pour lancer un logiciel ») : chaque appel à Ollama passait
+  par « localhost », que Windows résout en 2 s (IPv6 d'abord). Adresse 127.0.0.1 partout (local.base, défaut,
+  config.yaml). Mesuré sur le PC : réponses de 4–7 s → 0,3–1,4 s (Ollama lui-même : 0,3 s).
+  « lance le logiciel X » : les mots « logiciel / application / programme » sont retirés → ordre direct, < 1 s.
+  Prisme (projet de JB, `Projets\prisme-logiciel\VideoSorter.bat`) ajouté aux applications du config.yaml du PC.
+  doc_pdf_calcul : rouge 1 fois sur 3 (le modèle a calculé de tête), vert ensuite.

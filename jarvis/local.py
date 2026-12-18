@@ -15,7 +15,8 @@ from . import config as _config
 
 
 def base(config: dict) -> str:
-    return str(config["cerveau"].get("ollama_url") or "http://localhost:11434").rstrip("/")
+    url = str(config["cerveau"].get("ollama_url") or "http://127.0.0.1:11434").rstrip("/")
+    return url.replace("://localhost", "://127.0.0.1")     # « localhost » coûte 2 s par appel sous Windows (IPv6 d'abord)
 
 
 def _get(url: str, timeout: float = 3.0) -> dict:

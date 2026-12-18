@@ -330,10 +330,13 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
             return Order("procedure", "refaire", {"nom": proc["nom"]}, f"C'est fait : {proc['nom'].replace('_', ' ')}.")
     m = OPEN.match(f)
     if m:
-        wanted = key(m.group("x"))
+        wanted = re.sub(r"^(?:(?:le|la|l|mon|ma) )?(?:logiciel|application|appli|programme|jeu)s? (?:de |d )?", "",
+                        key(m.group("x")))                  # « lance le logiciel Prisme » → « prisme »
         apps = _known_apps(config, shortcuts)
         if wanted in apps:
             label = orig[m.start("x"):m.end("x")].strip(" .!?,")
+            if key(label) != wanted:                        # « le logiciel Prisme » → « Prisme »
+                label = apps[wanted][:1].upper() + apps[wanted][1:]
             return Order("ouvrir", "ouvrir_application", {"nom": apps[wanted]}, f"J'ouvre {label}.", background=True)
         if len(wanted.split()) <= 4:                        # nom écorché par la reconnaissance vocale : le plus ressemblant
             from .tools import system

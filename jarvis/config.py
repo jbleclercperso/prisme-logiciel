@@ -21,7 +21,7 @@ DEFAULTS = {
         "effort": "medium",
         "delai_max": 90,
         "recherche_web": True,
-        "ollama_url": "http://localhost:11434",
+        "ollama_url": "http://127.0.0.1:11434",
         "ollama_modele": "",            # ancien réglage (avant les profils) : repris comme modèle du profil généraliste
         "ollama_demarrage": True,       # lancer le service Ollama s'il est installé mais arrêté
         "profil": "generaliste",

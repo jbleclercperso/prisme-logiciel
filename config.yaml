@@ -24,7 +24,7 @@ cerveau:
   # Uniquement si fournisseur: api (facturation a l'usage, cle ANTHROPIC_API_KEY dans .env)
   modele: claude-opus-5-5
   # IA locale (Ollama, gratuit, hors-ligne) : https://ollama.com
-  ollama_url: http://localhost:11434
+  ollama_url: http://127.0.0.1:11434
   # Profils de modeles : un seul charge a la fois sur la carte. On en change a la voix (« passe en mode
   # developpement », « mode rapide », « mode sans filtre », « mode generaliste ») ou ici, sans toucher au code.
   # Les noms sont ceux d'ollama.com ; Installer-local.bat les telecharge et les mesure sur ce PC.

@@ -2717,7 +2717,7 @@ def test_hermes_bridge_0_33():
         key = inst.configure(cfg, "qwen3:1.7b-64k", 64000)
         written = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
         assert written["model"] == {"default": "qwen3:1.7b-64k", "provider": "custom",
-                                    "base_url": "http://localhost:11434/v1", "context_length": 64000}
+                                    "base_url": "http://127.0.0.1:11434/v1", "context_length": 64000}
         assert written["terminal"] == {"backend": "local"} and written["approvals"]["mode"] == "manual"
         assert written["mcp_servers"]["autre"] == {"command": "npx"}
         j = written["mcp_servers"]["jarvis"]
