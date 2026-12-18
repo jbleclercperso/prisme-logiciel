@@ -881,14 +881,18 @@ def work(core, project: dict, demande: str) -> str:
     if state == "arrete" or core.interrupted:
         return INTERROMPU
     if not (res or {}).get("ok"):
-        return message if res is None else ("Hermes n'a pas abouti" + (f" : {res['erreur'][:200]}" if res.get("erreur") else ".")
-                                            if state not in ("delai",) else
-                                            "Hermes n'a pas fini dans le temps prévu, je l'ai arrêté. Dis-moi si je relance.")
-    parts = [said[:400]] if said else []
+        fail = ("Hermes n'a pas fini dans le temps prévu, je l'ai arrêté." if state == "delai" else
+                "Hermes n'a pas abouti" + (f" : {res['erreur'][:200]}" if (res or {}).get("erreur") else "."))
+        return fail + (" Dernier contrôle : " + verdict(chk, rounds) if chk is not None else "") + \
+            (" Dis-moi si je relance." if state == "delai" else "")
+    # le constat de Jarvis d'abord (les réponses dites sont limitées à quelques phrases), puis ce que dit Hermes
+    parts = []
     if before and after and not files:
         parts.append("Attention : aucun fichier du projet n'a changé.")
     if chk is not None:
         parts.append(verdict(chk, rounds))
         if chk["ok"] is False:
             parts.append("Dis « corrige » pour que je réessaie, ou « reviens en arrière ».")
+    if said:
+        parts.append(said[:400])
     return " ".join(p for p in parts if p).strip() or "C'est fait."

@@ -3481,8 +3481,9 @@ def test_projets_0_36():
         assert "voix haute" in fake.runs[n]["instructions"] and "commandes.txt" in fake.runs[n]["instructions"]
         assert fake.runs[n]["session_id"].startswith("jarvis-projet-calcul-tva-")
         assert "python -m unittest -q" in fake.runs[n + 1]["input"] and "AssertionError" in fake.runs[n + 1]["input"]
-        assert answer.startswith("Nouveau projet « calcul tva ». Le logiciel est écrit.") and "LANCER" not in answer
-        assert "Tests réussis après 1 correction." in answer and "sans erreur" in answer, answer
+        assert answer.startswith("Nouveau projet « calcul tva ». Tests réussis après 1 correction. Le programme s'est "
+                                 "exécuté sans erreur."), answer      # le constat de Jarvis d'abord
+        assert answer.endswith("Le logiciel est écrit.") and "LANCER" not in answer, answer
         assert ("projet", "calcul tva") in events and any("fait dans le projet calcul tva" in a for a in core.aside)
         assert (d / "calcul.py").read_text(encoding="utf-8") == BON
         if P.has_git():
@@ -3503,7 +3504,7 @@ def test_projets_0_36():
         answer = core.ask("ajoute une fonction de remise")
         assert len(fake.runs) == n + 1 and fake.runs[-1]["input"] == "ajoute une fonction de remise"
         assert "Derniers travaux" in fake.runs[-1]["instructions"] and "LANCER: python main.py" in fake.runs[-1]["instructions"]
-        assert answer.startswith("Remise ajoutée.") and "Tests réussis." in answer and (d / "remise.py").exists()
+        assert answer.startswith("Tests réussis.") and answer.endswith("Remise ajoutée.") and (d / "remise.py").exists()
         assert core.ask("monte le volume") != answer and len(fake.runs) == n + 1     # un ordre direct reste direct
         answer = core.ask("dans le projet calcul tva, note que la TVA est à 20 %")
         assert len(fake.runs) == n + 2 and fake.runs[-1]["input"] == "note que la TVA est à 20 %"
