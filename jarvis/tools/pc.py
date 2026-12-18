@@ -264,7 +264,7 @@ SETTINGS = {
     "rapport_du_matin": (None, "rapport_matin", "heure HH:MM, ou vide pour le couper"),
     "ville": (None, "ville", "ta ville, pour la météo"),
     "cerveau": ("cerveau", "fournisseur", "local (tout sur ce PC), mixte (local, et Claude seulement quand il dit "
-                "oui) ou forfait (tout par Claude) ; pris en compte au prochain lancement"),
+                "oui) ou forfait (tout par Claude) ; appliqué tout de suite"),
 }
 
 
@@ -338,6 +338,10 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
             if not state["ok"]:                             # pas prêt : on ne casse pas ce qui marche
                 return f"ERREUR : le mode local n'est pas prêt, je ne change rien. {state['message']}"
             note += f" {state['message']}"
+        core = getattr(runtime, "core", None)
+        if core is not None and hasattr(core, "set_mode") and getattr(core, "config", None) is cfg:  # tout de suite
+            out = core.set_mode(value)
+            return out if out.startswith("ERREUR") else out + " C'est en place tout de suite, sans relancer."
     if reglage != "cerveau":                                # le mode du cerveau ne change qu'au prochain lancement
         target = cfg.setdefault(section, {}) if section else cfg
         target[name] = value                                # effet immédiat (la voix relit ce réglage à chaque phrase)

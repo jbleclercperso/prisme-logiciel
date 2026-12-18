@@ -236,6 +236,25 @@ def _procedures() -> dict[str, dict]:
         return {}
 
 
+_GO = r"(?:(?:passe|bascule|rebascule|repasse|mets|met|reste|retourne|reviens|reviens|va|utilise|active|tourne|travaille|fonctionne|je veux|on passe|je veux que tu (?:passes?|restes?))(?: toi| te| moi)?\s+)?"
+_MODE_ORDRES = [
+    ("ollama", full(_GO + r"(?:en |sur |au |le |la )?(?:mode |modele |model |cerveau |ia )?(?:tout |100 ?% ?|100 pour (?:100|cent) |cent pour cent |purement |entierement |completement |uniquement )?(?:en )?local(?:e|ement)?(?: (?:sur le pc|sur ce pc|uniquement|seulement|sans claude))?")),
+    ("mixte", full(_GO + r"(?:en |sur |au |le )?(?:mode |modele )?mixte")),
+    ("forfait", full(_GO + r"(?:en |sur |au |le |a )?(?:mode |modele )?(?:claude|clode|claud|forfait|le forfait|cloud|le cloud|en ligne|abonnement)(?: (?:claude|forfait))?")),
+]
+
+
+def mode_order(text: str) -> str | None:
+    """« passe en local », « mode local », « reviens sur Claude », « mode mixte » : le mode voulu, ou None."""
+    f = fold(" ".join(str(text or "").replace("’", "'").split()))
+    if not f or len(f) > 80:
+        return None
+    for kind, rule in _MODE_ORDRES:
+        if rule.match(f):
+            return kind
+    return None
+
+
 def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
     """L'ordre direct reconnu dans cette phrase, ou None (le cerveau s'en chargera)."""
     orig = " ".join(str(text or "").replace("’", "'").split())

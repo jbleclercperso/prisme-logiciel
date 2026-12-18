@@ -226,13 +226,13 @@ class Widget:
             self.menu.add_command(label=label, command=lambda m=mode, p=page: self.open_panel(m, p))
         self.menu.add_separator()
         self.mode_var, self.model_var = tk.StringVar(), tk.StringVar()
-        self.mode_menu = tk.Menu(self.menu, tearoff=0)
+        self.mode_menu = self.menu                      # le mode d'un seul clic, directement dans le menu
+        self.menu.add_command(label="Qui réfléchit :", state="disabled")
         for kind, label in getattr(core, "MODES", {}).items():
-            self.mode_menu.add_radiobutton(label=label, value=kind, variable=self.mode_var,
-                                           command=lambda k=kind: self.choose("set_mode", k))
+            self.menu.add_radiobutton(label="   " + label, value=kind, variable=self.mode_var,
+                                      command=lambda k=kind: self.choose("set_mode", k))
         self.model_menu = tk.Menu(self.menu, tearoff=0)
-        self.menu.add_cascade(label="Mode", menu=self.mode_menu)
-        self.menu.add_cascade(label="Modèle local", menu=self.model_menu)
+        self.menu.add_cascade(label="   Modèle local", menu=self.model_menu)
         self.menu.configure(postcommand=self.refresh_menu)
         self.menu.add_separator()
         self.menu.add_command(label="Écrire à Jarvis", command=self.show_entry)
@@ -457,10 +457,15 @@ class Widget:
         import os
         if not files:
             return
-        kept = (self.core.attachments + files)[-10:]
+        before = list(self.core.attachments)
+        kept = list(dict.fromkeys(before + [f for f in files if os.path.isfile(f)]))[-10:]   # un même fichier une fois
+        if kept == before:
+            return                                      # même dépôt reçu deux fois (forme et bulle) : rien de neuf
         self.core.attachments = kept
         names = ", ".join(os.path.basename(f) for f in kept)
-        self.core.emit("jarvis", f"Reçu ({len(kept)}) : {names}. Dis-moi quoi en faire.")
+        self.core.emit("jarvis", f"Reçu ({len(kept)}) : {names}. Dis-moi quoi en faire, à la voix ou par écrit.")
+        if self.core.config.get("interface_options", {}).get("depot_ouvre", True):
+            self.open_panel("conversation", None)       # la conversation s'ouvre : il peut parler ou écrire tout de suite
 
     def cancel(self) -> None:
         threading.Thread(target=self.core.cancel, daemon=True).start()

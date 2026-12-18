@@ -37,6 +37,7 @@ class Runtime:
     suivi: list | None = None       # appels d'outils de la demande en cours : {outil, arguments, ok}
     apres: Callable[..., None] | None = None           # appelé après chaque outil : (nom, arguments, ok, texte, secondes)
     garde: Callable[[str, dict], str] | None = None    # pendant une étape de travail long : refuse (texte) ou laisse passer ('')
+    attendre: bool = False          # True : les créations longues (vidéos) attendent leur fin au lieu de partir en fond
 
 
 RETRY = {"meteo", "chercher_web", "lire_page_web", "lire_emails", "emails_a_traiter", "reseau"}

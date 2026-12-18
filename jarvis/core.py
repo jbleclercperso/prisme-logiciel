@@ -23,6 +23,13 @@ INTERROMPU = "(interrompu)"
 SANS_REPONSE = "Décide toi-même au mieux et continue sans poser de question."
 CHEMINS = ("chemin", "fichier", "source", "destination", "dossier", "cible", "sortie", "path", "file")
 TROP_LONG = "Je n'y arrive pas, j'arrête. Redis-moi plus précisément, ou dis « prends ton temps »."
+# Une action annoncée (« je lance », « c'est fait ») alors qu'aucun outil n'a réussi : le petit modèle local le fait.
+ANNONCE = re.compile(r"\b(?:je (?:te |vous )?(?:le |la |les |l')?(?:lance|relance|demarre|ouvre|telecharge|cree|genere|"
+                     r"anime|retouche|envoie|installe|bascule|passe en)\b|j'ai (?:bien )?(?:lance|relance|demarre|ouvert|"
+                     r"cree|genere|anime|retouche|envoye|installe|bascule|change|active|fait)\b|c'est (?:fait|lance|parti|"
+                     r"en cours|bon|regle|active)\b|(?:telechargement|generation|creation|video|image) (?:est )?lancee?\b|"
+                     r"je m'en occupe|mode local active)")
+LONGS = {"creer", "verifier_workflow", "executer_powershell", "telecharger", "chercher_web", "lire_page_web"}
 
 
 
@@ -189,6 +196,8 @@ class Core:
         self.hermes_stop: threading.Event | None = None
         self.preface = ""                       # conversation reprise : ses derniers échanges, glissés une fois
         self.panel = None                       # la fenêtre (hud.Hud), si elle existe : questions ouvertes à l'écran
+        self.outil_long = 0                     # outils longs en cours (création ComfyUI, téléchargement…)
+        self.erreurs: list[str] = []            # erreurs d'outils de la demande en cours
         tools.runtime.apres = self._after_tool
         tools.runtime.config = config
         tools.runtime.core = self
@@ -216,12 +225,18 @@ class Core:
             label = label.format(**{k: str(v)[:30] for k, v in (args or {}).items()})
         except (KeyError, IndexError, ValueError):
             label = label.split("{")[0].strip()
+        if name in LONGS:
+            self.outil_long += 1                # le délai de la demande ne court pas pendant un outil long
         self.emit("action", label)
         self.emit("etat", "agit")
         self.work("debut", outil=name, libelle=label, detail=short[:300], fichiers=paths(args),
                   code=code_of(name, args))
 
     def _after_tool(self, name: str, args: dict, ok: bool, text: str, seconds: float) -> None:
+        if name in LONGS:
+            self.outil_long = max(0, self.outil_long - 1)
+        if not ok:
+            self.erreurs.append(f"{name} : " + " ".join(str(text).split())[:300])
         self.work("fin", outil=name, ok=ok, duree=round(seconds, 2),
                   erreur="" if ok else " ".join(str(text).split())[:400])
 
@@ -235,7 +250,7 @@ class Core:
         """note=False : demande interne (étape d'un travail long), ni retenue ni proposée en procédure.
         stream : fonction(morceau) qui reçoit la réponse pendant qu'elle s'écrit (voix en flux continu).
         pieces : chemins de fichiers joints à la demande (fenêtre de conversation)."""
-        pieces = list(pieces or []) + self.attachments     # + fichiers glissés sur la forme
+        pieces = list(dict.fromkeys(list(pieces or []) + self.attachments))    # + fichiers glissés, chacun une fois
         self.attachments = []
         attached = attachments_block(pieces)
         with self.lock:
@@ -244,6 +259,7 @@ class Core:
             if note:
                 tools.runtime.phrase = text
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
+            self.erreurs = []
             self.interrupted = False
             try:
                 self.emit("vous", text + ("\n📎 " + ", ".join(Path(str(p)).name for p in pieces) if attached else ""))
@@ -319,6 +335,8 @@ class Core:
                     return INTERROMPU
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
+                if note:
+                    answer = self._honnete(answer, trace)
                 self.emit("jarvis", answer)
                 try:                                # mis de côté : les faits durables seront retenus au calme
                     if not note:
@@ -334,6 +352,37 @@ class Core:
                 self.work("repos")
                 self.emit("etat", "repos")
                 self.channel = None
+
+    def _honnete(self, answer: str, trace: list) -> str:
+        """Garde-fou : jamais « je lance » ou « c'est fait » sans action faite. Aucun outil appelé : le cerveau a
+        une seconde chance d'appeler l'outil ; tous les outils en échec : l'erreur est dite telle quelle."""
+        if not ANNONCE.search(plain(answer)) or any(t.get("ok") for t in trace):
+            return answer
+        if trace:
+            journal("honnete", f"action annoncée, outils en échec : {answer[:150]}")
+            err = self.erreurs[-1].split(" : ", 1)[-1] if self.erreurs else "l'outil a échoué"
+            return "Je n'ai pas réussi, rien n'est lancé : " + err.removeprefix("ERREUR : ").rstrip(".") + "."
+        journal("honnete", f"action annoncée sans outil, seconde chance : {answer[:150]}")
+        guard = self._deadline("", True)
+        try:
+            again = self.brain.ask("[Contrôle de Jarvis : tu viens de répondre « " + answer[:160] + " » sans appeler "
+                                   "aucun outil, donc rien n'a été fait. Appelle MAINTENANT l'outil qui le fait "
+                                   "vraiment. Si aucun outil ne le peut, dis-le en une phrase, sans prétendre l'avoir fait.]")
+        except Exception as e:
+            again = ""
+            print(f"[honnete] {type(e).__name__}: {e}")
+        finally:
+            if guard is not None:
+                guard.set()
+        if any(t.get("ok") for t in trace):
+            return again or answer
+        if trace:
+            err = self.erreurs[-1].split(" : ", 1)[-1] if self.erreurs else "l'outil a échoué"
+            return "Je n'ai pas réussi, rien n'est lancé : " + err.removeprefix("ERREUR : ").rstrip(".") + "."
+        if again and not ANNONCE.search(plain(again)) and not self.late and not self.interrupted:
+            return again
+        journal("honnete", "toujours sans outil : réponse remplacée")
+        return "Je n'ai rien fait, je n'ai lancé aucune action. Redis-moi ce que tu veux, je m'en occupe vraiment."
 
     def _deadline(self, text: str, note: bool):
         """Garde-fou : passé cerveau.delai_max secondes (90 par défaut ; 300 pour une étape de travail long ou
@@ -353,7 +402,7 @@ class Core:
             if done.wait(limit):
                 return
             waited = False
-            while self.hermes_actif:            # travail confié à Hermes en cours de route : il a son propre délai
+            while self.hermes_actif or self.outil_long:     # Hermes ou outil long (création…) : leur propre délai
                 waited = True
                 if done.wait(2):
                     return
@@ -374,6 +423,19 @@ class Core:
 
     def _direct(self, text: str) -> str | None:
         """Ordre simple reconnu sur place : exécuté sans le cerveau. None = au cerveau (doute ou échec)."""
+        try:                                        # « passe en local », « reviens sur Claude » : tout de suite
+            kind = direct.mode_order(text)
+        except Exception:
+            kind = None
+        if kind:
+            self._on_tool("reglages", {"action": "changer", "reglage": "cerveau", "valeur": kind})
+            answer = self.set_mode(kind)
+            ok = not answer.startswith("ERREUR")
+            self._after_tool("reglages", {}, ok, answer, 0.0)
+            journal("direct", f"mode {kind} : {answer}")
+            answer = answer.removeprefix("ERREUR : ")
+            self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
+            return answer
         try:
             order = direct.match(text, self.config)
         except Exception as e:

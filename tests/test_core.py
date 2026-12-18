@@ -1011,8 +1011,12 @@ def test_fixes_from_first_real_session():
     assert tools.execute("reglages", {"action": "changer", "reglage": "voix", "valeur": "Zorglub"}).startswith("ERREUR")
     tools.execute("reglages", {"action": "changer", "reglage": "vitesse_voix", "valeur": "+15%"})
     assert CONFIG["voix"]["tts_vitesse"] == "+15%"
-    with FakeOllama(models=[cfgmod.profile(CONFIG)["modele"]]):      # Ollama prêt : le passage au local est accepté
-        out = tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "local"})
+    saved_core, tools.runtime.core = tools.runtime.core, None       # sans coeur en marche : gardé pour le prochain lancement
+    try:
+        with FakeOllama(models=[cfgmod.profile(CONFIG)["modele"]]):  # Ollama prêt : le passage au local est accepté
+            out = tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "local"})
+    finally:
+        tools.runtime.core = saved_core
     assert "prochain lancement" in out and CONFIG["cerveau"]["fournisseur"] == "forfait"   # rien ne change à chaud
     reloaded = cfgmod.load_config()
     assert reloaded["voix"]["tts_voix"] == "fr-FR-EloiseNeural" and reloaded["cerveau"]["fournisseur"] == "ollama"

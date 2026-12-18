@@ -36,8 +36,49 @@ def settings(config: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- ComfyUI
+def comfy_desktop() -> list[str]:
+    """ComfyUI Desktop installé sur ce PC : la commande qui lance son serveur seul, sans la fenêtre du logiciel
+    (mêmes modèles, mêmes dossiers d'entrée et de sortie). [] s'il n'est pas installé."""
+    if sys.platform != "win32":
+        return []
+    local_app = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    roaming = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    app = roaming / "Comfy Desktop"
+    try:
+        settings_ = json.loads((app / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        settings_ = {}
+    try:
+        installs = json.loads((app / "installations.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        installs = []
+    roots = [(str(i.get("id") or ""), Path(str(i.get("installPath") or ""))) for i in installs if i.get("installPath")]
+    base = Path(str(settings_.get("installDir") or local_app / "Comfy-Desktop" / "ComfyUI-Installs"))
+    if base.is_dir():
+        roots += [("", p) for p in sorted(base.iterdir()) if p.is_dir()]
+    for inst, root in roots:
+        python = root / "ComfyUI" / ".venv" / "Scripts" / "python.exe"
+        main = root / "ComfyUI" / "main.py"
+        if not (python.is_file() and main.is_file()):
+            continue
+        cmd = [str(python), "-s", str(main), "--port", "8188"]
+        paths = sorted((app / "instance-model-paths").glob(f"{inst or '*'}.yaml"))
+        if paths:
+            cmd += ["--extra-model-paths-config", str(paths[-1])]
+        for key, flag in (("inputDir", "--input-directory"), ("outputDir", "--output-directory")):
+            if settings_.get(key) and Path(settings_[key]).is_dir():
+                cmd += [flag, str(settings_[key])]
+        return cmd
+    return []
+
+
 def comfy_command(config: dict) -> str:
-    return str((config.get("creation") or {}).get("lancement") or "").strip()
+    """Comment lancer ComfyUI : creation.lancement s'il est réglé, sinon ComfyUI Desktop trouvé sur ce PC."""
+    cmd = str((config.get("creation") or {}).get("lancement") or "").strip()
+    if cmd:
+        return cmd
+    found = comfy_desktop()
+    return subprocess.list2cmdline(found) if found else ""
 
 
 def comfy_start(config: dict, wait: float = 180.0) -> bool:
@@ -49,8 +90,15 @@ def comfy_start(config: dict, wait: float = 180.0) -> bool:
         return False
     path = Path(cmd.strip('"')).expanduser()
     flags = 0x08000000 if sys.platform == "win32" else 0
+    desktop = [] if str((config.get("creation") or {}).get("lancement") or "").strip() else comfy_desktop()
     try:
-        if path.is_file():
+        if desktop:                                 # ComfyUI Desktop : son serveur seul, journal dans data/
+            log = open(_config.DATA / "comfyui.log", "ab")
+            env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+            subprocess.Popen(desktop, cwd=str(Path(desktop[2]).parent.parent), stdin=subprocess.DEVNULL,
+                             stdout=log, stderr=log, creationflags=flags, env=env)
+            print("[services] ComfyUI lancé (serveur de ComfyUI Desktop).")
+        elif path.is_file():
             if sys.platform == "win32" and path.suffix.lower() in (".bat", ".cmd"):
                 args = ["cmd", "/c", str(path)]
             elif path.suffix.lower() == ".py":

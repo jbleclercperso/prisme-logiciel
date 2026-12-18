@@ -573,6 +573,10 @@ class Hud(Channel):
         ident = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
         (folder / ident).mkdir()
         (folder / ident / name[-120:]).write_bytes(data)
+        try:                                            # joint aussi à la prochaine demande DITE (pas seulement tapée)
+            self.core.attachments = (list(self.core.attachments) + [str(folder / ident / name[-120:])])[-10:]
+        except Exception:
+            pass
         return {"id": ident, "nom": name[-120:], "taille": len(data)}
 
     def _piece(self, ident) -> str | None:

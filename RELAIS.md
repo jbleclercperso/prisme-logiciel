@@ -426,3 +426,25 @@ maintenant DANS le dépôt — ne pas les retirer :
 - Tests : mêmes 3 échecs qu'avant la fusion sur le PC de JB (Ollama installé, fenêtre Jarvis ouverte) :
   test_local_first_0_32, test_interface_unique_0_34, test_menu_mode_model_and_adoption.
 - **IMPORTANT : `STABLE` pointe encore sur 04192a2 (0.36, avant la fusion).** « Mise-a-jour.bat » / Jarvis-Installer réinstallerait donc la 0.36 sans ces retouches et les effacerait à nouveau du PC de JB. Avancer STABLE après la fusion (16c6c45 ou plus) dès que le banc 0.37 passe.
+
+## Audit du 18/12 (session locale « chef d'orchestre ») — PC de JB passé en 0.37
+- Cause de « il dit qu'il lance mais ne lance pas » : ComfyUI éteint → `creer` en erreur → Qwen répondait « Je lance
+  ComfyUI » sans rien appeler. Corrigé : `services.comfy_desktop()` lance le serveur de ComfyUI Desktop tout seul
+  (port 8188, sans fenêtre, journal `data/comfyui.log`) ; garde-fou `Core._honnete` (annonce d'action sans outil réussi :
+  seconde chance au cerveau, puis « je n'ai rien fait » ; outils en échec : l'erreur dite telle quelle).
+- `creer` : texte par défaut pour animer_photo ; vidéo depuis une photo → animer_photo ; vidéos en fond avec
+  notification (runtime.attendre=True pour attendre) ; durée bornée 3–12 s. Délai de 90 s suspendu pendant un outil long.
+- Dépôt : doublons supprimés, la conversation s'ouvre au dépôt sur la bulle ; fichier déposé dans la fenêtre joint
+  aussi à la demande DITE. Consigne du cerveau : il reçoit les fichiers déposés.
+- Mode : « passe en local », « reviens sur Claude », « mode mixte » = ordre direct immédiat ; `reglages cerveau`
+  immédiat quand le coeur tourne ; clic droit : « Qui réfléchit » en un clic (plus de sous-menu).
+- Vérification relançable : `outils/verifier_tout.py` (vrai cerveau, confirmations refusées, rien ouvert à l'écran,
+  mémoire et journal de JB épargnés) ; protocole `docs/CONTROLE.md`.
+- Essais réels sur le PC (local Qwen 14B) : TOUT VERT — cerveau, honnêteté, dépôt bulle (veste en cuir rouge),
+  dépôt fenêtre, PDF 407,40 € avec calculer, Word, mail sans toucher au fichier, creer_image, visage_flux, visage,
+  Civitai, 91 outils cohérents, local → Claude → local. animer_photo a produit un .mp4 ; texte_vers_video NON
+  revérifié (JB a demandé d'arrêter les vidéos).
+- PC : 0.37 installée par-dessus (sauvegarde `sauvegarde-avant-audit\`, fichiers `*.avant-audit.bak`). Profil local →
+  `huihui_ai/qwen3-abliterated:14b` ; doublon `qwen3.5-abliterated:9b` (même modèle, copié sans accord) retiré.
+- JB est excédé : ne rien ouvrir à son écran, ne lancer aucune vidéo ni téléchargement sans qu'il le demande.
+- STABLE pointe toujours sur la 0.36 : à avancer seulement après le banc Windows de cette version.

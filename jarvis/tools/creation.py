@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -125,6 +126,11 @@ def _run(graph: dict, timeout: int) -> list[Path]:
     raise TimeoutError(f"pas de résultat au bout de {timeout} secondes, génération arrêtée")
 
 
+LONGUES = ("animer_photo", "texte_vers_video")                 # plusieurs minutes : lancées en fond
+TEXTE_PAR_DEFAUT = {"animer_photo": "<Picture 1> comes to life with gentle, natural motion; slow cinematic camera "
+                                    "push-in; soft ambient sound matching the scene."}
+
+
 @tool("creer",
       "Crée ou retouche une image ou une vidéo SUR CE PC, sans Internet, avec la carte graphique : générer une "
       "image à partir d'une description, retoucher une photo (« sur cette photo, enlève…, change…, mets… »), "
@@ -152,8 +158,12 @@ def creer(action: str, recette: str = "", texte: str = "", image: str = "", imag
     name = recette.strip().lower()
     if name not in known:
         return f"ERREUR : recette inconnue. Recettes installées : {', '.join(known) or 'aucune'}."
-    recipe = known[name]
     given = {"texte": texte.strip(), "image": image.strip(), "image2": image2.strip()}
+    if name == "texte_vers_video" and given["image"] and "animer_photo" in known:
+        name = "animer_photo"                                   # une vidéo À PARTIR d'une photo : on l'anime
+    recipe = known[name]
+    if not given["texte"] and name in TEXTE_PAR_DEFAUT:
+        given["texte"] = TEXTE_PAR_DEFAUT[name]                 # « anime cette photo », sans plus de détail
     missing = [m for m in recipe["reperes"] if m in given and not given[m]]
     if missing:
         return f"ERREUR : la recette « {name} » a besoin de : {', '.join(missing)}."
@@ -175,15 +185,39 @@ def creer(action: str, recette: str = "", texte: str = "", image: str = "", imag
     elif hasattr(brain, "release"):
         brain.release()
     try:
+        asked_s = int(secondes or 0)
         values: dict = {"texte": given["texte"], "graine": random.randint(1, 2**31 - 1),
                         "largeur": int(largeur) or int(_settings().get("largeur", 1024)),
                         "hauteur": int(hauteur) or int(_settings().get("hauteur", 1024)),
-                        "secondes": int(secondes) or 5}
+                        "secondes": min(max(asked_s or 5, 3), 12) if name in LONGUES else (asked_s or 5)}
         for key in ("image", "image2"):
             if key in recipe["reperes"]:
                 values[key] = _upload(given[key])
         graph = fill(json.loads(recipe["fichier"].read_text(encoding="utf-8")), values)
-        started = time.time()
+    except (requests.RequestException, OSError, RuntimeError, KeyError, ValueError) as e:
+        ressources.apres_generation(runtime.config)
+        return f"ERREUR : {e}"
+    note = (f" (durée ramenée à {values['secondes']} s, le maximum de cette recette)"
+            if name in LONGUES and asked_s > values["secondes"] else "")
+    if name in LONGUES and runtime.core is not None and not runtime.attendre:
+        notify = runtime.notify or (lambda m: None)             # plusieurs minutes : en fond, prévenu à la fin
+
+        def fond() -> None:
+            out = _finish(graph, ouvrir)
+            notify(("Vidéo prête : " + out.split(" : ", 1)[-1]) if not out.startswith("ERREUR") else
+                   "La vidéo a échoué : " + out[len("ERREUR : "):])
+        threading.Thread(target=fond, daemon=True, name="creer-" + name).start()
+        return (f"Lancé dans ComfyUI : {name}, {values['secondes']} s de vidéo{note}. Il faut 3 à 4 minutes ; "
+                "je préviens et j'ouvre la vidéo quand elle est prête. Tu peux me parler pendant ce temps.")
+    return _finish(graph, ouvrir) + note
+
+
+def _finish(graph: dict, ouvrir: bool) -> str:
+    """Exécute le graphe rempli, enregistre et ouvre le résultat, puis rend la carte au modèle local."""
+    import requests
+    from .. import ressources
+    started = time.time()
+    try:
         files = _run(graph, int(_settings().get("delai_max", 1800)))
     except (requests.RequestException, OSError, RuntimeError, TimeoutError, KeyError, ValueError) as e:
         ressources.apres_generation(runtime.config)
