@@ -3,7 +3,7 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
+Mis à jour : 18/12/2026 (session « Mission Hermes — audit et plan »).
 
 ## État
 - **Jarvis 0.31** (17/12, soir) : lancement d'un logiciel refait après « lance NapBuild » raté chez JB (entendu
@@ -126,16 +126,56 @@ Mis à jour : 17/12/2026 (session « Jarvis 0.30 — couper la parole »).
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
-**PRIORITÉ (18/12) : mission de JB dans `MISSION.md`** — Jarvis local, généraliste, vocal et agentique, avec
-Hermes Agent (Nous Research) comme moteur des tâches complexes, Ollama comme moteur local, une seule interface
-(carte compacte / conversation / travail), vibe coding à l'oral. À lire avant tout le reste.
-- Change deux décisions passées : le local devient le défaut (plus de bascule vers Claude sans son accord), et
-  Hermes Agent est installé pour de bon (il « enrichit Jarvis, ne le remplace pas »).
-- Limite : une session cloud ne peut rien installer ni essayer sur son PC (aucun dossier du PC n'est relié).
-  Elle fait l'audit, le plan, le code, le banc Windows et un installateur ; les installations, les modèles,
-  les mesures et les 17 essais de validation se font sur son PC (par lui, ou par une session Claude ouverte
-  sur ce PC). Ne rien déclarer opérationnel sans essai réel.
-- Sa mission annonce une RTX 5080 16 Go ; le relais disait 5070 Ti : à relever par `nvidia-smi` chez lui.
+**PRIORITÉ : mission de JB dans `MISSION.md`** (Jarvis local, vocal, agentique ; Hermes Agent moteur des
+tâches complexes ; Ollama moteur local ; une seule interface). Étapes 1 à 3 de sa méthode FAITES le 18/12 :
+- Sauvegarde : point de restauration = commit `ca0452a` (Jarvis 0.31) ; l'étiquette `avant-mission-hermes-0.31`
+  n'a pas pu être poussée (le dépôt n'accepte que la branche depuis une session cloud). JB a aussi le zip 0.31.
+- Documentation Hermes lue : **`docs/HERMES.md`** (à lire avant de coder le pont). Réseau de l'environnement :
+  hermesagent.com, hermes-agent.nousresearch.com et ollama.com ajoutés avec l'accord de JB.
+- Décisions qui changent : le local devient le défaut, jamais de bascule vers Claude sans son accord ; Hermes
+  est installé pour de bon et « enrichit Jarvis, ne le remplace pas ».
+- Aucun dossier du PC de JB n'est relié à la session cloud (vérifié le 18/12). Installations, modèles, mesures
+  et les 17 essais se font sur son PC : par lui avec les scripts fournis, ou par une session Claude ouverte
+  sur ce PC (application Claude de bureau, dossier de Jarvis partagé). Ne rien déclarer opérationnel sans essai.
+- Carte graphique : mission = RTX 5080 16 Go, relais = 5070 Ti → relever `nvidia-smi` chez lui.
+
+Audit de l'existant face à la mission :
+| Point de la mission | État dans Jarvis 0.31 |
+|---|---|
+| Ordres directs sans IA, Windows, logiciels (§3, §11) | fait (`direct.py`, `pc.py`, `system.py`) ; non confirmé chez JB |
+| Index des fichiers et mails (§3) | fait (0.27) ; non éprouvé sur ses vrais dossiers |
+| Voix : réveil, fin de phrase Silero, Whisper sur carte, Piper, coupure, flux (§7) | fait (0.22 à 0.30) ; manque : conversation continue sans mot de réveil, longue dictée avec pauses, réglages voix dans l'interface |
+| Brave, lecture de pages, navigateur (§9) | Brave + pages faits ; pilotage de navigateur partiel (`browser.py`) ; pas d'écran « clés API » |
+| Ollama (§5) | modes `ollama` et `mixte` codés, jamais essayés (Ollama absent ici et sur le banc) ; un seul modèle, pas de profils ; contexte 16 k |
+| Hermes Agent (§4) | rien |
+| Interface carte / conversation / travail (§6) | forme (goutte) + tableau ; pas de conversations multiples, ni pièces jointes, ni choix du modèle, ni vue travail |
+| Vibe coding, espace par projet (§8) | missions de fond (second agent Claude dans un dossier) ; rien en local |
+| Mémoire, compétences (§12) | faits (0.25, 0.26, K1) ; pas d'écran pour consulter / modifier / supprimer |
+| Studio ComfyUI, mémoire de la carte (§13) | `creation.py` + déchargement d'Ollama (`release`) ; pas de surveillance VRAM |
+| Routage (§11) | direct → cerveau ; aiguillage `mixte` vers Claude (à remplacer par : direct → index → local → Hermes) |
+| Défaut local, pas de cloud sans accord (§9) | NON : défaut `forfait`, `renfort_claude: true` |
+
+Lots, un zip par version (tout le code se fait ici ; chaque lot a sa part « sur le PC de JB ») :
+- **H1 (0.32) Local d'abord** : profils de modèles (généraliste, abliterated, développement, rapide) dans la
+  config, changement à la voix et sans toucher au code, un seul gros modèle chargé à la fois ; `renfort_claude`
+  coupé par défaut et jamais de relais vers Claude sans oui explicite ; vérification d'Ollama au lancement ;
+  script `Installer-local.bat` (relève `nvidia-smi`, RAM, version d'Ollama ; télécharge les modèles candidats ;
+  crée les variantes 64 k ; mesure débit, délai du premier mot, occupation de la carte ; écrit
+  `data/local-rapport.txt`). Banc Windows : installer Ollama + un petit modèle sur le processeur pour essayer
+  enfin `OllamaBrain` pour de vrai. Chez JB : lancer le script, renvoyer le rapport → choix des modèles.
+- **H2 (0.33) Pont Hermes** : `Installer-hermes.bat` (installateur officiel, config Ollama, clé d'API locale,
+  passerelle au démarrage) ; `jarvis/hermes.py` (API runs : lancer, suivre le flux, arrêter, accord) ; serveur
+  MCP de Jarvis pour que Hermes se serve de ses outils ; routage : demande complexe → Hermes. Banc Windows :
+  installer Hermes pour de vrai et faire un tour complet avec un petit modèle.
+- **H3 (0.34) Interface unique** : carte compacte, conversation (historique, conversations multiples, pièces
+  jointes, choix du modèle, micro), travail (fichiers, actions, code, erreurs, progression, bouton d'arrêt) ;
+  zone de notification, raccourci, premier plan ; écrans paramètres (clés API, voix, mémoire).
+- **H4 (0.35) Voix naturelle** : conversation continue, longue dictée tolérante aux pauses, appui-pour-parler,
+  transcription affichée en direct, réglages voix / volume / vitesse.
+- **H5 (0.36) Vibe coding** : espace par projet (dossier, Git, historique, mémoire), créer / lancer / tester /
+  corriger par Hermes, reprise à la voix ; Blender par script.
+- **H6 (0.37) Finitions** : surveillance RAM / VRAM et partage avec ComfyUI, démarrage automatique des
+  services, reprise après redémarrage, les 17 essais de validation et les mesures chez JB, documentation.
 
 0. **Plan « vitesse, mémoire, mobile » (audit du 16/12) : V1, V3, V2, K1, V4, V5 FAITS (0.29).** Reste : M1 en note ; « bloc-notes commun » et « rappels spontanés » de K1 ; mesurer chez JB (lignes `[chrono]`) et régler.
    Rappel du plan d'origine : Accord de JB le 16/12 : avancer tout de suite sur les
