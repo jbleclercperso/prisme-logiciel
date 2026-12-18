@@ -51,6 +51,9 @@ def find_wake(text: str) -> tuple[bool, str]:
     return False, ""
 
 
+# mots seuls acceptés en conversation ouverte (sans mot de réveil) : réponses et ordres courants
+SHORT_OK = set("oui non merci ok d'accord daccord stop arrete annule continue ensuite suivant precedent pause "
+               "encore exactement parfait voila bien super vas-y".split())
 DICT_END = re.compile(r"\b(fin de (la )?dictee|dictee terminee|fin de dictee jarvis)\b")
 
 
@@ -803,8 +806,10 @@ class Listener:
         # phrases que Whisper invente sur du silence ou de la musique
         if re.search(r"sous-titr|merci d'avoir regard|abonnez-vous|amara\.org|^\W*$", text, flags=re.I):
             return ""
-        if strict and len(text.split()) < 2:
-            return ""
+        if strict and len(text.split()) < 2:        # un mot isolé sans mot de réveil : seulement une réponse courante
+            from .core import plain
+            if re.sub(r"[^a-z' -]", "", plain(text)).strip() not in SHORT_OK:
+                return ""
         return text
 
     def listen(self, start_timeout: float = 6.0, strict: bool = False) -> str:

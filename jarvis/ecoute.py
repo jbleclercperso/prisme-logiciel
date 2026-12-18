@@ -170,6 +170,9 @@ VK = {"ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10, "maj": 0x10, "w
       "verr maj": 0x14, "menu": 0x5D, "apps": 0x5D}
 VK.update({f"f{i}": 0x6F + i for i in range(1, 25)})
 MODS = {0x12: 1, 0x11: 2, 0x10: 4, 0x5B: 8}             # MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN
+SIDES = {0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5C}      # variantes gauche / droite des touches de modification
+# touches ordinaires (lettres, chiffres, flèches, fonctions, ponctuation), hors souris et modificateurs
+OTHERS = [k for k in range(0x08, 0xE0) if k not in MODS and k not in SIDES and k not in (0x14, 0x90, 0x91)]
 
 
 def parse_keys(combo: str) -> list[int]:
@@ -202,6 +205,10 @@ class KeyWatch:
 
     def __init__(self, combo: str, on_change, hold: float = 0.25, state=None, period: float = 0.025):
         self.keys = parse_keys(combo)
+        # touche de modification seule (Ctrl droite) : si une autre touche est enfoncée avec elle, c'est un
+        # raccourci ordinaire (Ctrl+C), pas un appui-pour-parler
+        self.solo = bool(self.keys) and all(k in SIDES or k in MODS for k in self.keys)
+        self._blocked = False
         self.combo, self.on_change, self.hold, self.period = combo, on_change, hold, period
         self.state = state
         self.down = False
@@ -215,13 +222,18 @@ class KeyWatch:
         now = time.monotonic() if now is None else now
         pressed = all(self.state(k) for k in self.keys)
         if pressed and not self.down:
+            if self._blocked:
+                return
+            if self.solo and any(self.state(k) for k in OTHERS if k not in self.keys):
+                self._blocked, self._since = True, None
+                return
             if self._since is None:
                 self._since = now
             elif now - self._since >= self.hold:
                 self.down = True
                 self.on_change(True)
         elif not pressed:
-            self._since = None
+            self._since, self._blocked = None, False
             if self.down:
                 self.down = False
                 self.on_change(False)

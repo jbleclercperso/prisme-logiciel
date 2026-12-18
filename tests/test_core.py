@@ -3077,6 +3077,27 @@ def test_voix_naturelle_0_35():
     watch.tick(2.1)
     assert events == [True, False]
     assert not ecoute.KeyWatch("touche magique", events.append).usable()
+    del events[:]                                         # Ctrl droite + C : un raccourci ordinaire, pas un appui
+    pressed.update({0xA3, ord("C")})
+    watch.tick(3.0)
+    pressed.discard(ord("C"))
+    watch.tick(3.1)
+    watch.tick(3.6)
+    assert events == [] and watch.solo
+    pressed.clear()
+    watch.tick(3.7)
+    pressed.add(0xA3)
+    watch.tick(4.0)
+    watch.tick(4.3)
+    pressed.add(ord("C"))                                 # déjà en train de parler : une autre touche ne coupe rien
+    watch.tick(4.4)
+    assert events == [True]
+    pressed.clear()
+    watch.tick(4.5)
+    assert events == [True, False] and not ecoute.KeyWatch("f9", events.append, state=lambda k: False).solo
+    # conversation ouverte : un mot seul n'est accepté que si c'est une réponse courante
+    from jarvis.voice import SHORT_OK
+    assert {"oui", "non", "merci", "d'accord", "stop"} <= SHORT_OK and "bonjour" not in SHORT_OK
     if sys.platform != "win32":
         assert not ecoute.native_hotkey("ctrl+alt+space", lambda: None) and not ecoute.press("ctrl+alt+space")
 
