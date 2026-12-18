@@ -57,6 +57,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "profil_modele": "Je change de modèle", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire", "proposition_procedure": "Je m'occupe de la procédure",
     "lancer_travail": "Je prépare le travail", "travaux": "Je regarde les travaux",
+    "confier_a_hermes": "Je confie le travail à Hermes",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
 }
 
@@ -86,6 +87,8 @@ class Core:
         self.late = False                       # la demande en cours a dépassé son délai
         self.interrupted = False                # la demande en cours a été arrêtée (« stop », menu Annuler)
         self.coupee = False                     # il lui a coupé la parole : le cerveau l'apprend à la demande suivante
+        self.hermes_actif = False               # un travail est en cours chez Hermes
+        self.hermes_stop: threading.Event | None = None
         tools.runtime.config = config
         tools.runtime.core = self
         tools.runtime.log = journal
@@ -134,6 +137,11 @@ class Core:
                         self.emit("jarvis", answer)
                         return answer
                 self.emit("etat", "réfléchit")
+                if note:                            # demande complexe : confiée à Hermes, le moteur des tâches longues
+                    answer = self._route_hermes(text)
+                    if answer is not None:
+                        self.emit("jarvis", answer)
+                        return answer
                 if registry.dirty:
                     registry.dirty = False
                     self.brain.reload_tools()
@@ -215,6 +223,13 @@ class Core:
         def watch() -> None:
             if done.wait(limit):
                 return
+            waited = False
+            while self.hermes_actif:            # travail confié à Hermes en cours de route : il a son propre délai
+                waited = True
+                if done.wait(2):
+                    return
+            if waited and done.wait(limit):     # le temps de formuler la réponse après le retour de Hermes
+                return
             self.late = True
             print(f"[délai] {limit:.0f} s dépassées, j'interromps : {text[:80]}")
             self.cancel()
@@ -255,8 +270,90 @@ class Core:
         self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
         return answer
 
+    # --- Hermes, moteur des tâches complexes ---------------------------------
+    def _route_hermes(self, text: str) -> str | None:
+        """Demande complexe reconnue : confiée à Hermes. None = le cerveau de Jarvis s'en charge."""
+        from . import hermes
+        try:
+            task = hermes.route(text, self.config)
+        except Exception as e:
+            print(f"[hermes] {type(e).__name__}: {e}")
+            return None
+        if task is None:
+            return None
+        explicit = task != " ".join(text.split())
+        answer = self.hermes_task(task, fallback=not explicit)
+        if answer is None:
+            return None
+        if chrono.current is not None:
+            chrono.current.voie = "hermes"
+        if answer != INTERROMPU:
+            self.aside = (self.aside + [f"« {text} » confié à Hermes → {answer[:300]}"])[-8:]
+        return answer
+
+    def hermes_task(self, task: str, fallback: bool = False) -> str | None:
+        """Confie un travail à Hermes et attend sa réponse. fallback=True : None si Hermes n'est pas en état
+        (le cerveau prend la demande) ; sinon la raison est renvoyée en clair."""
+        from . import hermes, local
+        state = hermes.check(self.config)
+        if not state["ok"]:
+            journal("hermes", f"indisponible ({state['etat']}) : {task}")
+            return None if fallback else state["message"]
+        if not state["local"]:                  # rien ne part vers un modèle en ligne sans un oui
+            route = hermes.model_route()
+            if not self.confirm("Hermes est réglé sur un modèle en ligne : " + ", ".join(route["en_ligne"])
+                                + ". J'envoie quand même cette demande hors du PC ?"):
+                journal("hermes", "modèle en ligne refusé : rien n'est parti")
+                return None if fallback else "Je n'ai rien envoyé : Hermes est réglé sur un modèle en ligne."
+        elif self.config["cerveau"].get("fournisseur") in ("ollama", "mixte") and state["modele"]:
+            try:                                # un seul gros modèle sur la carte : celui de Hermes pendant son travail
+                local.unload_others(self.config, keep=state["modele"])
+            except Exception:
+                pass
+        self.emit("action", "Je confie le travail à Hermes")
+        self.emit("etat", "agit")
+        journal("hermes", f"travail lancé : {task}")
+        stop = self.hermes_stop = threading.Event()
+        self.hermes_actif = True
+        t0 = time.monotonic()
+        try:
+            res = hermes.run(self.config, task, confirm=self.confirm, on_event=self._hermes_event, cancel=stop,
+                             session=hermes.session_id(self.config), instructions=hermes.instructions(self.config))
+        finally:
+            self.hermes_actif = False
+            self.hermes_stop = None
+        if chrono.current is not None:
+            chrono.current.mesure("hermes", time.monotonic() - t0)
+        journal("hermes", f"{res['etat']} en {res['duree']:.0f} s, {len(res['outils'])} outil(s), "
+                          f"{res['accords']} accord(s), modèle {res['modele'] or '?'}"
+                          + (f" : {res['erreur'][:200]}" if res["erreur"] else ""))
+        if res["ok"]:
+            return res["texte"]
+        if res["etat"] == "arrete":
+            return INTERROMPU
+        if res["etat"] == "refuse" and fallback:
+            return None
+        if res["etat"] == "delai":
+            return "Hermes n'a pas fini dans le temps prévu, je l'ai arrêté. Dis-moi si je relance."
+        return "Hermes n'a pas abouti" + (f" : {res['erreur'][:200]}" if res["erreur"] else ".")
+
+    def _hermes_event(self, event: dict) -> None:
+        name = event.get("event")
+        if name == "tool.started":
+            tool = str(event.get("tool") or "")
+            print(f"   ⚙ hermes:{tool}({str(event.get('preview') or '')[:80]})")
+            self.emit("outil", f"hermes:{tool}({str(event.get('preview') or '')[:120]})")
+            if not tool.startswith("mcp_jarvis_"):      # les outils de Jarvis s'annoncent eux-mêmes
+                self.emit("action", f"Hermes travaille ({tool})")
+                self.emit("etat", "agit")
+        elif name == "tool.completed" and event.get("error"):
+            self.emit("outil", f"hermes:{event.get('tool')} a échoué : {str(event.get('preview') or '')[:120]}")
+
     def cancel(self) -> bool:
         """Interrompt la demande en cours (menu « Annuler »)."""
+        if self.hermes_actif and self.hermes_stop is not None:
+            self.interrupted = True
+            self.hermes_stop.set()              # le travail est arrêté chez Hermes ; le cerveau aussi, plus bas
         stop = getattr(self.brain, "cancel", None)
         if stop is None:
             return False

@@ -10,6 +10,7 @@ from typing import Any, Callable
 from .. import chrono
 
 _depth = threading.local()
+forcer = threading.local()      # .on = True : appel venu de Hermes (MCP), les questions des outils sont toujours posées
 
 
 @dataclass
@@ -137,7 +138,8 @@ def _execute(name: str, args: dict | None) -> Any:
         if refusal:
             return refusal
     try:
-        if t.confirm and (t.always or runtime.config.get("securite", {}).get("confirmations", False)):
+        if t.confirm and (t.always or getattr(forcer, "on", False)
+                          or runtime.config.get("securite", {}).get("confirmations", False)):
             question = t.confirm(args)
             detail = ""
             if isinstance(question, tuple):         # (question courte dite à voix haute, détail seulement affiché)

@@ -40,6 +40,17 @@ cerveau:
   ollama_garde: 30m            # le modele reste charge sur la carte entre deux demandes
   ollama_contexte: 16384       # fenetre de Jarvis (consigne + outils) ; baisser si la carte manque de memoire
 
+# Hermes Agent : le moteur des taches complexes (creer une application, recherche approfondie, Blender...).
+# Installe et regle par Installer-hermes.bat, sur le modele local d'Ollama. Jarvis lui confie seul ce qui est
+# complexe ; « demande a Hermes de ... » force le passage. Rien ne part vers un modele en ligne sans ton oui.
+hermes:
+  actif: true                  # false = Jarvis ne confie rien a Hermes
+  aiguillage: true             # false = seulement quand tu dis « demande a Hermes ... »
+  profil: generaliste          # profil de modele donne a Hermes (Installer-hermes.bat cree sa variante a 64 000 jetons)
+  delai_max: 1800              # secondes au plus pour un travail (« stop » l'arrete avant)
+  session: jour                # jour = Hermes garde le fil de la journee | demande = repart de zero a chaque fois
+  outils: []                   # outils de Jarvis offerts a Hermes ; vide = selection d'origine ; tous = tout
+
 voix:
   mot_reveil: jarvis           # jarvis = il suffit de dire "Jarvis" (seul ou en debut de phrase) ; hey_jarvis = seulement "Hey Jarvis"
   seuil_reveil: 0.5            # 0.3 = plus sensible, 0.7 = moins de faux declenchements

@@ -73,6 +73,18 @@ DEFAULTS = {
     "tele": {"adresse": "", "adb": ""},
     "creation": {"comfyui_url": "http://127.0.0.1:8188", "dossier": "", "recettes": "", "largeur": 1024,
                  "hauteur": 1024, "delai_max": 1800},
+    "hermes": {
+        "actif": True,                  # confier les demandes complexes à Hermes Agent, s'il est installé
+        "url": "http://127.0.0.1:8642",
+        "demarrage": True,              # lancer sa passerelle si elle est arrêtée
+        "aiguillage": True,             # reconnaître seul une demande complexe (sinon : « demande à Hermes… »)
+        "profil": "generaliste",        # profil de modèle local donné à Hermes (variante à 64 000 jetons)
+        "contexte": 64000,
+        "delai_max": 1800,              # secondes au plus pour un travail
+        "session": "jour",              # jour = il garde le fil de la journée | demande = repart de zéro
+        "mcp_port": 8765,               # serveur d'outils de Jarvis, pour Hermes (machine seule)
+        "outils": [],                   # outils de Jarvis offerts à Hermes ; vide = sélection d'origine ; « tous »
+    },
     "travaux": {"actif": False, "etapes_max": 12, "essais": 2, "etapes_par_jour": 40, "calme": 45},
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
     "applications": {},

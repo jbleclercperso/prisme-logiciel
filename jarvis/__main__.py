@@ -82,6 +82,14 @@ def diagnostic(config: dict) -> None:
             print(f"    profil {name}{' (actif)' if name == config['cerveau']['profil'] else ''} : {p['modele']}{here}")
     except Exception as e:
         print(f"  Moteur local : vérification impossible ({type(e).__name__}: {e})")
+    try:
+        from . import hermes, mcp_serveur
+        h = hermes.check(config, launch=False)
+        print(f"  Hermes (tâches complexes) : {h['message']}")
+        if h["etat"] not in ("absent", "coupe"):
+            print(f"    outils de Jarvis offerts à Hermes : {len(mcp_serveur.offered(config))} ({mcp_serveur.url(config)})")
+    except Exception as e:
+        print(f"  Hermes : vérification impossible ({type(e).__name__}: {e})")
     print(f"  E-mail : {'configuré' if os.environ.get('JARVIS_EMAIL_PASSWORD') else 'non configuré (brouillons mailto)'}")
     print(f"  Telegram : {'configuré' if os.environ.get('JARVIS_TELEGRAM_TOKEN') else 'non configuré'}")
     print(f"  Outils disponibles : {len(tools.TOOLS)}")
@@ -128,9 +136,23 @@ def boot(config: dict) -> Core:
     index.start(core)                       # index du PC : mis à jour au calme
     from .tools import travaux
     travaux.start(core)                     # travaux longs : une étape à la fois, au calme
+    threading.Thread(target=hermes_boot, args=(config,), daemon=True).start()
     if telegram.start(core):
         print("Telegram : bot actif, Jarvis est joignable depuis le téléphone.")
     return core
+
+
+def hermes_boot(config: dict) -> None:
+    """Hermes, s'il est installé : serveur d'outils de Jarvis démarré, passerelle relancée si elle est arrêtée."""
+    try:
+        from . import hermes, mcp_serveur
+        if not config.get("hermes", {}).get("actif", True) or not (hermes.program() or hermes.health(config)):
+            return
+        served = mcp_serveur.start(config)
+        state = hermes.check(config)
+        print(f"Hermes : {state['message']}" + ("" if served else " Serveur d'outils de Jarvis non démarré."))
+    except Exception as e:
+        print(f"[hermes] {type(e).__name__}: {e}")
 
 
 LOCAL_OFFER = ("Nouveau : je peux maintenant tourner entièrement sur ce PC, sans Claude. Rien ne change tant que "

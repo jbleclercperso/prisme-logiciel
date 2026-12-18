@@ -622,6 +622,77 @@ def t_modele_local():
     return " ; ".join(detail)
 
 
+def t_hermes():
+    """0.33 : pont Hermes. Toujours : routage et serveur d'outils (MCP) de Jarvis. Si Hermes est installé : un tour
+    complet pour de vrai (travail lancé, outil de Jarvis appelé par Hermes, réponse), puis un arrêt en route."""
+    import os
+    import threading
+    import requests
+    from . import hermes, local, mcp_serveur
+    config = tools.runtime.config
+    if hermes.route("monte le volume", config) or not hermes.route("crée-moi une application de notes", config):
+        raise RuntimeError("routage simple / complexe incorrect")
+    if hermes.route("demande à Hermes de trier mes photos", config) != "trier mes photos":
+        raise RuntimeError("« demande à Hermes » non reconnu")
+    state = hermes.check(config, launch=True)
+    secret = hermes.key() or "cle-autotest-0123456789"
+    mcp_serveur.stop()
+    if not mcp_serveur.start(config, secret=secret):
+        raise RuntimeError(f"le serveur d'outils de Jarvis ne s'ouvre pas sur le port {mcp_serveur.port(config)}")
+    try:
+        head = {"Authorization": f"Bearer {secret}"}
+        url = mcp_serveur.url(config)
+        if requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, timeout=10).status_code != 401:
+            raise RuntimeError("le serveur d'outils répond sans clé")
+        listed = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=head,
+                               timeout=10).json()["result"]["tools"]
+        r = requests.post(url, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                     "params": {"name": "infos_systeme", "arguments": {}}}, headers=head, timeout=60).json()
+        if r["result"]["isError"]:
+            raise RuntimeError(f"outil par MCP : {r['result']['content'][0]['text'][:120]}")
+        detail = [f"serveur d'outils : {len(listed)} outils offerts, clé exigée, appel réussi"]
+        if not state["ok"]:
+            if os.environ.get("JARVIS_HERMES_EXIGE"):
+                raise RuntimeError(f"Hermes exigé mais pas prêt : {state['message']}")
+            return " ; ".join(detail + [f"Hermes non essayé pour de vrai : {state['message']}"])
+        if not state["local"]:
+            return " ; ".join(detail + ["Hermes est réglé sur un modèle en ligne : aucun essai envoyé sans accord"])
+        limit = float(os.environ.get("JARVIS_HERMES_DELAI") or 600)
+        try:
+            local.unload_others(config, keep=state["modele"])
+        except Exception:
+            pass
+        del mcp_serveur.calls[:]
+        seen = []
+        res = hermes.run(config, "Appelle l'outil mcp_jarvis_infos_systeme (sans argument), puis réponds en une "
+                                 "phrase : combien de mémoire vive est utilisée ?",
+                         on_event=lambda e: seen.append(str(e.get("event"))),
+                         session=f"jarvis-autotest-{time.strftime('%H%M%S')}",
+                         instructions=hermes.instructions(config), timeout=limit)
+        if not res["ok"]:
+            raise RuntimeError(f"travail non abouti ({res['etat']}) en {res['duree']:.0f} s : "
+                               f"{(res['erreur'] or res['texte'])[:200]!r}")
+        used = any(c["outil"] == "infos_systeme" for c in mcp_serveur.calls)
+        detail.append(f"Hermes {hermes.version() or '?'}, modèle {state['modele']} : travail fini en {res['duree']:.0f} s, "
+                      f"{len(seen)} événements suivis, outils {res['outils'] or 'aucun'}, réponse {res['texte'][:70]!r}")
+        if not used:
+            if os.environ.get("JARVIS_HERMES_EXIGE") == "outil":
+                raise RuntimeError("Hermes a répondu sans appeler l'outil de Jarvis ; " + detail[-1])
+            detail.append("ATTENTION : l'outil de Jarvis n'a pas été appelé par Hermes (modèle trop petit ?)")
+        else:
+            detail.append("outil de Jarvis appelé par Hermes : oui")
+        stop = threading.Event()                            # arrêt en route : le travail s'arrête chez Hermes
+        threading.Timer(20, stop.set).start()
+        res = hermes.run(config, "Écris un conte de 3000 mots sur un phare, sans utiliser d'outil.", cancel=stop,
+                         session=f"jarvis-autotest-{time.strftime('%H%M%S')}-b", timeout=limit)
+        if res["etat"] != "arrete":
+            raise RuntimeError(f"arrêt non obtenu : {res['etat']} après {res['duree']:.0f} s ({res['erreur'][:120]})")
+        detail.append(f"arrêt en route obtenu en {res['duree']:.0f} s")
+        return " ; ".join(detail)
+    finally:
+        mcp_serveur.stop()
+
+
 def system_prompt_for(config: dict) -> str:
     from .brain import system_prompt
     return system_prompt(config)
@@ -1174,6 +1245,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Claude Code (forfait)", t_claude)
     step("Claude répond et appelle un outil", t_claude_reponse)
     step("Cerveau local (Ollama) : réponse, appel d'outil, profil", t_modele_local, optional=True)
+    step("Hermes (tâches complexes) : routage, outils de Jarvis, tour complet", t_hermes)
     step("Fichiers (écrire, lire, copier, zip, corbeille)", t_fichiers)
     step("État du système", t_systeme)
     step("PowerShell", t_powershell)

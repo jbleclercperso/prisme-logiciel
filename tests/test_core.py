@@ -1,4 +1,5 @@
 """Tests hors-ligne : registre, outils fichiers/mémoire, boucle d'agent avec un faux client Claude."""
+import json
 import os
 import re
 import sys
@@ -2442,6 +2443,283 @@ def test_local_first_0_32():
         for n, text in saved_files.items():
             (data / n).write_text(text, encoding="utf-8")
         (data / "cerveau_auto.json").unlink(missing_ok=True)
+
+
+class FakeHermes:
+    """Fausse passerelle Hermes : /health, POST /v1/runs, flux d'événements, arrêt, accord."""
+    def __init__(self, script=None, key="cle-locale-de-test-0123"):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        fake = self
+        self.key, self.runs, self.approvals, self.stopped = key, [], [], threading.Event()
+        self.approved = threading.Event()
+        self.script = script or (lambda fake, body: [
+            {"event": "message.delta", "delta": "Je "}, {"event": "tool.started", "tool": "terminal", "preview": "dir"},
+            {"event": "tool.completed", "tool": "terminal", "error": False},
+            {"event": "run.completed", "output": "C'est prêt dans Documents.",
+             "runtime": {"provider": "custom", "model": "qwen-64k"}}])
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"
+            def log_message(self, *a): pass
+            def _json(self, code, obj):
+                data = json.dumps(obj).encode()
+                self.send_response(code); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            def _auth(self):
+                return self.headers.get("Authorization") == f"Bearer {fake.key}"
+            def do_GET(self):
+                if self.path == "/health":
+                    return self._json(200, {"status": "ok"})
+                if not self._auth():
+                    return self._json(401, {"error": {"message": "clé"}})
+                if self.path.endswith("/events"):
+                    self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+                    self.wfile.write(b": open\n\n"); self.wfile.flush()
+                    for seq, ev in enumerate(fake.script(fake, fake.runs[-1])):
+                        if callable(ev):
+                            ev = ev()
+                        if ev is None:
+                            continue
+                        ev = {"run_id": "run_1", "seq": seq, **ev}
+                        self.wfile.write(f"id: {seq}\ndata: {json.dumps(ev)}\n\n".encode()); self.wfile.flush()
+                    self.wfile.write(b": stream closed\n\n")
+                    return
+                self._json(200, {"run_id": "run_1", "status": "running"})
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                if not self._auth():
+                    return self._json(401, {"error": {"message": "clé"}})
+                if self.path == "/v1/runs":
+                    fake.runs.append(body)
+                    return self._json(202, {"run_id": "run_1", "status": "started"})
+                if self.path.endswith("/approval"):
+                    fake.approvals.append(body); fake.approved.set()
+                    return self._json(200, {"resolved": 1})
+                if self.path.endswith("/stop"):
+                    fake.stopped.set()
+                    return self._json(200, {"status": "stopping"})
+                self._json(404, {})
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown(); self.server.server_close()
+
+
+def test_hermes_bridge_0_33():
+    """0.33 : pont Hermes (runs, flux, arrêt, accord), routage direct → cerveau → Hermes, rien en ligne sans oui,
+    serveur MCP de Jarvis (clé, outils offerts, accord pour un outil délicat), configuration écrite par l'installateur."""
+    import importlib.util
+    import threading
+    import time as _t
+    import requests
+    import yaml
+    from jarvis import hermes, mcp_serveur
+    from jarvis.tools import registry
+    saved_env = {k: os.environ.get(k) for k in ("HERMES_HOME", "JARVIS_HERMES_CLE")}
+    saved_prog = hermes.program
+    home = tmp / "hermes_home"
+    home.mkdir(exist_ok=True)
+    os.environ["HERMES_HOME"] = str(home)
+    os.environ.pop("JARVIS_HERMES_CLE", None)
+    fake = FakeHermes()
+    cfg = {**CONFIG, "hermes": {**CONFIG["hermes"], "url": fake.url, "demarrage": False, "mcp_port": 0}}
+    try:
+        # --- routage : seul le complexe part chez Hermes ; « demande à Hermes » force ; réglages respectés
+        assert hermes.route("crée-moi une application de gestion de stock", cfg)
+        assert hermes.route("fais une recherche approfondie sur les pompes à chaleur", cfg)
+        assert hermes.route("demande à Hermes de ranger mes photos", cfg) == "ranger mes photos"
+        for simple in ("monte le volume", "explique-moi la relativité", "crée un dossier Projets", "ouvre Android Studio",
+                       "retrouve ma facture de novembre", "écris un mail à Paul", "programme un minuteur"):
+            assert hermes.route(simple, cfg) is None, simple
+        assert hermes.route("crée-moi une application", {**cfg, "hermes": {**cfg["hermes"], "aiguillage": False}}) is None
+        assert hermes.route("demande à Hermes de ranger", {**cfg, "hermes": {**cfg["hermes"], "actif": False}}) is None
+        # --- configuration de Hermes lue : local ou en ligne
+        local_cfg = {"model": {"default": "qwen-64k", "provider": "custom", "base_url": "http://localhost:11434/v1"}}
+        assert hermes.model_route(local_cfg)["local"] and hermes.model_route(local_cfg)["modele"] == "qwen-64k"
+        assert not hermes.model_route({"model": {"default": "x", "provider": "openrouter"}})["local"]
+        assert not hermes.model_route({**local_cfg, "fallback_providers": [{"provider": "anthropic"}]})["local"]
+        assert not hermes.model_route({**local_cfg, "auxiliary": {"vision": {"provider": "openrouter"}}})["local"]
+        assert hermes.model_route({**local_cfg, "auxiliary": {"vision": {"provider": "auto"}}})["local"]
+        assert not hermes.model_route({"model": {"provider": "custom", "base_url": "https://api.exemple.com/v1"}})["local"]
+        # --- état : absent, sans clé, prêt
+        hermes.program = lambda: None
+        hermes._absent = 0.0
+        assert hermes.check({**cfg, "hermes": {**cfg["hermes"], "url": "http://127.0.0.1:9"}})["etat"] == "absent"
+        hermes._absent = 0.0
+        assert hermes.check(cfg)["etat"] == "sans_cle"
+        (home / ".env").write_text(f"API_SERVER_ENABLED=true\nAPI_SERVER_KEY={fake.key}\n", encoding="utf-8")
+        (home / "config.yaml").write_text(yaml.safe_dump(local_cfg), encoding="utf-8")
+        state = hermes.check(cfg)
+        assert state["ok"] and state["local"] and state["modele"] == "qwen-64k", state
+        # --- un travail suivi jusqu'au bout
+        seen = []
+        res = hermes.run(cfg, "fais le travail", on_event=lambda e: seen.append(e["event"]), session="s1",
+                         instructions="consigne")
+        assert res["ok"] and res["texte"] == "C'est prêt dans Documents." and res["outils"] == ["terminal"], res
+        assert res["modele"] == "custom / qwen-64k" and seen[-1] == "run.completed"
+        assert fake.runs[-1] == {"input": "fais le travail", "session_id": "s1", "instructions": "consigne"}
+        # --- accord demandé : la question est posée, la réponse part avec l'identité exacte de la demande
+        def with_approval(f, body):
+            yield {"event": "approval.request", "command": "del C:\\Temp\\x.txt", "request_id": "p1",
+                   "execution_generation": 3, "choices": ["once", "deny"]}
+            f.approved.wait(5)
+            yield {"event": "run.completed", "output": "Supprimé." if f.approvals[-1]["choice"] == "once" else "Refusé."}
+        fake.script = with_approval
+        asked = []
+        res = hermes.run(cfg, "supprime", confirm=lambda q: asked.append(q) or True)
+        assert res["texte"] == "Supprimé." and res["accords"] == 1 and "del C:\\Temp\\x.txt" in asked[0]
+        assert fake.approvals[-1] == {"request_id": "p1", "execution_generation": 3, "choice": "once"}
+        fake.approved.clear()
+        res = hermes.run(cfg, "supprime")                         # personne pour répondre : refus
+        assert res["texte"] == "Refusé." and fake.approvals[-1]["choice"] == "deny"
+        # --- arrêt : le travail est arrêté chez Hermes
+        def endless(f, body):
+            yield {"event": "tool.started", "tool": "terminal"}
+            f.stopped.wait(5)
+            yield {"event": "run.cancelled"}
+        fake.script = endless
+        stop = threading.Event()
+        threading.Timer(0.3, stop.set).start()
+        res = hermes.run(cfg, "long travail", cancel=stop)
+        assert res["etat"] == "arrete" and not res["ok"] and fake.stopped.is_set()
+        fake.stopped.clear()
+        res = hermes.run(cfg, "long travail", timeout=0.3)        # délai dépassé : arrêté aussi
+        assert res["etat"] == "delai" and fake.stopped.is_set()
+        # --- échec annoncé, clé refusée
+        fake.script = lambda f, body: [{"event": "run.failed", "error": "modèle introuvable"}]
+        res = hermes.run(cfg, "x")
+        assert res["etat"] == "echec" and "introuvable" in res["erreur"]
+        os.environ["JARVIS_HERMES_CLE"] = "mauvaise"
+        res = hermes.run(cfg, "x")
+        assert res["etat"] == "refuse" and "clé" in res["erreur"]
+        os.environ.pop("JARVIS_HERMES_CLE")
+
+        # --- dans le cœur : direct → cerveau → Hermes
+        core = make_core()
+        core.config = cfg
+        fake.script = lambda f, body: [{"event": "tool.started", "tool": "terminal"},
+                                       {"event": "run.completed", "output": "Application créée dans Documents."}]
+        n = len(fake.runs)
+        events = []
+        core.observers.append(lambda kind, text: events.append((kind, text)))
+        assert core.ask("explique-moi la relativité") != "Application créée dans Documents." and len(fake.runs) == n
+        answer = core.ask("crée-moi une application de gestion de stock")
+        assert answer == "Application créée dans Documents." and len(fake.runs) == n + 1
+        assert fake.runs[-1]["input"] == "crée-moi une application de gestion de stock"
+        assert fake.runs[-1]["session_id"].startswith("jarvis-") and "voix haute" in fake.runs[-1]["instructions"]
+        assert ("action", "Je confie le travail à Hermes") in events and any("confié à Hermes" in a for a in core.aside)
+        assert core.ask("demande à Hermes de trier mes photos") and fake.runs[-1]["input"] == "trier mes photos"
+        # l'outil du cerveau passe par le même chemin
+        out = tools.execute("confier_a_hermes", {"tache": "écris un script de sauvegarde"})
+        assert out == "Application créée dans Documents." and fake.runs[-1]["input"] == "écris un script de sauvegarde"
+        # arrêt pendant le travail (« stop », menu Annuler)
+        fake.script = endless
+        fake.stopped.clear()
+        threading.Timer(0.3, core.cancel).start()
+        assert core.ask("développe un jeu de morpion") == _coremod.INTERROMPU and fake.stopped.is_set()
+        # Hermes réglé sur un modèle en ligne : question posée ; refus = rien ne part, le cerveau répond
+        (home / "config.yaml").write_text(yaml.safe_dump({"model": {"default": "gpt", "provider": "openrouter"}}),
+                                          encoding="utf-8")
+        fake.script = lambda f, body: [{"event": "run.completed", "output": "fait en ligne"}]
+        n, questions = len(fake.runs), []
+        class Refuse(_coremod.Channel):
+            def confirm(self, question): questions.append(question); return False
+        answer = core.ask("crée-moi un site web pour mon club", channel=Refuse())
+        assert len(fake.runs) == n and answer != "fait en ligne" and "en ligne" in questions[0], (answer, questions)
+        class Accept(_coremod.Channel):
+            def confirm(self, question): return True
+        assert core.ask("crée-moi un site web pour mon club", channel=Accept()) == "fait en ligne"
+        (home / "config.yaml").write_text(yaml.safe_dump(local_cfg), encoding="utf-8")
+        # Hermes arrêté : la demande revient au cerveau, sans erreur ; demandé par son nom : la raison est dite
+        down = {**cfg, "hermes": {**cfg["hermes"], "url": "http://127.0.0.1:9"}}
+        core.config = down
+        hermes.program = lambda: "hermes"
+        assert "ne répond pas" not in core.ask("crée-moi une application de notes")
+        assert "ne répond pas" in core.ask("demande à Hermes de ranger mes photos")
+        core.config = cfg
+
+        # --- serveur MCP de Jarvis : clé exigée, outils choisis, accord pour le délicat
+        mcfg = {**cfg, "hermes": {**cfg["hermes"], "outils": ["memoriser", "supprimer", "renfort_claude", "inconnu"]}}
+        assert [t.name for t in mcp_serveur.offered(mcfg)] == ["memoriser", "supprimer"]
+        every = [t.name for t in mcp_serveur.offered({**cfg, "hermes": {**cfg["hermes"], "outils": "tous"}})]
+        assert "volume" in every and not set(every) & mcp_serveur.JAMAIS
+        default = [t.name for t in mcp_serveur.offered(cfg)]
+        assert "ouvrir_application" in default and "executer_powershell" not in default
+        assert not mcp_serveur.start(mcfg, secret="")               # sans clé : ne démarre pas
+        assert mcp_serveur.start(mcfg, secret="cle-mcp-0123456789")
+        try:
+            url = f"http://127.0.0.1:{mcp_serveur._server.server_address[1]}/mcp"
+            rpc = lambda method, params=None, key="cle-mcp-0123456789", i=1: requests.post(url, timeout=10, json={
+                "jsonrpc": "2.0", "id": i, "method": method, "params": params or {}},
+                headers={"Authorization": f"Bearer {key}"})
+            assert rpc("tools/list", key="autre").status_code == 401
+            assert requests.post(url, json={}, timeout=10).status_code == 401
+            assert requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, timeout=10, headers={
+                "Authorization": "Bearer cle-mcp-0123456789", "Origin": "https://exemple.com"}).status_code == 401
+            init = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}).json()["result"]
+            assert init["protocolVersion"] == "2025-06-18" and init["serverInfo"]["name"] == "jarvis"
+            assert requests.post(url, json={"jsonrpc": "2.0", "method": "notifications/initialized"}, timeout=10,
+                                 headers={"Authorization": "Bearer cle-mcp-0123456789"}).status_code == 202
+            listed = rpc("tools/list").json()["result"]["tools"]
+            assert [t["name"] for t in listed] == ["memoriser", "supprimer"] and listed[0]["inputSchema"]["type"] == "object"
+            r = rpc("tools/call", {"name": "memoriser", "arguments": {"information": "Hermes est relié"}}).json()["result"]
+            assert not r["isError"] and r["content"][0]["type"] == "text"
+            r = rpc("tools/call", {"name": "volume", "arguments": {}}).json()["result"]
+            assert r["isError"] and "non offert" in r["content"][0]["text"]
+            # outil délicat : la question est posée même si les confirmations sont coupées ; refus = rien n'est fait
+            victim = tmp / "Documents" / "a_garder.txt"
+            victim.parent.mkdir(exist_ok=True)
+            victim.write_text("x")
+            saved_confirm, saved_conf = registry.runtime.confirm, registry.runtime.config
+            asked = []
+            registry.runtime.config = {**CONFIG, "securite": {"confirmations": False}}
+            registry.runtime.confirm = lambda q, *a: asked.append(q) or False
+            try:
+                r = rpc("tools/call", {"name": "supprimer", "arguments": {"chemin": str(victim)}}).json()["result"]
+            finally:
+                registry.runtime.confirm, registry.runtime.config = saved_confirm, saved_conf
+            assert asked and r["isError"] and victim.exists(), (asked, r)
+            assert not getattr(registry.forcer, "on", False)
+            assert rpc("inconnue/methode").json()["error"]["code"] == -32601
+            assert requests.get(url, headers={"Authorization": "Bearer cle-mcp-0123456789"}, timeout=10).status_code == 405
+        finally:
+            mcp_serveur.stop()
+
+        # --- installateur : configuration écrite sans rien casser de celle de Hermes
+        spec = importlib.util.spec_from_file_location("installer_hermes", Path(__file__).resolve().parent.parent
+                                                      / "outils" / "installer_hermes.py")
+        inst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inst)
+        assert inst.variant_name("huihui_ai/qwen3.5-abliterated:9b", 64000) == "qwen3.5-abliterated:9b-64k"
+        (home / "config.yaml").write_text(yaml.safe_dump({
+            "model": {"default": "claude", "provider": "anthropic"}, "terminal": {"backend": "local"},
+            "mcp_servers": {"autre": {"command": "npx"}}}), encoding="utf-8")
+        (home / ".env").write_text("# mes clés\nOPENROUTER_API_KEY=sk-or-x\nAPI_SERVER_KEY=change-me\n", encoding="utf-8")
+        (home / "config.yaml.avant-jarvis").unlink(missing_ok=True)
+        key = inst.configure(cfg, "qwen3:1.7b-64k", 64000)
+        written = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
+        assert written["model"] == {"default": "qwen3:1.7b-64k", "provider": "custom",
+                                    "base_url": "http://localhost:11434/v1", "context_length": 64000}
+        assert written["terminal"] == {"backend": "local"} and written["approvals"]["mode"] == "manual"
+        assert written["mcp_servers"]["autre"] == {"command": "npx"}
+        j = written["mcp_servers"]["jarvis"]
+        assert j["url"].startswith("http://127.0.0.1:") and j["headers"]["Authorization"] == "Bearer ${API_SERVER_KEY}"
+        assert "anthropic" in (home / "config.yaml.avant-jarvis").read_text(encoding="utf-8")
+        env = hermes.read_env(home / ".env")
+        assert env["API_SERVER_ENABLED"] == "true" and env["OPENROUTER_API_KEY"] == "sk-or-x"
+        assert len(key) == 48 and env["API_SERVER_KEY"] == key and "# mes clés" in (home / ".env").read_text(encoding="utf-8")
+        assert inst.configure(cfg, "qwen3:1.7b-64k", 64000) == key      # relancé : la clé ne change pas
+        assert hermes.key() == key and hermes.model_route()["local"]
+    finally:
+        fake.close()
+        hermes.program = saved_prog
+        hermes._absent = 0.0
+        for k, v in saved_env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
 if __name__ == "__main__":
