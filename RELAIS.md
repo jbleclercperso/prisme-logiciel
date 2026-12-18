@@ -18,8 +18,16 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.35 — voix naturelle », lot H4).
   - Sa voix : `voix.volume`, « parle plus fort / moins fort / plus vite / plus lentement », écran Voix complété.
   - Raccourcis posés par Windows (`RegisterHotKey`) : **Ctrl+Alt+Espace enfin vérifié sur le banc** avec de
     vraies touches (range puis remontre la fenêtre).
-  - **Banc 0.35 : premier passage 45 / 46** (le seul échec était le contrôle de l'essai, pas Jarvis : Whisper a
-    écrit « défacturé » ; l'appui-pour-parler avait bien tout entendu). Second passage en cours : BANC_A_REMPLIR
+  - **Banc 0.35 : deux passages, 45 / 46 chacun, pas le même échec.** Passage 1 : seul le contrôle de l'essai
+    vocal a échoué (Whisper a écrit « défacturé »), Hermes OK. Passage 2 (même code de Jarvis) : « Voix
+    naturelle » OK, mais l'étape Hermes a dépassé ses 15 minutes (petit modèle du banc sur 2 cœurs ; elle
+    passait au passage 1 et en 0.33 / 0.34 : jugé passager, **non repassé**). Pour de vrai sous Windows :
+    longue demande de 12 s avec 1,4 s de pause entendue d'un seul tenant ; ordre court conclu en 0,8 s ;
+    appui-pour-parler avec 2,2 s de silence sans coupure ; touche F9 réellement enfoncée (frappe brève ignorée,
+    appui et relâchement vus) ; Ctrl+Alt+Espace range puis remontre la fenêtre. **Non confirmé par le banc :
+    la phrase en suspens** (Whisper a rendu « Ouvre le dossier défacturé. », pas de « et » final : la reprise
+    n'a pas eu lieu ; prouvée seulement par les tests). Texte en direct : premier affichage après 6,2 s avec
+    `small` sur 2 cœurs (chez JB : petit modèle `base` ou carte, à mesurer). Zip 0.35 envoyé à JB le 18/12.
 - **Jarvis 0.34 « interface unique »** (18/12, lot H3 de la mission) : détail dans `SUITE.md` (« Version 0.34 »)
   et README (« L'interface »).
   - Une seule fenêtre (`jarvis/hud.py`, `hud.html`) à trois niveaux : carte compacte, conversation (historique,
