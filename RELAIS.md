@@ -137,7 +137,7 @@ tâches complexes ; Ollama moteur local ; une seule interface). Étapes 1 à 3 d
 - Aucun dossier du PC de JB n'est relié à la session cloud (vérifié le 18/12). Installations, modèles, mesures
   et les 17 essais se font sur son PC : par lui avec les scripts fournis, ou par une session Claude ouverte
   sur ce PC (application Claude de bureau, dossier de Jarvis partagé). Ne rien déclarer opérationnel sans essai.
-- Carte graphique : mission = RTX 5080 16 Go, relais = 5070 Ti → relever `nvidia-smi` chez lui.
+- Carte graphique : **RTX 5080 16 Go** (confirmé par JB le 18/12 ; les mentions « 5070 Ti » plus haut sont fausses).
 
 Audit de l'existant face à la mission :
 | Point de la mission | État dans Jarvis 0.31 |
