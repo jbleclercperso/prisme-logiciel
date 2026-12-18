@@ -10,10 +10,11 @@ mode forfait comme avant.
 1. Installer **Python 3.11 ou 3.12** depuis https://www.python.org/downloads/ en cochant **« Add python.exe to PATH »**.
    (Évitez 3.13+ pour l'instant : certaines bibliothèques audio n'ont pas encore de version précompilée.)
 2. Décompresser ce dossier, par exemple dans `C:\Jarvis`.
-3. Double-cliquer sur **`install.bat`**. Il crée l'environnement, installe tout, puis ouvre la page de
-   connexion Claude dans le navigateur : connectez-vous avec le compte de votre forfait (une seule fois).
-   Si Claude Code est déjà connecté sur ce PC, cette étape est sautée automatiquement.
-4. Double-cliquer sur **`Jarvis.bat`** : la forme apparaît dans le coin de l'écran, sans fenêtre de terminal.
+3. Double-cliquer sur **`install.bat`** : il crée l'environnement et installe tout.
+4. Double-cliquer sur **`Installer-local.bat`** : Ollama et les modèles locaux (voir « Faire tourner Jarvis en
+   local »). Pour passer par le forfait Claude à la place : `Connexion-Claude.bat`, puis
+   `fournisseur: forfait` dans `config.yaml`.
+5. Double-cliquer sur **`Jarvis.bat`** : la forme apparaît dans le coin de l'écran, sans fenêtre de terminal.
 
 Au premier lancement vocal, Jarvis télécharge le modèle de reconnaissance vocale (~500 Mo) : c'est normal.
 

@@ -592,14 +592,22 @@ def t_modele_local():
         detail.append(f"changement de profil non essayé ({out[9:80]})")
     else:
         detail.append(f"changement de profil : {out}")
-    brain.tools, brain.system = every, system_prompt_for(config)
-    brain.reset()
+    # Tous les outils de Jarvis : une seule requête, mesurée, sans rien exécuter (un petit modèle peut se tromper d'outil)
+    import requests
     t0 = time.time()
-    try:                                                    # tous les outils de Jarvis : mesure, pas un verdict
-        full = brain.ask("Bonjour, dis-moi juste bonjour.")
-        detail.append(f"avec les {len(every)} outils de Jarvis : réponse en {time.time() - t0:.0f} s ({full[:60]!r})")
+    try:
+        r = requests.post(brain.url, timeout=240, json={
+            "model": brain.model, "stream": False, "tools": every, **brain._speed(),
+            "messages": [{"role": "system", "content": system_prompt_for(config)},
+                         {"role": "user", "content": "Bonjour, dis-moi juste bonjour."}]})
+        data = r.json()
+        msg = data.get("message") or {}
+        wanted = [c["function"]["name"] for c in msg.get("tool_calls") or []]
+        detail.append(f"avec la consigne et les {len(every)} outils de Jarvis ({data.get('prompt_eval_count', '?')} jetons) : "
+                      f"{time.time() - t0:.0f} s, " + (f"voulait appeler {wanted} (non exécuté)" if wanted else
+                                                       f"réponse {(msg.get('content') or '')[:50]!r}"))
     except Exception as e:
-        detail.append(f"avec les {len(every)} outils : {type(e).__name__} après {time.time() - t0:.0f} s")
+        detail.append(f"avec les {len(every)} outils : {type(e).__name__} après {time.time() - t0:.0f} s (processeur seul)")
     if not brain.release():
         raise RuntimeError("le modèle ne se décharge pas")
     time.sleep(2)
