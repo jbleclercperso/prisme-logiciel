@@ -363,6 +363,8 @@ class OllamaBrain(Brain):
 
     # --- la fenêtre du modèle : ce qu'on lui envoie doit y tenir, sinon Ollama coupe sans prévenir ---------------
     def _window(self) -> int:
+        if getattr(self, "_ctx", 0):                    # fenêtre réduite pour tenir sur la carte (repli)
+            return int(self._ctx)
         p = getattr(self, "profile", None) or {}
         return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 16384))
 
@@ -482,26 +484,45 @@ class OllamaBrain(Brain):
         p = getattr(self, "profile", None) or {}
         out = {"keep_alive": c.get("ollama_garde", "30m"),
                "think": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
-               "options": {"num_ctx": int(p.get("contexte") or c.get("ollama_contexte", 16384))}}
+               "options": {"num_ctx": self._window()}}
+        if getattr(self, "_cpu", False):
+            out["options"]["num_gpu"] = 0                # carte pleine : tout sur le processeur
         if getattr(self, "model", "") in NO_THINK:      # modèle sans « réflexion » réglable : ne pas l'envoyer
             del out["think"]
         return out
 
-    def _room(self) -> str:
-        """Place pour le modèle sur la carte graphique, mesurée en direct avant de l'interroger. "" = on peut y
-        aller ; sinon la phrase à dire tout de suite (au lieu d'attendre des minutes en silence)."""
+    def _choose(self) -> str:
+        """Avant chaque demande : le modèle qui tient dans la place libre de la carte (ComfyUI garde la main).
+        Renvoie la phrase courte à dire quand on change de modèle, sinon ""."""
+        main = self.profile["modele"]
         try:
             from . import ressources
-            state = ressources.place_pour_modele(self.config, self.model)
+            pick = ressources.choix_modele(self.config, main, int(self.profile.get("contexte") or
+                                                                 self.config["cerveau"].get("ollama_contexte", 16384)))
         except Exception as e:
-            print(f"[local] place sur la carte : {type(e).__name__}: {e}")
+            print(f"[local] choix du modèle : {type(e).__name__}: {e}")
+            pick = {"modele": main, "contexte": 0, "carte": True, "raison": ""}
+        before = (self.model, getattr(self, "_cpu", False), getattr(self, "_ctx", 0))
+        self.model, self._cpu = pick["modele"], not pick["carte"]
+        self._ctx = pick["contexte"] if pick["modele"] != main or pick["contexte"] else 0
+        if (self.model, self._cpu, self._ctx) == before:
             return ""
-        if state == "occupe":
-            return ("ComfyUI est en train de générer et occupe la carte graphique : je ne peux pas réfléchir en local "
-                    "avant qu'il ait fini. Redemande dans un moment, ou dis « reviens sur Claude ».")
-        if state == "plein":
-            return ("La carte graphique est pleine, prise par un autre programme : je ne peux pas charger mon modèle "
-                    "local. Ferme le gros programme (le gestionnaire des tâches le montre), ou dis « reviens sur Claude ».")
+        try:
+            from . import local
+            local.unload_others(self.config, keep=self.model)     # un seul modèle local sur la carte à la fois
+        except Exception:
+            pass
+        short = self.model.rsplit("/", 1)[-1].replace("qwen3-abliterated:", "Qwen3 ").upper().replace("QWEN3", "Qwen3")
+        print(f"[local] modèle pour cette demande : {self.model} ({'carte' if pick['carte'] else 'processeur'}, "
+              f"fenêtre {pick['contexte']})")
+        if self._cpu:
+            return f"(Carte graphique pleine : je réponds sur le processeur avec {short}, ce sera plus lent.)"
+        if self.model != main:
+            return f"(La carte graphique est prise par ComfyUI : je réponds avec le petit modèle {short}.)"
+        if pick.get("raison") == "partage":
+            return "(La carte graphique est prise par ComfyUI et je n'ai pas de petit modèle : ce sera lent.)"
+        if before[0] != main or before[1]:
+            return f"(Place revenue : je repasse sur {short}.)"
         return ""
 
     def _timeout(self) -> tuple:
@@ -516,8 +537,8 @@ class OllamaBrain(Brain):
         """Prépare la première réponse : le modèle est chargé ET la consigne et les outils (≈ 10 000 jetons) déjà
         lus, gardés en cache par Ollama ; sinon la première demande après le démarrage attend 10 à 15 secondes."""
         import requests
-        if self._room():
-            return                                  # carte prise : rien à préparer maintenant
+        self._note = self._choose() or getattr(self, "_note", "")   # préparé pour le modèle qui tient maintenant ;
+                                                                    # le changement sera dit à la prochaine réponse
         try:
             requests.post(self.url, timeout=300, json={
                 "model": self.model, "stream": False, "tools": self._pick(""), **self._speed(),
@@ -549,6 +570,12 @@ class OllamaBrain(Brain):
             return False
 
     def ask(self, text: str) -> str:
+        note = self._choose() or getattr(self, "_note", "")     # 14b, petit modèle ou processeur selon la place
+        self._note = ""
+        out = self._ask(text)
+        return f"{note} {out}" if note and out != "(interrompu)" else out
+
+    def _ask(self, text: str) -> str:
         import requests
         if len(self.messages) > MAX_MESSAGES:
             self.messages = self.messages[:1] + self.messages[-20:]
@@ -557,10 +584,6 @@ class OllamaBrain(Brain):
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": stamp(text)})
         self._stop = False
-        blocked = self._room()                      # carte graphique prise par ComfyUI : il la rend, ou on le dit
-        if blocked:
-            del self.messages[checkpoint:]
-            return blocked
         sent = self._pick(text)
         cap = max(3000, int(self._window() * self.ratio * 0.3))     # un résultat d'outil ne remplit pas la fenêtre
         try:
@@ -610,19 +633,16 @@ class OllamaBrain(Brain):
         except requests.Timeout as e:
             del self.messages[checkpoint:]
             print(f"[local] {type(e).__name__}: {e}")
-            if not getattr(self, "_retried", False) and not self._stop:     # carte reprise entre-temps : on libère, un essai
+            if not getattr(self, "_retried", False) and not self._stop:     # la place a changé : un essai de plus
                 self._retried = True
                 try:
-                    from . import ressources
-                    if ressources.place_pour_modele(self.config, self.model) == "libere":
-                        return self.ask(text)
-                    blocked = self._room()
-                    if blocked:
-                        return blocked
+                    if self._choose():
+                        return self._ask(text)
                 finally:
                     self._retried = False
-            return ("Mon modèle local n'a pas répondu à temps : la carte graphique est sans doute prise (ComfyUI ou un "
-                    "autre programme). Ferme-le, ou dis « reviens sur Claude ».")
+            return ("Mon modèle local n'a pas répondu à temps : ComfyUI garde la carte graphique et je n'ai pas de "
+                    "modèle assez petit pour la place qui reste. Redemande quand ComfyUI aura fini, ou dis « reviens sur "
+                    "Claude ».")
         except requests.RequestException as e:
             del self.messages[checkpoint:]
             print(f"[local] {type(e).__name__}: {e}")

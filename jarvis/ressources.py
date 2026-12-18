@@ -268,6 +268,9 @@ def apres_generation(config: dict) -> bool:
     s = settings(config)
     if not (s["partage"] and s["liberer_comfyui"]):
         return False
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    if not comfy_url(config).endswith(f":{port}"):
+        return False                                    # le Comfy Desktop de JB garde la main : on n'y touche pas
     state = comfy(config)
     if not state or state["en_cours"] or state["en_attente"]:
         return False
@@ -296,65 +299,77 @@ def avant_reponse(config: dict) -> str:
     return ""
 
 
-def place_pour_modele(config: dict, model: str, besoin_mo: int = 0) -> str:
-    """Avant une réponse du modèle local, mesure EN DIRECT (pas d'après la dernière mesure) : le modèle est-il en
-    entier sur la carte, ou y a-t-il la place de l'y charger ? Sinon, les ComfyUI joignables (Comfy Desktop de JB
-    sur 8188, celui de Jarvis sur 8189) sont priés de rendre la carte (/free), même s'il s'en est servi lui-même.
-    Renvoie « » (tout va bien), « libere » (ComfyUI a rendu la carte), « occupe » (ComfyUI est en train de générer)
-    ou « plein » (la carte reste prise par un autre programme)."""
+REPLIS = ["huihui_ai/qwen3-abliterated:8b", "huihui_ai/qwen3-abliterated:4b", "huihui_ai/qwen3-abliterated:1.7b"]
+_tailles: dict = {"t": 0.0, "mo": {}}
+
+
+def _installes(config: dict) -> dict:
+    """Modèles d'Ollama et leur poids (Mo), gardé une minute."""
     import requests
-    from . import local
+    if time.time() - _tailles["t"] < 60 and _tailles["mo"]:
+        return _tailles["mo"]
+    try:
+        tags = requests.get(local.base(config) + "/api/tags", timeout=3).json().get("models", [])
+        _tailles["mo"] = {str(t.get("name")): round(int(t.get("size") or 0) / MO) for t in tags}
+        _tailles["t"] = time.time()
+    except Exception:
+        pass
+    return _tailles["mo"]
+
+
+def besoin_mo(poids: int, contexte: int) -> int:
+    """Place sur la carte pour un modèle : son poids, le cache de sa fenêtre (≈ 150 Mo par millier de jetons)
+    et les tampons de calcul."""
+    return poids + contexte * 150 // 1000 + 600
+
+
+def choix_modele(config: dict, principal: str, contexte: int) -> dict:
+    """Quel modèle local pour CETTE demande, d'après la place libre sur la carte, mesurée en direct. ComfyUI
+    garde la main : on ne lui reprend jamais sa mémoire. Assez de place → le modèle principal ; sinon le plus gros
+    repli installé de la même famille qui tient (fenêtre réduite si besoin) ; rien ne tient → le processeur.
+    Renvoie {modele, contexte, carte (bool), raison}."""
+    out = {"modele": principal, "contexte": contexte, "carte": True, "raison": ""}
     if not settings(config)["partage"]:
-        return ""
-    for m in local.loaded(config):
-        if local.same(m["nom"], model) and m["taille"] and m["carte"] >= m["taille"]:
-            return ""                                   # déjà en entier sur la carte
-    if not besoin_mo:
-        try:
-            tags = requests.get(local.base(config) + "/api/tags", timeout=3).json().get("models", [])
-            size = next((int(t.get("size") or 0) for t in tags if local.same(str(t.get("name")), model)), 0)
-        except Exception:
-            size = 0
-        besoin_mo = round(size / MO) + 2000 if size else 9000     # poids du modèle + contexte
+        return out
+    loaded = local.loaded(config)
+    if any(local.same(m["nom"], principal) and m["taille"] and m["carte"] >= m["taille"] for m in loaded):
+        return out                                      # déjà en entier sur la carte
     cards = cartes(cache=0)
-    if not cards:
-        return ""                                       # pas de carte NVIDIA mesurable : on laisse faire Ollama
+    if not cards or not cards[0].get("total"):
+        return out                                      # pas de carte NVIDIA mesurable : Ollama décide
+    sizes = _installes(config)
+    if not sizes:
+        return out
+    ours = sum(m["carte"] for m in loaded) / MO         # ce qu'Ollama tient déjà, il peut le réutiliser
+    free = cards[0]["total"] - cards[0]["utilise"] + ours - 400
+    names = list(dict.fromkeys([principal] + list((config["cerveau"].get("replis") or REPLIS))))
+    found = [(n, next((v for k, v in sizes.items() if local.same(k, n)), 0)) for n in names]
+    found = [(n, mo) for n, mo in found if mo]
+    for n, mo in found:
+        for ctx in dict.fromkeys([contexte, min(contexte, 8192), min(contexte, 4096)]):
+            if besoin_mo(mo, ctx) <= free:
+                why = "" if n == principal else "carte"
+                return {"modele": n, "contexte": ctx, "carte": True, "raison": why}
+    if not found:
+        return out
+    n = min(found, key=lambda f: f[1])[0]               # le plus petit installé, sur le processeur
+    if local.same(n, principal):                        # aucun petit modèle installé : Ollama partage carte et processeur
+        return {"modele": n, "contexte": min(contexte, 4096), "carte": True, "raison": "partage"}
+    return {"modele": n, "contexte": min(contexte, 8192), "carte": False, "raison": "processeur"}
 
-    def free_mo() -> float:
-        c = cartes(cache=0)
-        return (c[0]["total"] - c[0]["utilise"]) if c and c[0].get("total") else 0
 
-    partial = [m for m in local.loaded(config) if local.same(m["nom"], model)]     # chargé, mais en partie hors carte
-    if free_mo() >= besoin_mo and not partial:
-        return ""
-    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
-    mine = str((config.get("creation") or {}).get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
-    busy = freed = False
-    for url in dict.fromkeys([mine, f"http://127.0.0.1:{port}"]):
-        try:
-            q = requests.get(url + "/queue", timeout=1.5).json()
-        except Exception:
-            continue
-        if q.get("queue_running") or q.get("queue_pending"):
-            busy = True
-            continue
-        try:
-            freed = requests.post(url + "/free", json={"unload_models": True, "free_memory": True},
-                                  timeout=20).status_code == 200 or freed
-        except Exception:
-            pass
-    if freed:
-        end = time.time() + 8
-        while time.time() < end and free_mo() < besoin_mo:
-            time.sleep(0.5)
-        if partial:                                     # rechargé ensuite en entier sur la carte libérée
-            local.unload(config, model)
-            time.sleep(1.0)
-        print(f"[ressources] ComfyUI a rendu la carte pour le modèle local ({free_mo():.0f} Mo libres).")
-        _smi_cache["vu"] = False
-        return "libere" if free_mo() >= besoin_mo or not busy else "occupe"
-    return "occupe" if busy else "plein"
-
+def comfy_garde_la_main(config: dict, snap: dict) -> bool:
+    """ComfyUI génère et le modèle local occupe la carte : le modèle local s'en va (ComfyUI est prioritaire)."""
+    c = snap.get("comfyui") or {}
+    if not settings(config)["partage"] or not c.get("en_cours"):
+        return False
+    gone = False
+    for m in snap.get("modeles") or []:
+        if m.get("carte"):
+            gone = local.unload(config, m["nom"]) or gone
+    if gone:
+        print("[ressources] ComfyUI génère : le modèle local lui laisse la carte.")
+    return gone
 
 def liberer(config: dict, cible: str = "tout", brain=None) -> str:
     """À la demande (« libère la carte ») : décharge le modèle local, ComfyUI, ou les deux. Dit ce qui a été fait."""
@@ -446,6 +461,7 @@ def start(core) -> bool:
         while True:
             try:
                 snap = mesure(config)
+                comfy_garde_la_main(config, snap)
                 for message in alertes(snap, config):
                     core.notify(message)
             except Exception as e:

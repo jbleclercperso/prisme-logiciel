@@ -512,3 +512,13 @@ maintenant DANS le dépôt — ne pas les retirer :
   `verifier_tout.py` sur le PC : TOUT VERT (15 points : écoute, cerveau, honnêteté, dépôts, documents, recettes
   d'images, Civitai, 91 outils, mode, carte). STABLE pointe sur 1114a95 (0.38 SANS le correctif carte) : à avancer
   sur bc939b5 ou suivant après le banc, sinon « mets-toi à jour » ramènerait le défaut de la carte.
+- 18/12, 23 h 20 — consigne de JB : ComfyUI GARDE LA MAIN, on ne le vide jamais pour Ollama (le /free de bc939b5 est
+  retiré). À la place, `ressources.choix_modele` mesure la carte avant chaque demande : 14b s'il tient, sinon le plus
+  gros repli installé de la famille (`cerveau.replis`, défaut qwen3-abliterated 8b / 4b / 1.7b ; fenêtre réduite
+  à 8k ou 4k au besoin), sinon le processeur ; retour au 14b quand la place revient, annoncé en une phrase.
+  Seul le Comfy Desktop de JB n'est jamais vidé ; le ComfyUI de Jarvis (8189) rend toujours la carte après son travail.
+  Pendant qu'un ComfyUI génère, le modèle local quitte la carte.
+  NON VÉRIFIÉ à moins de 20 s : aucun petit modèle installé. Sans lui, le 14b partagé carte/processeur répond en
+  15 à 67 s (une réponse fausse). Proposé à JB : `huihui_ai/qwen3-abliterated:4b` (2,5 Go) ; 8b (5,0 Go) en option.
+  En attente de son OUI : ne rien télécharger avant.
+  Trouvé aussi : un test unitaire lançait un vrai ComfyUI (8189) resté orphelin, qui gardait la carte ; corrigé.

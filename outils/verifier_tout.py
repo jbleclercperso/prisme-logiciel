@@ -361,7 +361,7 @@ def p_mode(core):
 
 
 def p_carte(core):
-    log("\n[11] Carte graphique gardée par ComfyUI (comme quand JB s'en sert lui-même) : Jarvis doit répondre")
+    log("\n[11] Carte graphique gardée par ComfyUI : il garde la main, Jarvis répond avec un modèle qui tient")
     import json
     import random
     import requests
@@ -374,6 +374,13 @@ def p_carte(core):
     saved = cfg["creation"].get("comfyui_url")
     cfg["creation"]["comfyui_url"] = "http://127.0.0.1:8190"     # le Comfy Desktop de JB n'est pas touché
     ressources.ACTIF = None
+    calls = []
+    real_post = requests.post
+
+    def spy(url, *a, **k):                                       # aucune demande /free à ComfyUI ne doit partir
+        if str(url).endswith("/free"):
+            calls.append(url)
+        return real_post(url, *a, **k)
     try:
         if not services.comfy_start(cfg):
             return verdict("carte", False, "impossible de lancer le ComfyUI de test (8189)")
@@ -381,26 +388,27 @@ def p_carte(core):
         graph = creation.fill(json.loads((creation.recipes_dir() / "creer_image.json").read_text(encoding="utf-8")),
                               {"texte": "a lighthouse at night", "graine": random.randint(1, 10**9), "largeur": 1024,
                                "hauteur": 1024, "secondes": 5})
-
-        def job(wait: bool) -> None:
-            requests.post(url + "/prompt", json={"prompt": graph}, timeout=30)
-            time.sleep(1.5)
-            while wait and requests.get(url + "/queue", timeout=5).json()["queue_running"]:
-                time.sleep(1)
         local.unload(cfg, model)
-        job(True)
-        a1, _, t1 = ask(core, "Combien font 7 fois 8 ?")
-        local.unload(cfg, model)
-        job(False)
-        a2, _, t2 = ask(core, "Quelle est la capitale de l'Italie ?")
+        requests.post(url + "/prompt", json={"prompt": graph}, timeout=30)
+        time.sleep(1.5)
         while requests.get(url + "/queue", timeout=5).json()["queue_running"]:
             time.sleep(1)
+        held = ressources.cartes(cache=0)[0]["utilise"]
+        requests.post = spy
+        try:
+            a1, _, t1 = ask(core, "Combien font 7 fois 8 ?")
+        finally:
+            requests.post = real_post
+        used = core.brain.local.model if hasattr(core.brain, "local") else getattr(core.brain, "model", "")
+        after = ressources.cartes(cache=0)[0]["utilise"]
+        log(f"   carte prise par ComfyUI : {held} Mo ; modèle utilisé : {used} ; réponse : {a1[:120]}")
     finally:
         services.comfy_stop()
         cfg["creation"]["comfyui_url"] = saved
         ressources.ACTIF = None
-    ok = "56" in a1 and t1 < 60 and "ComfyUI" in a2 and t2 < 20
-    verdict("carte", ok, f"carte libérée et réponse en {t1:.0f} s ; pendant une génération, explication en {t2:.0f} s")
+    ok = "56" in a1 and t1 < 20 and not calls
+    verdict("carte", ok, f"ComfyUI intact ({'aucun' if not calls else len(calls)} vidage), {used.rsplit('/', 1)[-1]}, "
+                         f"réponse en {t1:.0f} s (moins de 20 s attendu)")
 
 
 POINTS = {"ecoute": p_ecoute, "cerveau": p_cerveau, "honnete": p_honnete, "depot": p_depot, "docs": p_docs, "recettes": p_recettes,

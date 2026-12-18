@@ -1087,7 +1087,12 @@ def test_local_creation_and_tone():
         assert "Texte : modèle absent" in creation.creer("lancer", "retoucher", texte="x", image=str(photo))
         def down(url, **kw): raise requests.ConnectionError()
         requests.get = down
-        assert "ne répond pas" in creation.creer("lancer", "retoucher", texte="x", image=str(photo))
+        from jarvis import services as _services
+        real_cmd, _services.comfy_command = _services.comfy_command, lambda config: None   # pas de vrai ComfyUI lancé
+        try:
+            assert "ne répond pas" in creation.creer("lancer", "retoucher", texte="x", image=str(photo))
+        finally:
+            _services.comfy_command = real_cmd
     finally:
         requests.get, requests.post = old
     cfg = cfgmod.load_config()
@@ -3749,13 +3754,21 @@ def test_finitions_0_37():
 
         # avant une génération : le modèle local quitte la carte
         assert R.avant_generation(cfg) == ["qwen3.5:9b"] and state["unload"] == ["qwen3.5:9b"]
-        # après : ComfyUI rend la carte, sauf s'il a encore du travail
-        state["queue"] = {"queue_running": [[1]], "queue_pending": []}
+        # après : le Comfy Desktop de JB garde la main (jamais vidé) ; celui de Jarvis rend la carte, sauf s'il a
+        # encore du travail
         assert R.apres_generation(cfg) is False and state["free"] == 0
-        state["queue"] = {"queue_running": [], "queue_pending": []}
-        assert R.apres_generation(cfg) is True and state["free"] == 1
-        cfg["ressources"]["partage"] = False
-        assert R.apres_generation(cfg) is False and R.avant_generation(cfg) == [] and state["free"] == 1
+        R.ACTIF = url                                   # le faux ComfyUI joue celui lancé par Jarvis
+        cfg["creation"]["port_jarvis"] = server.server_address[1]
+        try:
+            state["queue"] = {"queue_running": [[1]], "queue_pending": []}
+            assert R.apres_generation(cfg) is False and state["free"] == 0
+            state["queue"] = {"queue_running": [], "queue_pending": []}
+            assert R.apres_generation(cfg) is True and state["free"] == 1
+            cfg["ressources"]["partage"] = False
+            assert R.apres_generation(cfg) is False and R.avant_generation(cfg) == [] and state["free"] == 1
+        finally:
+            R.ACTIF = None
+            cfg["creation"].pop("port_jarvis", None)
         cfg["ressources"]["partage"] = True
 
         # avant une réponse locale : d'après la dernière mesure
