@@ -184,6 +184,16 @@ class Widget:
                                   ("Travail", "travail", None), ("Paramètres", None, "parametres")):
             self.menu.add_command(label=label, command=lambda m=mode, p=page: self.open_panel(m, p))
         self.menu.add_separator()
+        self.mode_var, self.model_var = tk.StringVar(), tk.StringVar()
+        self.mode_menu = tk.Menu(self.menu, tearoff=0)
+        for kind, label in getattr(core, "MODES", {}).items():
+            self.mode_menu.add_radiobutton(label=label, value=kind, variable=self.mode_var,
+                                           command=lambda k=kind: self.choose("set_mode", k))
+        self.model_menu = tk.Menu(self.menu, tearoff=0)
+        self.menu.add_cascade(label="Mode", menu=self.mode_menu)
+        self.menu.add_cascade(label="Modèle local", menu=self.model_menu)
+        self.menu.configure(postcommand=self.refresh_menu)
+        self.menu.add_separator()
         self.menu.add_command(label="Écrire à Jarvis", command=self.show_entry)
         self.menu.add_command(label="Parler", command=lambda: self.on_mic())
         self.menu.add_command(label="Annuler la demande en cours", command=self.cancel)
@@ -393,6 +403,38 @@ class Widget:
 
     def cancel(self) -> None:
         threading.Thread(target=self.core.cancel, daemon=True).start()
+
+    def refresh_menu(self) -> None:
+        """À l'ouverture du menu : coche le mode en service et liste les modèles présents dans Ollama."""
+        try:
+            self.mode_var.set(self.core.mode())
+            self.model_menu.delete(0, "end")
+            names = self.core.local_models()
+            from .config import profile
+            current = profile(self.core.config)["modele"]
+            for n in names:
+                self.model_menu.add_radiobutton(label=n, value=n, variable=self.model_var,
+                                                command=lambda m=n: self.choose("set_model", m))
+            if not names:
+                self.model_menu.add_command(label="(aucun modèle : Ollama arrêté ou vide)", state="disabled")
+            from . import local
+            self.model_var.set(next((n for n in names if local.same(n, current)), ""))
+        except Exception as e:
+            print(f"[menu] {type(e).__name__}: {e}")
+
+    def choose(self, action: str, value: str) -> None:
+        """Choix fait dans le menu : appliqué à part (charger un modèle prend du temps), résultat annoncé."""
+        def work():
+            try:
+                out = getattr(self.core, action)(value)
+            except Exception as e:
+                out = f"ERREUR : {type(e).__name__}: {e}"
+            print(f"[menu] {out}")
+            try:
+                self.core.notify(out.replace("ERREUR : ", ""))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
 
     def open_panel(self, mode=None, page=None) -> None:
         if self.on_open is None:

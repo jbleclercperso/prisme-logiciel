@@ -197,6 +197,13 @@ class Tray:
             return lambda icon=None, it=None: threading.Thread(target=fn, daemon=True).start()
         items = [item(self.entries[0][0], run(self.entries[0][1]), default=True)]
         items += [item(label, run(fn)) for label, fn in self.entries[1:5]]
+        core = getattr(panel, "core", None)
+        if core is not None and hasattr(core, "set_mode"):       # qui réfléchit : changé d'un clic
+            def switch(kind):
+                return lambda: core.notify(core.set_mode(kind).replace("ERREUR : ", ""))
+            items += [menu.SEPARATOR, item("Mode", menu(*[
+                item(label, run(switch(kind)), checked=lambda it, k=kind: core.mode() == k, radio=True)
+                for kind, label in core.MODES.items()]))]
         items += [menu.SEPARATOR] + [item(label, run(fn)) for label, fn in self.entries[5:7]]
         items += [item("Toujours au premier plan", run(lambda: panel.set_top(not panel.top)),
                        checked=lambda it: bool(panel.top)),

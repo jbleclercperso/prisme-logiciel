@@ -3935,6 +3935,53 @@ def test_finitions_0_37():
 
 
 
+def test_menu_mode_model_and_adoption():
+    """Après la 0.37 : le local et les modèles déjà dans Ollama sont repris d'office ; mode et modèle se
+    choisissent d'un clic (clic droit sur Jarvis), sans toucher à config.yaml."""
+    import json
+    from jarvis import core as coremod, local
+    data = cfgmod.DATA
+    home = tmp / "retour_local"
+    (home / "journal").mkdir(parents=True, exist_ok=True)        # installation qui a déjà servi
+    cfgmod.DATA = home
+    saved_prog, local.program = local.program, lambda: None
+    saved_cfg = tools.runtime.config
+    try:
+        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"       # sans Ollama : forfait
+        mine = "huihui_ai/qwen3-abliterated:14b"
+        with FakeOllama(models=["nomic-embed-text:latest", mine + "-64k", mine]) as fake:
+            c = cfgmod.load_config()                    # Ollama a un modèle : local repris, « forfait » gardé revu
+            assert c["cerveau"]["fournisseur"] == "ollama"
+            assert cfgmod.profile(c)["modele"] == mine and cfgmod.profile(c, "abliterated")["modele"] == mine
+            assert local.check(c)["ok"]
+            saved = coremod.make_brain
+            core = coremod.Core(c)
+            try:
+                assert type(core.brain).__name__ == "OllamaBrain" and core.mode() == "ollama"
+                assert core.local_models() == [mine]
+                out = core.set_mode("mixte")
+                assert out.startswith("Mode mixte") and type(core.brain).__name__ == "MixteBrain", out
+                assert cfgmod.load_config()["cerveau"]["fournisseur"] == "mixte"         # gardé au prochain lancement
+                assert core.set_mode("ollama").startswith("Mode tout local") and type(core.brain).__name__ == "OllamaBrain"
+                fake.models.append("gemma4:12b")
+                assert core.local_models() == [mine, "gemma4:12b"]
+                assert core.set_model("gemma4:12b") == "Modèle gemma4:12b (profil generaliste)." and core.brain.model == "gemma4:12b"
+                assert cfgmod.profile(cfgmod.load_config())["modele"] == "gemma4:12b"
+                assert core.set_model("absent:1b").startswith("ERREUR")
+                coremod.make_brain = lambda config, on_tool=None: FakeBrain()
+                assert core.set_mode("forfait") == "Mode claude (forfait)." and core.mode() == "forfait"
+            finally:
+                coremod.make_brain = saved
+        with FakeOllama(up=False):                      # Ollama arrêté : on ne quitte pas ce qui marche
+            out = core.set_mode("ollama")
+            assert out.startswith("ERREUR") and "je ne change rien" in out and core.mode() == "forfait"
+    finally:
+        local.program = saved_prog
+        cfgmod.DATA = data
+        tools.runtime.config = saved_cfg
+        tools.runtime.core = None
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

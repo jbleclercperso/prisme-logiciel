@@ -546,6 +546,66 @@ class Core:
         with self.lock:
             self.brain.reset()
 
+    # --- mode et modèle, changés à chaud (menu du clic droit, zone de notification) ---
+    MODES = {"ollama": "Tout local", "mixte": "Mixte (local, Claude sur accord)", "forfait": "Claude (forfait)"}
+
+    def mode(self) -> str:
+        return str(self.config["cerveau"].get("fournisseur") or "")
+
+    def set_mode(self, kind: str) -> str:
+        """Change qui réfléchit, tout de suite et sans relancer. Refusé sans rien changer si le local n'est pas prêt."""
+        from . import config as _config
+        from . import local
+        if kind not in self.MODES:
+            return f"ERREUR : mode inconnu ({kind})."
+        if kind == self.mode():
+            return f"Déjà en mode {self.MODES[kind].lower()}."
+        if kind in ("ollama", "mixte"):
+            local.adopt(self.config)
+            state = local.check(self.config)
+            if not state["ok"]:
+                return f"ERREUR : le mode local n'est pas prêt, je ne change rien. {state['message']}"
+        with self.lock:
+            before = self.config["cerveau"]["fournisseur"]
+            self.config["cerveau"]["fournisseur"] = kind
+            try:
+                brain = make_brain(self.config, on_tool=self._on_tool)
+            except Exception as e:
+                self.config["cerveau"]["fournisseur"] = before
+                return f"ERREUR : impossible de passer en mode {self.MODES[kind].lower()} ({e})."
+            old, self.brain = self.brain, brain
+            if kind == "forfait" and hasattr(old, "release"):
+                try:
+                    old.release()                       # le modèle local quitte la carte
+                except Exception:
+                    pass
+        _config.save_setting("cerveau", "fournisseur", kind)
+        model = f", modèle {_config.profile(self.config)['modele']}" if kind != "forfait" else ""
+        return f"Mode {self.MODES[kind].lower()}{model}."
+
+    def local_models(self) -> list[str]:
+        """Modèles installés dans Ollama qu'on peut choisir (sans les modèles d'index ni les variantes -64k)."""
+        from . import local
+        return [n for n in local.models(self.config) if n and "embed" not in n.lower()
+                and not n.rsplit("-", 1)[-1].lower().rstrip("k").isdigit()]
+
+    def set_model(self, name: str) -> str:
+        """Donne ce modèle (déjà dans Ollama) au profil actif, tout de suite."""
+        from . import config as _config
+        from . import local
+        if not local.present(name, local.models(self.config)):
+            return f"ERREUR : le modèle {name} n'est pas dans Ollama."
+        c = self.config["cerveau"]
+        profil = c.get("profil") or "generaliste"
+        c["profils"].setdefault(profil, {})["modele"] = name
+        _config.save_model(profil, name)
+        if hasattr(self.brain, "set_profile"):
+            with self.lock:
+                out = self.brain.set_profile(profil)
+            if out.startswith("ERREUR"):
+                return out
+        return f"Modèle {name} (profil {profil})."
+
     def confirm(self, question: str, detail: str = "") -> bool:
         """La question courte est dite ou affichée par le canal ; le détail n'est qu'affiché."""
         self.emit("question", question + ("\n" + detail if detail else ""))

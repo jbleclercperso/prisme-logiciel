@@ -40,6 +40,40 @@ def models(config: dict) -> list[str]:
         return []
 
 
+def adopt(config: dict) -> list[str]:
+    """Reprend ce qui est déjà dans Ollama : un profil dont le modèle n'est pas téléchargé prend un modèle
+    installé qui lui convient (le plus récemment utilisé), au lieu d'en réclamer un autre. Renvoie ce qui a été repris."""
+    if os.environ.get("JARVIS_OLLAMA_MODELE"):
+        return []
+    try:
+        found = _get(base(config) + "/api/tags", timeout=2).get("models", [])
+    except Exception:
+        return []
+    found = sorted(found, key=lambda m: str(m.get("modified_at") or ""), reverse=True)
+    names = [str(m.get("name") or m.get("model") or "") for m in found]
+    usable = [n for n in names if n and "embed" not in n.lower()
+              and not n.rsplit("-", 1)[-1].lower().rstrip("k").isdigit()]      # ni modèles d'index, ni variantes -64k
+    profils = config["cerveau"]["profils"]
+    taken = []
+
+    def pick(name: str, wanted) -> None:
+        p = profils.get(name)
+        if not p or present(str(p.get("modele") or ""), names):
+            return
+        for n in usable:
+            if wanted(n.lower()):
+                p["modele"] = n
+                taken.append(f"{name} : {n}")
+                return
+
+    pick("abliterated", lambda n: "abliter" in n or "uncensored" in n)
+    pick("developpement", lambda n: "coder" in n or "code" in n or "devstral" in n)
+    pick("generaliste", lambda n: True)
+    if taken:
+        config["cerveau"]["modeles_repris"] = taken
+    return taken
+
+
 def same(a: str, b: str) -> bool:
     """« qwen3 » et « qwen3:latest » désignent le même modèle."""
     def full(n: str) -> str:
