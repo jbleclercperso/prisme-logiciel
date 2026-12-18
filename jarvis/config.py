@@ -56,7 +56,10 @@ DEFAULTS = {
     },
     "securite": {"confirmations": False},
     "interface": "forme",
-    "interface_options": {"delai_repli": 7, "taille": 1.0},
+    "interface_options": {"delai_repli": 7, "taille": 1.0,
+                          "clic": "carte",              # clic sur la goutte : carte (ouvre la fenêtre) | parler
+                          "raccourci": "ctrl+alt+space",    # montre ou range la fenêtre
+                          "zone_notification": True},
     "navigateur": {"canal": "msedge", "invisible": False},
     "surveillance": True,
     "bilan_automatique": True,
@@ -220,4 +223,9 @@ def load_config(path: Path | None = None) -> dict:
         user = _merge(user, voice)
     except (OSError, ValueError):
         pass
+    try:                                    # clés enregistrées depuis les paramètres (chiffrées par Windows)
+        from . import coffre
+        coffre.load_into_env()
+    except Exception as e:
+        print(f"[coffre] {type(e).__name__}: {e}")
     return resolve(config, user)

@@ -126,6 +126,8 @@ class Widget:
         self.tk, self.core, self.on_quit = tk, core, on_quit
         self.on_mic = lambda: None
         self.on_typed = lambda: None                    # appelé quand la demande part par le clavier
+        self.on_open = None                             # ouvre la fenêtre de Jarvis : fonction(niveau, page)
+        self.click = str(core.config.get("interface_options", {}).get("clic", "carte"))
         cfg = core.config.get("interface_options", {})
         self.linger = float(cfg.get("delai_repli", 7))
         set_scale(screen_scale() * float(cfg.get("taille", 1.0) or 1.0))
@@ -178,6 +180,10 @@ class Widget:
         self.typing = False
 
         self.menu = tk.Menu(root, tearoff=0)
+        for label, mode, page in (("Ouvrir la carte", "compact", None), ("Conversation", "conversation", None),
+                                  ("Travail", "travail", None), ("Paramètres", None, "parametres")):
+            self.menu.add_command(label=label, command=lambda m=mode, p=page: self.open_panel(m, p))
+        self.menu.add_separator()
         self.menu.add_command(label="Écrire à Jarvis", command=self.show_entry)
         self.menu.add_command(label="Parler", command=lambda: self.on_mic())
         self.menu.add_command(label="Annuler la demande en cours", command=self.cancel)
@@ -348,8 +354,10 @@ class Widget:
         for name, (x1, y1, x2, y2) in self.buttons.items():
             if self.asking and x1 <= x <= x2 and y1 <= y <= y2:
                 return self._answer(name == "oui")
-        if e.x_root - ox >= W - B:                      # clic sur la forme : on peut lui parler ou lui écrire
-            if self.typing:
+        if e.x_root - ox >= W - B:                      # clic sur la forme
+            if self.click == "carte" and self.on_open is not None:
+                return self.open_panel(None, None)      # la fenêtre de Jarvis, au niveau où il l'a laissée
+            if self.typing:                             # réglage « parler » : on peut lui parler ou lui écrire
                 self.hide_entry()
             else:
                 self.show_entry()
@@ -385,6 +393,11 @@ class Widget:
 
     def cancel(self) -> None:
         threading.Thread(target=self.core.cancel, daemon=True).start()
+
+    def open_panel(self, mode=None, page=None) -> None:
+        if self.on_open is None:
+            return self.show_entry()
+        threading.Thread(target=self.on_open, args=(mode, page), daemon=True).start()
 
     def _answer(self, value: bool) -> None:
         self.asking = False

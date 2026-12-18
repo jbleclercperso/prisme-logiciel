@@ -1044,7 +1044,7 @@ def t_interface():
     hud = Hud(core)
     try:
         page = urllib.request.urlopen(hud.url, timeout=10).read().decode("utf-8")
-        assert "orb" in page and "Jarvis" in page
+        assert 'id="goutte"' in page and "Jarvis" in page and 'data-m="travail"' in page
         status = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{hud.port}/etat?t={hud.token}", timeout=10).read())
         assert "cpu" in status and "agenda" in status
         req = urllib.request.Request(f"http://127.0.0.1:{hud.port}/ask?t={hud.token}",
@@ -1052,6 +1052,9 @@ def t_interface():
         urllib.request.urlopen(req, timeout=10).read()
         time.sleep(0.3)
         assert core.asked == ["bonjour"], core.asked
+        for path in ("/travail", "/conversations", "/modeles", "/parametres"):
+            data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{hud.port}{path}?t={hud.token}", timeout=20).read())
+            assert isinstance(data, dict) and "erreur" not in data, (path, data)
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{hud.port}/etat?t=faux", timeout=10)
             raise AssertionError("une requête sans le bon jeton a été acceptée")
@@ -1063,6 +1066,119 @@ def t_interface():
     if IS_WIN and not browser:
         raise RuntimeError("ni Edge ni Chrome trouvé pour afficher la fenêtre")
     return f"page servie, commande reçue, accès sans jeton refusé ; fenêtre via {browser}"
+
+
+def t_fenetre():
+    """La vraie fenêtre de Jarvis : ouverte, retrouvée, mise aux trois niveaux, gardée au premier plan, rangée,
+    remontrée ; icône de la zone de notification ; raccourci clavier."""
+    need_win()
+    import copy
+    from . import fenetre
+    from .hud import Hud
+
+    class FakeCore:
+        observers: list = []
+        config = copy.deepcopy(tools.runtime.config)
+
+        def ask(self, text, channel=None):
+            pass
+    FakeCore.config["assistant"]["nom"] = "Jarvis-essai"
+    hud = Hud(FakeCore())
+    saved = (hud.mode, hud.top)
+    hud.top = False
+    notes = []
+
+    def wait(cond, seconds: float, what: str):
+        end = time.time() + seconds
+        while time.time() < end:
+            value = cond()
+            if value:
+                return value
+            time.sleep(0.2)
+        raise AssertionError(what)
+    hwnd = None
+    try:
+        t0 = time.time()
+        assert hud.open_window("compact"), "aucun navigateur pour ouvrir la fenêtre"
+        hwnd = wait(hud.handle, 60, "fenêtre introuvable après son ouverture (titre « Jarvis-essai »)")
+        wait(hud.opened, 60, "la page ne s'est pas connectée au serveur")
+        notes.append(f"ouverte et connectée en {time.time() - t0:.1f} s")
+        time.sleep(1.5)
+
+        def close_to(mode: str) -> bool:
+            got, want = fenetre.rect(hud.handle()), fenetre.geometry(mode)
+            return bool(got) and abs(got[2] - want[2]) <= 40 and abs(got[3] - want[3]) <= 40
+        wait(lambda: close_to("compact"), 10, f"taille de la carte : {fenetre.rect(hwnd)} au lieu de {fenetre.geometry('compact')}")
+        sizes = [fenetre.rect(hwnd)[2:]]
+        for mode in ("conversation", "travail"):
+            hud.set_mode(mode)
+            wait(lambda: close_to(mode), 10, f"niveau {mode} : {fenetre.rect(hwnd)} au lieu de {fenetre.geometry(mode)}")
+            sizes.append(fenetre.rect(hwnd)[2:])
+        notes.append("niveaux " + ", ".join(f"{w}×{h}" for w, h in sizes))
+        hud.set_top(True)
+        assert fenetre.is_topmost(hwnd), "premier plan refusé"
+        hud.set_top(False)
+        assert not fenetre.is_topmost(hwnd), "premier plan non retiré"
+        assert hud.hide_window() and not fenetre.visible(hwnd), "la fenêtre ne se range pas"
+        assert hud.opened(), "rangée, la page a perdu sa connexion"
+        hud.open_window()
+        wait(lambda: fenetre.visible(hwnd), 5, "la fenêtre rangée ne revient pas")
+        notes.append("premier plan, rangée puis remontrée")
+        hud.toggle()
+        wait(lambda: not fenetre.visible(hwnd), 5, "la bascule ne range pas la fenêtre")
+        hud.toggle()
+        wait(lambda: fenetre.visible(hwnd), 5, "la bascule ne remontre pas la fenêtre")
+        try:                                                # le raccourci clavier, touche réellement envoyée
+            import keyboard
+            assert fenetre.hotkey("ctrl+alt+space", hud.toggle)
+            keyboard.send("ctrl+alt+space")
+            wait(lambda: not fenetre.visible(hwnd), 5, "raccourci sans effet")
+            hud.open_window()
+            notes.append("raccourci ctrl+alt+espace : range la fenêtre")
+            keyboard.remove_hotkey("ctrl+alt+space")
+        except Exception as e:
+            notes.append(f"raccourci non vérifié ({type(e).__name__}: {e})")
+        tray = fenetre.Tray(hud, "Jarvis-essai")
+        tray.start()
+        time.sleep(1.5)
+        shown = bool(getattr(tray.icon, "visible", False))
+        tray.entries[2][1]()                                # « Conversation » du menu
+        wait(lambda: close_to("conversation"), 10, "le menu de la zone de notification ne change pas le niveau")
+        tray.stop()
+        assert shown, "icône absente de la zone de notification"
+        notes.append("icône dans la zone de notification, menu actif")
+    finally:
+        hud.mode, hud.top = saved
+        hud._save()
+        fenetre.close(hud.handle() or hwnd)
+        hud.server.shutdown()
+    return " ; ".join(notes)
+
+
+def t_coffre():
+    """Clé enregistrée depuis les paramètres : chiffrée sur le disque, relue au lancement, API appelée sans la montrer."""
+    from . import coffre
+    name, secret = "JARVIS_ESSAI_AUTOTEST", "cle-autotest-0123456789"
+    try:
+        coffre.put(name, secret)
+        raw = coffre._file().read_text(encoding="utf-8")
+        assert name in raw and (secret not in raw or not coffre.chiffre()), "clé en clair dans le coffre"
+        import base64
+        stored = json.loads(raw)[name]
+        assert not coffre.chiffre() or (stored["dpapi"] and secret.encode() not in base64.b64decode(stored["v"]))
+        os.environ.pop(name, None)
+        assert name in coffre.load_into_env() and os.environ.get(name) == secret, "clé non relue"
+        assert all(k["nom"] != name or k["presente"] for k in coffre.listing())
+        assert secret not in json.dumps(coffre.listing())
+        assert coffre.mask(f"jeton {secret} reçu") == "jeton ••• reçu"
+        coffre.api_put("essai autotest", "https://api.exemple.fr/v1", "bearer", "", "essai", secret)
+        assert "essai_autotest" in call("api_externe", action="lister")
+    finally:
+        coffre.api_delete("essai autotest")
+        coffre.delete(name)
+    assert name not in os.environ and name not in coffre._file().read_text(encoding="utf-8")
+    return ("chiffrée par Windows (DPAPI)" if coffre.chiffre() else "fichier fermé aux autres comptes (pas de DPAPI ici)") \
+        + ", relue, jamais renvoyée ; API ajoutée puis retirée"
 
 
 def t_memoire():
@@ -1276,7 +1392,9 @@ def run(config: dict, audio: bool = True) -> int:
     step("Ordres directs sans IA (volume, pause, heure, minuteur, logiciel)", t_ordres_directs)
     step("Extensions (outil créé à chaud)", t_extension)
     step("Interface (forme animée)", t_widget)
-    step("Interface tableau", t_interface)
+    step("Interface : page, conversations, travail, paramètres", t_interface)
+    step("Fenêtre de Jarvis (trois niveaux, premier plan, zone de notification, raccourci)", t_fenetre)
+    step("Coffre des clés et API ajoutées", t_coffre)
     step("Navigateur piloté (formulaire)", t_navigateur)
     step("Synthèse vocale (fichier)", t_tts_fichier)
     step("Voix en flux (première phrase avant la fin de la réponse)", t_flux_voix)

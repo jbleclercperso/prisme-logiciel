@@ -133,5 +133,69 @@ if sys.platform == "win32":
     grab("saisie")
 print(f"fenêtre réelle : {w.frames} images affichées, {mode}, clic sur la forme : {clicked}")
 w.root.destroy()
-if sys.platform == "win32" and (w.layer is None or "reçu" not in clicked or not w.typing):
+bad = sys.platform == "win32" and (w.layer is None or "reçu" not in clicked or not w.typing)
+
+# ------------------------------------------------------------------ la fenêtre de Jarvis (0.34), trois niveaux
+if sys.platform == "win32":
+    import json
+    from jarvis import fenetre
+    from jarvis.hud import Hud
+
+    class Coeur:
+        observers: list = []
+        config = c.load_config()
+        hermes_actif = False
+
+        def emit(self, kind, text):
+            for obs in list(self.observers):
+                obs(kind, text)
+
+        def reset(self):
+            pass
+
+        def cancel(self):
+            pass
+
+        def ask(self, text, channel=None, pieces=None):
+            self.emit("vous", text)
+            self.emit("jarvis", "Réponse d'essai à : " + text)
+            return "ok"
+
+    coeur = Coeur()
+    hud = Hud(coeur)
+    hud.top = False
+    work = lambda e, **d: coeur.emit("travail", json.dumps({"e": e, **d}))
+    coeur.emit("vous", "Crée-moi un petit script qui range mes photos par date")
+    work("demande", texte="Crée-moi un petit script qui range mes photos par date")
+    work("debut", outil="ecrire_fichier", libelle="J'écris le fichier", detail="chemin='Documents/ranger_photos.py'",
+         fichiers=["Documents/ranger_photos.py"], code="from pathlib import Path\n\nfor photo in Path('Images').glob('*.jpg'):\n    print(photo)\n")
+    work("fin", outil="ecrire_fichier", ok=True, duree=0.2)
+    work("debut", outil="terminal", source="hermes", libelle="Hermes : terminal", detail="python ranger_photos.py",
+         code="python ranger_photos.py")
+    work("fin", outil="terminal", source="hermes", ok=False, duree=1.4, erreur="FileNotFoundError: Images")
+    work("debut", outil="terminal", source="hermes", libelle="Hermes : terminal", detail="python ranger_photos.py --dossier Pictures")
+    coeur.emit("jarvis", "Le script est écrit dans `Documents/ranger_photos.py`. Premier essai raté (dossier **Images** absent), je relance sur Pictures.")
+    hud.open_window("compact")
+    end, hwnd = time.time() + 60, None
+    while time.time() < end and not (hwnd and hud.opened()):
+        hwnd = hud.handle()
+        time.sleep(0.3)
+    if not hwnd or not hud.opened():
+        print("fenêtre de Jarvis : NON OUVERTE")
+        bad = True
+    else:
+        for mode, name in (("compact", "carte"), ("conversation", "conversation"), ("travail", "travail")):
+            hud.set_mode(mode)
+            fenetre.show(hwnd)
+            time.sleep(2.0)
+            x, y, ww, hh = fenetre.rect(hwnd)
+            ImageGrab.grab().crop((max(0, x), max(0, y), x + ww, y + hh)).save(out / f"jarvis_{name}.png")
+        hud._push("page", "parametres")
+        time.sleep(2.0)
+        x, y, ww, hh = fenetre.rect(hwnd)
+        ImageGrab.grab().crop((max(0, x), max(0, y), x + ww, y + hh)).save(out / "jarvis_parametres.png")
+        print("fenêtre de Jarvis : carte, conversation, travail et paramètres capturés")
+        fenetre.close(hwnd)
+    hud.server.shutdown()
+if bad:
     sys.exit("la fenêtre réelle ne se comporte pas comme prévu")

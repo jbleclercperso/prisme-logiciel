@@ -2453,6 +2453,7 @@ class FakeHermes:
         fake = self
         self.key, self.runs, self.approvals, self.stopped = key, [], [], threading.Event()
         self.approved = threading.Event()
+        self.clarified = []
         self.script = script or (lambda fake, body: [
             {"event": "message.delta", "delta": "Je "}, {"event": "tool.started", "tool": "terminal", "preview": "dir"},
             {"event": "tool.completed", "tool": "terminal", "error": False},
@@ -2495,6 +2496,9 @@ class FakeHermes:
                     return self._json(202, {"run_id": "run_1", "status": "started"})
                 if self.path.endswith("/approval"):
                     fake.approvals.append(body); fake.approved.set()
+                    return self._json(200, {"resolved": 1})
+                if self.path.endswith("/clarify"):
+                    fake.clarified.append(body)
                     return self._json(200, {"resolved": 1})
                 if self.path.endswith("/stop"):
                     fake.stopped.set()
@@ -2720,6 +2724,253 @@ def test_hermes_bridge_0_33():
         hermes._absent = 0.0
         for k, v in saved_env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def test_interface_unique_0_34():
+    """0.34 : une seule fenêtre (carte, conversation, travail, paramètres) servie en local ; conversations
+    multiples gardées sur le disque ; pièces jointes ; suivi du travail ; question ouverte de Hermes remontée ;
+    coffre des clés et API ajoutées sans toucher au code."""
+    import threading
+    import time as _t
+    import requests
+    from jarvis import coffre, conversations, fenetre, hermes
+    from jarvis.hud import Hud
+    cfgmod.DATA = tmp / "data"
+    saved_root = cfgmod.ROOT
+    cfgmod.ROOT = tmp
+    for old in (tmp / "data" / "conversations", tmp / "data" / "coffre.json", tmp / "data" / "apis.json"):
+        if old.is_dir():
+            import shutil
+            shutil.rmtree(old)
+        elif old.exists():
+            old.unlink()
+    core = make_core()
+    core.config = {**CONFIG, "ordres_directs": False, "rappel_automatique": False,
+                   "hermes": {**CONFIG["hermes"], "actif": False}}
+    resets = []
+    core.brain.reset = lambda: resets.append(1)
+    hud = Hud(core)
+    base = f"http://127.0.0.1:{hud.port}"
+    get = lambda path, **q: requests.get(base + path, params={"t": hud.token, **q}, timeout=10)
+    post = lambda path, body=None: requests.post(base + path, params={"t": hud.token}, json=body or {}, timeout=10)
+
+    def wait(cond, seconds=5.0):
+        end = _t.time() + seconds
+        while _t.time() < end and not cond():
+            _t.sleep(0.02)
+        assert cond()
+    try:
+        # --- la page et le jeton
+        page = get("/").text
+        for part in ("m-compact", "data-m=\"conversation\"", "data-m=\"travail\"", "id=\"goutte\"", "id=\"param\"",
+                     "id=\"t-stop\"", "id=\"joindre\"", "id=\"modele\""):
+            assert part in page, part
+        assert 'id="orb"' not in page                                    # l'anneau est écarté : la goutte seulement
+        assert requests.get(base + "/etat", params={"t": "faux"}, timeout=10).status_code == 403
+        assert requests.get(base + "/etat", params={"t": hud.token}, headers={"Host": "evil.example"},
+                            timeout=10).status_code == 403
+        st = get("/etat").json()
+        assert st["mode"] == "compact" and st["version"].startswith("0.34") and st["premier_plan"] is False
+
+        # --- conversations : enregistrées, plusieurs, reprise avec le fil rendu au cerveau
+        assert post("/ask", {"text": "bonjour"}).json()["ok"]
+        wait(lambda: len(hud.store.get()["messages"]) == 2)
+        first = hud.store.current
+        assert hud.store.get()["titre"] == "bonjour"
+        assert [m["r"] for m in get("/conversation").json()["messages"]] == ["vous", "jarvis"]
+        assert post("/conversations", {"action": "nouvelle"}).json()["courante"] != first
+        wait(lambda: len(resets) == 1)                              # conversation neuve : le cerveau repart de zéro
+        assert core.preface == ""
+        core.ask("deuxième sujet")
+        second = hud.store.current
+        listing = get("/conversations").json()["liste"]
+        assert [c["id"] for c in listing] == [second, first] and listing[0]["courante"]
+        assert [c["id"] for c in get("/conversations", q="bonjour").json()["liste"]] == [first]
+        assert post("/conversations", {"action": "ouvrir", "id": first}).json()["courante"] == first
+        wait(lambda: len(resets) == 2 and "bonjour" in core.preface)
+        core.ask("on continue")
+        assert core.brain.asked[-1].startswith("[Il reprend la conversation « bonjour »") and core.preface == ""
+        assert core.brain.asked[-1].endswith("on continue")
+        assert post("/conversations", {"action": "renommer", "id": first, "titre": "Salutations"}).status_code == 200
+        assert hud.store.get(first)["titre"] == "Salutations"
+        assert post("/conversations", {"action": "ouvrir", "id": "../etat"}).status_code == 400
+        assert post("/conversations", {"action": "supprimer", "id": second}).status_code == 200
+        assert [c["id"] for c in hud.store.listing()] == [first]
+        store2 = conversations.Store()                              # au lancement suivant : la même conversation
+        assert store2.current == first and len(store2.get()["messages"]) == 4
+
+        # --- pièces jointes : rangées dans data/pieces, glissées devant la demande
+        r = requests.post(base + "/joindre", params={"t": hud.token, "n": "../../note secrète.txt"},
+                          data="Le code du portail est 4321.".encode(), timeout=10).json()
+        assert r["nom"] == "note secrète.txt" and (tmp / "data" / "pieces" / r["id"] / r["nom"]).is_file()
+        n = len(core.brain.asked)
+        assert post("/ask", {"text": "lis ma note", "pieces": [r["id"], "../../etc"]}).json()["ok"]
+        wait(lambda: len(core.brain.asked) == n + 1)
+        assert "Le code du portail est 4321." in core.brain.asked[-1] and core.brain.asked[-1].endswith("lis ma note")
+        wait(lambda: hud.store.get()["messages"][-2]["t"] == "lis ma note\n📎 note secrète.txt")
+        assert post("/ask", {"text": ""}).status_code == 400
+
+        # --- suivi du travail : étapes, fichiers, code, erreurs, fin
+        core.work("demande", texte="fais le travail")
+        target = tmp / "data" / "essai_034.py"
+        core._on_tool("ecrire_fichier", {"chemin": str(target), "contenu": "print('bonjour')\n"})
+        tools.execute("ecrire_fichier", {"chemin": str(target), "contenu": "print('bonjour')\n"})
+        core._on_tool("lire_fichier", {"chemin": str(tmp / "absent_034.txt")})
+        tools.execute("lire_fichier", {"chemin": str(tmp / "absent_034.txt")})
+        core._hermes_event({"event": "tool.started", "tool": "terminal", "preview": "pytest -q"})
+        w = get("/travail").json()
+        assert w["actif"] and [e["etat"] for e in w["etapes"]] == ["ok", "erreur", "en cours"], w["etapes"]
+        assert w["etapes"][2]["source"] == "hermes" and w["faites"] == 2
+        assert str(target) in w["fichiers"] and w["code"][0]["texte"] == "print('bonjour')\n"
+        assert w["code"][1] == {"titre": "terminal", "texte": "pytest -q"}
+        assert len(w["erreurs"]) == 1 and "introuvable" in w["erreurs"][0]["texte"]
+        core._hermes_event({"event": "tool.completed", "tool": "terminal", "duration": 2.5, "error": True,
+                            "preview": "1 failed"})
+        core.work("repos")
+        w = get("/travail").json()
+        assert not w["actif"] and w["etapes"][2]["etat"] == "erreur" and w["etapes"][2]["duree"] == 2.5
+        assert len(w["erreurs"]) == 2 and w["erreurs"][1]["texte"] == "1 failed"
+
+        # --- arrêt, confirmation, question ouverte affichée dans la fenêtre
+        stopped = []
+        core.cancel = lambda: stopped.append(1)
+        post("/stop")
+        wait(lambda: stopped == [1])
+        hud.clients.append(__import__("queue").Queue())             # une fenêtre est ouverte
+        got = []
+        core.channel = None
+        threading.Thread(target=lambda: got.append(core.question("Quel nom ?", ["alpha", "beta"], default="seul")),
+                         daemon=True).start()
+        wait(lambda: hud.pending_question is not None)
+        assert get("/etat").json()["question"] == {"q": "Quel nom ?", "choix": ["alpha", "beta"]}
+        post("/reponse", {"text": "gamma"})
+        wait(lambda: got == ["gamma"])
+        assert hud.pending_question is None
+        hud.clients.clear()
+        assert core.question("Quel nom ?", default="seul") == "seul"       # fenêtre fermée, canal muet : il décide seul
+
+        # --- modèles : ce que dit la configuration, rien de présumé
+        m = get("/modeles").json()
+        assert m["fournisseur"] == "forfait" and m["local"] is False
+        assert {p["nom"] for p in m["profils"]} >= {"generaliste", "developpement", "rapide"}
+        assert all(p["present"] in (None, True, False) for p in m["profils"])
+        assert "retenu" in post("/modele", {"profil": "developpement"}).json()["message"]
+        assert core.config["cerveau"]["profil"] == "developpement"
+        assert post("/modele", {"profil": "inexistant"}).status_code == 400
+
+        # --- niveaux et premier plan gardés d'un lancement à l'autre
+        assert post("/fenetre", {"mode": "travail", "premier_plan": True}).json() == {
+            "ok": True, "mode": "travail", "premier_plan": True}
+        assert json.loads((tmp / "data" / "interface.json").read_text(encoding="utf-8")) == {
+            "mode": "travail", "premier_plan": True, "lecture": False}
+        x, y, w_, h_ = fenetre.geometry("compact")
+        assert (w_, h_) == (400, 580) and x > 0 and y > 0 and fenetre.geometry("travail")[2] <= 1920
+        assert fenetre.find("Jarvis") is None or sys.platform == "win32"
+
+        # --- coffre : clé jamais renvoyée, retirée de .env, API ajoutée et appelée sans que le modèle voie la clé
+        (tmp / ".env").write_text("JARVIS_BRAVE_CLE=ancienne\nAUTRE=1\n", encoding="utf-8")
+        secret = "BSA-secret-0123456789"
+        assert post("/parametres/cle", {"nom": "JARVIS_BRAVE_CLE", "valeur": secret}).json()["nom"] == "JARVIS_BRAVE_CLE"
+        assert os.environ["JARVIS_BRAVE_CLE"] == secret
+        assert (tmp / ".env").read_text(encoding="utf-8") == "AUTRE=1\n"
+        raw = get("/parametres").text
+        assert secret not in raw and secret not in (tmp / "data" / "coffre.json").read_text(encoding="utf-8") \
+            or sys.platform != "win32"
+        assert secret not in raw
+        keys = {k["nom"]: k for k in get("/parametres").json()["cles"]}
+        assert keys["JARVIS_BRAVE_CLE"]["presente"] and keys["JARVIS_BRAVE_CLE"]["ou"] == "coffre"
+        os.environ.pop("JARVIS_BRAVE_CLE")
+        assert coffre.load_into_env() == ["JARVIS_BRAVE_CLE"] and os.environ["JARVIS_BRAVE_CLE"] == secret
+        for bad in ("ANTHROPIC_API_KEY", "PATH", "a", "PYTHONPATH"):
+            assert post("/parametres/cle", {"nom": bad, "valeur": "x"}).status_code == 400, bad
+        assert post("/parametres/cle", {"nom": "JARVIS_BRAVE_CLE", "supprimer": True}).json()["supprimee"]
+        assert "JARVIS_BRAVE_CLE" not in os.environ
+        assert post("/parametres/api", {"nom": "x", "url": "http://api.exemple.fr"}).status_code == 400     # clé en clair
+        assert post("/parametres/api", {"nom": "x", "url": "https://u:p@api.exemple.fr"}).status_code == 400
+        assert post("/parametres/api", {"nom": "Démo API", "url": "https://api.exemple.fr/v1/", "auth": "entete",
+                                        "champ": "X-Api-Key", "cle": "cle-demo-abcdef",
+                                        "description": "démonstration"}).json()["nom"] == "demo_api"
+        assert "cle-demo-abcdef" not in get("/parametres").text
+        calls = []
+
+        class R:
+            status_code, text = 200, ""
+            def json(self): return {"ok": True, "echo": "cle-demo-abcdef"}
+        saved_request = requests.request
+        requests.request = lambda method, url, **kw: calls.append((method, url, kw)) or R()
+        try:
+            assert "demo_api" in tools.execute("api_externe", {"action": "lister"})
+            out = tools.execute("api_externe", {"action": "appeler", "nom": "Démo API", "chemin": "/search",
+                                                "parametres": {"q": "mer"}})
+            assert out.startswith("Réponse 200 de demo_api") and "cle-demo-abcdef" not in out and "•••" in out
+            method, url, kw = calls[0]
+            assert (method, url) == ("GET", "https://api.exemple.fr/v1/search") and kw["params"] == {"q": "mer"}
+            assert kw["headers"]["X-Api-Key"] == "cle-demo-abcdef" and kw["allow_redirects"] is False
+            for path in ("https://voleur.fr/x", "//voleur.fr/x", "x@voleur.fr"):
+                assert tools.execute("api_externe", {"action": "appeler", "nom": "demo_api",
+                                                     "chemin": path}).startswith("ERREUR"), path
+            assert len(calls) == 1
+        finally:
+            requests.request = saved_request
+        assert post("/parametres/api", {"nom": "demo_api", "supprimer": True}).json()["supprimee"]
+        assert "JARVIS_API_DEMO_API" not in os.environ and coffre.apis_list() == []
+
+        # --- voix et mémoire depuis les paramètres
+        assert "+20%" in post("/parametres/voix", {"cle": "vitesse_voix", "valeur": "20"}).json()["message"]
+        assert core.config["voix"]["tts_vitesse"] == "+20%"
+        post("/parametres/voix", {"cle": "phrases_max", "valeur": "5"})
+        post("/parametres/voix", {"cle": "coupure", "valeur": "fort"})
+        assert core.config["voix"]["phrases_max"] == 5 and core.config["voix"]["coupure"] == "fort"
+        saved = json.loads((tmp / "data" / "reglages_voix.json").read_text(encoding="utf-8"))["voix"]
+        assert saved["phrases_max"] == 5 and saved["tts_vitesse"] == "+20%"
+        assert post("/parametres/voix", {"cle": "voix", "valeur": "inconnue"}).status_code == 400
+        assert post("/parametres/voix", {"essai": True}).status_code == 400         # pas de voix dans ce lancement
+        said = []
+        hud.on_say = said.append
+        hud.lecture = True
+        post("/ask", {"text": "dis-le"})
+        wait(lambda: said == ["réponse à dis-le"])
+        extras._save_memory([])
+        assert post("/parametres/memoire", {"action": "ajouter", "texte": "JB aime le café", "categorie": "preference"}).status_code == 200
+        assert post("/parametres/memoire", {"action": "ajouter", "texte": "JB aime le café"}).status_code == 400
+        post("/parametres/memoire", {"action": "modifier", "ancien": "JB aime le café", "texte": "JB aime le thé"})
+        mem = get("/parametres").json()["memoire"]
+        assert [f["texte"] for f in mem["faits"]] == ["JB aime le thé"] and mem["faits"][0]["categorie"] == "preference"
+        post("/parametres/memoire", {"action": "supprimer", "ancien": "JB aime le thé"})
+        assert extras.load_facts() == []
+        post("/parametres/memoire", {"action": "reglage", "nom": "rappel", "valeur": False})
+        assert core.config["rappel_automatique"] is False
+
+        # --- question ouverte de Hermes : posée à l'utilisateur, sa réponse renvoyée à Hermes
+        assert hermes.open_question({"prompt": "Quel  dossier ?", "options": [{"label": "Bureau"}, "Documents"]}) == (
+            "Quel dossier ?", ["Bureau", "Documents"])
+        saved_env = {k: os.environ.get(k) for k in ("HERMES_HOME", "JARVIS_HERMES_CLE")}
+        fake = FakeHermes(script=lambda fake, body: [
+            {"event": "clarify.request", "request_id": "q1", "question": "Quel dossier ?", "choices": ["Bureau"]},
+            {"event": "run.completed", "output": "Rangé."}])
+        os.environ["JARVIS_HERMES_CLE"] = fake.key
+        hcfg = {**CONFIG, "hermes": {**CONFIG["hermes"], "url": fake.url, "demarrage": False}}
+        try:
+            asked = []
+            res = hermes.run(hcfg, "range", ask=lambda q, c: asked.append((q, c)) or "Documents")
+            assert res["ok"] and res["questions"] == 1 and asked == [("Quel dossier ?", ["Bureau"])]
+            assert fake.clarified == [{"request_id": "q1", "answer": "Documents"}]
+            hermes.run(hcfg, "range")                                   # personne pour répondre : il décide seul
+            assert fake.clarified[-1]["answer"] == hermes.SANS_REPONSE
+        finally:
+            fake.close()
+            for k, v in saved_env.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    finally:
+        hud.server.shutdown()
+        cfgmod.ROOT = saved_root
+        for k in ("mode", "premier_plan"):
+            pass
+        (tmp / "data" / "interface.json").unlink(missing_ok=True)
+        CONFIG["cerveau"]["profil"] = "generaliste"
+        CONFIG["voix"].update(tts_vitesse="+8%", phrases_max=3, coupure=True)
+        CONFIG["rappel_automatique"] = True
+        (tmp / "data" / "reglages_voix.json").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

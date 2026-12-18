@@ -107,7 +107,7 @@ def diagnostic(config: dict) -> None:
     except Exception as e:
         print(f"  Écoute : {type(e).__name__}: {e}")
     mods = ["claude_agent_sdk", "psutil", "pyautogui", "pyperclip", "PIL", "pygetwindow", "send2trash", "pypdf",
-            "playwright", "sounddevice", "faster_whisper", "openwakeword", "edge_tts", "pygame", "pyttsx3", "keyboard", "piper_tts"]
+            "playwright", "pystray", "sounddevice", "faster_whisper", "openwakeword", "edge_tts", "pygame", "pyttsx3", "keyboard", "piper_tts"]
     for m in mods:
         try:
             importlib.import_module(m)
@@ -310,6 +310,15 @@ class VoiceChannel(Channel):
         return (getattr(self.listener, "cut", None) is not None or getattr(self.core, "interrupted", False)
                 or self.speaker.stop.is_set())
 
+    def question(self, text: str, choices: list | None = None) -> str:
+        """Question ouverte (Hermes a besoin d'une précision) : dite, puis une réponse libre est écoutée."""
+        self.say(text + (" " + ", ou ".join(choices) + " ?" if choices else ""))
+        self.beep(660)
+        self.core.emit("etat", "écoute")
+        answer = self.listener.listen(start_timeout=10).strip()
+        print(f"   (réponse : {answer or '...'})")
+        return answer
+
     def confirm(self, question: str) -> bool:
         self.say(question)
         for _ in range(2):
@@ -340,9 +349,12 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     voice = VoiceChannel(core, speaker, listener, beep)
     core.default = voice
     listener.on_level = lambda v: core.emit("niveau", f"{v:.2f}")       # anime l'interface
-    if ui is not None:
-        ui.on_mic = listener._on_hotkey
-        ui.on_typed = listener.cancel.set
+    for face in (ui, getattr(ui, "panel", None)):     # la forme et la fenêtre : micro, saisie, lecture à voix haute
+        if face is not None:
+            face.on_mic = listener._on_hotkey
+            face.on_typed = listener.cancel.set
+            if hasattr(face, "on_say"):
+                face.on_say = voice.say
     from . import telegram
     if telegram._bot is not None:           # les messages vocaux Telegram passent par le même Whisper
         from .voice import decode_file
@@ -451,18 +463,43 @@ def run_app(core: Core) -> None:
     stop = threading.Event()
     mode = core.config.get("interface", "discret")
     mode = {True: "forme", False: "aucune", None: "aucune", "discret": "forme"}.get(mode, mode)
-    widget = hud = None
+    widget = hud = tray = None
+    options = core.config.get("interface_options") or {}
+    if mode in ("forme", "tableau"):            # la fenêtre unique : carte, conversation, travail, paramètres
+        try:
+            from .hud import Hud
+            hud = Hud(core)
+            hud.on_quit = lambda: os._exit(0)
+        except Exception as e:
+            print(f"[interface] fenêtre indisponible ({type(e).__name__}: {e}).")
     try:
         if mode == "forme":
             from .widget import Widget
             widget = Widget(core, on_quit=stop.set)
-        elif mode == "tableau":
-            from .hud import Hud
-            hud = Hud(core)
-            hud.on_quit = lambda: os._exit(0)
-            hud.open_window()
+            if hud is not None:
+                widget.panel = hud
+                widget.on_open = hud.open_window
     except Exception as e:
         print(f"[interface] indisponible ({type(e).__name__}: {e}), Jarvis continue sans.")
+    if hud is not None:
+        def leave() -> None:
+            if tray is not None:
+                tray.stop()
+            if widget is not None:
+                stop.set()
+                return widget.events.put(("fermer", ""))
+            os._exit(0)
+        hud.on_quit = leave
+        from . import fenetre
+        if options.get("zone_notification", True):
+            try:
+                tray = fenetre.Tray(hud, core.config["assistant"]["nom"], on_quit=leave)
+                tray.start()
+            except Exception as e:
+                print(f"[interface] zone de notification indisponible ({type(e).__name__}: {e}).")
+        fenetre.hotkey(options.get("raccourci", ""), hud.toggle)
+        if mode == "tableau" or widget is None:
+            hud.open_window()
 
     if widget is None:
         try:
@@ -485,6 +522,8 @@ def run_app(core: Core) -> None:
     threading.Thread(target=voice_thread, daemon=True).start()
     widget.run()
     stop.set()
+    if tray is not None:
+        tray.stop()
 
 
 def popup(text: str) -> None:

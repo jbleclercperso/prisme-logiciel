@@ -35,6 +35,7 @@ class Runtime:
     phrase: str = ""                # ce que l'utilisateur vient de dire (pour les accords qui doivent venir de lui)
     notify: Callable[[str], None] = print
     suivi: list | None = None       # appels d'outils de la demande en cours : {outil, arguments, ok}
+    apres: Callable[..., None] | None = None           # appelé après chaque outil : (nom, arguments, ok, texte, secondes)
     garde: Callable[[str, dict], str] | None = None    # pendant une étape de travail long : refuse (texte) ou laisse passer ('')
 
 
@@ -115,10 +116,15 @@ def execute(name: str, args: dict | None) -> Any:
         _depth.n = depth
     if not depth:                                   # un outil qui en appelle d'autres (refaire) compte une fois
         chrono.outil(time.monotonic() - t0)
+    text = result.get("text", "") if isinstance(result, dict) else str(result)
+    ok = not text.startswith(("ERREUR", "Action annulée"))
     if trace is not None:
-        text = result.get("text", "") if isinstance(result, dict) else str(result)
-        trace.append({"outil": name, "arguments": dict(args or {}),
-                      "ok": not text.startswith(("ERREUR", "Action annulée"))})
+        trace.append({"outil": name, "arguments": dict(args or {}), "ok": ok})
+    if runtime.apres is not None and not depth:
+        try:
+            runtime.apres(name, dict(args or {}), ok, text, time.monotonic() - t0)
+        except Exception:
+            pass
     return result
 
 

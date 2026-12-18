@@ -360,15 +360,29 @@ def question(event: dict) -> str:
     return f"Hermes demande ton accord pour : {what}. D'accord ?" if what else "Hermes demande ton accord. D'accord ?"
 
 
+SANS_REPONSE = "Décide toi-même au mieux et continue sans poser de question."
+
+
+def open_question(event: dict) -> tuple[str, list]:
+    """La question ouverte d'un événement clarify : texte et choix proposés, quels que soient les noms des champs."""
+    text = next((str(event[k]) for k in ("question", "prompt", "message", "text", "description")
+                 if isinstance(event.get(k), str) and event[k].strip()), "")
+    raw = next((event[k] for k in ("choices", "options") if isinstance(event.get(k), list)), [])
+    choices = [str(c.get("label") or c.get("text") or c.get("value") or "") if isinstance(c, dict) else str(c)
+               for c in raw]
+    return " ".join(text.split()), [c for c in choices if c.strip()]
+
+
 def run(config: dict, text: str, confirm=None, on_event=None, cancel: threading.Event | None = None,
-        session: str = "", instructions: str = "", timeout: float | None = None) -> dict:
+        session: str = "", instructions: str = "", timeout: float | None = None, ask=None) -> dict:
     """Confie un travail à Hermes et le suit jusqu'au bout.
     confirm(question) -> bool : accord demandé à l'utilisateur (sans lui : refus). on_event(événement) : suivi.
-    cancel : événement qui arrête le travail. Renvoie {ok, etat, texte, erreur, outils, accords, duree, modele}."""
+    cancel : événement qui arrête le travail. ask(question, choix) -> réponse : question ouverte de Hermes posée à
+    l'utilisateur (sans lui, ou sans réponse : « décide toi-même »). Renvoie {ok, etat, texte, erreur, outils, accords, duree, modele}."""
     t0 = time.monotonic()
     limit = float(timeout if timeout is not None else settings(config).get("delai_max", 1800) or 0)
     out = {"ok": False, "etat": "", "texte": "", "erreur": "", "outils": [], "accords": 0, "duree": 0.0,
-           "modele": "", "run_id": ""}
+           "modele": "", "run_id": "", "questions": 0}
     try:
         run_id = out["run_id"] = launch(config, text, session, instructions)
     except HermesError as e:
@@ -413,7 +427,14 @@ def run(config: dict, text: str, confirm=None, on_event=None, cancel: threading.
                                 print(f"[hermes] accord : {type(e).__name__}: {e}")
                         approve(config, run_id, event, yes)
                     elif name in ("clarify.request", "clarification.request"):
-                        clarify(config, run_id, event, "Décide toi-même au mieux et continue sans poser de question.")
+                        out["questions"] += 1
+                        answer = ""
+                        if ask is not None and not (cancel is not None and cancel.is_set()):
+                            try:
+                                answer = str(ask(*open_question(event)) or "").strip()
+                            except Exception as e:
+                                print(f"[hermes] question : {type(e).__name__}: {e}")
+                        clarify(config, run_id, event, answer or SANS_REPONSE)
                     elif name in FINS:
                         final = event
                         break

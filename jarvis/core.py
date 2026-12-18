@@ -1,10 +1,13 @@
 """Le coeur de Jarvis : un seul cerveau partagé entre la voix, le clavier, l'interface, Telegram et le planning."""
 from __future__ import annotations
 
+import json
+import queue
 import re
 import threading
 import time
 import unicodedata
+from pathlib import Path
 
 from . import chrono, direct, tools
 from .brain import make_brain
@@ -17,6 +20,8 @@ NON = re.compile(r"\b(non|no|annule|stop|surtout pas|negatif|laisse tomber)\b")
 
 
 INTERROMPU = "(interrompu)"
+SANS_REPONSE = "Décide toi-même au mieux et continue sans poser de question."
+CHEMINS = ("chemin", "fichier", "source", "destination", "dossier", "cible", "sortie", "path", "file")
 TROP_LONG = "Je n'y arrive pas, j'arrête. Redis-moi plus précisément, ou dis « prends ton temps »."
 
 
@@ -62,6 +67,62 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
 }
 
 
+def looks_like_path(value: str) -> bool:
+    value = str(value).strip()
+    return bool(0 < len(value) < 300 and "\n" not in value and re.search(
+        r"^(?:[A-Za-z]:[\\/]|~|\.{1,2}[\\/]|/|\\\\)|[\\/][^\\/]+\.[A-Za-z0-9]{1,6}$|^[^\\/ ]+\.[A-Za-z0-9]{1,6}$", value))
+
+
+def paths(args: dict | None) -> list[str]:
+    """Les fichiers et dossiers qu'un appel d'outil désigne (pour la vue « travail »)."""
+    out = []
+    for key, value in (args or {}).items():
+        if not isinstance(value, str) or not any(k in key.lower() for k in CHEMINS):
+            continue
+        value = value.strip().split(" (")[0]
+        if looks_like_path(value) or value in ("bureau", "documents", "telechargements", "images"):
+            out.append(value)
+    return out[:6]
+
+
+def code_of(name: str, args: dict | None) -> str:
+    """Le code qu'un appel d'outil écrit ou exécute (fichier texte, commande)."""
+    args = args or {}
+    for key in ("contenu", "commande", "script", "code"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip() and (key != "contenu" or name in ("ecrire_fichier", "creer_extension")):
+            return value[:20000]
+    return ""
+
+
+def attachments_block(pieces: list) -> str:
+    """Texte glissé devant une demande à laquelle des fichiers sont joints : petit texte donné tel quel,
+    le reste désigné par son chemin (le cerveau le lit avec ses outils)."""
+    lines = []
+    for piece in pieces[:8]:
+        path = Path(str(piece))
+        if not path.is_file():
+            continue
+        text = ""
+        try:
+            if path.suffix.lower() in (".txt", ".md", ".csv", ".json", ".py", ".log", ".yaml", ".yml", ".html", ".js"):
+                text = path.read_text(encoding="utf-8", errors="replace")
+            else:
+                from .tools import index
+                text = index.extract(path)
+        except Exception:
+            text = ""
+        text = text.strip()
+        if text and len(text) <= 6000:
+            lines.append(f"- {path.name} ({path}) :\n\"\"\"\n{text}\n\"\"\"")
+        elif text:
+            lines.append(f"- {path.name} ({path}) : long document, début ci-dessous ; lis la suite avec lire_fichier."
+                         f"\n\"\"\"\n{text[:3000]}\n\"\"\"")
+        else:
+            lines.append(f"- {path.name} ({path}) : à ouvrir avec tes outils selon son type.")
+    return ("[Fichiers joints à cette demande :\n" + "\n".join(lines) + "]\n") if lines else ""
+
+
 class Channel:
     """Un moyen de parler à l'utilisateur. Les sous-classes : console, voix, Telegram, interface."""
     name = "console"
@@ -89,6 +150,9 @@ class Core:
         self.coupee = False                     # il lui a coupé la parole : le cerveau l'apprend à la demande suivante
         self.hermes_actif = False               # un travail est en cours chez Hermes
         self.hermes_stop: threading.Event | None = None
+        self.preface = ""                       # conversation reprise : ses derniers échanges, glissés une fois
+        self.panel = None                       # la fenêtre (hud.Hud), si elle existe : questions ouvertes à l'écran
+        tools.runtime.apres = self._after_tool
         tools.runtime.config = config
         tools.runtime.core = self
         tools.runtime.log = journal
@@ -98,7 +162,7 @@ class Core:
 
     # --- événements -------------------------------------------------------
     def emit(self, kind: str, text: str) -> None:
-        if kind not in ("etat", "niveau", "action"):
+        if kind not in ("etat", "niveau", "action", "travail"):
             journal(kind, text)
         for obs in list(self.observers):
             try:
@@ -117,11 +181,24 @@ class Core:
             label = label.split("{")[0].strip()
         self.emit("action", label)
         self.emit("etat", "agit")
+        self.work("debut", outil=name, libelle=label, detail=short[:300], fichiers=paths(args),
+                  code=code_of(name, args))
+
+    def _after_tool(self, name: str, args: dict, ok: bool, text: str, seconds: float) -> None:
+        self.work("fin", outil=name, ok=ok, duree=round(seconds, 2),
+                  erreur="" if ok else " ".join(str(text).split())[:400])
+
+    def work(self, event: str, **data) -> None:
+        """Suivi du travail en cours, pour la vue « travail » de la fenêtre (étapes, fichiers, code, erreurs)."""
+        self.emit("travail", json.dumps({"e": event, **data}, ensure_ascii=False))
 
     # --- demandes ---------------------------------------------------------
-    def ask(self, text: str, channel: Channel | None = None, note: bool = True, stream=None) -> str:
+    def ask(self, text: str, channel: Channel | None = None, note: bool = True, stream=None,
+            pieces: list | None = None) -> str:
         """note=False : demande interne (étape d'un travail long), ni retenue ni proposée en procédure.
-        stream : fonction(morceau) qui reçoit la réponse pendant qu'elle s'écrit (voix en flux continu)."""
+        stream : fonction(morceau) qui reçoit la réponse pendant qu'elle s'écrit (voix en flux continu).
+        pieces : chemins de fichiers joints à la demande (fenêtre de conversation)."""
+        attached = attachments_block(pieces or [])
         with self.lock:
             self.channel = channel or self.default
             tools.runtime.demande += 1
@@ -130,22 +207,23 @@ class Core:
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
             self.interrupted = False
             try:
-                self.emit("vous", text)
-                if note and self.config.get("ordres_directs", True):
+                self.emit("vous", text + ("\n📎 " + ", ".join(Path(str(p)).name for p in pieces) if attached else ""))
+                self.work("demande", texte=text)
+                if note and not attached and self.config.get("ordres_directs", True):
                     answer = self._direct(text)
                     if answer is not None:
                         self.emit("jarvis", answer)
                         return answer
                 self.emit("etat", "réfléchit")
                 if note:                            # demande complexe : confiée à Hermes, le moteur des tâches longues
-                    answer = self._route_hermes(text)
+                    answer = self._route_hermes(text, attached)
                     if answer is not None:
                         self.emit("jarvis", answer)
                         return answer
                 if registry.dirty:
                     registry.dirty = False
                     self.brain.reload_tools()
-                asked = text
+                asked = attached + text
                 if note and self.config.get("rappel_automatique", True):
                     t1 = time.monotonic()
                     try:                        # ce qu'elle sait déjà sur le sujet, glissé devant la demande
@@ -162,6 +240,8 @@ class Core:
                     asked = ("[Fait directement depuis ta dernière réponse, sans toi : " + " ; ".join(self.aside)
                              + "]\n" + asked)
                     self.aside = []
+                if self.preface and note:           # conversation reprise : le fil est rendu au cerveau
+                    asked, self.preface = self.preface + asked, ""
                 if self.coupee:
                     self.coupee = False
                     asked = ("[Il vient de te couper la parole : ta réponse précédente n'a pas été entendue en "
@@ -203,6 +283,7 @@ class Core:
             finally:
                 tools.runtime.suivi = None
                 self.last = time.time()
+                self.work("repos")
                 self.emit("etat", "repos")
                 self.channel = None
 
@@ -271,7 +352,7 @@ class Core:
         return answer
 
     # --- Hermes, moteur des tâches complexes ---------------------------------
-    def _route_hermes(self, text: str) -> str | None:
+    def _route_hermes(self, text: str, attached: str = "") -> str | None:
         """Demande complexe reconnue : confiée à Hermes. None = le cerveau de Jarvis s'en charge."""
         from . import hermes
         try:
@@ -282,7 +363,7 @@ class Core:
         if task is None:
             return None
         explicit = task != " ".join(text.split())
-        answer = self.hermes_task(task, fallback=not explicit)
+        answer = self.hermes_task(attached + task, fallback=not explicit)
         if answer is None:
             return None
         if chrono.current is not None:
@@ -318,6 +399,7 @@ class Core:
         t0 = time.monotonic()
         try:
             res = hermes.run(self.config, task, confirm=self.confirm, on_event=self._hermes_event, cancel=stop,
+                             ask=lambda q, choices=None: self.question(q, choices, default=SANS_REPONSE),
                              session=hermes.session_id(self.config), instructions=hermes.instructions(self.config))
         finally:
             self.hermes_actif = False
@@ -346,8 +428,27 @@ class Core:
             if "jarvis" not in tool:      # les outils de Jarvis s'annoncent eux-mêmes
                 self.emit("action", f"Hermes travaille ({tool})")
                 self.emit("etat", "agit")
-        elif name == "tool.completed" and event.get("error"):
-            self.emit("outil", f"hermes:{event.get('tool')} a échoué : {str(event.get('preview') or '')[:120]}")
+                preview = str(event.get("preview") or "")
+                self.work("debut", outil=tool, source="hermes", libelle=f"Hermes : {tool}", detail=preview[:300],
+                          fichiers=paths({"chemin": preview}) if looks_like_path(preview) else [],
+                          code=preview if any(k in tool for k in ("terminal", "shell", "code", "exec")) else "")
+        elif name == "tool.completed":
+            tool = str(event.get("tool") or "")
+            failed = bool(event.get("error"))
+            if failed:
+                self.emit("outil", f"hermes:{tool} a échoué : {str(event.get('preview') or '')[:120]}")
+            if "jarvis" not in tool:
+                try:
+                    seconds = round(float(event.get("duration") or 0), 2)
+                except (TypeError, ValueError):
+                    seconds = 0
+                err = event.get("error")
+                self.work("fin", outil=tool, source="hermes", ok=not failed, duree=seconds,
+                          resultat=str(event.get("preview") or "")[:500],
+                          erreur=(str(err if isinstance(err, str) else event.get("preview") or "échec")[:400]
+                                  if failed else ""))
+        elif name == "message.interim" and event.get("text"):
+            self.work("note", texte=str(event["text"])[:400])
 
     def cancel(self) -> bool:
         """Interrompt la demande en cours (menu « Annuler »)."""
@@ -372,6 +473,42 @@ class Core:
         """La question courte est dite ou affichée par le canal ; le détail n'est qu'affiché."""
         self.emit("question", question + ("\n" + detail if detail else ""))
         return (self.channel or self.default).confirm(question)
+
+    def question(self, text: str, choices: list | None = None, default: str = "", wait: float = 180.0) -> str:
+        """Question ouverte (posée par Hermes en cours de travail) : dite par le canal de la demande et affichée
+        dans la fenêtre si elle est ouverte ; la première réponse l'emporte. Sans réponse : default."""
+        text = " ".join(str(text).split()) or "Hermes a besoin d'une précision."
+        options = [str(c) for c in (choices or []) if str(c).strip()][:6]
+        self.emit("question", text + ("\n" + " / ".join(options) if options else ""))
+        chan = self.channel or self.default
+        askers = [a for a in (getattr(chan, "question", None),) if a is not None]
+        panel = self.panel
+        if panel is not None and panel is not chan and panel.opened():
+            askers.append(panel.question)
+        if not askers:
+            return default
+        answers: queue.Queue = queue.Queue()
+
+        def run(asker) -> None:
+            try:
+                answers.put(str(asker(text, options) or "").strip())
+            except Exception as e:
+                print(f"[question] {type(e).__name__}: {e}")
+                answers.put("")
+        for asker in askers:
+            threading.Thread(target=run, args=(asker,), daemon=True).start()
+        end, got = time.monotonic() + wait, ""
+        for _ in askers:
+            try:
+                got = answers.get(timeout=max(0.1, end - time.monotonic()))
+            except queue.Empty:
+                break
+            if got:
+                break
+        if panel is not None:
+            panel.question_done()
+        journal("question", f"{text} → {got or '(sans réponse)'}")
+        return got or default
 
     def notify(self, message: str) -> None:
         self.emit("notification", message)
