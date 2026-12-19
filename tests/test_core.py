@@ -4090,7 +4090,11 @@ def test_conversation_gros_0_38():
     from jarvis import ressources as _res                   # pas de choix de modèle d'après la vraie carte du PC
     real_choice = _res.choix_modele
     _res.choix_modele = lambda config, model, ctx: {"modele": model, "contexte": ctx, "carte": True, "raison": ""}
-    requests.post = lambda url, **kw: (sent.append(copy.deepcopy(kw["json"])), R(replies.pop(0)))[1]
+    # seuls les appels de conversation comptent : sur un PC où Ollama tourne, le choix du modèle peut en décharger un
+    requests.post = lambda url, **kw: ((sent.append(copy.deepcopy(kw["json"])), R(replies.pop(0)))[1]
+                                       if url.endswith("/api/chat") else R({}))
+    saved_choose = OllamaBrain._choose
+    OllamaBrain._choose = lambda self: ""          # le modèle et la fenêtre du profil, quelle que soit la carte du PC
     try:
         ob = OllamaBrain(CONFIG)
         assert "COMMENT TU PARLES" in ob.system
@@ -4131,7 +4135,7 @@ def test_conversation_gros_0_38():
                                   "prompt_eval_count": 7000}).encode()
             def close(self): Stream.closed = True
         kws = []
-        requests.post = lambda url, **kw: (kws.append(kw), Stream())[1]
+        requests.post = lambda url, **kw: (kws.append(kw), Stream())[1] if url.endswith("/api/chat") else R({})
         ob3, heard = OllamaBrain(CONFIG), []
         ob3.on_text = heard.append
         assert ob3.ask("Bretagne ou Alpes ?") == "Bonjour JB. Je pense que la Bretagne te plaira."
@@ -4142,6 +4146,7 @@ def test_conversation_gros_0_38():
         mb.refresh_system()
         assert "DÉLÉGUER" in mb.local.system.upper() or mb.local.suffix in mb.local.system
     finally:
+        OllamaBrain._choose = saved_choose
         requests.post = orig
         _res.choix_modele = real_choice
 
