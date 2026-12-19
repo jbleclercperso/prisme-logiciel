@@ -6,6 +6,15 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 19/12/2026, fin d'après-midi (session « Barre Générations du Studio », 0.42, fusionnée avec le bandeau Studio).
 
 ## État
+- **Banc Windows, 19/12 16 h UTC (session « conversation et gros modèle », qui a fait la voix coupée 0.41)** :
+  `STABLE` est toujours 3949e7e (0.38.0) ; aucun passage vert depuis. Corrigé côté essais : version « 0.3 » en dur
+  dans `test_interface_unique_0_34`, « Voix en flux » (première phrase dite en deux fois depuis la 0.39).
+  **Reste rouge : « Interface (forme animée) »** sur f994b33 : 7 images en 0,9 s (15-20 avant), forme construite en
+  5,4 s (instantané avant), fils en marche : seulement le serveur `artefacts`. La voix coupée n'ajoute rien à la
+  construction ; soupçon non prouvé : la machine du banc reste chargée par l'étape d'avant (« Taille des dossiers et
+  fiche visuelle » : encadré d'aperçu / pywebview resté ouvert ?). L'essai refait maintenant la mesure après 20 s
+  et dit les deux chiffres. Essais 10 et 11 de la validation : instables (Hermes retombe sur llama3.2:3b).
+  **Pour l'autre session : vérifier que l'autotest ne laisse pas le processus d'aperçu en marche.**
 - **Bandeau des générations du Studio** (19/12 fin d'après-midi, demande de JB relayée par la session Studio) :
   `jarvis/studio_suivi.py` lit `GET /studio-api/jobs` (Studio 8190) toutes les 2,5 s s'il y a du travail, 20 s
   sinon, 30 s Studio éteint. En haut de l'encadré (`artefacts.html`, `GET /studio`) : une ligne par travail
