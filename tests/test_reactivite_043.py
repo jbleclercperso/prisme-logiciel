@@ -45,6 +45,31 @@ def test_maj_lance_l_installateur_et_pas_jarvis_bat():
     assert '["cmd", "/c", str(INSTALLATEUR)]' in src and '"start", "Jarvis"' not in src
 
 
+def test_action_ecrite_en_texte_executee():
+    from jarvis.brain import appel_ecrit
+    c = appel_ecrit('chercher_index "derniers mails" "tout" "8"')
+    assert c and c[0]["function"] == {"name": "chercher_index",
+                                      "arguments": {"recherche": "derniers mails", "genre": "tout", "nombre": 8}}
+    assert appel_ecrit('ouvrir_fichier("C:/x")')[0]["function"]["arguments"] == {"chemin": "C:/x"}
+    for phrase in ("Il est 23 h 41.", "merci", "parfait", "Bonjour JB, tout va bien ?"):
+        assert appel_ecrit(phrase) == [], phrase
+
+
+def test_ecoute_libre_courte_apres_reponse():
+    from jarvis import ecoute
+    cfg = {"conversation": "continue", "conversation_veille": 45}
+    assert ecoute.apres_reponse(cfg, "direct", "Il est 23 h 41.") == 5.0
+    assert ecoute.apres_reponse(cfg, "", "Voilà ce que j'ai trouvé.") == 12.0
+    assert ecoute.apres_reponse(cfg, "", "Tu veux que je décharge le modèle ?") == 45.0
+    assert ecoute.apres_reponse({"conversation": "suivi", "suivi_secondes": 0}, "", "x") == 0.0
+
+
+def test_dossier_virgule_ordre_direct():
+    import re
+    src = (Path(__file__).resolve().parent.parent / "jarvis" / "direct.py").read_text(encoding="utf-8")
+    assert "dossier|r[ée]pertoire)\\s*,\\s*" in src
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

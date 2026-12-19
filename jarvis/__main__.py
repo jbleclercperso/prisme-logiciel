@@ -477,6 +477,11 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     break
                 from .voice import find_wake
                 called, rest = find_wake(text)
+                if not called:                  # « …bavardage de la pièce…, Jarvis, c'est quoi… » : la demande après son nom
+                    later, after = find_wake(text, partout=True)
+                    if later and after and len(text) - len(after) > 25:
+                        print(f"[écoute] avant « Jarvis », ignoré : {text[:len(text) - len(after)].strip()[:120]}")
+                        text = after
                 if called and not rest:         # il a juste (re)dit « Jarvis » : on écoute sa demande
                     beep(880)
                     timeout = 6.0

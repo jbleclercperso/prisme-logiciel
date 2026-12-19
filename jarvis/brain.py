@@ -85,6 +85,61 @@ naturellement. Seulement si ce que tu reçois est manifestement un bruit (son de
 incompréhensible), ne fais rien et réponds par un seul mot : « Pardon ? »."""
 
 
+_APPEL_TEXTE = re.compile(r'^\s*`*\s*([a-z][a-z0-9_]{2,40})\s*(?:\((.*)\)|((?:\s+"[^"]*"|\s+\S+)*))\s*`*\s*$', re.S)
+
+
+def appel_ecrit(content: str) -> list[dict]:
+    """Le petit modèle local écrit parfois l'appel d'outil en texte au lieu de l'appeler (19/12 au soir :
+    « chercher_index "derniers mails" "tout" "8" » ou « ouvrir_dossier "dossier" "mes téléchargements" » lus à voix
+    haute). Reconnaît « nom "a" "b" », « nom(a, b) » ou « nom({json}) » pour un outil connu ; arguments pris dans
+    l'ordre de ses paramètres. Nom inconnu (« ouvrir_dossier ») : l'outil le plus proche (ouvrir_fichier…)."""
+    import json as _json
+    from . import tools as _tools
+    m = _APPEL_TEXTE.match(str(content or "").strip())
+    if not m:
+        return []
+    name, inside, loose = m.group(1), m.group(2), m.group(3)
+    if name not in _tools.TOOLS:
+        said = [a or b for a, b in re.findall(r'"([^"]*)"|([^\s",()]+)', inside if inside is not None else (loose or ""))]
+        if name.startswith(("ouvr", "lanc", "montr")) and said:     # « ouvrir_dossier "mes téléchargements" »
+            try:
+                from . import direct
+                o = direct.match("ouvre " + said[-1], _tools.runtime.config or {})
+            except Exception:
+                o = None
+            if o is not None and o.tool in _tools.TOOLS:
+                return [{"function": {"name": o.tool, "arguments": dict(o.args)}}]
+        import difflib
+        near = difflib.get_close_matches(name, list(_tools.TOOLS), n=1, cutoff=0.8)
+        if not near:
+            return []
+        name = near[0]
+    t = _tools.TOOLS[name]
+    if inside is not None and inside.strip().startswith("{"):
+        try:
+            args = dict(_json.loads(inside))
+        except (ValueError, TypeError):
+            return []
+    else:
+        raw = inside if inside is not None else (loose or "")
+        vals = [a or b for a, b in re.findall(r'"([^"]*)"|([^\s",()]+)', raw)]
+        keys = list(t.params)
+        if len(vals) > len(keys):              # « dossier » « mes téléchargements » pour un seul paramètre : le dernier
+            vals = vals[-len(keys):] if keys else []
+        args = {}
+        for k, v in zip(keys, vals):
+            typ = str((t.params.get(k) or {}).get("type") or "")
+            if typ in ("integer", "number"):
+                try:
+                    v = int(v) if typ == "integer" else float(v)
+                except ValueError:
+                    continue
+            args[k] = v
+    if any(r not in args for r in t.required):
+        return []
+    return [{"function": {"name": name, "arguments": args}}]
+
+
 def style_of(config: dict) -> str:
     """conversation (réponses développées, d'origine) ou bref (une ou deux phrases, comme avant la 0.38)."""
     value = str((config.get("assistant") or {}).get("reponses") or "conversation").strip().lower()
@@ -675,6 +730,11 @@ class OllamaBrain(Brain):
                 self._measure(data, chars)
                 self.messages.append(msg)
                 calls = msg.get("tool_calls") or []
+                if not calls:
+                    calls = appel_ecrit(msg.get("content") or "")
+                    if calls:                       # action écrite en texte (« chercher_index "mails" ») : faite, pas lue
+                        print(f"[local] action écrite en texte, exécutée : {calls[0]['function']}")
+                        msg["tool_calls"], msg["content"] = calls, ""
                 if not calls:                       # réponse vide : on ne prétend pas avoir fait quelque chose
                     return (msg.get("content") or "").strip() or "Je n'ai pas compris. Redis-le-moi autrement."
                 for call in calls:

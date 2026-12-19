@@ -408,6 +408,8 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
     orig = " ".join(str(text or "").replace("’", "'").split())
     if not orig or len(orig) > 160:
         return None
+    # « ouvre mon dossier, mes téléchargements » (19/12 au soir : parti au cerveau, 44 s) → « … dossier téléchargements »
+    orig = re.sub(r"\b(dossier|r[ée]pertoire)\s*,\s*(?:(?:mes|mon|ma|les|le|la|l')\s*)?", r"\1 ", orig, flags=re.I)
     f = fold(orig)
     use_carte = (shortcuts is None) if carte is None else carte
     if use_carte:
