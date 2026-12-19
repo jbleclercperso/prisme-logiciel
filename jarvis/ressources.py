@@ -319,9 +319,9 @@ def _installes(config: dict) -> dict:
 
 
 def besoin_mo(poids: int, contexte: int) -> int:
-    """Place sur la carte pour un modèle : son poids, le cache de sa fenêtre (≈ 150 Mo par millier de jetons)
-    et les tampons de calcul."""
-    return poids + contexte * 150 // 1000 + 600
+    """Place sur la carte pour un modèle : son poids, le cache de sa fenêtre (≈ 80 Mo par millier de jetons,
+    mesuré sur le PC de JB) et les tampons de calcul."""
+    return poids + contexte * 80 // 1000 + 400     # mesuré : 14b à 16k = 10,3 Go chargé (fichier 9,0 Go)
 
 
 def choix_modele(config: dict, principal: str, contexte: int) -> dict:
@@ -370,6 +370,44 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     n = min(found, key=lambda f: f[1])[0]               # le plus petit installé, partagé entre carte et processeur
     # jamais tout sur le processeur : la consigne et les outils (~6 000 jetons) y prennent plus d'une minute à lire
     return {"modele": n, "contexte": min(contexte, 4096), "carte": True, "raison": "partage"}
+
+
+_repos: dict = {}                       # url ComfyUI -> {"id": dernier travail vu, "t": dernière activité, "rendu": bool}
+
+
+def comfy_repos(config: dict, now: float | None = None) -> list[str]:
+    """ComfyUI garde la main pendant qu'il travaille ; après `comfy_repos_s` secondes sans génération (3 min, accord
+    de JB), il rend la carte graphique (/free), une fois par période de repos. Renvoie les adresses libérées."""
+    import requests
+    delay = float((config.get("ressources") or {}).get("comfy_repos_s", 180) or 0)
+    if not settings(config)["partage"] or delay <= 0:
+        return []
+    now = time.time() if now is None else now
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    mine = str((config.get("creation") or {}).get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    freed = []
+    for url in dict.fromkeys([mine, f"http://127.0.0.1:{port}"]):
+        try:
+            q = requests.get(url + "/queue", timeout=1.5).json()
+            h = requests.get(url + "/history", params={"max_items": 1}, timeout=3).json()
+        except Exception:
+            _repos.pop(url, None)
+            continue
+        last = next(iter(h), None) if isinstance(h, dict) else None
+        st = _repos.setdefault(url, {"id": last, "t": now, "rendu": False})
+        if q.get("queue_running") or q.get("queue_pending") or last != st["id"]:
+            st.update(id=last, t=now, rendu=False)
+            continue
+        if not st["rendu"] and now - st["t"] >= delay:
+            st["rendu"] = True
+            try:
+                if requests.post(url + "/free", json={"unload_models": True, "free_memory": True},
+                                 timeout=20).status_code == 200:
+                    freed.append(url)
+                    print(f"[ressources] {url} : rien généré depuis {delay:.0f} s, ComfyUI rend la carte graphique.")
+            except Exception:
+                pass
+    return freed
 
 
 def comfy_garde_la_main(config: dict, snap: dict) -> bool:
@@ -476,6 +514,8 @@ def start(core) -> bool:
             try:
                 snap = mesure(config)
                 comfy_garde_la_main(config, snap)
+                if comfy_repos(config) and getattr(core, "warm", None):
+                    core.warm()                     # la carte est libre : le bon modèle local s'y prépare
                 for message in alertes(snap, config):
                     core.notify(message)
             except Exception as e:

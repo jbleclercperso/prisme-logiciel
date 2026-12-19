@@ -260,6 +260,8 @@ class Core:
         pieces : chemins de fichiers joints à la demande (fenêtre de conversation)."""
         pieces = list(dict.fromkeys(list(pieces or []) + self.attachments))    # + fichiers glissés, chacun une fois
         self.attachments = []
+        if pieces:                                  # le Studio retrouve un chemin écorché par le modèle
+            self.derniers_fichiers = (list(getattr(self, "derniers_fichiers", [])) + [str(x) for x in pieces])[-20:]
         attached = attachments_block(pieces)
         with self.lock:
             self.channel = channel or self.default
@@ -274,6 +276,11 @@ class Core:
                 self.work("demande", texte=text)
                 if note and not attached and self.config.get("ordres_directs", True):
                     answer = self._direct(text)
+                    if answer is not None:
+                        self.emit("jarvis", answer)
+                        return answer
+                if note and pieces:                 # retouche ou vidéo d'un fichier déposé : droit au Studio
+                    answer = self._route_studio(text, pieces)
                     if answer is not None:
                         self.emit("jarvis", answer)
                         return answer
@@ -434,6 +441,35 @@ class Core:
                         print(f"[délai] {type(e).__name__}: {e}")
         threading.Thread(target=watch, daemon=True).start()
         return done
+
+    STUDIO_ORDRE = re.compile(
+        r"\b(mets?|met|ajoute|rajoute|change|remplace|enleve|retire|transforme|habille|donne|fais|fait|cree|genere|"
+        r"anime|animer|retouche|modifie|rends|colore|face ?swap|echange|swap|video|en video|bouger)\b", re.I)
+
+    def _route_studio(self, text: str, pieces: list) -> str | None:
+        """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio de ComfyUI choisit le workflow,
+        sans faire réfléchir le modèle local (rapide, et sûr même quand il est replié sur un petit modèle)."""
+        from .tools import creation, studio
+        media = [str(p) for p in pieces if str(p).lower().endswith(studio.IMAGE_EXT + studio.VIDEO_EXT)]
+        said = studio._fold(text)
+        if not media or not studio.disponible() or "?" in text or len(said.split()) < 3 \
+                or not self.STUDIO_ORDRE.search(said):
+            return None
+        if re.search(r"\b(lis|resume|decris|explique|analyse|qu ?est ce|c ?est quoi|combien|traduis)\b", said):
+            return None                                 # une question sur le fichier, pas une retouche
+        video = bool(re.search(r"\bvideo|anime|animer|bouger|mouvement|face ?swap|echange", said))
+        lora = ""
+        m = re.search(r"\blora\s+([\w.\- ]{2,40}?)(?=[,.;]|$| avec| sur| pour| et )", said)
+        if m:
+            lora = m.group(1).strip()
+        answer = studio.lancer(text, media[:2], "video" if video else "", "", lora)
+        tools.runtime.suivi.append({"outil": "creer", "arguments": {"recette": "studio", "fichiers": media[:2]},
+                                    "ok": not answer.startswith("ERREUR")})
+        if answer.startswith("ERREUR"):
+            why = answer.removeprefix("ERREUR").lstrip(" :")
+            return ("Non : " + why) if why.startswith("je ne fais pas") else "Ça n'a pas marché : " + why
+        from .brain import _said_creation
+        return _said_creation(answer)
 
     def _direct(self, text: str) -> str | None:
         """Ordre simple reconnu sur place : exécuté sans le cerveau. None = au cerveau (doute ou échec)."""

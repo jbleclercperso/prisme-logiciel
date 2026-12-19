@@ -81,6 +81,18 @@ def comfy_command(config: dict) -> str:
     return subprocess.list2cmdline(found) if found else ""
 
 
+def clean_env() -> dict:
+    """Environnement d'un programme lancé par Jarvis, sans les bibliothèques graphiques que Jarvis ajoute pour sa
+    reconnaissance vocale (cuDNN/cuBLAS de son .venv) : ComfyUI les chargeait à la place des siennes →
+    « CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH » et génération en échec."""
+    root = str(Path(__file__).resolve().parent.parent).lower()
+    env = {k: v for k, v in os.environ.items() if not (k.upper().startswith("VIRTUAL_ENV") or k.upper() == "PYTHONPATH")}
+    env["PATH"] = os.pathsep.join(x for x in os.environ.get("PATH", "").split(os.pathsep)
+                                  if x and not x.lower().startswith(root))
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 _comfy_proc: subprocess.Popen | None = None      # le serveur ComfyUI lancé par Jarvis (s'il y en a un)
 _comfy_used = 0.0
 
@@ -136,7 +148,7 @@ def comfy_start(config: dict, wait: float = 180.0) -> bool:
             port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
             desktop[desktop.index("--port") + 1] = str(port)
             log = open(_config.DATA / "comfyui.log", "ab")
-            env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+            env = clean_env()
             _comfy_proc = subprocess.Popen(desktop, cwd=str(Path(desktop[2]).parent.parent), stdin=subprocess.DEVNULL,
                                            stdout=log, stderr=log, creationflags=flags, env=env)
             ressources.ACTIF = f"http://127.0.0.1:{port}"

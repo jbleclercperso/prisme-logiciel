@@ -536,3 +536,18 @@ maintenant DANS le dépôt — ne pas les retirer :
   PROBLÈME OUVERT : le Comfy Desktop de JB garde ~9-10 Go au repos ; tant qu'il est ouvert, Jarvis est sur le 4b avec
   une fenêtre de 4k, qui comprend mal (n'appelle plus les outils). Décision demandée à JB : laisser ComfyUI garder la
   carte, ou la lui faire rendre après quelques minutes sans génération. Le grand modèle n'est pas mesuré pour la même raison.
+- 19/12, 2 h : STUDIO. Jarvis pilote les 16 workflows du Studio de ComfyUI (`jarvis/tools/studio.py`), lus EN DIRECT
+  dans `custom_nodes/comfyui-studio/web/manifest.json` (fait par la session « Workflow ComfyUI avec LoRA ») ; choix
+  du workflow recopié de la page /studio (famille du LoRA, sinon moteur nommé, sinon Qwen pour une image / LTX 2.3 pour
+  une vidéo ; nombre d'images ; une vidéo déposée sert par sa dernière image). Fichier déposé + ordre de retouche ou
+  d'animation → Studio en direct, sans le modèle (`Core._route_studio`). `creer` recettes modifier_image / animer_photo /
+  texte_vers_video / studio → Studio. Échange de visage sur une vidéo → MiniMax H3 référence + LoRA character swap
+  (il faut la vidéo ET la photo du visage). « ouvre le studio » → http://127.0.0.1:8188/studio (config.yaml du PC).
+  Vérifié : photo + « décor de jungle et habit de lutin » → Qwen Rapid AIO, 28 s, bon résultat.
+  REFUS : aucune retouche intime/sexuelle d'une photo ou vidéo de vraie personne (filtre `studio.INTIME`, aussi dans
+  creer) — JB l'a demandé ce soir sur une photo Facebook ; une première version du filtre a laissé passer
+  « enlève-lui ses vêtements » pendant mes essais (photo de test), images supprimées, filtre corrigé et vérifié.
+  ComfyUI rend la carte après 3 min sans génération (accord de JB, `ressources.comfy_repos`, `ressources.comfy_repos_s`).
+  ComfyUI de secours (8189) lancé avec un environnement propre : les DLL cuDNN de Whisper dans le PATH de Jarvis
+  faisaient échouer les générations (CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH). Place estimée par modèle corrigée
+  (14b à 16k = 10,3 Go). NON VÉRIFIÉ : vidéos du Studio par Jarvis (pas lancées), grand modèle 30b (mesure à faire).

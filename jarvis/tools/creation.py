@@ -132,12 +132,18 @@ TEXTE_PAR_DEFAUT = {"animer_photo": "<Picture 1> comes to life with gentle, natu
                                     "push-in; soft ambient sound matching the scene."}
 
 
+STUDIO = ("studio", "modifier_image", "animer_photo", "texte_vers_video", "image_vers_video")
+
+
 @tool("creer",
       "Crée ou retouche une image ou une vidéo SUR CE PC, sans Internet, avec la carte graphique : générer une "
       "image à partir d'une description, retoucher une photo (« sur cette photo, enlève…, change…, mets… »), "
       "montage de deux photos, échange de visage, animer une photo en vidéo. Action 'lister' donne les recettes "
       "installées et ce que chacune attend ; action 'lancer' en exécute une. Le texte décrit le résultat voulu "
-      "(écris-le détaillé et en anglais pour une génération). Le résultat est enregistré et ouvert à l'écran.",
+      "(écris-le détaillé et en anglais pour une génération). Le résultat est enregistré et ouvert à l'écran. "
+      "RETOUCHE d'une photo, PHOTO ANIMÉE, VIDÉO (de 0, 1 ou 2 photos, ou d'une vidéo déposée) : recette 'studio' "
+      "— le Studio de ComfyUI choisit lui-même le bon workflow ; donne les fichiers déposés dans image/image2, "
+      "video=true pour une vidéo, et lora si JB en nomme un.",
       {"action": {"type": "string", "enum": ["lister", "lancer"]},
        "recette": {"type": "string", "description": "Nom de la recette (voir lister)."},
        "texte": {"type": "string", "description": "Description de l'image voulue ou de la retouche."},
@@ -145,10 +151,26 @@ TEXTE_PAR_DEFAUT = {"animer_photo": "<Picture 1> comes to life with gentle, natu
        "image2": {"type": "string", "description": "Chemin de la seconde photo (montage, visage à reprendre)."},
        "largeur": {"type": "integer"}, "hauteur": {"type": "integer"},
        "secondes": {"type": "integer", "description": "Durée, pour une vidéo."},
-       "ouvrir": {"type": "boolean", "description": "Ouvrir le résultat à l'écran (défaut oui)."}}, ["action"])
+       "ouvrir": {"type": "boolean", "description": "Ouvrir le résultat à l'écran (défaut oui)."},
+       "video": {"type": "boolean", "description": "Studio : le résultat voulu est une vidéo."},
+       "lora": {"type": "string", "description": "Studio : nom (ou morceau du nom) du LoRA demandé."},
+       "moteur": {"type": "string", "description": "Studio : moteur nommé par JB (Qwen, Flux, SDXL, Wan, LTX, MiniMax…)."}},
+      ["action"])
 def creer(action: str, recette: str = "", texte: str = "", image: str = "", image2: str = "", largeur: int = 0,
-          hauteur: int = 0, secondes: int = 0, ouvrir: bool = True) -> str:
+          hauteur: int = 0, secondes: int = 0, ouvrir: bool = True, video: bool = False, lora: str = "",
+          moteur: str = "") -> str:
     import requests
+    from . import studio
+    wanted = recette.strip().lower()
+    if action == "lancer" and (wanted in STUDIO or lora or moteur) and studio.disponible():
+        # retouches et vidéos : les workflows du Studio de ComfyUI, choisis comme dans sa page
+        out_video = bool(video) or wanted in ("animer_photo", "texte_vers_video", "image_vers_video")
+        return studio.lancer(texte, [image, image2], "video" if out_video else "", moteur, lora,
+                             secondes=secondes, ouvrir=ouvrir)
+    if action == "lancer" and (image or image2) and (studio.INTIME.search(studio._fold(texte))
+                                                     or studio.INTIME.search(studio._fold(recette))):
+        return ("ERREUR : je ne fais pas de retouche intime ni sexuelle à partir de la photo ou de la vidéo d'une "
+                "vraie personne.")
     known = recipes()
     if action == "lister" or not recette:
         if not known:
