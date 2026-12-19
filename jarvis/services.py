@@ -132,6 +132,53 @@ def comfy_stop() -> bool:
         return False
 
 
+_orphelin = {"vu": 0.0}
+
+
+def orphelin_comfy(config: dict, repos: float = 600.0) -> bool:
+    """0.44 : un ComfyUI sur le port de Jarvis (8189) lancé par un Jarvis d'avant (relance, mise à jour) n'est plus
+    surveillé et garde mémoire vive et carte graphique pour rien (vu le 20/12 : deux ComfyUI, 8188 et 8189).
+    Arrêté s'il est inactif depuis `repos` secondes, ou tout de suite (inactif) si celui de JB (8188) répond."""
+    import requests
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    if _comfy_proc is not None and _comfy_proc.poll() is None:
+        return False                                    # le nôtre : _comfy_idle s'en occupe
+    url = f"http://127.0.0.1:{port}"
+    try:
+        q = requests.get(url + "/queue", timeout=1.5).json()
+    except Exception:
+        _orphelin["vu"] = 0.0
+        return False
+    if q.get("queue_running") or q.get("queue_pending"):
+        _orphelin["vu"] = time.time()
+        return False
+    _orphelin["vu"] = _orphelin["vu"] or time.time()
+    mine = str((config.get("creation") or {}).get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    try:
+        requests.get(mine + "/system_stats", timeout=1.5).raise_for_status()
+        sien = True
+    except Exception:
+        sien = False
+    if not sien and time.time() - _orphelin["vu"] < repos:
+        return False
+    import psutil
+    for c in psutil.net_connections(kind="tcp"):
+        if c.laddr and c.laddr.port == port and c.status == psutil.CONN_LISTEN and c.pid:
+            try:
+                cmd = " ".join(psutil.Process(c.pid).cmdline()).lower()
+            except psutil.Error:
+                continue
+            if "main.py" in cmd and f"--port {port}" in cmd:      # jamais autre chose que notre ComfyUI
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(c.pid)], capture_output=True, timeout=20,
+                               creationflags=0x08000000 if sys.platform == "win32" else 0)
+                if ressources.ACTIF and ressources.ACTIF.endswith(f":{port}"):
+                    ressources.ACTIF = None
+                print(f"[services] ComfyUI orphelin du port {port} arrêté (inactif, laissé par un Jarvis précédent).")
+                _orphelin["vu"] = 0.0
+                return True
+    return False
+
+
 def comfy_start(config: dict, wait: float = 180.0) -> bool:
     """Lance ComfyUI par la commande de `creation.lancement` (un .bat, ou une ligne de commande) et attend qu'il réponde."""
     if ressources.comfy_find(config):
@@ -292,6 +339,10 @@ def tick(config: dict, notify=None, now: float | None = None) -> list[str]:
                     g["dit"] = True
                     events.append(f"{LIBELLES[name]} ne répond plus et je n'arrive pas à le relancer. "
                                   "Je réessaierai dans quelques minutes.")
+    try:
+        orphelin_comfy(config)
+    except Exception as e:
+        print(f"[services] ComfyUI orphelin : {type(e).__name__}: {e}")
     for e in events:
         if notify is not None:
             try:

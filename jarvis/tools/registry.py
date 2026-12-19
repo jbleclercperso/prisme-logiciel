@@ -95,7 +95,7 @@ SOCLE = ("ouvrir_application", "fermer_application", "ouvrir_url", "recherche_na
 FAMILLES = [
     (r"copi|deplac|renomm|supprim|effac|corbeille|dossier|fichier|zip|compress|archive|taille|espace|imprim|range|\btri|"
      r"gros|volumineu|place|disque",
-     ("plus_gros_fichiers", "copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),
+     ("plus_gros_fichiers", "plus_gros_dossiers", "copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),
     (r"mail|courriel|boite|ecris a|reponds a|envoie a|contact|numero|adresse",
      ("lire_emails", "emails_a_traiter", "envoyer_email", "repondre_email", "contacts", "mails_suivis",
       "brouillon_mail")),

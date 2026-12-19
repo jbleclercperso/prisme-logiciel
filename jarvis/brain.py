@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import threading
 import time
 
 from . import tools
@@ -414,6 +415,63 @@ def _said_creation(result: str) -> str:
             + (", je te l'ouvre." if opened else f" : {', '.join(names)}, dans Images, dossier Jarvis."))
 
 
+try:
+    import requests as _requests
+    _POST_ORIGINE = _requests.post
+except ImportError:                                     # pragma: no cover
+    _POST_ORIGINE = None
+
+
+class _Reponse:
+    """Le peu de requests.Response dont OllamaBrain se sert, sur une connexion http.client qu'on peut couper."""
+
+    def __init__(self, conn, resp):
+        self.conn, self.resp, self.status_code = conn, resp, resp.status
+        self._body = None
+
+    def _read(self) -> bytes:
+        if self._body is None:
+            import requests
+            try:
+                self._body = self.resp.read()
+            except TimeoutError as e:
+                raise requests.Timeout(str(e)) from e
+            except OSError as e:
+                raise requests.ConnectionError(str(e)) from e
+            finally:
+                self.conn.close()
+        return self._body
+
+    @property
+    def text(self) -> str:
+        return self._read().decode("utf-8", "replace")
+
+    def json(self):
+        import json
+        return json.loads(self._read())
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            import requests
+            raise requests.HTTPError(f"{self.status_code} {self.text[:200]}")
+
+    def iter_lines(self):
+        import requests
+        try:
+            while True:
+                line = self.resp.readline()
+                if not line:
+                    return
+                yield line.rstrip(b"\r\n")
+        except TimeoutError as e:
+            raise requests.Timeout(str(e)) from e
+        except (OSError, ValueError) as e:
+            raise requests.ConnectionError(str(e)) from e
+
+    def close(self) -> None:
+        self.conn.close()
+
+
 class OllamaBrain(Brain):
     """IA locale via Ollama (http://localhost:11434). Nécessite un modèle sachant appeler des outils."""
 
@@ -437,10 +495,8 @@ class OllamaBrain(Brain):
 
     # --- la fenêtre du modèle : ce qu'on lui envoie doit y tenir, sinon Ollama coupe sans prévenir ---------------
     def _window(self) -> int:
-        if getattr(self, "_ctx", 0):                    # fenêtre réduite pour tenir sur la carte (repli)
-            return int(self._ctx)
-        p = getattr(self, "profile", None) or {}
-        return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 16384))
+        p = getattr(self, "profile", None) or {}        # 0.44 : toujours la même (sinon Ollama recharge le modèle)
+        return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 8192))
 
     def _pick(self, text: str) -> list:
         """Les outils décrits au modèle pour cette demande : tous s'ils tiennent dans la moitié de la fenêtre,
@@ -518,7 +574,7 @@ class OllamaBrain(Brain):
         stream = self.on_text
         body = {"model": self.model, "messages": self.messages, "tools": sent_tools, "stream": bool(stream),
                 **self._speed()}
-        r = requests.post(self.url, timeout=self._timeout(), json=body, **({"stream": True} if stream else {}))
+        r = self._http(body)
         if getattr(r, "status_code", 200) >= 400 or not (stream and hasattr(r, "iter_lines")):
             return {"reponse": r}
         msg, last = {"role": "assistant", "content": ""}, {}
@@ -564,6 +620,7 @@ class OllamaBrain(Brain):
         self.config["cerveau"]["profil"] = name
         self.profile, self.model = wanted, wanted["modele"]
         local.unload_others(self.config, keep=self.model)
+        self._direct = True                         # changement demandé : la réponse suivante attend ce modèle-là
         return f"Profil {name} : {self.model}."
 
     def reset(self) -> None:
@@ -583,54 +640,64 @@ class OllamaBrain(Brain):
         out = {"keep_alive": c.get("ollama_garde", "30m"),
                "think": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
                "options": {"num_ctx": self._window()}}
-        if getattr(self, "_cpu", False):
-            out["options"]["num_gpu"] = 0                # carte pleine : tout sur le processeur
         if getattr(self, "model", "") in NO_THINK:      # modèle sans « réflexion » réglable : ne pas l'envoyer
             del out["think"]
         return out
 
     def _choose(self) -> str:
-        """Avant chaque demande : le modèle qui tient dans la place libre de la carte (ComfyUI garde la main).
-        Renvoie la phrase courte à dire quand on change de modèle, sinon ""."""
+        """Avant chaque demande (0.44, « jamais attendre un chargement ») : le gros modèle s'il est déjà sur la
+        carte, sinon le résident (petit, toujours prêt) pendant que le gros se charge en fond s'il a la place.
+        Fenêtre fixe : changer num_ctx fait recharger le modèle (34 s pour le 14b). Renvoie une note pour le journal."""
         main = self.profile["modele"]
         try:
             from . import ressources
-            pick = ressources.choix_modele(self.config, main, int(self.profile.get("contexte") or
-                                                                 self.config["cerveau"].get("ollama_contexte", 16384)))
+            if getattr(self, "_direct", False):
+                self._direct = False
+                raise LookupError("profil changé à la demande")
+            pick = ressources.choix_modele(self.config, main, self._window())
+        except LookupError:
+            pick = {"modele": main, "raison": "", "precharger": ""}
         except Exception as e:
             print(f"[local] choix du modèle : {type(e).__name__}: {e}")
-            pick = {"modele": main, "contexte": 0, "carte": True, "raison": ""}
-        before = (self.model, getattr(self, "_cpu", False), getattr(self, "_ctx", 0))
-        self.model, self._cpu = pick["modele"], not pick["carte"]
-        usual = int(self.profile.get("contexte") or self.config["cerveau"].get("ollama_contexte", 16384))
-        self._ctx = pick["contexte"] if pick["contexte"] and pick["contexte"] != usual else 0
-        if (self.model, self._cpu, self._ctx) == before:
+            pick = {"modele": main, "raison": "", "precharger": ""}
+        before = self.model
+        self.model = pick["modele"]
+        if pick.get("precharger"):
+            self._prewarm(pick["precharger"])
+        if self.model == before:
             return ""
-        try:
-            from . import local
-            local.unload_others(self.config, keep=self.model)     # un seul modèle local sur la carte à la fois
-        except Exception:
-            pass
-        short = self.model.rsplit("/", 1)[-1].replace("qwen3-abliterated:", "Qwen3 ").replace("-a3b", "").upper().replace("QWEN3", "Qwen3")
-        print(f"[local] modèle pour cette demande : {self.model} ({'carte' if pick['carte'] else 'processeur'}, "
-              f"fenêtre {pick['contexte']})")
-        if pick.get("raison") == "grand":
-            return f"(Toute la place est libre : je passe sur le grand modèle, {short}.)"
-        if self._cpu and pick.get("raison") == "processeur":
-            return f"(ComfyUI génère : je réponds avec {short} sur le processeur.)"
-        if self._cpu:
-            return f"(Carte graphique pleine : je réponds sur le processeur avec {short}, ce sera plus lent.)"
-        if self.model != main and pick.get("raison") == "carte":
-            return f"(La carte graphique est prise par ComfyUI : je réponds avec le petit modèle {short}.)"
-        if pick.get("raison") == "partage":
-            if self.model != main:
-                return f"(La carte graphique est prise par ComfyUI : je réponds avec le petit modèle {short}, un peu plus lentement.)"
-            return "(La carte graphique est prise par ComfyUI et je n'ai pas de petit modèle : ce sera lent.)"
-        if before[0] != main or before[1]:
-            if "30b" in before[0] or "32b" in before[0] or "27b" in before[0]:
-                return f"(La carte graphique ou la mémoire se remplit : je reviens sur {short}.)"
-            return f"(Place revenue : je repasse sur {short}.)"
-        return ""
+        print(f"[local] modèle pour cette demande : {self.model} (fenêtre {self._window()}"
+              f"{', résident' if pick.get('raison') == 'resident' else ''})")
+        if pick.get("raison") == "resident":
+            return f"(Réponse par le modèle résident {self.model.rsplit(':', 1)[-1]} : le gros n'est pas chargé.)"
+        return f"(Retour sur {self.model.rsplit(':', 1)[-1]}.)"
+
+    _prechauffe = threading.Lock()
+
+    def _prewarm(self, model: str, wait: bool = False) -> None:
+        """Charge `model` en fond et lui fait lire consigne + outils (cache de préfixe d'Ollama), sans toucher au
+        modèle de la demande en cours. Un seul à la fois."""
+        import requests
+
+        def run() -> None:
+            if not OllamaBrain._prechauffe.acquire(blocking=False):
+                return
+            try:
+                t0 = time.time()
+                sent = self._ordered(self.picked) if self.picked else self._pick("")
+                requests.post(self.url, timeout=300, json={
+                    "model": model, "stream": False, "tools": sent, **self._speed(),
+                    "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
+                    **{"options": {**self._speed()["options"], "num_predict": 1}}})
+                print(f"[local] {model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (en fond)")
+            except Exception as e:
+                print(f"[local] préparation de {model} : {type(e).__name__}: {e}")
+            finally:
+                OllamaBrain._prechauffe.release()
+        if wait:
+            run()
+        else:
+            threading.Thread(target=run, daemon=True, name="prechauffage-modele").start()
 
     def _timeout(self) -> tuple:
         """Connexion 5 s ; lecture bornée sous le délai d'une demande : jamais 5 minutes en silence."""
@@ -641,22 +708,17 @@ class OllamaBrain(Brain):
         return (5, max(45.0, limit - 15))       # avant le délai de la demande : c'est le cerveau qui dit pourquoi
 
     def warm(self) -> None:
-        """Prépare la première réponse : le modèle est chargé ET la consigne et les outils (≈ 10 000 jetons) déjà
-        lus, gardés en cache par Ollama ; sinon la première demande après le démarrage attend 10 à 15 secondes."""
-        import requests
-        self._note = self._choose() or getattr(self, "_note", "")   # préparé pour le modèle qui tient maintenant ;
-                                                                    # le changement sera dit à la prochaine réponse
-        sent = self._ordered(self.picked) if self.picked else self._pick("")
-        history = list(self.messages) if len(self.messages) > 1 else [{"role": "system", "content": self.system}]
-        try:            # la conversation en cours aussi : après un passage de ComfyUI, elle n'est pas toute relue
-            t0 = time.time()
-            requests.post(self.url, timeout=300, json={
-                "model": self.model, "stream": False, "tools": sent, **self._speed(),
-                "messages": history + [{"role": "user", "content": "ok"}],
-                **{"options": {**self._speed()["options"], "num_predict": 1}}})
-            print(f"[local] {self.model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (prochaine réponse rapide)")
-        except Exception as e:
-            print(f"[local] préparation : {type(e).__name__}: {e}")
+        """Prépare les réponses (démarrage, ComfyUI qui a fini) : le résident d'abord (réponse en moins d'une
+        seconde), puis le gros modèle s'il a la place. Ne change pas le modèle d'une demande en cours."""
+        main = self.profile["modele"]
+        try:
+            from . import ressources
+            pick = ressources.choix_modele(self.config, main, self._window())
+        except Exception:
+            pick = {"modele": main, "precharger": ""}
+        self._prewarm(pick["modele"], wait=True)
+        if pick.get("precharger"):
+            self._prewarm(pick["precharger"], wait=True)
 
     def side(self, prompt: str, system: str = "") -> str:
         import requests
@@ -666,8 +728,45 @@ class OllamaBrain(Brain):
         r.raise_for_status()
         return (r.json()["message"].get("content") or "").strip()
 
+    def _http(self, body: dict):
+        """POST vers Ollama sur une connexion qu'on garde sous la main : « annuler » la coupe net (0.44). Avant,
+        l'annulation levait un drapeau lu seulement quand du texte arrivait : 10 s et plus pendant un chargement
+        ou une relecture, et Ollama continuait de calculer pour rien (la demande suivante attendait derrière)."""
+        import http.client
+        import json
+        import requests
+        from urllib.parse import urlsplit
+        if requests.post is not _POST_ORIGINE:          # essais : requests.post remplacé par un faux Ollama
+            return requests.post(self.url, timeout=self._timeout(), json=body,
+                                 **({"stream": True} if body.get("stream") else {}))
+        u = urlsplit(self.url)
+        connect, read = self._timeout()
+        conn = http.client.HTTPConnection(u.hostname or "127.0.0.1", u.port or 80, timeout=connect)
+        self._conn = conn
+        try:
+            conn.connect()
+            conn.sock.settimeout(read)
+            if self._stop:
+                raise requests.ConnectionError("annulé")
+            conn.request("POST", u.path or "/api/chat", body=json.dumps(body).encode("utf-8"),
+                         headers={"Content-Type": "application/json"})
+            return _Reponse(conn, conn.getresponse())
+        except TimeoutError as e:
+            conn.close()
+            raise requests.Timeout(str(e)) from e
+        except (OSError, http.client.HTTPException) as e:
+            conn.close()
+            raise requests.ConnectionError("annulé" if self._stop else str(e)) from e
+
     def cancel(self) -> None:
         self._stop = True
+        conn = getattr(self, "_conn", None)
+        if conn is not None and conn.sock is not None:
+            import socket
+            try:
+                conn.sock.shutdown(socket.SHUT_RDWR)      # Ollama voit la déconnexion et arrête de calculer
+            except OSError:
+                pass
 
     def release(self) -> bool:
         """Décharge le modèle de la carte graphique, pour laisser toute la mémoire à un autre programme
@@ -762,6 +861,8 @@ class OllamaBrain(Brain):
             return "J'ai dû m'arrêter : la tâche demandait trop d'étapes."
         except requests.Timeout as e:
             del self.messages[checkpoint:]
+            if self._stop:
+                return "(interrompu)"
             print(f"[local] {type(e).__name__}: {e}")
             if not getattr(self, "_retried", False) and not self._stop:     # la place a changé : un essai de plus
                 self._retried = True
@@ -775,6 +876,8 @@ class OllamaBrain(Brain):
                     "Claude ».")
         except requests.RequestException as e:
             del self.messages[checkpoint:]
+            if self._stop:
+                return "(interrompu)"                   # « annuler » : connexion coupée, Ollama a arrêté
             print(f"[local] {type(e).__name__}: {e}")
             return ("Je n'arrive pas à joindre l'IA locale : Ollama ne répond pas. Lance Ollama depuis le menu "
                     "Démarrer, ou Installer-local.bat s'il n'est pas installé.")
@@ -1410,7 +1513,7 @@ def deleguer_local(config: dict, consigne: str, system: str = "", profil: str = 
     if not model:
         return "ERREUR : aucun modèle local configuré."
     body = {"model": model, "stream": False, "keep_alive": config["cerveau"].get("ollama_garde", -1),
-            "think": False, "options": {"num_ctx": int(_c.profile(config, profil).get("contexte") or 16384)},
+            "think": False, "options": {"num_ctx": int(_c.profile(config, profil).get("contexte") or 8192)},
             "messages": ([{"role": "system", "content": system}] if system else [])
             + [{"role": "user", "content": consigne}]}
     if json_mode:

@@ -176,6 +176,24 @@ class FileDrop:
             sh.DragAcceptFiles(hwnd, True)
 
 
+def court(text: str, limite: int = 280) -> str:
+    """Voix coupée (0.44) : deux phrases au plus à l'écran, jamais un appel d'outil écrit en texte par le modèle
+    (« afficher {"titre": … <table> ») ni un pavé ; le reste vient avec « la suite »."""
+    import re
+    t = " ".join(str(text or "").split())
+    if not t:
+        return ""
+    if re.match(r"^[a-z]+_[a-z_]+\s*[({\"]|^\{|^\w+\s*\{\s*\"", t) or "<table" in t or "<div" in t:
+        return "…"
+    parts = re.split(r"(?<=[.!?…])\s+", t)
+    out = " ".join(parts[:2])
+    if len(out) > limite:
+        out = out[:limite].rsplit(" ", 1)[0] + " …"
+    elif len(parts) > 2:
+        out += " …"
+    return out
+
+
 class Lecture:
     """Grand panneau de lecture, à gauche de la forme : quand la voix est coupée, la réponse s'y écrit en gros,
     au fil de l'écriture, et y reste le temps d'être lue. Molette pour remonter, clic pour fermer."""
@@ -426,7 +444,7 @@ class Widget:
 
     def _read(self, now: float) -> None:
         """Voix coupée : la réponse (ou ce qui s'en écrit déjà) est montrée en grand, le temps d'être lue."""
-        text = self.stream or self.read
+        text = court(self.stream or self.read)
         if not self.muted or not text or self.typing:
             if self.lecture is not None and (not self.muted or self.typing):
                 self.lecture.hide()

@@ -43,7 +43,7 @@ cerveau:
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
   ollama_garde: -1             # le modele reste charge sans limite (-1 ; 30m avant le 19/12 : 1re reponse froide apres 30 min) ; ComfyUI le fait partir quand il genere
-  ollama_contexte: 16384       # fenetre de Jarvis ; elle ne recoit que les outils utiles a la demande, pour que tout y tienne
+  ollama_contexte: 8192        # 0.44 : FIXE (changer de fenetre fait recharger le modele) ; fenetre de Jarvis ; elle ne recoit que les outils utiles a la demande, pour que tout y tienne
 
 # Hermes Agent : le moteur des taches complexes (creer une application, recherche approfondie, Blender...).
 # Installe et regle par Installer-hermes.bat, sur le modele local d'Ollama. Jarvis lui confie seul ce qui est

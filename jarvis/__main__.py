@@ -412,6 +412,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     name, vcfg = config["assistant"]["nom"], config["voix"]
     speaker = Speaker(vcfg)
     listener = Listener(vcfg, speaker)
+    core.couper_voix = getattr(getattr(speaker, "stop", None), "set", None)   # 0.44 : « annuler » fait taire la voix
     core.emit("notification", "Je suis prête. Dis « Jarvis », ou clique sur moi.")
     voice = VoiceChannel(core, speaker, listener, beep)
     core.default = voice
@@ -451,9 +452,11 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
         return ""
 
     def on_cut(kind: str, heard: str) -> None:      # il l'a coupée à la voix : elle se tait déjà
-        core.emit("etat", "écoute")
         if kind == "stop" and voice.busy:           # « stop », « non », « arrête » : la demande en cours s'arrête aussi
+            core.emit("etat", "repos")              # 0.44 : plus « écoute » pendant que le cerveau finit
             threading.Thread(target=core.cancel, daemon=True).start()
+        else:
+            core.emit("etat", "écoute")
         beep(880, 60)
     listener.on_cut = on_cut
     carry = ""                                      # ce qu'il a dit en la coupant, à traiter comme une demande

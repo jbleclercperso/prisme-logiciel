@@ -395,7 +395,7 @@ def rappel(texte: str, deja: str = "", limite: int = 2, seuil: float = 0.62) -> 
     try:
         mettre_a_jour()
         flat = _plain(deja)
-        hits = [x for x in par_le_sens(texte, 30, timeout=0.8) if x["score"] >= seuil
+        hits = [x for x in par_le_sens(texte, 30, timeout=0.5) if x["score"] >= seuil
                 and x["source"] in ("fait", "resume", "bilan")]     # l'historique brut est trop bavard ici
         hits.sort(key=lambda x: -x["score"])
         for x in hits:

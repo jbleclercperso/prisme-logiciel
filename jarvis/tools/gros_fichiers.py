@@ -84,6 +84,7 @@ def categorie(chemin: str) -> str:
 def parcourir(racines: list[str], nombre: int = 5, duree_max: float = DUREE_MAX) -> dict:
     """Les `nombre` plus gros fichiers sous ces racines (tas de taille fixe : peu de mémoire)."""
     t0, n, tas, systeme, partiel = time.time(), 0, [], [], False
+    propres: dict = {}                  # dossier -> octets de ses propres fichiers (pour les plus gros dossiers)
     for racine in racines:
         pile = [racine]
         while pile:
@@ -101,6 +102,7 @@ def parcourir(racines: list[str], nombre: int = 5, duree_max: float = DUREE_MAX)
                             elif e.is_file(follow_symlinks=False):
                                 n += 1
                                 s = e.stat(follow_symlinks=False).st_size
+                                propres[d] = propres.get(d, 0) + s
                                 if e.name.lower() in SYSTEME:
                                     systeme.append((s, e.path))
                                 elif len(tas) < nombre:
@@ -112,7 +114,7 @@ def parcourir(racines: list[str], nombre: int = 5, duree_max: float = DUREE_MAX)
             except OSError:
                 pass
     return {"fichiers": sorted(tas, reverse=True), "systeme": sorted(systeme, reverse=True), "vus": n,
-            "duree": time.time() - t0, "partiel": partiel, "quand": time.time()}
+            "duree": time.time() - t0, "partiel": partiel, "quand": time.time(), "propres": propres}
 
 
 def parcourir_tout(racines: list[str], nombre: int) -> dict:
@@ -129,17 +131,95 @@ def parcourir_tout(racines: list[str], nombre: int) -> dict:
     tous = sorted((x for p in parts for x in p["fichiers"]), reverse=True)[:nombre]
     return {"fichiers": tous, "systeme": sorted((x for p in parts for x in p["systeme"]), reverse=True),
             "vus": sum(p["vus"] for p in parts), "duree": time.time() - t0,
+            "propres": {k: v for p in parts for k, v in (p.get("propres") or {}).items()},
             "partiel": any(p["partiel"] for p in parts) or len(parts) < len(racines), "quand": time.time()}
 
 
 def resultat(nombre: int = 5, chemin: str = "tout", frais: bool = False) -> dict:
     racines = _disques() if chemin in ("", "tout", "pc", "ordinateur") else [str(Path(chemin))]
     cle = (tuple(racines), max(nombre, 10))
+    got = _cache.get(cle)
+    if got is not None and not frais and time.time() - got["quand"] > GARDE_S \
+            and time.time() - got["quand"] < 12 * 3600 and not _lock.locked():
+        # réponse tout de suite avec le parcours d'avant (vitesse 0.44), le nouveau se fait en fond
+        threading.Thread(target=lambda: resultat(nombre, chemin, frais=True), daemon=True, name="gros-fichiers").start()
+        return {**got, "racines": racines, "fichiers": got["fichiers"][:nombre]}
     with _lock:
         got = _cache.get(cle)
         if got is None or frais or time.time() - got["quand"] > GARDE_S:
             got = _cache[cle] = parcourir_tout(racines, max(nombre, 10))
     return {**got, "racines": racines, "fichiers": got["fichiers"][:nombre]}
+
+
+CONTENEURS = {"users", "appdata", "local", "roaming", "locallow", "program files", "program files (x86)", "programdata"}
+
+
+def gros_dossiers(r: dict, nombre: int = 5) -> list[tuple[int, str]]:
+    """Les dossiers qui pèsent le plus, sans doublon parent/enfant : on descend dans un dossier tant qu'un seul
+    sous-dossier en fait l'essentiel (≥ 60 %), et toujours dans les conteneurs (Users, AppData, Program Files…)
+    et la maison, pour nommer des dossiers parlants (« Comfy-Desktop », « Téléchargements »)."""
+    propres = r.get("propres") or {}
+    total: dict = {}
+    enfants: dict = {}
+    racines = {x.rstrip("\\/").lower() for x in r.get("racines") or []}
+    for d, s in propres.items():
+        p = d.rstrip("\\/")
+        while True:
+            total[p] = total.get(p, 0) + s
+            parent = os.path.dirname(p)
+            if not parent or parent == p or p.lower() in racines:
+                break
+            enfants.setdefault(parent.rstrip("\\/"), set()).add(p)
+            p = parent.rstrip("\\/")
+    maison = str(Path.home()).lower()
+    tas = [(-total.get(x.rstrip("\\/"), 0), x.rstrip("\\/")) for x in r.get("racines") or []]
+    heapq.heapify(tas)
+    out: list[tuple[int, str]] = []
+    while tas and len(out) < nombre:
+        moins, p = heapq.heappop(tas)
+        taille, kids = -moins, enfants.get(p, set())
+        gros = max((total.get(k, 0) for k in kids), default=0)
+        low = p.lower()
+        creuser = kids and (low in racines or os.path.basename(low) in CONTENEURS or maison.startswith(low)
+                            or gros >= 0.6 * taille)
+        if creuser:
+            for k in kids:
+                heapq.heappush(tas, (-total.get(k, 0), k))
+            reste = taille - sum(total.get(k, 0) for k in kids)       # ses propres fichiers
+            if reste >= 0.6 * taille and low not in racines:
+                out.append((taille, p))
+        elif taille > 0:
+            out.append((taille, p))
+    return out
+
+
+@tool("plus_gros_dossiers",
+      "Trouve les dossiers qui prennent le plus de place sur le PC et les AFFICHE dans la fenêtre d'aperçu. "
+      "Pour « mes plus gros dossiers », « les dossiers les plus volumineux ». Ensuite, une phrase seulement.",
+      {"nombre": {"type": "integer", "description": "Combien de dossiers (défaut 5)."}})
+def plus_gros_dossiers(nombre: int = 5) -> str:
+    nombre = max(1, min(int(nombre or 5), 25))
+    ident = f"dossiers-{time.time():.0f}"
+    deja = any(time.time() - v["quand"] < GARDE_S and v.get("propres") for v in _cache.values())
+    if not deja:
+        artefacts.montrer("attente", f"Les {nombre} plus gros dossiers",
+                          {"message": "Je parcours les disques… (vingt secondes environ)"}, ident=ident)
+    r = resultat(nombre)
+    if not r.get("propres"):
+        r = resultat(nombre, frais=True)
+    top = gros_dossiers(r, nombre)
+    if not top:
+        return "ERREUR : aucun dossier lisible."
+    d = donnees({**r, "fichiers": top, "systeme": []})
+    for x in d["items"]:
+        x["categorie"] = "dossier"
+        x["nom"] = os.path.basename(x["chemin"]) or x["chemin"]
+    sous = f"{r['vus']:,} fichiers parcourus en {r['duree']:.0f} s".replace(",", " ")
+    shown = artefacts.montrer("fichiers", f"Les {len(d['items'])} plus gros dossiers", d, sous_titre=sous, ident=ident)
+    a = d["items"][0]
+    lignes = [f"Le plus gros : {a['nom']}, {a['taille_txt']}. Le détail est dans la fenêtre.", "[détail]", f"Fiche {shown}."]
+    lignes += [f"- {x['nom']} : {x['taille_txt']} ({x['pct_txt']} du disque) — {x['dossier']}" for x in d["items"]]
+    return "\n".join(lignes)
 
 
 def prechauffer(delai: float = 90.0) -> None:

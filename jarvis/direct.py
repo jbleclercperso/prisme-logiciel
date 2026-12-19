@@ -8,6 +8,7 @@ comme avant. Le cerveau est mis au courant de ce qui a été fait sans lui, à s
 """
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
@@ -207,6 +208,15 @@ RULES = [
     ("ressources_liberer", full(rf"{v('libere', 'vide', 'decharge')} (?:la |de la )?(?:memoire de la )?(?:carte graphique|carte|vram)|"
                                 rf"{v('fais')} de la place sur la carte(?: graphique)?")),
     # artefacts (0.39) : les plus gros fichiers, affichés dans la fenêtre d'aperçu sans passer par le modèle
+    ("calcul", full(r"(?:combien (?:font|fait|ca fait)|calcule(?: moi)?|ca fait combien) (?P<a>[\d ,.]+|" + NUM + r") "
+                    r"(?P<op>fois|x|multiplie par|plus|\+|moins|-|divise par|sur) (?P<b>[\d ,.]+|" + NUM + r")")),
+    ("machine_ram", full(r"combien (?:de |d')?(?:ram|memoire(?: vive)?) (?:il me reste|il reste|reste t il|j'ai(?: de libre)?|"
+                         r"est (?:utilisee|libre|prise|occupee)|de libre|libre)|(?:il me reste|il reste) combien de (?:ram|memoire)")),
+    ("gros_dossiers", full(rf"(?:(?:quels|quel) (?:sont|est) |{v('montre', 'donne', 'liste', 'affiche', 'dis', 'trouve', 'cherche')}"
+                           r"(?: moi)? )?(?:les |mes |le )?(?:(?P<n>" + NUM + r") )?(?:plus (?:gros|grands|lourds|volumineux) "
+                           r"(?:dossiers?|repertoires?)|(?:dossiers?|repertoires?) (?:les )?plus (?:gros|grands|lourds|volumineux)"
+                           r"|(?:dossiers?|repertoires?) qui (?:prennent|occupent|bouffent) (?:le plus de )?(?:la )?place)"
+                           r"(?: (?:de|du|sur|dans) (?:mon |le |l')?(?:pc|ordinateur|ordi|disque(?: dur)?(?: c)?|machine))?")),
     ("gros_fichiers", full(rf"(?:(?:quels|quel) (?:sont|est) |{v('montre', 'donne', 'liste', 'affiche', 'dis', 'trouve', 'cherche')}"
                            r"(?: moi)? )?(?:les |mes |le )?(?:(?P<n>" + NUM + r") )?(?:plus (?:gros|grands|lourds|volumineux) fichiers?|"
                            r"fichiers? les plus (?:gros|lourds|volumineux))(?: (?:de|du|sur|dans) (?:mon |le |l')?"
@@ -314,6 +324,8 @@ RULES = [
 CLOSE = full(rf"{v('ferme', 'quitte')}(?: moi)?(?: (?:les|le|la|mon|ma|mes)\b| l')?\s*(?P<x>[^,]{{2,50}}?)")
 SHOW = full(rf"(?:{v('montre', 'affiche')}(?: moi)?|va dans|vas dans|emmene moi dans|{v('ouvre')} moi) (?:le |la |les |l'|mon |ma |mes )?"
             r"(?P<x>(?:dossier|repertoire|fichier)s? (?:de |des |du |d')?[^,]{2,60}?)")
+SHOW_DOSSIER = full(rf"(?:{v('montre', 'affiche')}(?: moi)?|va dans|vas dans|emmene moi dans|{v('ouvre')} moi) "
+                    r"(?:le |la |les |l'|mon |ma |mes )?(?P<x>[^,]{2,40}?)")
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
 OPEN = full(rf"{v('ouvre', 'lance', 'demarre')}(?: moi)?(?: (?:les|le|la|une|un|mon|ma|mes)\b| l')?\s*(?P<x>[^,]+?)")
 FIRST_PERSON = re.compile(r"\b(?:je|j'|me|m'|moi|mon|ma|mes)\b")
@@ -509,6 +521,11 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
             order = _carte_resolve(orig[m.start("x"):m.end("x")], "ouvrir")
             if order is not None:
                 return order
+        m = SHOW_DOSSIER.match(f)                           # « montre-moi mes documents », « va dans téléchargement »
+        if m:
+            order = _carte_resolve(orig[m.start("x"):m.end("x")], "ouvrir")
+            if order is not None and order.tool == "ouvrir_fichier" and os.path.isdir(str(order.args.get("chemin", ""))):
+                return order
         m = CLOSE.match(f)                                  # « ferme Word », « ferme le dossier Téléchargements »
         if m and key(m.group("x")) not in NE_PAS_FERMER:
             order = _carte_resolve(orig[m.start("x"):m.end("x")], "fermer")
@@ -651,6 +668,35 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
                                         "valeur": "oui" if kind == "muet_oui" else "non"}, "", verbatim=True)
     if kind.startswith("studio_"):
         return _studio_order(kind, g)
+    if kind == "machine_ram":
+        return Order("machine", "encadre_machine", {}, "")
+    if kind == "calcul":
+        def val(x: str):
+            x = x.strip().replace(" ", "").replace(",", ".")
+            try:
+                return float(x)
+            except ValueError:
+                return number(fold(x))
+        a, b, op = val(g.get("a", "")), val(g.get("b", "")), fold(g.get("op", ""))
+        if a is None or b is None:
+            return None
+        if op in ("fois", "x", "multiplie par"):
+            r = a * b
+        elif op in ("plus", "+"):
+            r = a + b
+        elif op in ("moins", "-"):
+            r = a - b
+        elif b:
+            r = a / b
+        else:
+            return None
+        txt = (f"{r:.0f}" if abs(r - round(r)) < 1e-9 else f"{r:.4g}".replace(".", ",")).replace("-", "moins ")
+        return Order(kind, reply=f"Ça fait {txt}.")
+    if kind == "gros_dossiers":
+        n = number(fold(g.get("n", ""))) if g.get("n") else 5
+        if n is None or not 1 <= n <= 25:
+            return None
+        return Order(kind, "plus_gros_dossiers", {"nombre": n}, "", verbatim=True)
     if kind == "gros_fichiers":
         n = number(fold(g.get("n", ""))) if g.get("n") else 5
         if n is None or not 1 <= n <= 25:

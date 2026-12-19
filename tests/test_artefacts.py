@@ -100,21 +100,27 @@ def test_comfy_garde_la_main_optimum():
 
 
 def test_choix_processeur_pendant_comfy():
+    """0.44 : jamais le processeur ni d'attente de chargement : le résident (4b) répond, le 14b se charge en fond
+    seulement s'il a la place et que ComfyUI ne génère pas ; fenêtre inchangée."""
     cfg = C.load_config()
     cfg["cerveau"]["choix_auto"] = True
-    saved = (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.processeur_possible, dict(ressources.dernier))
+    big, small = "huihui_ai/qwen3-abliterated:14b", "huihui_ai/qwen3-abliterated:4b"
+    saved = (ressources.local.loaded, ressources._installes, ressources.cartes, dict(ressources.dernier))
     try:
-        ressources.local.loaded = lambda config: []
-        ressources._installes = lambda config: {"huihui_ai/qwen3-abliterated:14b": 9000, "huihui_ai/qwen3-abliterated:4b": 2500}
+        ressources._installes = lambda config: {big: 9000, small: 2500}
+        ressources.local.loaded = lambda config: [{"nom": small, "taille": 3900 * 2**20, "carte": 3900 * 2**20}]
         ressources.cartes = lambda cache=0: [{"total": 16303, "utilise": 16000}]
         ressources.dernier.clear(); ressources.dernier.update({"comfyui": {"en_cours": True}})
-        ressources.processeur_possible = lambda: True
-        pick = ressources.choix_modele(cfg, "huihui_ai/qwen3-abliterated:14b", 16384)
-        assert pick["carte"] is False and pick["raison"] == "processeur" and pick["modele"].endswith(":4b"), pick
-        ressources.processeur_possible = lambda: False                           # mémoire vive trop pleine
-        assert ressources.choix_modele(cfg, "huihui_ai/qwen3-abliterated:14b", 16384)["raison"] == "partage"
+        pick = ressources.choix_modele(cfg, big, 8192)
+        assert pick["modele"] == small and pick["carte"] and pick["contexte"] == 8192 and not pick["precharger"], pick
+        ressources.dernier.update({"comfyui": {"en_cours": False}})
+        ressources.cartes = lambda cache=0: [{"total": 16303, "utilise": 5500}]      # place revenue
+        pick = ressources.choix_modele(cfg, big, 8192)
+        assert pick["modele"] == small and pick["precharger"] == big, pick
+        ressources.local.loaded = lambda config: [{"nom": big, "taille": 10 * 2**30, "carte": 10 * 2**30}]
+        assert ressources.choix_modele(cfg, big, 8192)["modele"] == big
     finally:
-        (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.processeur_possible, d) = saved
+        (ressources.local.loaded, ressources._installes, ressources.cartes, d) = saved
         ressources.dernier.clear(); ressources.dernier.update(d)
 
 

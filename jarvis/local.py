@@ -214,13 +214,22 @@ def check(config: dict, launch: bool = True) -> dict:
 
 
 def warm(config: dict) -> None:
-    """Charge le modèle du profil actif à l'avance (première réponse sans attente), et lui seul."""
+    """Au démarrage (0.44) : le résident (petit modèle toujours prêt) d'abord, puis le modèle du profil s'il a la
+    place sur la carte ; les autres modèles (ancien profil, grand modèle) sont déchargés. Fenêtre fixe partout."""
     import requests
+    from . import ressources
     p = _config.profile(config)
+    res = ressources.resident(config)
+    garde = config["cerveau"].get("ollama_garde", -1)
     try:
-        unload_others(config, keep=p["modele"])
-        requests.post(base(config) + "/api/generate", timeout=300, json={
-            "model": p["modele"], "keep_alive": config["cerveau"].get("ollama_garde", "30m"),
-            "options": {"num_ctx": p["contexte"]}})
+        for m in loaded(config):
+            if m["nom"] and not same(m["nom"], p["modele"]) and not (res and same(m["nom"], res)) and not est_index(m["nom"]):
+                unload(config, m["nom"])
+        for name in [res] if res and not same(res, p["modele"]) else []:
+            requests.post(base(config) + "/api/generate", timeout=300, json={
+                "model": name, "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
+        if not res or ressources.place_pour(config, p["modele"], p["contexte"]):
+            requests.post(base(config) + "/api/generate", timeout=300, json={
+                "model": p["modele"], "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
     except Exception as e:
         print(f"[local] préchargement : {type(e).__name__}: {e}")

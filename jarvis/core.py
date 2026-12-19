@@ -401,6 +401,8 @@ class Core:
                     self.aside = []
                 if self.preface and note:           # conversation reprise : le fil est rendu au cerveau
                     asked, self.preface = self.preface + asked, ""
+                if self.muted():                    # 0.44 : voix coupée → réponse écrite très courte
+                    asked = "[Voix coupée : réponds par écrit, en une ou deux phrases courtes.]\n" + asked
                 if self.coupee:
                     self.coupee = False
                     asked = ("[Il vient de te couper la parole : ta réponse précédente n'a pas été entendue en "
@@ -777,10 +779,17 @@ class Core:
         if self.hermes_actif and self.hermes_stop is not None:
             self.interrupted = True
             self.hermes_stop.set()              # le travail est arrêté chez Hermes ; le cerveau aussi, plus bas
+        couper = getattr(self, "couper_voix", None)
+        if couper is not None:                  # 0.44 : la voix se tait tout de suite (avant : phrases prêtes dites)
+            try:
+                couper()
+            except Exception:
+                pass
         stop = getattr(self.brain, "cancel", None)
         if stop is None:
             return False
         self.interrupted = True
+        self.emit("etat", "repos")
         try:
             stop()
             return True

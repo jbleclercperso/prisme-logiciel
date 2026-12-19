@@ -1962,7 +1962,7 @@ def test_small_local_model_for_simple_requests():
         assert ob.ask("salut") == "Bonjour."
     finally:
         requests.post = saved
-    assert sent[0]["keep_alive"] == -1 and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
+    assert sent[0]["keep_alive"] == -1 and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 8192
 
 
 def test_voice_cut_while_speaking():
@@ -2392,7 +2392,7 @@ def test_local_first_0_32():
         cfgmod.DATA = fresh
         c = cfgmod.load_config()
         assert list(c["cerveau"]["profils"]) == ["generaliste", "abliterated", "developpement", "rapide", "gros"]
-        assert cfgmod.profile(c)["nom"] == "generaliste" and cfgmod.profile(c)["contexte"] == 16384
+        assert cfgmod.profile(c)["nom"] == "generaliste" and cfgmod.profile(c)["contexte"] == 8192
         old = cfgmod.resolve(cfgmod._merge(cfgmod.DEFAULTS, {"cerveau": {"ollama_modele": "mistral:7b"}}),
                              {"cerveau": {"ollama_modele": "mistral:7b"}})
         assert cfgmod.profile(old)["modele"] == "mistral:7b"
@@ -2430,7 +2430,7 @@ def test_local_first_0_32():
                 core.config = tools.runtime.config = c
                 core.brain = brain
                 assert brain.ask("bonjour") == f"réponse de {gen}" and fake.loaded == [gen]
-                assert fake.posts[-1][1]["options"]["num_ctx"] == 16384 and fake.posts[-1][1]["think"] is False
+                assert fake.posts[-1][1]["options"]["num_ctx"] == 8192 and fake.posts[-1][1]["think"] is False
                 out = tools.execute("profil_modele", {"action": "lister"})
                 assert "generaliste (actif)" in out and "abliterated" in out and "PAS téléchargé" in out
                 order = direct.match("passe en mode développement", c)
@@ -3421,8 +3421,7 @@ def test_boucle_vocale_0_35():
         run(voix, ["quelle est la capitale du Pérou", "et celle du Chili", "merci"])
         assert asked == ["quelle est la capitale du Pérou", "et celle du Chili"]
         listens = [c for c in calls if c[0] == "écoute"]
-        # 0.43 : réponse sans question → 12 s d'écoute libre au plus (45 s prenaient les conversations de la pièce)
-        assert listens[0] == ("écoute", 6, False) and listens[1] == ("écoute", 12, True) == listens[2]
+        assert listens[0] == ("écoute", 6, False) and listens[1] == ("écoute", 12, True) == listens[2]   # 0.43 : 12 s au plus après une réponse
         assert calls.count("réveil") == 2 and calls[-1] == "fermé"          # « merci » : retour à la veille
         assert ("conversation", "ouverte") in events and events.count(("conversation", "veille")) == 2
         # mode suivi : quelques secondes seulement
@@ -4035,6 +4034,7 @@ def test_conversation_gros_0_38():
     from jarvis.brain import MixteBrain, style_of, system_prompt
     from jarvis.tools import registry
     cfg = copy.deepcopy(CONFIG)
+    cfg["assistant"]["reponses"] = "conversation"        # config.yaml de JB : « bref » depuis la 0.43
     # --- style des réponses
     assert cfgmod.DEFAULTS["assistant"]["reponses"] == "conversation" and style_of(cfg) == "conversation"
     talk = system_prompt(cfg)
@@ -4075,13 +4075,11 @@ def test_conversation_gros_0_38():
             assert cfg["assistant"]["reponses"] == "bref"
         finally:
             tools.runtime.core, tools.runtime.config, cfgmod.DATA = saved_core, saved_cfg, data
-    # la voix : 5 phrases dites au plus en conversation (0.43 : « elle parle 4 minutes »), trois en bref
-    from jarvis.__main__ import VoiceChannel, deja_dit
+    # la voix : tout est dit en conversation, trois phrases en bref
+    from jarvis.__main__ import VoiceChannel
     vc = VoiceChannel.__new__(VoiceChannel)
     vc.core = B(config={"voix": {"phrases_max": 3}, "assistant": {"reponses": "conversation"}})
-    assert vc._limit("quel temps fait-il") == 5 and vc._limit("explique-moi en détail") == 0
-    assert deja_dit("J’ai relu l’historique, JB. Rien à faire.", "J'ai relu l'historique, JB.")      # pas redite
-    assert not deja_dit("Il est 23 h 41.", "Je regarde.")
+    assert vc._limit("quel temps fait-il") == 5          # 0.43 : 5 phrases dites au plus, même en conversation
     vc.core.config["assistant"]["reponses"] = "bref"
     assert vc._limit("quel temps fait-il") == 3 and vc._limit("explique-moi la marée") == 0
 
@@ -4122,7 +4120,7 @@ def test_conversation_gros_0_38():
     saved_choose = OllamaBrain._choose
     OllamaBrain._choose = lambda self: ""          # le modèle et la fenêtre du profil, quelle que soit la carte du PC
     try:
-        ob = OllamaBrain(CONFIG)
+        ob = OllamaBrain({**CONFIG, "assistant": {**CONFIG["assistant"], "reponses": "conversation"}})
         assert "COMMENT TU PARLES" in ob.system
         huge = "x" * 30000
         ob.messages += [{"role": "user", "content": huge}, {"role": "assistant", "content": "vieux"},

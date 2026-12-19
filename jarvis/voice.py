@@ -331,7 +331,9 @@ class Speaker:
             fd, path = tempfile.mkstemp(suffix=".mp3")
             os.close(fd)
         try:
-            asyncio.run(edge_tts.Communicate(text, voice, rate=rate).save(path))
+            async def synth() -> None:              # 0.44 : jamais plus de 6 s (12 s vus chez JB), sinon voix Windows
+                await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate).save(path), 6.0)
+            asyncio.run(synth())
         except BaseException:
             try:
                 os.remove(path)
@@ -808,11 +810,11 @@ class Listener:
         en plus patient à mesure qu'il parle longtemps : ecoute.patience), sinon après silence_fin secondes
         sous le seuil de bruit (repli, et cas d'une dictée où les pauses sont longues). Touche d'appui-pour-parler
         tenue : ni seuil ni silence, la phrase finit quand il relâche."""
-        if max_seconds is None:
-            try:
-                max_seconds = max(10.0, float(self.cfg.get("duree_max", 300) or 300))
+        if max_seconds is None:                                 # 0.44 : un ordre dure rarement plus de 30 s ; avec la
+            try:                                                # télé ou des voix dans la pièce, on finissait à 300 s
+                max_seconds = max(10.0, float(self.cfg.get("duree_max", 30) or 30))
             except (TypeError, ValueError):
-                max_seconds = 300.0
+                max_seconds = 30.0
         np = self.np
         if self._keep:                                          # juste après le réveil : il a peut-être déjà enchaîné
             self._keep = False
@@ -885,6 +887,12 @@ class Listener:
                     if vad.ended(chunks, wait):
                         by = "détecteur"
                         break
+                elif vad and quiet < need and len(chunks) * FRAME / SR > 1.5 and len(chunks) % 8 == 0:
+                    # 0.44 : bruit de fond au-dessus du seuil (télé, ventilateur, pièce) : le volume ne redescend
+                    # jamais, alors le détecteur de voix est consulté quand même (enregistrements de 44 à 101 s)
+                    if vad.ended(chunks, wait):
+                        by = "détecteur (bruit)"
+                        break
         if not chunks:
             return None
         end = quiet * FRAME / SR
@@ -942,7 +950,8 @@ class Listener:
         except (TypeError, ValueError):
             wait = 2.5
         again = 0
-        for _ in range(6):                          # phrase laissée en suspens (« … et », « euh ») : il n'a pas fini
+        wait = min(wait, 1.5)                       # 0.44 : 2 relances de 1,5 s au plus (avant 6 × 2,5 s)
+        for _ in range(2):                          # phrase laissée en suspens (« … et », « euh ») : il n'a pas fini
             if held or wait <= 0 or not ecoute.unfinished(text) or self.cancel.is_set():
                 break
             self.prefix = text
@@ -1166,7 +1175,7 @@ def adressee(text: str, derniere: str = "", depuis: float | None = None, tiers=(
     Pour : impératif d'action, 2e personne, question, formule de demande, réponse courte (oui, non…),
     mots repris de sa dernière réponse, réponse à sa question juste posée.
     Contre : interpellation d'un proche (« Papa… », « salut Hugo », « Monsieur Rose »), enfant désigné,
-    phrase hachée en nombreux bouts courts, bout répété, phrase laissée en suspens. Pris à partir de 2 points."""
+    phrase hachée en nombreux bouts courts, bout répété, phrase laissée en suspens. Pris à partir de 3 points (0.44)."""
     raw = " ".join(str(text or "").split())
     p = _plain(raw).strip()
     if not p:
@@ -1182,26 +1191,28 @@ def adressee(text: str, derniere: str = "", depuis: float | None = None, tiers=(
         why.append(f"{reason} {points:+d}")
     starts = [m.group(1) for m in re.finditer(r"(?:^|[,.;!?:]\s*|\b(?:et|puis|alors|bon|allez|oui|non|mais|"
                                                r"ensuite|maintenant|stp|s'il te plait)\s+)([a-z]+)", p)]
-    if any(w in _ACTIONS for w in starts) or any(w in _ACTIONS for w in _ATTACHES.findall(p)):
+    tu_fais = re.findall(r"\btu (?:lui |leur |le |la |les |me |m'|y |en )*([a-z]+)", p)    # « tu lui mets un habit »
+    if any(w in _ACTIONS for w in starts) or any(w in _ACTIONS for w in _ATTACHES.findall(p)) \
+            or any(w in _ACTIONS for w in tu_fais):
         add(3, "ordre")
     elif any(w in _AMBIGUS for w in starts):
         add(1, "impératif ambigu")
     if _DEMANDE.search(p):
         add(3, "demande")
-    if _TOI.search(p):
-        add(2, "2e personne")
+    if _TOI.search(p):                          # 0.44 : « tu vois… » au milieu d'un long récit ne suffit plus
+        add(3 if re.search(r"\bje (?:te |t')", p) else 2 if len(words) <= 8 else 1, "2e personne")
     if "?" in raw:
         add(2, "question")
     elif _QUESTION.match(p) or any(_QUESTION.match(_plain(x).strip()) for x in re.split(r"[,;.]", raw)):
         add(2, "tournure de question")
     if _PLAINTE.search(p):
         add(2, "plainte")
-    if _REPONSE.match(p):
+    if _REPONSE.match(p) and len(words) <= 6:   # 0.44 : « voilà, elle va auditer de tous les côtés » n'en est pas une
         add(2, "réponse")
     if derniere:
         common = _stems(raw) & _stems(derniere)
         if common:
-            add(3 if len(common) >= 2 else 2, "suite (" + ", ".join(sorted(common)[:3]) + ")")
+            add(3 if len(common) >= 2 or len(words) <= 12 else 2, "suite (" + ", ".join(sorted(common)[:3]) + ")")
         if depuis is not None and depuis <= 45 and _INVITE.search(_plain(derniere)[-90:]):
             add(3, "réponse à sa question")
     if depuis is not None and depuis <= 8:
@@ -1219,7 +1230,9 @@ def adressee(text: str, derniere: str = "", depuis: float | None = None, tiers=(
     short = [x for x in parts if len(x.split()) <= 3]
     if len(short) != len(set(short)):
         add(-2, "répétition")                   # « Monsieur Rose, Monsieur Rose »
-    return score >= 2, f"{score} : " + ", ".join(why)
+    if len(words) > 15 and not any(w.startswith(("ordre", "demande")) for w in why):
+        add(-2, "long récit sans demande")      # 0.44 : conversation de la pièce
+    return score >= 3, f"{score} : " + ", ".join(why)
 
 
 

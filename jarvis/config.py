@@ -31,7 +31,7 @@ DEFAULTS = {
         "aiguillage": True,
         "ollama_reflexion": False,
         "ollama_garde": -1,             # 0.39 : modèle gardé sans limite (ComfyUI le fait partir quand il génère)
-        "ollama_contexte": 16384,
+        "ollama_contexte": 8192,         # 0.44 : fixe et assez petite (les outils sont choisis par demande)
     },
     "voix": {
         "mot_reveil": "jarvis",
@@ -298,7 +298,7 @@ def profile(config: dict, name: str | None = None) -> dict:
     p = dict((c.get("profils") or {}).get(name) or PROFILS["generaliste"])
     forced = os.environ.get("JARVIS_OLLAMA_MODELE", "").strip()
     return {"nom": name, "modele": forced or str(p.get("modele") or ""),
-            "contexte": int(p.get("contexte") or c.get("ollama_contexte", 16384)),
+            "contexte": int(p.get("contexte") or c.get("ollama_contexte", 8192)),
             "reflexion": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
             "pour": str(p.get("pour") or ""), "alias": list(p.get("alias") or []),
             "delai_max": float(p.get("delai_max") or 0)}
