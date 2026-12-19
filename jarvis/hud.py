@@ -91,7 +91,10 @@ class Hud(Channel):
         saved = self._saved()
         self.mode = saved.get("mode") if saved.get("mode") in fenetre.MODES else "compact"
         self.top = bool(saved.get("premier_plan", False))
-        self.lecture = bool(saved.get("lecture", False))
+        # Réponses dites à voix haute, aussi pour une demande écrite : d'origine depuis la 0.39 (JB : « elle écrit
+        # mais ne parle pas »). Un ancien « non » jamais choisi par lui (case jamais touchée) ne compte pas.
+        self.lecture_choisie = bool(saved.get("lecture_choisie", False))
+        self.lecture = bool(saved.get("lecture", True)) if self.lecture_choisie else True
         self.travail = _travail()
         self.pending_question: dict | None = None
         self.launched = 0.0
@@ -225,7 +228,8 @@ class Hud(Channel):
         try:
             _config.DATA.mkdir(exist_ok=True)
             (_config.DATA / "interface.json").write_text(json.dumps(
-                {"mode": self.mode, "premier_plan": self.top, "lecture": self.lecture}), encoding="utf-8")
+                {"mode": self.mode, "premier_plan": self.top, "lecture": self.lecture,
+                 "lecture_choisie": self.lecture_choisie}), encoding="utf-8")
         except OSError:
             pass
 
@@ -529,7 +533,7 @@ class Hud(Channel):
         elif path == "/stop":
             self.stop()
         elif path == "/lecture":
-            self.lecture = bool(body.get("on"))
+            self.lecture, self.lecture_choisie = bool(body.get("on")), True
             self._save()
         elif path == "/fenetre":
             return self._window(body)
@@ -560,7 +564,7 @@ class Hud(Channel):
 
     def _ask(self, text: str, pieces: list) -> None:
         answer = self.core.ask(text, self, pieces=pieces) if pieces else self.core.ask(text, self)
-        if self.lecture and self.on_say is not None and answer and not str(answer).startswith("("):
+        if self.lecture and self.on_say is not None and answer and not str(answer).startswith("(interrompu"):
             try:
                 self.on_say(answer)
             except Exception as e:

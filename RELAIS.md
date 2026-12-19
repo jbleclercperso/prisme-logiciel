@@ -6,6 +6,19 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 18/12/2026 (session « Jarvis 0.38 — conversation et gros modèle »).
 
 ## État
+- **19/12 — JB : « elle écrit mais elle ne répond pas à la voix »** (session « Jarvis 0.38 — conversation »). Pas
+  d'accès à son PC ni à son `data/console.log` : cause cherchée dans le code, DEUX défauts trouvés et corrigés,
+  **non confirmés chez lui** :
+  1. une demande ÉCRITE dans la fenêtre n'était dite que si la case « à voix haute » était cochée (décochée
+     d'origine). Maintenant dite d'origine ; son choix n'est gardé que s'il touche la case (`lecture_choisie`
+     dans `data/interface.json`).
+  2. la note de changement de modèle ajoutée le 18/12 au soir (« (La carte graphique est prise par ComfyUI… ) »)
+     faisait commencer la réponse par « ( » : la fenêtre ne la lisait pas (test prévu pour « (interrompu) »), et à
+     la voix la réponse était redite en entier. La note passe maintenant par le flux, la fenêtre ne saute plus
+     que « (interrompu) ».
+  Si elle reste muette quand il PARLE (micro) : il faut son `data/console.log` (lignes `[voix]`, `[local]`, `[délai]`).
+  **`STABLE` est encore sur 0160a52 alors que son PC a reçu des fichiers plus récents à la main : avancer STABLE dès
+  que le banc de ce commit est vert, sinon « mets-toi à jour » le ferait reculer.**
 - **Jarvis 0.38 « conversation et gros modèle »** (18/12, retour de JB : réponses de 4 mots, refus de demandes
   simples, téléchargements ratés, veut un 27-32 milliards). Détail : `SUITE.md` (« Version 0.38 »).
   - Cause des refus trouvée dans le code : les 90 outils (≈ 50 000 caractères) débordaient la fenêtre de 16 384

@@ -2872,7 +2872,7 @@ def test_interface_unique_0_34():
         assert post("/fenetre", {"mode": "travail", "premier_plan": True}).json() == {
             "ok": True, "mode": "travail", "premier_plan": True}
         assert json.loads((tmp / "data" / "interface.json").read_text(encoding="utf-8")) == {
-            "mode": "travail", "premier_plan": True, "lecture": False}
+            "mode": "travail", "premier_plan": True, "lecture": True, "lecture_choisie": False}
         x, y, w_, h_ = fenetre.geometry("compact")
         assert (w_, h_) == (400, 580) and x > 0 and y > 0 and fenetre.geometry("travail")[2] <= 1920
         assert fenetre.find("Jarvis") is None or sys.platform == "win32"
@@ -2937,9 +2937,13 @@ def test_interface_unique_0_34():
         assert post("/parametres/voix", {"essai": True}).status_code == 400         # pas de voix dans ce lancement
         said = []
         hud.on_say = said.append
-        hud.lecture = True
+        assert hud.lecture and not hud.lecture_choisie     # 0.39 : une demande écrite est dite aussi, d'origine
         post("/ask", {"text": "dis-le"})
         wait(lambda: said == ["réponse à dis-le"])
+        post("/lecture", {"on": False})                     # son choix, lui, est gardé
+        assert not hud.lecture and hud.lecture_choisie
+        assert json.loads((tmp / "data" / "interface.json").read_text(encoding="utf-8"))["lecture_choisie"] is True
+        post("/lecture", {"on": True})
         extras._save_memory([])
         assert post("/parametres/memoire", {"action": "ajouter", "texte": "JB aime le café", "categorie": "preference"}).status_code == 200
         assert post("/parametres/memoire", {"action": "ajouter", "texte": "JB aime le café"}).status_code == 400

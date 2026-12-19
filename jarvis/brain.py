@@ -595,6 +595,11 @@ class OllamaBrain(Brain):
     def ask(self, text: str) -> str:
         note = self._choose() or getattr(self, "_note", "")     # 14b, petit modèle ou processeur selon la place
         self._note = ""
+        if note and self.on_text is not None:       # dite et affichée avec le reste : sans cela la voix, qui ne
+            try:                                    # retrouvait pas le début de la réponse, la redisait en entier
+                self.on_text(note + " ")
+            except Exception:
+                pass
         out = self._ask(text)
         return f"{note} {out}" if note and out != "(interrompu)" else out
 
