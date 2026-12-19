@@ -48,6 +48,21 @@ def set_scale(scale: float) -> float:
     W, H, B = (int(round(v * SCALE)) for v in BASE)
     return SCALE
 KEY = (1, 2, 3)                         # couleur rendue transparente quand la vraie transparence manque
+CLAUDE = (217, 119, 87)                 # 0.40 : témoin « Claude répond » : liseré orange cuivré autour de la forme
+
+
+def liseré(blob, color=CLAUDE, scale: float = 1.0) -> np.ndarray:
+    """Anneau fin et lumineux autour de la forme (RGBA, taille de la forme) : Claude a la main."""
+    r = blob.base * max(0.55, blob.scale) * 1.30
+    width = 2.2 * scale
+    d = np.abs(blob.dist - r)
+    core = np.clip(1.0 - d / width, 0, 1)
+    glow = 0.35 * np.exp(-d / (5.0 * scale))
+    a = np.clip(np.maximum(core, glow), 0, 1)
+    out = np.zeros((blob.n, blob.n, 4), dtype=np.uint8)
+    out[..., :3] = color
+    out[..., 3] = (a * 235).astype(np.uint8)
+    return out
 
 
 class Layered:
@@ -180,6 +195,7 @@ class Widget:
         self.blob = Blob(B)
         self.state, self.level = "repos", 0.0
         self.said = self.reply = self.action = ""
+        self.route = "local"                            # 0.40 : « claude » = liseré témoin autour de la forme
         self.asking = False
         self.busy_since = 0.0                           # début du travail en cours (pour afficher la durée)
         self.answers: queue.Queue = queue.Queue()
@@ -293,10 +309,12 @@ class Widget:
     def compose(self) -> np.ndarray:
         frame = np.zeros((H, W, 4), dtype=np.uint8)
         status = self.status()
-        key = (self.said, self.reply, self.asking, status, self.state)
+        key = (self.said, self.reply, self.asking, status, self.state, self.route)
         if key != self.bubble_key:
             self.bubble_key = key
             color = tuple(int(v * 0.8) for v in PALETTES.get(self.state, PALETTES["repos"])[0])
+            if self.route == "claude":
+                color = CLAUDE                          # l'état écrit dans la bulle prend la couleur du témoin
             img, self.buttons = (None, {}) if self.typing else bubble(self.said, self.reply, self.asking,
                                                                      status=status, status_color=color,
                                                                      scale=SCALE)
@@ -313,7 +331,14 @@ class Widget:
         a = blob[..., 3:4].astype(np.float32) / 255.0
         region[..., :3] = blob[..., :3] * a + region[..., :3] * (1 - a)
         region[..., 3:4] = (a + region[..., 3:4] / 255.0 * (1 - a)) * 255.0
-        frame[y0:y0 + B, x0:x0 + B] = region.astype(np.uint8)
+        if self.route == "claude":                      # témoin : liseré cuivré par-dessus, couleurs franches
+            ring = liseré(self.blob, scale=SCALE)
+            ra = ring[..., 3:4].astype(np.float32) / 255.0
+            fa = region[..., 3:4] / 255.0
+            alpha = ra + fa * (1 - ra)
+            region[..., :3] = (ring[..., :3] * ra + region[..., :3] * fa * (1 - ra)) / np.maximum(alpha, 1e-6)
+            region[..., 3:4] = alpha * 255.0
+        frame[y0:y0 + B, x0:x0 + B] = region.clip(0, 255).astype(np.uint8)
         return frame
 
     def status(self) -> str:
@@ -359,6 +384,8 @@ class Widget:
                         self.action = ""
                 elif kind == "action":
                     self.action = text
+                elif kind == "cerveau":
+                    self.route = "claude" if text == "claude" else "local"
                 elif kind == "niveau":
                     self.level = min(1.0, float(text or 0))
                 elif kind == "vous":

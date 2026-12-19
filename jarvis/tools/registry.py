@@ -97,7 +97,12 @@ FAMILLES = [
      r"gros|volumineu|place|disque",
      ("plus_gros_fichiers", "copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),
     (r"mail|courriel|boite|ecris a|reponds a|envoie a|contact|numero|adresse",
-     ("lire_emails", "emails_a_traiter", "envoyer_email", "repondre_email", "contacts")),
+     ("lire_emails", "emails_a_traiter", "envoyer_email", "repondre_email", "contacts", "mails_suivis",
+      "brouillon_mail")),
+    (r"telephone|\btel\b|portable|smartphone|localsend|mobile",
+     ("envoyer_fichier_telephone", "telephone", "envoyer_sur_telephone")),
+    (r"alerte|previens|previens|seuil|limite|forfait|gigas?\b|\bgo\b|usage",
+     ("alertes",)),
     (r"cliqu|souris|fenetre|bouton|\btape|raccourci|touche|capture|ecran|interface|champ|menu|coche|selectionn|"
      r"site|page|navigateur|onglet|formulaire|connecte",
      ("interface", "souris", "capture_ecran", "fenetres", "taper_texte", "raccourci_clavier", "navigateur")),
@@ -118,8 +123,12 @@ FAMILLES = [
     (r"projet|programme|application|code|script|blender|3d|hermes|mission|approfondi|travail|extension|\bapi\b|\bcle\b",
      ("projet", "blender", "confier_a_hermes", "hermes", "lancer_mission", "missions", "lancer_travail", "travaux",
       "creer_extension", "extensions", "api_externe")),
+    (r"pdf|rapport|dossier|document|expose|guide|interacti|tache|recherche|renseigne|ou en est",   # 0.40 tâches longues
+     ("lancer_tache_longue", "tache_longue")),
     (r"claude|renfort|forfait|en ligne", ("renfort_claude",)),
     (r"index", ("index_pc",)),
+    (r"outil|appli|convertisseur|tableau de bord|pomodoro|suivi de|calculateur|tracker",   # 0.40 mini-applications
+     ("outil_perso",)),
 ]
 _CONNUS = set(SOCLE) | {n for _, names in FAMILLES for n in names}
 

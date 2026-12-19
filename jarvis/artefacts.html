@@ -99,6 +99,78 @@
   @keyframes brille { from { background-position:100% 0; } to { background-position:-100% 0; } }
   .vide { color:var(--doux); text-align:center; padding:70px 20px; }
   .vide .logo { margin:0 auto 14px; width:40px; height:40px; }
+  /* 0.40 : encadrés météo, agenda, tâches, machine, choix */
+  .meteo-hero { display:grid; grid-template-columns:auto 1fr auto; gap:12px; align-items:center; padding:12px 14px;
+                background:linear-gradient(135deg,rgba(76,201,240,.16),rgba(139,124,255,.12)); border:1px solid var(--bord);
+                border-radius:var(--rayon); margin-bottom:10px; }
+  .meteo-hero .ico { width:62px; height:62px; filter:drop-shadow(0 6px 18px rgba(255,200,80,.25)); }
+  .meteo-hero .temp { font:300 46px/1 "Segoe UI Variable Display","Segoe UI",sans-serif; letter-spacing:-.04em;
+                      background:linear-gradient(180deg,#fff,#cfd8ff); -webkit-background-clip:text; color:transparent; }
+  .meteo-hero .lib { font-weight:600; margin-top:2px; }
+  .meteo-hero .det { color:var(--doux); font-size:11.5px; margin-top:3px; }
+  .minmax { text-align:right; font-variant-numeric:tabular-nums; }
+  .minmax b { display:block; font:600 16px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif; }
+  .minmax span { color:var(--doux); font-size:12px; }
+  .heures { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; margin-bottom:10px; scrollbar-width:thin; }
+  .heure { flex:none; width:50px; text-align:center; background:var(--verre); border:1px solid var(--bord); border-radius:12px;
+           padding:7px 2px 6px; }
+  .heure .h { color:var(--doux); font-size:11px; }
+  .heure svg { width:24px; height:24px; margin:3px auto 1px; display:block; }
+  .heure b { font-size:13.5px; font-variant-numeric:tabular-nums; }
+  .heure .p { color:var(--a3); font-size:10px; height:13px; }
+  .jours { display:flex; flex-direction:column; gap:5px; }
+  .jour { display:grid; grid-template-columns:92px 26px 1fr; gap:10px; align-items:center; background:var(--verre);
+          border:1px solid var(--bord); border-radius:12px; padding:6px 10px; }
+  .jour svg { width:22px; height:22px; }
+  .jour .n { font-weight:600; font-size:13px; }
+  .plage { display:grid; grid-template-columns:28px 1fr 28px; gap:7px; align-items:center; font-variant-numeric:tabular-nums; font-size:12.5px; }
+  .plage span:first-child { color:var(--doux); text-align:right; }
+  .plage .rail { height:5px; border-radius:5px; background:rgba(255,255,255,.07); position:relative; }
+  .plage .rail i { position:absolute; top:0; bottom:0; border-radius:5px; background:linear-gradient(90deg,#4cc9f0,#ffd166,#ff8c5a); }
+  .temps { display:flex; flex-direction:column; gap:0; position:relative; }
+  .ev { display:grid; grid-template-columns:52px 14px 1fr; gap:8px; align-items:stretch; }
+  .ev .t { text-align:right; font:600 13px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif; padding-top:9px;
+           font-variant-numeric:tabular-nums; }
+  .ev .t small { display:block; color:var(--tres-doux); font-weight:400; font-size:10.5px; }
+  .ev .fil { position:relative; }
+  .ev .fil::before { content:""; position:absolute; left:6px; top:0; bottom:0; width:2px; background:rgba(255,255,255,.07); }
+  .ev .fil i { position:absolute; left:1px; top:12px; width:12px; height:12px; border-radius:50%;
+               background:linear-gradient(135deg,var(--a1),var(--a2)); box-shadow:0 0 10px rgba(139,124,255,.6); }
+  .ev .carte-ev { background:var(--verre); border:1px solid var(--bord); border-radius:12px; padding:7px 11px; margin:3px 0; }
+  .ev .carte-ev b { display:block; }
+  .ev .carte-ev span { color:var(--doux); font-size:12px; }
+  .ev.passe { opacity:.45; } .ev.passe .fil i { background:#5f667a; box-shadow:none; }
+  .libre-jour { text-align:center; padding:26px 10px; color:var(--doux); }
+  .libre-jour svg { width:44px; height:44px; color:var(--a3); margin-bottom:6px; }
+  .section { font-size:11px; color:var(--doux); text-transform:uppercase; letter-spacing:.09em; font-weight:600; margin:10px 2px 6px; }
+  .tache { display:grid; grid-template-columns:20px 1fr auto; gap:10px; align-items:center; background:var(--verre);
+           border:1px solid var(--bord); border-radius:12px; padding:8px 11px; margin-bottom:5px; }
+  .tache .rond { width:16px; height:16px; border-radius:50%; border:2px solid rgba(139,124,255,.7); }
+  .tache span { color:var(--tres-doux); font-size:11px; }
+  .rappel { display:grid; grid-template-columns:30px 1fr auto; gap:10px; align-items:center; background:var(--verre);
+            border:1px solid var(--bord); border-radius:12px; padding:7px 10px; margin-bottom:5px; }
+  .rappel .ic { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; background:rgba(255,209,102,.13); color:#ffd166; }
+  .rappel .ic svg { width:16px; height:16px; }
+  .rappel .q { text-align:right; } .rappel .q b { display:block; font-variant-numeric:tabular-nums; }
+  .chip { display:inline-block; font-size:10.5px; padding:1px 8px; border-radius:20px; background:rgba(76,201,240,.13); color:var(--a3); font-weight:600; }
+  .tuiles4 { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
+  .jauge-c { display:grid; grid-template-columns:52px 1fr; gap:10px; align-items:center; }
+  .anneau { width:52px; height:52px; }
+  .anneau circle { fill:none; stroke-width:6; }
+  .anneau .fond { stroke:rgba(255,255,255,.08); }
+  .anneau .val { stroke-linecap:round; transform:rotate(-90deg); transform-origin:50% 50%; transition:stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1); }
+  .anneau text { fill:var(--encre); font:600 12.5px "Segoe UI",sans-serif; text-anchor:middle; dominant-baseline:central; }
+  .jauge-c b { display:block; font-weight:600; font-size:13px; } .jauge-c span { color:var(--doux); font-size:11.5px; display:block; }
+  .etat { display:flex; align-items:center; gap:10px; background:var(--verre); border:1px solid var(--bord); border-radius:12px;
+          padding:8px 11px; margin-bottom:5px; }
+  .etat .nm { flex:1; min-width:0; } .etat .nm b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .etat .nm span { color:var(--doux); font-size:11.5px; }
+  .pastille { width:9px; height:9px; border-radius:50%; flex:none; }
+  .pastille.on { background:var(--ok); box-shadow:0 0 10px rgba(61,220,151,.7); } .pastille.off { background:#5f667a; }
+  .choix .ligne { grid-template-columns:34px 1fr auto; }
+  .num { width:34px; height:34px; border-radius:11px; display:grid; place-items:center; font:700 15px "Segoe UI Variable Display","Segoe UI",sans-serif;
+         background:linear-gradient(135deg,rgba(139,124,255,.25),rgba(255,110,138,.2)); border:1px solid rgba(139,124,255,.35); }
+  .choix .ligne.fait { border-color:rgba(61,220,151,.6); background:rgba(61,220,151,.08); }
 </style></head>
 <body>
 <div class="app">
@@ -109,8 +181,19 @@
   <main id="vue"><div class="vide"><div class="logo"></div>Les résultats de Jarvis s'afficheront ici.</div></main>
 </div>
 <script>
-/*__DONNEES__*/
+/* Extensions (plus.js, servi par artefacts.py depuis jarvis/artefacts_plus.js) : définir window.RENDUS[genre] =
+   (item, conteneur) => {...} pour un nouveau genre, et appeler action(nom, donnees) pour une action côté Jarvis. */
+window.RENDUS = window.RENDUS || {};
 const T = new URLSearchParams(location.search).get("t") || "";
+function action(nom, donnees) {
+  return fetch(`/action?t=${encodeURIComponent(T)}`, { method:"POST", body: JSON.stringify({ nom, donnees: donnees ?? {} }) })
+    .then(r => r.json()).catch(e => ({ ok:false, erreur:String(e) }));
+}
+window.action = action;
+</script>
+<script src="/plus.js"></script>
+<script>
+/*__DONNEES__*/
 const ICONES = {
   modele: '<path d="M12 2 3 7v10l9 5 9-5V7l-9-5Zm0 2.3 6.6 3.7L12 11.7 5.4 8 12 4.3ZM5 9.7l6 3.4v6.6l-6-3.4V9.7Zm8 10v-6.6l6-3.4v6.6l-6 3.4Z"/>',
   video: '<path d="M4 5h11a2 2 0 0 1 2 2v2.5l4-2.5v10l-4-2.5V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/>',
@@ -132,6 +215,22 @@ const icone = (cat, rang) => {
   return `<div class="icone" style="background:${c}1f;color:${c}"><svg viewBox="0 0 24 24" fill="currentColor">${ICONES[cat] || ICONES.autre}</svg>${rang ? `<span class="rang">${rang}</span>` : ""}</div>`;
 };
 const delai = i => `style="animation-delay:${60 + i * 55}ms"`;
+const GENRES = { dossier:"dossier", app:"app", fichier:"autre" };
+const LIB_GENRES = { dossier:"Dossier", app:"Application", fichier:"Fichier" };
+ICONES.app = '<path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 3.5a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0Z"/>';
+COULEURS.app = "#ff9f5a";
+const CIEL = {
+  soleil: '<circle cx="32" cy="32" r="12" fill="#ffd166"/><g stroke="#ffd166" stroke-width="3.5" stroke-linecap="round"><path d="M32 8v6M32 50v6M8 32h6M50 32h6M15 15l4.2 4.2M44.8 44.8 49 49M15 49l4.2-4.2M44.8 19.2 49 15"/></g>',
+  lune: '<path d="M40 10a22 22 0 1 0 14 30A18 18 0 0 1 40 10Z" fill="#cfd8ff"/>',
+  nuage: '<path d="M20 48a11 11 0 0 1-1-22 15 15 0 0 1 28.5-3A12.5 12.5 0 0 1 46 48H20Z" fill="#c9d1e6"/>',
+  eclaircie: '<circle cx="24" cy="22" r="10" fill="#ffd166"/><g stroke="#ffd166" stroke-width="3" stroke-linecap="round"><path d="M24 4v4M8 22H4M11 9l2.8 2.8M37 9l-2.8 2.8"/></g><path d="M24 52a10 10 0 0 1-1-20 14 14 0 0 1 26.5-2.5A11.5 11.5 0 0 1 48 52H24Z" fill="#dfe5f5"/>',
+  pluie: '<path d="M20 38a10 10 0 0 1-1-20 14 14 0 0 1 26.5-3A11.5 11.5 0 0 1 46 38H20Z" fill="#aab6d3"/><g stroke="#4cc9f0" stroke-width="3.5" stroke-linecap="round"><path d="M22 45l-3 8M33 45l-3 8M44 45l-3 8"/></g>',
+  averse: '<circle cx="44" cy="16" r="8" fill="#ffd166"/><path d="M18 38a10 10 0 0 1-1-20 14 14 0 0 1 26.5-3A11.5 11.5 0 0 1 44 38H18Z" fill="#b8c3de"/><g stroke="#4cc9f0" stroke-width="3.5" stroke-linecap="round"><path d="M22 45l-3 8M34 45l-3 8"/></g>',
+  neige: '<path d="M20 38a10 10 0 0 1-1-20 14 14 0 0 1 26.5-3A11.5 11.5 0 0 1 46 38H20Z" fill="#c9d1e6"/><g fill="#fff"><circle cx="22" cy="48" r="3"/><circle cx="33" cy="53" r="3"/><circle cx="44" cy="48" r="3"/></g>',
+  orage: '<path d="M20 36a10 10 0 0 1-1-20 14 14 0 0 1 26.5-3A11.5 11.5 0 0 1 46 36H20Z" fill="#8f9ab8"/><path d="M34 36l-9 13h7l-4 11 12-15h-7l4-9Z" fill="#ffd166"/>',
+  brouillard: '<g stroke="#c9d1e6" stroke-width="4" stroke-linecap="round"><path d="M12 24h40M8 34h44M14 44h36"/></g>'
+};
+const ciel = (nom, nuit, cls) => `<svg class="${cls || ""}" viewBox="0 0 64 64">${CIEL[nuit && nom === "soleil" ? "lune" : nom] || CIEL.nuage}</svg>`;
 
 function ligne(it, i, { gauche, droite, barre, couleur, chemin }) {
   return `<div class="ligne entree${chemin ? " cliquable" : ""}" ${delai(i)} ${chemin ? `data-chemin="${esc(chemin)}" title="Montrer dans l'Explorateur"` : ""}>
@@ -168,6 +267,64 @@ const RENDUS = {
       <div class="extrait">${esc(it.extrait || "")}</div></div><div></div></a>`).join("")}</div>`;
   },
   html(d) { return `<div class="libre entree">${d.html || ""}</div>`; },
+  meteo(d) {
+    const p = d.principal || {};
+    const det = [p.ressenti != null ? `ressenti ${p.ressenti}°` : "", p.vent != null ? `vent ${p.vent} km/h` : "",
+                 p.humidite != null ? `humidité ${p.humidite} %` : "", d.pluie != null ? `pluie ${d.pluie} %` : ""].filter(Boolean).join(" · ");
+    const hero = `<div class="meteo-hero entree">${ciel(p.icone, p.nuit, "ico")}
+      <div><div class="temp">${esc(p.temp)}°</div><div class="lib">${esc(p.libelle)}</div><div class="det">${esc(det)}</div></div>
+      <div class="minmax"><b>${esc(d.max)}°</b><span>${esc(d.min)}°</span></div></div>`;
+    const heures = (d.heures || []).length ? `<div class="heures entree" ${delai(1)}>${d.heures.map(h => `<div class="heure"><div class="h">${esc(h.h)}</div>
+      ${ciel(h.icone)}<b>${esc(h.temp)}°</b><div class="p">${h.pluie ? esc(h.pluie) + " %" : ""}</div></div>`).join("")}</div>` : "";
+    const js = d.jours || [], lo = Math.min(...js.map(j => j.min)), hi = Math.max(...js.map(j => j.max)), span = Math.max(1, hi - lo);
+    const jours = js.length ? `<div class="jours">${js.map((j, i) => `<div class="jour entree" ${delai(i + 2)}><div class="n">${esc(j.jour)}</div>${ciel(j.icone)}
+      <div class="plage"><span>${esc(j.min)}°</span><div class="rail"><i style="left:${(j.min - lo) / span * 100}%;right:${(hi - j.max) / span * 100}%"></i></div><span>${esc(j.max)}°</span></div></div>`).join("")}</div>` : "";
+    return hero + heures + jours;
+  },
+  agenda(d) {
+    if (!(d.items || []).length) return `<div class="libre-jour entree"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm-2 8h14v10H5V10Zm5.5 2.5-1.4 1.4L11 16l4.4-4.4-1.4-1.4-3 3-.5-.7Z"/></svg><div>Rien de prévu. Journée libre.</div></div>`;
+    return `<div class="temps">${d.items.map((e, i) => `<div class="ev entree${e.passe ? " passe" : ""}" ${delai(i)}>
+      <div class="t">${esc(e.heure || "Journée")}${d.semaine ? `<small>${esc(e.jour)}</small>` : ""}</div><div class="fil"><i></i></div>
+      <div class="carte-ev"><b>${esc(e.titre)}</b>${e.lieu || e.externe ? `<span>${esc(e.lieu || "")}${e.lieu && e.externe ? " · " : ""}${e.externe ? "agenda en ligne" : ""}</span>` : ""}</div></div>`).join("")}</div>`
+      + (d.note ? `<div class="note">${esc(d.note)}</div>` : "");
+  },
+  taches(d) {
+    const t = d.taches || [], r = d.rappels || [];
+    if (!t.length && !r.length) return `<div class="libre-jour entree"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg><div>Rien à faire, aucun rappel en attente.</div></div>`;
+    const horloge = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 5v5.4l4 2.4-1 1.7-5-3V7h2Z"/></svg>';
+    return (r.length ? `<div class="section entree">Rappels · ${r.length}</div>` + r.map((x, i) => `<div class="rappel entree" ${delai(i)}>
+        <div class="ic">${horloge}</div><div class="centre"><div class="nom">${esc(x.message)}</div></div>
+        <div class="q"><b>${esc(x.heure)}</b><span class="chip">${esc(x.reste)}</span></div></div>`).join("") : "")
+      + (t.length ? `<div class="section entree">À faire · ${d.total}</div>` + t.map((x, i) => `<div class="tache entree" ${delai(i + r.length)}>
+        <div class="rond"></div><div class="nom">${esc(x.texte)}</div><span>${esc(x.date || "")}</span></div>`).join("") : "")
+      + (d.faites ? `<div class="note">${d.faites} tâche(s) déjà faite(s).</div>` : "");
+  },
+  machine(d) {
+    const anneau = (pct, c1, c2) => { const v = Math.max(0, Math.min(100, pct || 0)), L = 2 * Math.PI * 21;
+      return `<svg class="anneau" viewBox="0 0 52 52"><defs><linearGradient id="g${c1.slice(1)}" x1="0" x2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
+        <circle class="fond" cx="26" cy="26" r="21"/><circle class="val" cx="26" cy="26" r="21" stroke="url(#g${c1.slice(1)})" stroke-dasharray="${L}" stroke-dashoffset="${L}" data-off="${L * (1 - v / 100)}"/>
+        <text x="26" y="26">${pct == null ? "—" : Math.round(v) + "%"}</text></svg>`; };
+    const tuile = (pct, c1, c2, titre, sous) => `<div class="tuile jauge-c">${anneau(pct, c1, c2)}<div><b>${esc(titre)}</b><span>${esc(sous)}</span></div></div>`;
+    const g = d.gpu, r = d.ram || {}, k = d.disque;
+    const tuiles = `<div class="tuiles4 entree">
+      ${tuile(r.pct, "#8b7cff", "#ff6e8a", "Mémoire vive", `${r.utilise_txt || "?"} / ${r.total_txt || "?"} · Jarvis ${r.jarvis_txt || "?"}`)}
+      ${tuile(g ? g.pct : null, "#4cc9f0", "#8b7cff", g ? "Carte graphique" : "Pas de carte NVIDIA", g ? `${g.utilise_txt} / ${g.total_txt}${g.temperature != null ? " · " + g.temperature + " °C" : ""}` : "")}
+      ${tuile(d.cpu, "#3ddc97", "#4cc9f0", "Processeur", d.cpu == null ? "" : "charge du moment")}
+      ${tuile(k ? k.pct : null, "#f5b14c", "#ff6e8a", "Disque C", k ? `${k.libre_txt} libres sur ${k.total_txt}` : "")}</div>`;
+    const mods = (d.modeles || []).length ? d.modeles.map(m => `<div class="etat"><span class="pastille on"></span><div class="nm"><b>${esc(m.nom)}</b><span>${esc(m.taille_txt)} · ${m.carte_pct} % sur la carte</span></div><span class="chip">Ollama</span></div>`).join("")
+      : `<div class="etat"><span class="pastille off"></span><div class="nm"><b>Aucun modèle local en mémoire</b><span>Ollama attend</span></div></div>`;
+    const c = d.comfy;
+    const comfy = `<div class="etat"><span class="pastille ${c ? "on" : "off"}"></span><div class="nm"><b>ComfyUI ${c ? "ouvert" : "fermé"}</b><span>${c ? `${c.en_cours} en cours · ${c.en_attente} en attente` : "démarré à la demande"}</span></div></div>`;
+    const mode = `<div class="etat"><span class="pastille on"></span><div class="nm"><b>Cerveau : ${esc(d.mode)}</b><span>qui réfléchit en ce moment</span></div></div>`;
+    return tuiles + `<div class="section entree">Modèles et services</div><div class="entree" ${delai(2)}>${mods}${comfy}${mode}</div>`;
+  },
+  choix(d) {
+    const rows = (d.items || []).map((it, i) => `<div class="ligne entree cliquable" ${delai(i)} data-choix="${esc(it.chemin)}" title="Ouvrir">
+      <div class="num">${it.num || i + 1}</div>
+      <div class="centre"><div class="nom">${esc(it.nom)}</div><div class="meta"><span class="puce" style="color:${COULEURS[GENRES[it.genre]] || COULEURS.autre}">${esc(LIB_GENRES[it.genre] || "")}</span><div class="dossier"><bdi>${esc(it.genre === "app" ? "Application installée" : it.chemin)}</bdi></div></div></div>
+      ${icone(GENRES[it.genre] || "autre")}</div>`);
+    return `<div class="liste choix">${rows.join("")}</div><div class="note">Dis « le premier », « le deuxième »… ou clique.</div>`;
+  },
   attente(d) {
     return `<div class="attente">${[0,1,2,3,4].map(i => `<div class="fantome" style="animation-delay:${i*120}ms"></div>`).join("")}</div>
             <div class="note">${esc(d.message || "Je cherche…")}</div>`;
@@ -182,10 +339,23 @@ function afficher() {
   document.getElementById("pos").textContent = items.length > 1 ? `${pos + 1}/${items.length}` : "";
   const a = items[pos];
   if (!a) return;
-  const corps = (RENDUS[a.genre] || RENDUS.html)(a.donnees || {});
-  vue.innerHTML = `<h1 class="entree">${esc(a.titre)}</h1><div class="sous entree">${[a.sous_titre, a.heure].filter(Boolean).map(esc).join(" · ")}</div>${corps}`;
-  requestAnimationFrame(() => requestAnimationFrame(() =>
-    vue.querySelectorAll("[data-l]").forEach(el => el.style.width = el.dataset.l + "%")));
+  const tete = `<h1 class="entree">${esc(a.titre)}</h1><div class="sous entree">${[a.sous_titre, a.heure].filter(Boolean).map(esc).join(" · ")}</div>`;
+  const ext = !RENDUS[a.genre] && window.RENDUS && window.RENDUS[a.genre];
+  if (ext) {                                  // genre ajouté par plus.js : il remplit lui-même son conteneur
+    vue.innerHTML = tete + `<div class="ext entree"></div>`;
+    try { window.RENDUS[a.genre](a, vue.querySelector(".ext")); }
+    catch (e) { vue.querySelector(".ext").innerHTML = `<div class="note">Rendu impossible : ${esc(e.message)}</div>`; }
+  } else {
+    vue.innerHTML = tete + (RENDUS[a.genre] || RENDUS.html)(a.donnees || {});
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    vue.querySelectorAll("[data-l]").forEach(el => el.style.width = el.dataset.l + "%");
+    vue.querySelectorAll("[data-off]").forEach(el => el.style.strokeDashoffset = el.dataset.off);
+  }));
+  vue.querySelectorAll("[data-choix]").forEach(el => el.onclick = async () => {
+    const r = await action("ouvrir_choix", { chemin: el.dataset.choix });
+    if (r && r.ok && !String(r.resultat || "").startsWith("ERREUR")) el.classList.add("fait");
+  });
   vue.querySelectorAll("[data-chemin]").forEach(el => el.onclick = () =>
     fetch(`/ouvrir?t=${encodeURIComponent(T)}`, { method:"POST", body: JSON.stringify({ chemin: el.dataset.chemin }) }).catch(() => {}));
   signaler();

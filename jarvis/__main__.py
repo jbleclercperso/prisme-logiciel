@@ -160,8 +160,12 @@ def boot(config: dict) -> Core:
     index.start(core)                       # index du PC : mis à jour au calme
     from .tools import travaux
     travaux.start(core)                     # travaux longs : une étape à la fois, au calme
+    from . import orchestre
+    orchestre.start(core)                   # tâches longues orchestrées (0.40) : reprise après un arrêt
     from . import ressources, services
     ressources.start(core)                  # mémoire vive et carte graphique : mesure, alertes, partage avec ComfyUI
+    from . import alertes
+    alertes.start(core)                     # 0.40 : alertes à seuils (forfait Claude, disque, mails suivis)
     services.start(core)                    # garde des services (relance) et battement de la session
     from . import maj
     maj.start(core)                         # version validée plus récente : annoncée, installée sur demande

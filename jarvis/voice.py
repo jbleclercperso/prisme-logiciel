@@ -170,6 +170,7 @@ class Speaker:
         self.recent = collections.deque(maxlen=2)   # dernières phrases dites : ce que le micro entend d'elle
         self._sapi = None
         self._mixer = None
+        self.prechauffer()
 
     def volume(self) -> float:
         """Volume de sa voix (voix.volume, 0 à 100), de 0.0 à 1.0 : indépendant du volume de Windows."""
@@ -180,10 +181,24 @@ class Speaker:
 
     def _engine(self) -> str:
         """Voix en service : piper (locale) tant qu'elle marche, sinon edge, sinon sapi (voix Windows)."""
-        want = str(self.cfg.get("tts", "edge") or "edge").lower()
+        want = str(self.cfg.get("tts_moteur") or self.cfg.get("tts", "edge") or "edge").lower()
         if want == "piper" and getattr(self, "_piper_broken", False):
             return "edge"
+        if want in ("local_neural", "neural", "neurale"):   # 0.40 : voix neuronale locale, repli Edge phrase par phrase
+            return "local_neural"
         return want if want in ("edge", "piper") else "sapi"
+
+    def _neural(self):
+        """Voix neuronale locale (tts_neural.py), lancée en fond à la première demande."""
+        if getattr(self, "_neural_voice", None) is None:
+            from .tts_neural import NeuralVoice
+            self._neural_voice = NeuralVoice(self.cfg)
+        return self._neural_voice
+
+    def prechauffer(self) -> None:
+        """Démarre la voix neuronale en fond (son chargement prend quelques secondes) : Edge parle en attendant."""
+        if self._engine() == "local_neural":
+            threading.Thread(target=lambda: self._neural().demarrer(), daemon=True, name="voix-neurale").start()
 
     def _piper_clip(self, text: str) -> tuple[str, bool]:
         """Phrase dite par Piper, sur ce PC, sans Internet. Fichier WAV ; phrases courtes gardées en cache."""
@@ -213,6 +228,12 @@ class Speaker:
 
     def _clip(self, text: str) -> tuple[str, bool]:
         """Fichier son d'une phrase (Piper si la voix locale est choisie et marche, sinon Edge)."""
+        if self._engine() == "local_neural":
+            try:
+                return self._neural().clip(text)
+            except Exception as e:                      # pas prête, en panne, carte prise par ComfyUI : Edge
+                if self._neural().repli_signale(str(e)):
+                    print(f"[voix] voix neuronale indisponible ({e}) : repli sur Edge.")
         if self._engine() == "piper":
             try:
                 return self._piper_clip(text)
@@ -423,6 +444,7 @@ class Listener:
     on_partial = None
     prefix = ""
     keys = None
+    _fin_parole = 0.0                       # dernier instant où elle parlait (time.monotonic) : filtre « adressé »
 
     def __init__(self, cfg: dict, speaker: Speaker):
         import numpy as np
@@ -521,6 +543,8 @@ class Listener:
 
     def _callback(self, indata, frames, t, status) -> None:
         speaking = self.speaker.speaking.is_set()
+        if speaking:
+            self._fin_parole = time.monotonic()
         cut = self.cut
         if cut is not None:                         # il vient de la couper : tout ce qu'il dit ensuite est gardé
             age = time.monotonic() - cut["t"]
@@ -860,9 +884,34 @@ class Listener:
         self.prefix = ""
         first.update(t_fin=self.last.get("t_fin", first.get("t_fin")), reprises=again)
         self.last = first
+        if text and strict and not held and not self.for_me(text):
+            text = ""                               # conversation de la pièce : elle se tait
         if not text:
             self._partial("")
         return text
+
+    def for_me(self, text: str) -> bool:
+        """Conversation ouverte, sans mot de réveil : la phrase lui est-elle adressée ? Sinon elle se tait et le
+        note (« [écoute] ignoré : … » dans la console et data/journal.log). voix.filtre_adresse: false = tout passe."""
+        if not self.cfg.get("filtre_adresse", True):
+            return True
+        try:
+            from . import core as _core
+            last = dict(_core.DERNIERE)
+        except Exception:
+            last = {"texte": "", "t": 0.0}
+        spoken = float(self.last.get("parole") or 0.0)
+        end = max(self._fin_parole, float(last.get("t") or 0.0))
+        since = max(0.0, time.monotonic() - spoken - end) if end else None
+        ok, why = adressee(text, str(last.get("texte") or ""), since, self.cfg.get("noms_tiers") or ())
+        if not ok:
+            print(f"[écoute] ignoré : {text}  ({why})")
+            try:
+                from .core import journal
+                journal("écoute", f"ignoré : {text} ({why})")
+            except Exception:
+                pass
+        return ok
 
     def dictate(self, end_words=None, idle: float = 20.0) -> str:
         """Dictée longue : écoute phrase après phrase, en tolérant les pauses, jusqu'à « fin de dictée »
@@ -984,6 +1033,119 @@ def follow_up(text: str, said: str = "", extra=()) -> str:
     if i >= len(words):                                     # « t'embête pas avec ça », « c'est bon merci »
         return ""
     return text[toks[last][1]:].strip()
+
+
+# --------------------------------------------------------------------------- à qui parle-t-il ? (0.40)
+# En conversation ouverte (sans mot de réveil), le micro entend aussi la pièce : enfants, jeux, discussions.
+# Une phrase n'est prise que si elle ressemble à une demande ou à une suite de l'échange.
+_ACTIONS = set(
+    "ouvre ouvrez rouvre lance lancez relance ferme fermez mets met remets enleve enlevez retire ajoute rajoute "
+    "cherche recherche trouve retrouve montre affiche fais refais dis redis joue rejoue eteins allume baisse monte "
+    "augmente diminue coupe note rappelle envoie lis relis ecris cree genere recommence arrete continue explique "
+    "donne aide passe repasse bascule active desactive change regle installe desinstalle telecharge efface supprime "
+    "range copie deplace imprime traduis resume calcule appelle publie scanne recupere branche connecte demarre "
+    "redemarre annule reprends prends garde enregistre sauvegarde programme previens verifie mesure compare "
+    "corrige modifie renomme colle selectionne clique tape zoome agrandis reduis vide nettoie raconte balance "
+    "chante parle reponds essaie essaye teste configure passons repassons allons tais-toi rallume".split())
+_ATTACHES = re.compile(r"\b([a-z]+)-(?:moi|lui|le|la|les|leur|nous)\b")     # « mets-lui », « enlève-le »
+_AMBIGUS = set("attends regarde ecoute vois tiens viens".split())
+_DEMANDE = re.compile(r"\b(?:je voudrais|j'aimerais|j'ai besoin|il faudrait que tu|il faut que tu|peux[- ]tu|pourrais[- ]tu|"
+                      r"tu peux|tu pourrais|tu (?:me )?peux|est[- ]ce que tu|dis[- ]moi|montre[- ]moi|aide[- ]moi|"
+                      r"explique[- ]moi|rappelle[- ]moi|vas[- ]y|va[- ]y)\b")
+_TOI = re.compile(r"\b(?:tu|toi|te|ton|ta|tes)\b|\bt'")
+_QUESTION = re.compile(r"^(?:pourquoi|comment|combien|quand|ou est|ou sont|est[- ]ce que|qu'est[- ]ce|c'est quoi|"
+                       r"quel|quelle|quels|quelles|qui est)\b")
+_PLAINTE = re.compile(r"\b(?:c'est (?:toujours )?pas fait|(?:ca|ce) (?:ne )?(?:marche|fonctionne) (?:pas|toujours pas)|"
+                      r"ca a pas marche|(?:il )?(?:ne )?se passe rien|rien (?:qui|ne) se passe|putain|bordel|"
+                      r"j'en ai marre|je (?:ne )?comprends (?:pas|rien)|impossible|ca bug|ca plante)\b")
+_REPONSE = re.compile(r"^(?:(?:mais|eh|ah|bah|ben|bon|et) )?(?:oui|ouais|non|nan|ok|okay|d'accord|si|exactement|voila|parfait|merci|super|stop|"
+                      r"pas du tout|bien sur|c'est ca)\b")
+_PROCHES = (r"papa|maman|mamie|mamy|papi|papy|tonton|tata|tatie|cheri|cherie|ma puce|mon coeur|mon cheri|"
+            r"ma cherie|bebe|les enfants|les gars|les filles|mon grand|ma grande|fiston|ma belle|mon bonhomme")
+_INTERPELLE = re.compile(rf"^(?:{_PROCHES})\b|,\s*(?:{_PROCHES})\s*[.!?,]*$")
+_TIERS = re.compile(r"\b(?:cet|cette) (?:enfant|petit|petite|bebe|monsieur|dame|fille|garcon)\b|\bles enfants\b")
+_NOMME = re.compile(r"\b(?:[Mm]onsieur|[Mm]adame|[Mm]ademoiselle)\s+[A-ZÀ-Ý]|"
+                    r"\b(?:[Ss]alut|[Cc]oucou|[Bb]ravo|[Bb]onjour|[Bb]onsoir|[Bb]onne nuit|[Vv]iens|[Aa]llez)\s+"
+                    r"(?!Jarvis\b)[A-ZÀ-Ý][a-zà-ÿ]+")
+_INVITE = re.compile(r"(?:\?\s*[)»\"]?\s*$|je t'ecoute|dis[- ]moi|a toi\b|je t'en prie)")
+_VIDES = set("alors aussi autre avant avec avoir bien cela cette comme dans depuis dire donc elle elles encore "
+             "est-ce etre faire fait juste leur mais meme moins peut peux plus pour quand quel quelle sans sont "
+             "suis tout tous tres vais veux voila voir vois vous votre quoi rien chose truc".split())
+
+
+def _plain(text: str) -> str:
+    import unicodedata
+    text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    return text.replace("’", "'")
+
+
+def _stems(text: str) -> set[str]:
+    words = re.findall(r"[a-z]{4,}", _plain(text))
+    return {w[:5] for w in words if w not in _VIDES}
+
+
+def adressee(text: str, derniere: str = "", depuis: float | None = None, tiers=()) -> tuple[bool, str]:
+    """Une phrase entendue SANS mot de réveil lui est-elle adressée ? Renvoie (oui/non, raisons).
+    derniere : sa dernière réponse ; depuis : secondes écoulées depuis qu'elle a fini de la dire ;
+    tiers : prénoms d'enfants ou de proches (cfg voix.noms_tiers).
+    Pour : impératif d'action, 2e personne, question, formule de demande, réponse courte (oui, non…),
+    mots repris de sa dernière réponse, réponse à sa question juste posée.
+    Contre : interpellation d'un proche (« Papa… », « salut Hugo », « Monsieur Rose »), enfant désigné,
+    phrase hachée en nombreux bouts courts, bout répété, phrase laissée en suspens. Pris à partir de 2 points."""
+    raw = " ".join(str(text or "").split())
+    p = _plain(raw).strip()
+    if not p:
+        return False, "vide"
+    words = re.findall(r"[a-z']+", p)
+    if any(_looks_like_jarvis(re.sub(r"[^a-z]", "", w)) for w in words) or find_wake(raw)[0]:
+        return True, "nommée"
+    score, why = 0, []
+
+    def add(points: int, reason: str) -> None:
+        nonlocal score
+        score += points
+        why.append(f"{reason} {points:+d}")
+    starts = [m.group(1) for m in re.finditer(r"(?:^|[,.;!?:]\s*|\b(?:et|puis|alors|bon|allez|oui|non|mais|"
+                                               r"ensuite|maintenant|stp|s'il te plait)\s+)([a-z]+)", p)]
+    if any(w in _ACTIONS for w in starts) or any(w in _ACTIONS for w in _ATTACHES.findall(p)):
+        add(3, "ordre")
+    elif any(w in _AMBIGUS for w in starts):
+        add(1, "impératif ambigu")
+    if _DEMANDE.search(p):
+        add(3, "demande")
+    if _TOI.search(p):
+        add(2, "2e personne")
+    if "?" in raw:
+        add(2, "question")
+    elif _QUESTION.match(p) or any(_QUESTION.match(_plain(x).strip()) for x in re.split(r"[,;.]", raw)):
+        add(2, "tournure de question")
+    if _PLAINTE.search(p):
+        add(2, "plainte")
+    if _REPONSE.match(p):
+        add(2, "réponse")
+    if derniere:
+        common = _stems(raw) & _stems(derniere)
+        if common:
+            add(3 if len(common) >= 2 else 2, "suite (" + ", ".join(sorted(common)[:3]) + ")")
+        if depuis is not None and depuis <= 45 and _INVITE.search(_plain(derniere)[-90:]):
+            add(3, "réponse à sa question")
+    if depuis is not None and depuis <= 8:
+        add(1, "juste après sa réponse")
+    names = [str(n).strip() for n in (tiers or ()) if str(n).strip()]
+    if _INTERPELLE.search(p) or _NOMME.search(raw) or any(re.search(rf"\b{re.escape(_plain(n))}\b", p) for n in names):
+        add(-4, "parle à quelqu'un d'autre")
+    if _TIERS.search(p):
+        add(-2, "désigne un enfant")
+    parts = [_plain(x).strip(" .!?…") for x in re.split(r"[,;]", raw) if x.strip(" .!?…")]
+    if len(parts) >= 5 and len(words) / len(parts) <= 5:
+        add(-3, "phrase hachée")                # bouts courts enchaînés : jeu, comptine, récit d'enfant
+    if raw.rstrip().endswith(","):
+        add(-1, "en suspens")
+    short = [x for x in parts if len(x.split()) <= 3]
+    if len(short) != len(set(short)):
+        add(-2, "répétition")                   # « Monsieur Rose, Monsieur Rose »
+    return score >= 2, f"{score} : " + ", ".join(why)
+
 
 
 class BargeIn:

@@ -1,3 +1,6 @@
 """Importe tous les modules d'outils pour les enregistrer dans le registre."""
 from . import affichage, agent, annulation, apis, bilan, blender, browser, calcul, civitai, comfystudio, competences, connecteurs, creation, extensions, extras, files, gros_fichiers, index, interface, mail, missions, pc, perso, planning, projets, regles, ressources, savoir, souvenirs, studio, system, tele, travaux  # noqa: F401
+from . import encadres, index_carte  # noqa: F401  (0.40 : encadrés, carte du PC, second cerveau)
+from . import applis  # noqa: F401  (0.40 : mini-applications sur mesure, « crée-moi un outil »)
+from . import seuils, telephone  # noqa: F401  (0.40 : alertes à seuils, fichiers vers le téléphone)
 from .registry import TOOLS, anthropic_tools, execute, ollama_tools, runtime  # noqa: F401

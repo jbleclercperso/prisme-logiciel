@@ -31,7 +31,8 @@
 
   /* barre du haut */
   header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--bg2); flex: none; }
-  #goutte { width: 44px; height: 44px; flex: none; cursor: pointer; }
+  #goutte { width: 44px; height: 44px; flex: none; cursor: pointer; border-radius: 50%; transition: box-shadow .3s; }
+  #goutte.claude { box-shadow: 0 0 0 2px #d97757, 0 0 10px 2px rgba(217,119,87,.55); }   /* 0.40 : Claude répond */
   .who { min-width: 0; flex: 1; }
   .who b { display: block; font-size: 14px; letter-spacing: .04em; }
   .who span { display: block; font-size: 12px; color: var(--state); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -400,7 +401,7 @@ async function loadModels() {
     const o = el('option', '', p.nom + ' — ' + (p.modele || 'modèle non choisi') + (p.present === false ? ' (pas téléchargé)' : ''));
     o.value = p.nom; o.selected = p.actif; sel.appendChild(o);
   }
-  const noms = {forfait: 'Claude (forfait)', ollama: 'local (Ollama)', mixte: 'mixte (local, Claude sur accord)'};
+  const noms = {forfait: 'Claude (forfait)', ollama: 'local (Ollama)', mixte: 'mixte (local, Claude au besoin)'};
   let m = 'Moteur : ' + (noms[d.fournisseur] || d.fournisseur) + (d.fournisseur === 'forfait' ? ' — le profil servira en mode local' : '');
   if (!d.ollama) m += ' · Ollama ne répond pas';
   if (d.hermes) m += ' · Hermes : ' + (d.hermes.ok ? 'prêt' : d.hermes.etat);
@@ -606,6 +607,7 @@ function onEvent(kind, text) {
   else if (kind === 'page') openParam(text === 'parametres' ? null : text);
   else if (kind === 'dictee') live(text);
   else if (kind === 'micro') micState(text === 'on');
+  else if (kind === 'cerveau') { const on = text === 'claude'; $('goutte').classList.toggle('claude', on); $('goutte').title = on ? 'Claude répond' : 'Parler'; }
   else if (kind === 'flux') flux(text);
   else if (kind === 'conversation') showConv(text);
   else if (kind === 'projet') showProject(text);

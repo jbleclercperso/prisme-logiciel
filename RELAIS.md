@@ -3,9 +3,54 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 19/12/2026, 11 h 40 (session « Jarvis 0.39 — vitesse et artefacts visuels »).
+Mis à jour : 19/12/2026, après-midi (session « Jarvis 0.39 — vitesse et artefacts visuels », lot 0.40).
 
 ## État
+- **Jarvis 0.40 « vrai cerveau qui aide » (19/12, après-midi)** — JB : « mets toutes tes propositions en place ».
+  Fait par 6 sous-agents en parallèle dans C:\Jarvis, regroupé, testé et poussé ici. Version 0.40.0.
+  - **Ordres directs + carte du PC** (`carte_pc.py`, `direct.py`) : 615 dossiers/applis, mise à jour en fond, recherche
+    floue (phonétique, distance d'édition, trigrammes, fréquence, alias appris) : « documant » → Documents,
+    « snap built » → NapBuild. Plusieurs candidats → encadré « lequel ? ». Ordre direct mesuré à 6 ms. Nouveaux
+    ordres : ouvrir/fermer, météo, capture, verrouiller, veille (confirmée), presse-papiers, recherche web, rappels,
+    tâches, agenda, état machine. Encadrés météo/agenda/tâches/machine/choix. **Ville météo non réglée** (`ville:`
+    dans config.yaml) : demandée à JB, sans elle « quel temps fait-il » passe par le cerveau.
+  - **Second cerveau** (`second_cerveau.py`) : FTS5 bm25 + vecteurs `bge-m3` (Ollama, 1,2 Go téléchargé, accord de JB,
+    calcule sur le processeur) sur mémoire, résumés, conversations, index ; fiches personnes/projets. ~50 ms.
+    `local.est_index()` écarte les modèles d'index du choix du cerveau (bge-m3 était le plus petit installé).
+  - **Mixte d'origine + témoin** (`brain.py`, `temoin.py`, `widget.py`, `hud.*`) : si la connexion Claude est faite,
+    mixte sans demander (migration unique, marqueur `data/mixte_040.json`). Plus AUCUNE annonce orale de bascule :
+    liseré cuivré quand Claude répond, ding montant vers Claude, deux notes descendantes au retour local
+    (`temoin_sonore`, `temoin_volume`). Filtre « adressé » en conversation continue (`filtre_adresse`, `noms_tiers`) :
+    127 vraies demandes gardées, phrases d'enfants du 19/12 rejetées, `[écoute] ignoré : …`. Agacement → « Pardon.
+    J'avais compris : … Je reprends. » puis Claude. API pour les autres : `deleguer_claude`, `deleguer_local`,
+    `deleguer`, `claude_autorise`, `signal_route`.
+  - **Tâches longues** (`orchestre.py`, outils `lancer_tache_longue` / `tache_longue`) : plan, étapes sur disque
+    (`data/orchestre.json`), reprise, contrôle et correction, images libres créditées, PDF par Edge sans fenêtre +
+    page interactive dans `Documents\Jarvis\<sujet>`. Essai réel : « compostage en lasagnes », 123 s, PDF 4 pages.
+    La consigne cite désormais `lancer_tache_longue` pour les documents de recherche.
+  - **Intégrations** : `envoyer_fichier_telephone` (LocalSend v2 HTTPS, puis Telegram si configuré, puis page réseau
+    local + QR, `qr.py` maison) ; `alertes.py` (forfait Claude 25/50/75/90 % semaine via `/api/oauth/usage` et le
+    jeton local, jamais journalisé — lu à 24 % ; disque 50/20/10 Go ; température carte ; mails suivis ; silence
+    22:30-08:00 ; réglable à la voix) ; mails suivis (étoile/libellé/important) avec brouillon dans l'encadré, envoi
+    seulement sur clic ou « oui, envoie ». `mail.py` : port IMAP seulement si `JARVIS_IMAP_PORT`.
+  - **« Crée-moi un outil »** (`applis.py`, `applis_lanceur.py`, outil `outil_perso`) : HTML généré par Claude (repli
+    gros local), vérifié + CSP (aucun réseau), aperçu Installer/Modifier/Jeter, installé dans
+    `%LOCALAPPDATA%\Jarvis\applis\<nom>`, icône Pillow, raccourcis Bureau + Démarrer (AppUserModelID propre).
+    Essai réel (convertisseur de cuisine, 255 s) sur un Bureau factice.
+  - **Voix** (`tts_neural.py`, `tts_serveur.py`, `.venv-voix` 3,3 Go + modèles HF 4 Go) : Pocket TTS (Kyutai, voix
+    estelle, processeur, 1er son 0,84-0,90 s) et Chatterbox (le plus enjoué mais 4-6 s, 4,3 Go de carte). Mesure :
+    pas nettement plus naturel qu'Edge → **Edge Vivienne reste par défaut** ; `tts: local_neural` pour estelle.
+    Échantillons `data/essais-voix/neural/` : à faire écouter à JB. Clonage Pocket = accepter les conditions sur
+    huggingface.co/kyutai/pocket-tts + `hf auth login`.
+  - Aussi poussé : la retouche de photo déposée via le Studio (`comfystudio.retoucher`, faite par une autre session
+    à 11 h ; core.py du dépôt l'appelait déjà).
+  - Tests : les 7 fichiers 0.40 + artefacts + studio sans échec ; `test_core` 59 OK / 4 échecs connus du PC.
+  - **Non vérifié** : rien n'a tourné dans Jarvis lancé (témoin, sons, filtre, alertes vocales, encadré de choix,
+    tâche de plusieurs heures, reprise après redémarrage) ; vrai téléphone (multicast, pare-feu), vrai Gmail.
+  - **JB doit** : écouter les voix ; donner sa ville ; installer LocalSend (même Wi-Fi, « Enregistrement rapide »
+    activé) ; mot de passe d'application Gmail dans Paramètres → Clés.
+  - Hors sujet vu : dans `.venv`, faster-whisper plante sur un chemin de fichier (`av.open metadata_errors`), micro
+    non concerné.
 - **Jarvis 0.39 « vitesse et artefacts » (19/12, 11 h 40)** — JB : « trop lent, est-ce le local ? », veut des artefacts
   visuels premium dans une petite fenêtre. Fait dans C:\Jarvis ET poussé (le dépôt a d'abord reçu l'intégration du Studio,
   restée hors Git, et C:\Jarvis les correctifs voix c867ac4 qui lui manquaient ; fusion à trois voies sans conflit,

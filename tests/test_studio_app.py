@@ -97,6 +97,32 @@ def test_url_prerempli():
     assert u.startswith("http://127.0.0.1:8190/?") and "want=video" in u and "prompt=un%20voilier" in u and "%5CX" in u
 
 
+def test_photo_deposee_passe_par_le_studio(tmp=None):
+    from types import SimpleNamespace
+    from jarvis import tools
+    from jarvis.core import Core
+    from jarvis.tools import studio
+    photo = Path(os.environ.get("TEMP", ".")) / "jarvis-essai-photo.png"
+    photo.write_bytes(b"x")
+    me = SimpleNamespace(STUDIO_ORDRE=Core.STUDIO_ORDRE)
+    tools.runtime.suivi = []
+    vu = {}
+    old = cs.retoucher, studio.lancer, studio.disponible
+    try:
+        cs.retoucher = lambda t, f, s="", l="": vu.setdefault("studio", (t, f, s)) and "Créé en 40 s : C:\\x\\a.png. Ouvert à l'écran."
+        assert "40 secondes" in Core._route_studio(me, "mets-lui un chapeau de cow-boy", [str(photo)])
+        assert vu["studio"][2] == "" and vu["studio"][1] == [str(photo)]
+        cs.retoucher = lambda *a, **k: None                              # Studio éteint : ancien chemin
+        studio.disponible = lambda: True
+        studio.lancer = lambda *a, **k: vu.setdefault("ancien", a) and "Créé en 9 s : C:\\x\\b.png."
+        Core._route_studio(me, "mets-lui un chapeau de cow-boy", [str(photo)])
+        assert "ancien" in vu
+        assert Core._route_studio(me, "c'est quoi sur cette photo ?", [str(photo)]) is None
+    finally:
+        cs.retoucher, studio.lancer, studio.disponible = old
+        photo.unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

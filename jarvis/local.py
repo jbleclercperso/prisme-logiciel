@@ -34,10 +34,20 @@ def version(config: dict) -> str | None:
         return None
 
 
+INDEX = ("embed", "bge-", "bge:", "minilm", "e5-", "mxbai", "granite-embedding", "snowflake-arctic")
+
+
+def est_index(nom: str) -> bool:
+    """Modèle de recherche (vecteurs), incapable de converser : jamais choisi comme cerveau (0.40 : bge-m3)."""
+    n = str(nom).lower().rsplit("/", 1)[-1]
+    return any(k in n for k in INDEX) or n.startswith("bge")
+
+
 def models(config: dict) -> list[str]:
-    """Noms des modèles installés (vide si le service ne répond pas)."""
+    """Noms des modèles de conversation installés (vide si le service ne répond pas ; sans les modèles d'index)."""
     try:
-        return [str(m.get("name") or m.get("model") or "") for m in _get(base(config) + "/api/tags").get("models", [])]
+        return [n for n in (str(m.get("name") or m.get("model") or "") for m in _get(base(config) + "/api/tags").get("models", []))
+                if not est_index(n)]
     except Exception:
         return []
 
@@ -53,7 +63,7 @@ def adopt(config: dict) -> list[str]:
         return []
     found = sorted(found, key=lambda m: str(m.get("modified_at") or ""), reverse=True)
     names = [str(m.get("name") or m.get("model") or "") for m in found]
-    usable = [n for n in names if n and "embed" not in n.lower()
+    usable = [n for n in names if n and not est_index(n)
               and not n.rsplit("-", 1)[-1].lower().rstrip("k").isdigit()]      # ni modèles d'index, ni variantes -64k
     profils = config["cerveau"]["profils"]
     taken = []

@@ -311,7 +311,8 @@ def _installes(config: dict) -> dict:
         return _tailles["mo"]
     try:
         tags = requests.get(local.base(config) + "/api/tags", timeout=3).json().get("models", [])
-        _tailles["mo"] = {str(t.get("name")): round(int(t.get("size") or 0) / MO) for t in tags}
+        _tailles["mo"] = {str(t.get("name")): round(int(t.get("size") or 0) / MO) for t in tags
+                          if not local.est_index(str(t.get("name")))}     # 0.40 : bge-m3 n'est pas un cerveau
         _tailles["t"] = time.time()
     except Exception:
         pass

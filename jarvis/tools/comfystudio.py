@@ -261,6 +261,132 @@ def demarrer_comfy() -> str:
     return "Je démarre ComfyUI, il faut une trentaine de secondes."
 
 
+# --------------------------------------------------------------------------- photo déposée sur Jarvis
+# Un seul studio : la retouche demandée à Jarvis (photo glissée + « mets-lui des lunettes ») passe par le Studio,
+# donc elle arrive dans sa galerie et son historique, et Jarvis l'ouvre à l'écran dès qu'elle est prête, comme avant.
+def _upload(path: str) -> str:
+    import requests
+    with open(path, "rb") as fh:
+        r = requests.post(base() + A + "/upload", files={"file": (Path(path).name, fh)}, timeout=120)
+    d = r.json()
+    if r.status_code >= 400 or not d.get("id"):
+        raise RuntimeError(d.get("error") or f"envoi refusé ({r.status_code})")
+    return d["id"]
+
+
+def _job(jid: str) -> dict | None:
+    d = _req("GET", A + "/jobs", timeout=10)
+    return next((j for j in (d.get("active") or []) + (d.get("recent") or []) if j.get("id") == jid), None)
+
+
+def _attendre(jid: str, delai: float) -> dict | None:
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        try:
+            j = _job(jid)
+        except Exception:
+            j = None
+        if j and j.get("status") in ("done", "error", "cancelled"):
+            return j
+        time.sleep(2.0)
+    return None
+
+
+def _rapatrier(j: dict, ouvrir_: bool) -> list[Path]:
+    """Copie le résultat dans le dossier des créations de Jarvis (Images\\Jarvis) et l'ouvre à l'écran."""
+    from . import creation
+    f = (j.get("result") or {}).get("file")
+    if not f:
+        return []
+    dest = creation.output_dir() / ("studio-" + Path(f).name)
+    with urllib.request.urlopen(base() + "/out/" + urllib.parse.quote(f), timeout=120) as resp:
+        dest.write_bytes(resp.read())
+    if ouvrir_ and not os.environ.get("JARVIS_SANS_FENETRE"):
+        try:
+            os.startfile(str(dest))  # type: ignore[attr-defined]       # visionneuse de Windows, comme avant
+        except (AttributeError, OSError):
+            pass
+    return [dest]
+
+
+def retoucher(texte: str, fichiers: list[str], sortie: str = "", lora: str = "", ouvrir_: bool = True) -> str | None:
+    """Photo(s) ou vidéo déposée(s) + consigne → création dans le Studio. None : Studio injoignable (Jarvis garde
+    alors son ancien chemin, le Studio de ComfyUI). Même réponse que creation._finish (« Créé en 23 s : … »)."""
+    from . import studio
+    files = [studio.resolve(f) for f in fichiers if str(f or "").strip()]
+    absent = [f for f in files if not Path(f).is_file()]
+    if absent:
+        return f"ERREUR : fichier introuvable : {absent[0]}"
+    said = studio._fold(texte) + " " + str(texte)
+    if files and (studio.INTIME.search(said) or studio.INTIME.search(studio._fold(lora))):
+        return ("ERREUR : je ne fais pas de retouche intime ni sexuelle à partir de la photo ou de la vidéo d'une "
+                "vraie personne.")
+    st = assurer(15.0)
+    if st is None:
+        return None
+    if st.get("comfy") == "down":                           # le Studio attendrait : ComfyUI démarré tout de suite
+        try:
+            _req("POST", A + "/comfy/start", {}, timeout=15)
+        except Exception:
+            pass
+    from .. import ressources
+    brain = getattr(runtime.core, "brain", None)
+    partage = False
+    try:
+        partage = bool(ressources.settings(runtime.config)["partage"])
+        if partage:                                         # la carte graphique entière pour la génération
+            ressources.avant_generation(runtime.config, brain)
+    except Exception as e:
+        print(f"[studio_app] carte graphique : {e}")
+    started = time.time()
+
+    def rendre() -> None:
+        if partage:
+            try:
+                ressources.apres_generation(runtime.config)
+                if runtime.core is not None and hasattr(runtime.core, "warm"):
+                    runtime.core.warm()
+            except Exception:
+                pass
+    try:
+        ids = [_upload(f) for f in files]
+        body = {"prompt": texte.strip(), "images": ids, "source": "jarvis"}
+        if sortie in ("image", "video"):
+            body["want"] = sortie
+        if lora:
+            body["lora"] = lora
+        jobs = _req("POST", A + "/jobs", body, timeout=30).get("jobs") or []
+    except Exception as e:
+        rendre()
+        return f"ERREUR : Studio — {e}"
+    if not jobs:
+        rendre()
+        return "ERREUR : le Studio n'a pas pris la demande."
+    j0 = jobs[0]
+    delai = float(((runtime.config or {}).get("creation") or {}).get("delai_max") or 1800)
+
+    def fini(j: dict | None) -> str:
+        rendre()
+        if j is None:
+            return ("ERREUR : c'est encore en cours dans le Studio ; le résultat sera dans sa galerie.")
+        if j["status"] != "done":
+            return f"ERREUR : {j.get('error') or 'création annulée dans le Studio'}"
+        out = _rapatrier(j, ouvrir_)
+        if not out:
+            return "ERREUR : le Studio a fini sans fichier."
+        return (f"Créé en {time.time() - started:.0f} s : " + ", ".join(str(p) for p in out)
+                + (". Ouvert à l'écran." if ouvrir_ else "."))
+    if (j0.get("out") or sortie) == "video" and runtime.core is not None and not runtime.attendre:
+        def fond() -> None:                                 # plusieurs minutes : en fond, prévenu à la fin
+            out = fini(_attendre(j0["id"], max(delai, int(j0.get("estimate") or 0) * 3)))
+            runtime.notify(("Vidéo prête : " + out.split(" : ", 1)[-1]) if not out.startswith("ERREUR") else
+                           "La vidéo a échoué : " + out[len("ERREUR : "):])
+        threading.Thread(target=fond, daemon=True, name="studio-app-" + j0["id"]).start()
+        return (f"Lancé dans le Studio ({j0.get('label') or 'vidéo'}), environ {_duree(j0.get('estimate'))}. "
+                "Je préviens quand elle est prête. Tu peux me parler pendant ce temps.")
+    return fini(_attendre(j0["id"], delai))
+
+
 def _dit(carte: dict) -> str:
     """Ce qui est dit d'une carte : son numéro et la partie lisible du titre (« DR34ML4Y v3 · positions (LTX) »
     → « la carte 3, positions (LTX) ») ; le titre entier reste affiché sur la carte."""

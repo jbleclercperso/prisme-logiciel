@@ -21,7 +21,12 @@ from urllib.parse import parse_qs, urlparse
 from . import config as _config
 
 PAGE = Path(__file__).with_name("artefacts.html")
+PLUS = Path(__file__).with_name("artefacts_plus.js")     # rendus et actions ajoutés par d'autres modules (facultatif)
 GARDER = 20                                 # artefacts gardés (flèches ‹ › dans la fenêtre)
+
+# Actions déclenchées depuis l'encadré (POST /action {nom, donnees}) : nom → fonction(donnees) → réponse JSON.
+# Les modules s'y inscrivent (ex. carte_pc : « ouvrir_choix »). Seul l'encadré, avec le jeton, peut les appeler.
+actions: dict = {}
 
 _lock = threading.Condition()
 _etat = {"items": [], "seq": 0, "server": None, "port": 0, "token": "", "vu": 0.0, "ouverte_a": 0.0}
@@ -75,17 +80,25 @@ def _sauver(item: dict) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         for old in sorted(folder.glob("*.html"))[:-30]:
             old.unlink(missing_ok=True)
-        page = PAGE.read_text(encoding="utf-8").replace(
-            "/*__DONNEES__*/", "window.ARTEFACTS = " + json.dumps([item], ensure_ascii=False).replace("</", "<\\/") + ";")
+        page = page_autonome([item])
         slug = "".join(c if c.isalnum() else "-" for c in item["titre"].lower())[:40].strip("-") or "fiche"
         (folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug}.html").write_text(page, encoding="utf-8")
     except OSError as e:
         print(f"[artefacts] fiche non enregistrée : {e}")
 
 
+def _plus() -> str:
+    try:
+        return PLUS.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
 def page_autonome(items: list) -> str:
-    """La page avec ces artefacts dedans (sans serveur) : essais et aperçus."""
-    return PAGE.read_text(encoding="utf-8").replace(
+    """La page avec ces artefacts dedans (sans serveur) : essais et aperçus. plus.js y est incorporé."""
+    page = PAGE.read_text(encoding="utf-8").replace(
+        '<script src="/plus.js"></script>', "<script>\n" + _plus().replace("</script", "<\\/script") + "\n</script>")
+    return page.replace(
         "/*__DONNEES__*/", "window.ARTEFACTS = " + json.dumps(items, ensure_ascii=False).replace("</", "<\\/") + ";")
 
 
@@ -112,6 +125,8 @@ def _serveur() -> str:
             self.wfile.write(data)
 
         def do_GET(self) -> None:
+            if urlparse(self.path).path == "/plus.js":          # du code, sans données : servi sans jeton
+                return self._send(200, _plus().encode("utf-8"), "text/javascript; charset=utf-8")
             if not self._ok():
                 return self._send(403, {"erreur": "jeton"})
             url = urlparse(self.path)
@@ -137,15 +152,18 @@ def _serveur() -> str:
             return self._send(404, {"erreur": "inconnu"})
 
         def do_POST(self) -> None:
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))     # lu d'abord : réponse propre
             if not self._ok():
                 return self._send(403, {"erreur": "jeton"})
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                body = json.loads(raw or b"{}")
             except ValueError:
                 body = {}
             path = urlparse(self.path).path
             if path == "/ouvrir":
                 return self._send(200, {"ok": montrer_dans_explorateur(str(body.get("chemin") or ""))})
+            if path == "/action":
+                return self._send(200, action(str(body.get("nom") or ""), body.get("donnees")))
 
             return self._send(404, {"erreur": "inconnu"})
 
@@ -154,6 +172,17 @@ def _serveur() -> str:
     _etat["server"], _etat["port"] = server, server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True, name="artefacts").start()
     return f"http://127.0.0.1:{_etat['port']}/?t={_etat['token']}"
+
+
+def action(nom: str, donnees) -> dict:
+    """Une action demandée par l'encadré : {"ok": bool, "resultat": ...} ou {"ok": False, "erreur": ...}."""
+    fn = actions.get(nom)
+    if fn is None:
+        return {"ok": False, "erreur": f"action inconnue : {nom}"}
+    try:
+        return {"ok": True, "resultat": fn(donnees if donnees is not None else {})}
+    except Exception as e:
+        return {"ok": False, "erreur": f"{type(e).__name__}: {e}"[:300]}
 
 
 def montrer_dans_explorateur(chemin: str) -> bool:

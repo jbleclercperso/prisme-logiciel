@@ -29,7 +29,7 @@ from .core import QUIT, Channel, plain
 
 PAGE = Path(__file__).with_name("hud.html")
 SHOWN = ("vous", "jarvis", "outil", "notification", "etat", "niveau", "action", "confirmer", "confirme", "question",
-         "dictee", "flux", "conversation", "projet")
+         "dictee", "flux", "conversation", "projet", "cerveau")
 MAX_PIECE = 30 * 1024 * 1024
 # réglages de la voix offerts à l'écran : clé → (libellé, type, choix ou bornes, aide, section ou None = outil reglages)
 VOIX = {
