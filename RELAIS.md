@@ -3,9 +3,18 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 19/12/2026, après-midi (session « Jarvis 0.39 — vitesse et artefacts visuels », lot 0.40).
+Mis à jour : 19/12/2026, fin d'après-midi (session « Jarvis 0.39 — vitesse et artefacts visuels », bandeau Studio).
 
 ## État
+- **Bandeau des générations du Studio** (19/12 fin d'après-midi, demande de JB relayée par la session Studio) :
+  `jarvis/studio_suivi.py` lit `GET /studio-api/jobs` (Studio 8190) toutes les 2,5 s s'il y a du travail, 20 s
+  sinon, 30 s Studio éteint. En haut de l'encadré (`artefacts.html`, `GET /studio`) : une ligne par travail
+  (vignette, nom, phase, barre, %, temps restant ≈), les finis gardés 10 min (`studio_app.fini_minutes`) ;
+  clic sur un fini → image/vidéo dans l'encadré (Retour, Plein écran ↗, Studio ↗). L'encadré s'ouvre/se remontre
+  à l'arrivée ou à la fin d'un travail, son « fini » (trois notes, `temoin`). Coupure : `studio_app.suivi: false`.
+  Vu dans le navigateur intégré avec les vrais travaux (3 en file + 5 finis, vignettes, visionneuse) ;
+  tests `tests/test_studio_suivi.py` (6) ; test_core : seulement les 4 échecs connus. **Non vérifié** : dans
+  Jarvis lancé (fenêtre pywebview réelle, son de fin, vidéo).
 - **Jarvis 0.41 « voix coupée »** (19/12 après-midi, demande de JB ; fusionnée avec la 0.40 de l'autre session) : « mode muet » / « reparle », Ctrl+Alt+M, clic droit sur
   la forme ou icône de notification ; voix coupée = elle écoute toujours, répond par écrit dans un grand panneau
   à gauche de la forme (`widget.Lecture`). Détail : `SUITE.md` (« Version 0.41 »). Tests : 65 fonctions, tout passe.

@@ -27,6 +27,7 @@ GARDER = 20                                 # artefacts gardés (flèches ‹ �
 # Actions déclenchées depuis l'encadré (POST /action {nom, donnees}) : nom → fonction(donnees) → réponse JSON.
 # Les modules s'y inscrivent (ex. carte_pc : « ouvrir_choix »). Seul l'encadré, avec le jeton, peut les appeler.
 actions: dict = {}
+studio = None               # suivi du Studio (studio_suivi.etat) : bandeau des générations en haut de l'encadré
 
 _lock = threading.Condition()
 _etat = {"items": [], "seq": 0, "server": None, "port": 0, "token": "", "vu": 0.0, "ouverte_a": 0.0}
@@ -143,6 +144,8 @@ def _serveur() -> str:
                         _lock.wait(20)
                     _etat["vu"] = time.time()
                     return self._send(200, {"seq": _etat["seq"], "items": list(_etat["items"])})
+            if url.path == "/studio":                         # générations du Studio (état en cache)
+                return self._send(200, studio() if callable(studio) else {"seq": 0, "lignes": []})
             if url.path == "/place":
                 try:
                     h = float(parse_qs(url.query).get("h", ["300"])[0])
@@ -275,6 +278,12 @@ def _fenetre() -> str:
     import webbrowser
     webbrowser.open(url)
     return "affichée dans le navigateur"
+
+
+def ouvrir_cadre() -> str:
+    """L'encadré sans nouvel artefact (bandeau du Studio) : lancé s'il ne l'est pas ; sinon la page se remontre
+    d'elle-même."""
+    return _fenetre()
 
 
 def fermer() -> None:
