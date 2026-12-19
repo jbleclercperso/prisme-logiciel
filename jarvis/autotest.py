@@ -506,9 +506,10 @@ def t_flux_voix():
         n = sp.say_stream(feed)
     except Exception as e:
         raise RuntimeError(f"voix en flux impossible : {e}")
-    if n != 2 or len(feed.pieces) != 2:
-        raise RuntimeError(f"{n} phrases dites, {len(feed.pieces)} reçues (attendu : 2, sans les sources)")
-    if marks.get("avant_suite") != 1:
+    # depuis la 0.39 la première phrase, longue, part en deux fois (coupée à la virgule) : 2 ou 3 morceaux
+    if n != len(feed.pieces) or n not in (2, 3) or "exemple.fr" in " ".join(feed.pieces):
+        raise RuntimeError(f"{n} phrases dites, {len(feed.pieces)} reçues (attendu : 2 ou 3, sans les sources)")
+    if marks.get("avant_suite") not in (1, 2):
         raise RuntimeError("la première phrase n'est pas partie à la voix avant la fin de l'écriture")
     early = marks["premiere"] < marks["suite"]
     return (f"première phrase confiée à la voix avant la fin de la réponse, dite {marks['premiere'] - marks['debut']:.2f} s "
@@ -1603,7 +1604,10 @@ def t_widget():
         observers: list = []
         config = tools.runtime.config
 
+    import threading
+    t0 = time.time()
     w = Widget(FakeCore())
+    built = time.time() - t0
     for item in (("etat", "écoute"), ("vous", "bonjour"), ("jarvis", "Bonjour JB."), ("etat", "parle")):
         w.events.put(item)
     seen = []
@@ -1612,7 +1616,9 @@ def t_widget():
     w.run()
     del w
     gc.collect()
-    assert seen and seen[0][0] >= 10, f"animation trop lente ou figée : {seen}"
+    busy = sorted({t.name for t in threading.enumerate() if t is not threading.main_thread()})
+    assert seen and seen[0][0] >= 10, (f"animation trop lente ou figée : {seen} ; forme construite en {built:.1f} s ; "
+                                       f"fils en marche pendant l'essai : {busy[:12]}")
     return f"{seen[0][0]} images en 0,9 s, {'transparence complète' if seen[0][1] else 'mode simple (bords nets)'}"
 
 
