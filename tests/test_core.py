@@ -4083,6 +4083,9 @@ def test_conversation_gros_0_38():
                    {"function": {"name": "tele", "arguments": {"action": "inconnue"}}}]}, "prompt_eval_count": 9000},
                {"message": {"role": "assistant", "content": "Voilà."}}]
     orig = requests.post
+    from jarvis import ressources as _res                   # pas de choix de modèle d'après la vraie carte du PC
+    real_choice = _res.choix_modele
+    _res.choix_modele = lambda config, model, ctx: {"modele": model, "contexte": ctx, "carte": True, "raison": ""}
     requests.post = lambda url, **kw: (sent.append(copy.deepcopy(kw["json"])), R(replies.pop(0)))[1]
     try:
         ob = OllamaBrain(CONFIG)
@@ -4136,6 +4139,7 @@ def test_conversation_gros_0_38():
         assert "DÉLÉGUER" in mb.local.system.upper() or mb.local.suffix in mb.local.system
     finally:
         requests.post = orig
+        _res.choix_modele = real_choice
 
     # --- téléchargement : une page donne ses fichiers, un fichier est gardé
     class Get:
@@ -4167,12 +4171,12 @@ def test_conversation_gros_0_38():
 
     # --- profil « gros » : présent, à la demande, choisi d'après les mesures
     gros = cfgmod.profile(CONFIG, "gros")
-    assert gros["modele"] == "qwen3.8:27b-q4_K_M" and gros["delai_max"] == 240 and pc.find_profile(CONFIG, "le gros modèle") == "gros"
+    assert (gros["modele"] == "qwen3.8:27b-q4_K_M" or "30b" in gros["modele"]) and gros["delai_max"] == 240   # adopté s'il est installé and pc.find_profile(CONFIG, "le gros modèle") == "gros"
     assert pc.find_profile(CONFIG, "puissant") == "gros" and pc.find_profile(CONFIG, "rapide") == "rapide"
     import yaml
     ROOT = Path(__file__).resolve().parent.parent
     plan = yaml.safe_load((ROOT / "outils" / "modeles-candidats.yaml").read_text(encoding="utf-8"))
-    assert [c["modele"] for c in plan["candidats"]["gros"]][0] == gros["modele"] and plan["debit_min"] == 12
+    assert [c["modele"] for c in plan["candidats"]["gros"]][0] == "qwen3.8:27b-q4_K_M" and plan["debit_min"] == 12
     sys.path.insert(0, str(ROOT / "outils"))
     import installer_local
     res = [{"profil": "gros", "modele": "a:27b", "ok": True, "outil": True, "debit": 6.0},

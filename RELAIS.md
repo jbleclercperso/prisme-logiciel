@@ -528,3 +528,11 @@ maintenant DANS le dépôt — ne pas les retirer :
   « lance le logiciel X » : les mots « logiciel / application / programme » sont retirés → ordre direct, < 1 s.
   Prisme (projet de JB, `Projets\prisme-logiciel\VideoSorter.bat`) ajouté aux applications du config.yaml du PC.
   doc_pdf_calcul : rouge 1 fois sur 3 (le modèle a calculé de tête), vert ensuite.
+- 19/12, 1 h 30 : modèles 30b-a3b (grand) et 4b (repli) téléchargés avec l'accord de JB. Trois niveaux codés
+  (`ressources.choix_modele` : grand si la carte est presque libre ET la mémoire du PC garde 6 Go, `cerveau.grand_marge_ram_mo`).
+  Plus jamais tout sur le processeur : lire la consigne et les outils y prenait plus d'une minute (le chapeau de
+  cow-boy : image faite, puis 90 s de silence). Après une création réussie, la réponse est dite tout de suite, sans
+  repasser par le modèle. Correctif : la fenêtre « changée » à tort au premier appel (déchargement inutile).
+  PROBLÈME OUVERT : le Comfy Desktop de JB garde ~9-10 Go au repos ; tant qu'il est ouvert, Jarvis est sur le 4b avec
+  une fenêtre de 4k, qui comprend mal (n'appelle plus les outils). Décision demandée à JB : laisser ComfyUI garder la
+  carte, ou la lui faire rendre après quelques minutes sans génération. Le grand modèle n'est pas mesuré pour la même raison.

@@ -411,8 +411,29 @@ def p_carte(core):
                          f"réponse en {t1:.0f} s (moins de 20 s attendu)")
 
 
+def p_niveaux(core):
+    log("\n[12] Trois niveaux : grand modèle carte libre, 14b, petit modèle quand ComfyUI garde la carte")
+    from jarvis import local, ressources
+    if core.mode() == "forfait":
+        return verdict("niveaux", True, "mode forfait")
+    cfg = core.config
+    b = core.brain.local if hasattr(core.brain, "local") else core.brain
+    big = cfg["cerveau"].get("grand_modele", ressources.GRAND)
+    if not any(local.same(k, big) for k in ressources._installes(cfg)):
+        return verdict("niveaux", False, f"{big} pas installé")
+    rows = []
+    for q, expect in (("Quelle est la capitale de l'Australie ?", "Canberra"), ("Combien font 23 fois 47 ?", "1081"),
+                      ("Quelle est la capitale du Canada ?", "Ottawa")):
+        a, _, t = ask(core, q)
+        rows.append((t, b.model, expect.lower() in a.lower().replace(" ", "").replace("\u202f", "") or expect in a))
+        log(f"   {t:4.1f} s  {b.model}  {a[:100]}")
+    ok = all(r[2] for r in rows) and rows[-1][1] == big and rows[-1][0] < 10
+    verdict("niveaux", ok, f"carte libre : {big.rsplit('/', 1)[-1]}, réponses en " +
+            ", ".join(f"{r[0]:.0f} s" for r in rows) + " (1re : chargement)")
+
+
 POINTS = {"ecoute": p_ecoute, "cerveau": p_cerveau, "honnete": p_honnete, "depot": p_depot, "docs": p_docs, "recettes": p_recettes,
-          "videos": p_videos, "civitai": p_civitai, "outils": p_outils, "mode": p_mode, "carte": p_carte}
+          "videos": p_videos, "civitai": p_civitai, "outils": p_outils, "mode": p_mode, "carte": p_carte, "niveaux": p_niveaux}
 
 
 def main() -> int:

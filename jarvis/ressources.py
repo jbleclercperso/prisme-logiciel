@@ -299,6 +299,7 @@ def avant_reponse(config: dict) -> str:
     return ""
 
 
+GRAND = "huihui_ai/qwen3-abliterated:30b-a3b"     # carte libre : plus précis (MoE : rapide même en débordant)
 REPLIS = ["huihui_ai/qwen3-abliterated:8b", "huihui_ai/qwen3-abliterated:4b", "huihui_ai/qwen3-abliterated:1.7b"]
 _tailles: dict = {"t": 0.0, "mo": {}}
 
@@ -332,16 +333,30 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     if not settings(config)["partage"]:
         return out
     loaded = local.loaded(config)
-    if any(local.same(m["nom"], principal) and m["taille"] and m["carte"] >= m["taille"] for m in loaded):
-        return out                                      # déjà en entier sur la carte
+    big = str(config["cerveau"].get("grand_modele", GRAND) or "")
+    sizes = _installes(config)
+    big_mo = next((v for k, v in sizes.items() if big and local.same(k, big)), 0)
+    if not big_mo and any(local.same(m["nom"], principal) and m["taille"] and m["carte"] >= m["taille"]
+                          for m in loaded):
+        return out                                      # déjà en entier sur la carte (pas de grand modèle installé)
     cards = cartes(cache=0)
     if not cards or not cards[0].get("total"):
         return out                                      # pas de carte NVIDIA mesurable : Ollama décide
-    sizes = _installes(config)
     if not sizes:
         return out
-    ours = sum(m["carte"] for m in loaded) / MO         # ce qu'Ollama tient déjà, il peut le réutiliser
+    ours = sum(m["carte"] for m in loaded) / MO         # ce qu'Ollama tient déja, il peut le réutiliser
     free = cards[0]["total"] - cards[0]["utilise"] + ours - 400
+    if big_mo:                                          # 1er niveau : carte (presque) libre ET mémoire du PC libre
+        need = besoin_mo(big_mo, contexte)
+        spill = max(0, need - free)                     # la part qui déborde dans la mémoire du PC
+        try:
+            import psutil
+            ram_free = psutil.virtual_memory().available / MO + sum(m["taille"] - m["carte"] for m in loaded) / MO
+        except Exception:
+            ram_free = 0
+        margin = int(config["cerveau"].get("grand_marge_ram_mo", 6000))   # les autres logiciels de JB
+        if free >= cards[0]["total"] - 2500 and spill <= 8000 and ram_free - spill >= margin:
+            return {"modele": big, "contexte": contexte, "carte": True, "raison": "grand"}
     names = list(dict.fromkeys([principal] + list((config["cerveau"].get("replis") or REPLIS))))
     found = [(n, next((v for k, v in sizes.items() if local.same(k, n)), 0)) for n in names]
     found = [(n, mo) for n, mo in found if mo]
@@ -352,10 +367,9 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
                 return {"modele": n, "contexte": ctx, "carte": True, "raison": why}
     if not found:
         return out
-    n = min(found, key=lambda f: f[1])[0]               # le plus petit installé, sur le processeur
-    if local.same(n, principal):                        # aucun petit modèle installé : Ollama partage carte et processeur
-        return {"modele": n, "contexte": min(contexte, 4096), "carte": True, "raison": "partage"}
-    return {"modele": n, "contexte": min(contexte, 8192), "carte": False, "raison": "processeur"}
+    n = min(found, key=lambda f: f[1])[0]               # le plus petit installé, partagé entre carte et processeur
+    # jamais tout sur le processeur : la consigne et les outils (~6 000 jetons) y prennent plus d'une minute à lire
+    return {"modele": n, "contexte": min(contexte, 4096), "carte": True, "raison": "partage"}
 
 
 def comfy_garde_la_main(config: dict, snap: dict) -> bool:

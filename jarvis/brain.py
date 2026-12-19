@@ -341,6 +341,21 @@ class ClaudeBrain(Brain):
 NO_THINK: set[str] = set()         # modèles qui refusent le réglage « think »
 
 
+def _said_creation(result: str) -> str:
+    """« Créé en 23 s : C:\\…\\a.png. Ouvert à l'écran. » → une phrase qui se dit bien (noms, sans les chemins)."""
+    from pathlib import Path
+    m = re.match(r"Créé en (\d+) s : (.+)", result.strip(), re.S)
+    if not m:
+        return result
+    body = m.group(2)
+    opened = "Ouvert à l'écran" in body
+    files = body.split(". Ouvert à l'écran")[0].strip().rstrip(".")
+    names = [Path(x.strip()).name for x in files.split(", ") if x.strip()]
+    video = any(n.lower().endswith((".mp4", ".webm", ".gif", ".mov")) for n in names)
+    return (f"{'La vidéo est prête' if video else 'C’est fait'}, en {m.group(1)} secondes"
+            + (", je te l'ouvre." if opened else f" : {', '.join(names)}, dans Images, dossier Jarvis."))
+
+
 class OllamaBrain(Brain):
     """IA locale via Ollama (http://localhost:11434). Nécessite un modèle sachant appeler des outils."""
 
@@ -505,7 +520,8 @@ class OllamaBrain(Brain):
             pick = {"modele": main, "contexte": 0, "carte": True, "raison": ""}
         before = (self.model, getattr(self, "_cpu", False), getattr(self, "_ctx", 0))
         self.model, self._cpu = pick["modele"], not pick["carte"]
-        self._ctx = pick["contexte"] if pick["modele"] != main or pick["contexte"] else 0
+        usual = int(self.profile.get("contexte") or self.config["cerveau"].get("ollama_contexte", 16384))
+        self._ctx = pick["contexte"] if pick["contexte"] and pick["contexte"] != usual else 0
         if (self.model, self._cpu, self._ctx) == before:
             return ""
         try:
@@ -513,16 +529,22 @@ class OllamaBrain(Brain):
             local.unload_others(self.config, keep=self.model)     # un seul modèle local sur la carte à la fois
         except Exception:
             pass
-        short = self.model.rsplit("/", 1)[-1].replace("qwen3-abliterated:", "Qwen3 ").upper().replace("QWEN3", "Qwen3")
+        short = self.model.rsplit("/", 1)[-1].replace("qwen3-abliterated:", "Qwen3 ").replace("-a3b", "").upper().replace("QWEN3", "Qwen3")
         print(f"[local] modèle pour cette demande : {self.model} ({'carte' if pick['carte'] else 'processeur'}, "
               f"fenêtre {pick['contexte']})")
+        if pick.get("raison") == "grand":
+            return f"(Toute la place est libre : je passe sur le grand modèle, {short}.)"
         if self._cpu:
             return f"(Carte graphique pleine : je réponds sur le processeur avec {short}, ce sera plus lent.)"
-        if self.model != main:
+        if self.model != main and pick.get("raison") == "carte":
             return f"(La carte graphique est prise par ComfyUI : je réponds avec le petit modèle {short}.)"
         if pick.get("raison") == "partage":
+            if self.model != main:
+                return f"(La carte graphique est prise par ComfyUI : je réponds avec le petit modèle {short}, un peu plus lentement.)"
             return "(La carte graphique est prise par ComfyUI et je n'ai pas de petit modèle : ce sera lent.)"
         if before[0] != main or before[1]:
+            if "30b" in before[0] or "32b" in before[0] or "27b" in before[0]:
+                return f"(La carte graphique ou la mémoire se remplit : je reviens sur {short}.)"
             return f"(Place revenue : je repasse sur {short}.)"
         return ""
 
@@ -627,6 +649,14 @@ class OllamaBrain(Brain):
                     if len(result) > cap:
                         result = result[:cap] + " … (suite coupée : trop long pour être lu d'un coup)"
                     self.messages.append({"role": "tool", "tool_name": fn["name"], "content": result})
+                    if fn["name"] == "creer" and str(args.get("action", "lancer")) == "lancer" and len(calls) == 1:
+                        # création finie (ou refusée) : on le dit tout de suite, sans faire rédiger le modèle alors
+                        # que ComfyUI vient de prendre la carte (c'était 90 s d'attente pour une phrase)
+                        done = result.strip()
+                        answer = ("Ça n'a pas marché : " + done.removeprefix("ERREUR").lstrip(" :")) \
+                            if done.upper().startswith("ERREUR") else _said_creation(done)
+                        self.messages.append({"role": "assistant", "content": answer})
+                        return answer
                     if fn["name"] in tools.TOOLS and self.picked and fn["name"] not in self.picked:
                         self.picked.add(fn["name"])      # outil appelé de mémoire : il reste décrit pour la suite
                         sent = [t for t in self.tools if t["function"]["name"] in self.picked]
