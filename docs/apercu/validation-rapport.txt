@@ -1,68 +1,68 @@
-Validation Jarvis 0.39.0 — 19/12/2026 12:32 — Python 3.12.10 — win32
+Validation Jarvis 0.42.0 — 19/12/2026 18:31 — Python 3.12.10 — win32
 Les 17 essais de la mission (MISSION.md, §17). Rien n'est déclaré bon sans avoir tourné.
 
-[OK] 1. Lancement de Jarvis depuis son icône Windows (29 s)
-    raccourci du Bureau ouvert comme par un double-clic (D:\a\_temp\Jarvis neuf\.venv\Scripts\pythonw.exe -m jarvis) : Jarvis lancé en 1.0 s (verrou d'instance pris), puis arrêté (2 processus)
+[OK] 1. Lancement de Jarvis depuis son icône Windows (40 s)
+    raccourci du Bureau ouvert comme par un double-clic (D:\a\_temp\Jarvis neuf\.venv\Scripts\pythonw.exe -m jarvis) : Jarvis lancé en 2.0 s (verrou d'instance pris), puis arrêté (1 processus)
 [OK] 2. Ouverture de la carte flottante (0 s)
-    ouverte et connectée en 3.2 s ; niveaux 400×580, 1000×720, 1024×720 ; premier plan, rangée puis remontrée ; raccourci ctrl+alt+espace : range puis remontre la fenêtre (posé par Windows (RegisterHotKey)) ; icône dans la zone de notification, menu actif
-[NON ESSAYÉ] 3. Conversation textuelle avec un modèle local (23 s)
-    le modèle du profil « rapide » (qwen3:1.7b) n'est pas téléchargé dans Ollama
-[OK] 4. Conversation vocale bidirectionnelle en français (9 s)
-    question dite (Edge (en ligne)), entendue 'Jarvis, quel est la capitale de la France ?' en 2.19 s ; réponse de qwen3:1.7b : 'La capitale de la France est Paris.' (premier mot 0.61 s) ; réponse dite par Edge (en ligne) (15 Ko en 1.82 s)
+    ouverte et connectée en 5.3 s ; niveaux 400×580, 1000×720, 1024×720 ; premier plan, rangée puis remontrée ; raccourci ctrl+alt+espace : range puis remontre la fenêtre (posé par Windows (RegisterHotKey)) ; icône dans la zone de notification, menu actif
+[OK] 3. Conversation textuelle avec un modèle local (9 s)
+    qwen3:1.7b : première réponse 'prête' en 2.3 s ; réponse de 181 caractères, premier mot après 0.47 s, 22.6 jetons/s : "La mémoire vive permet de stocker les données et les programmes en cours d'exécution. Elle"
+[OK] 4. Conversation vocale bidirectionnelle en français (7 s)
+    question dite (Edge (en ligne)), entendue 'Jarvis, quelle est la capitale de la France ?' en 2.91 s ; réponse de qwen3:1.7b : 'La capitale de la France est Paris.' (premier mot 0.63 s) ; réponse dite par Edge (en ligne) (15 Ko en 0.66 s)
 [OK] 5. Interruption d'une réponse vocale (0 s)
-    10 contrôles, décision en 0.03 ms par trame
+    10 contrôles, décision en 0.02 ms par trame
 [NON ESSAYÉ] 6. Conversation avec un modèle Abliterated (0 s)
     modèle imposé pour l'essai (JARVIS_OLLAMA_MODELE) : pas de modèle abliterated ici
 [NON ESSAYÉ] 7. Recherche Internet avec Brave (1 s)
-    pas de clé Brave enregistrée (fenêtre de Jarvis, Paramètres, Clés et API). La recherche gratuite de secours : - Comment bien choisir et régler son carburateur
+    pas de clé Brave enregistrée (fenêtre de Jarvis, Paramètres, Clés et API). La recherche gratuite de secours : - Gafouré Diawara - Consultante financière freelance - Expert …
 [OK] 8. Recherche d'un fichier sur le PC (0 s)
-    essai-validation-jarvis-1797683315.txt retrouvé dans C:\Users\runneradmin\Documents en 0.0 s ; par le contenu (index) : 4 documents indexés (FTS5), retrouvés par nom et par contenu, secrets écartés, mise à jour faite, tout effacé
+    essai-validation-jarvis-1797703654.txt retrouvé dans C:\Users\runneradmin\Documents en 0.0 s ; par le contenu (index) : 4 documents indexés (FTS5), retrouvés par nom et par contenu, secrets écartés, mise à jour faite, tout effacé
 [OK] 9. Ouverture d'une application (0 s)
     fenêtre « Untitled - Notepad » ; texte tapé et relu ; notepad fermé et vérifié (1 processus).
-[ÉCHEC] 10. Création d'un petit logiciel complet à partir d'une demande orale (5 s)
-    RuntimeError: demande entendue 'Créz un projet nommé Bonjour, un programme Python qui affiche BonjourJB.' mais pas reconnue comme une création de projet
+[OK] 10. Création d'un petit logiciel complet à partir d'une demande orale (4 s)
+    demande dite (Edge (en ligne)), entendue 'Créer un projet nommé Bonjour, un programme Python qui affiche Bonjour GB.', reconnue : création du projet « nomme bonjour » ; écriture réelle : Hermes 1.0.7, modèle llama3.2:3b-64k : 2 travail(s) en 331 s, outils ['tool_call', 'write_file'] ; bonjour.py créé par Hermes dans le projet, lancé par Jarvis : 'Bonjour JB' ; 2 versions Git ; verdict dit : ' script, puis «Tester:aucune» à la fin de la commande.\n\nCorrigé :\n\n\n```\n\n{"name": "tool_call", "parameters": {"calls": "[{\'arguments\': {}, \'name\': \'python\'}]"}}'
+[ÉCHEC] 11. Modification d'un projet existant (759 s)
+    RuntimeError: Hermes ?, modèle llama3.2:3b-64k : 2 travail(s) en 470 s ; fichier modifié mais la sortie n'est pas celle demandée : 'rvis_autotest_projets_9n57rt6l\\existant\\salut.py", line 1\n    print("Bonjour JB")\\n2|print("Au revoir JB")\n                        ^\nSyntaxError: unexpected character after line continuation character'
     Traceback (most recent call last):
       File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\validation.py", line 42, in essai
         detail, statut = fn(), "OK"
                          ^^^^
-      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\validation.py", line 420, in e10_logiciel_oral
-        raise RuntimeError(f"demande entendue {heard['texte']!r} mais pas reconnue comme une création de projet")
-    RuntimeError: demande entendue 'Créz un projet nommé Bonjour, un programme Python qui affiche BonjourJB.' mais pas reconnue comme une création de projet
-[OK] 11. Modification d'un projet existant (232 s)
-    Hermes 1.0.7, modèle qwen3.5:2b-64k : 1 travail(s) en 218 s ; salut.py modifié, lancé par Jarvis : 'Bonjour JB / Au revoir JB' ; versions Git 1 → 2 ; verdict dit : 'que. Fait : le fichier salut.py est maintenant à trois lignes affichant « Bonjour JB » (finie) puis un saut de ligne, puis « Au revoir JB ».'
-[OK] 12. Exécution et vérification de tests logiciels (1 s)
-    tests lancés par Jarvis : réussite vue en 0.2 s, puis échec vu après une faute ('FAILED (failures=1)') ; avec correction redemandée à l'agent : projet « calcul tva » créé, test en échec vu par Jarvis, 1 correction, tests et lancement réussis en 0.8 s ; 4
+      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\validation.py", line 475, in e11_modification
+        raise RuntimeError(f"{facts} ; fichier modifié mais la sortie n'est pas celle demandée : {res['sortie'][-200:]!r}")
+    RuntimeError: Hermes ?, modèle llama3.2:3b-64k : 2 travail(s) en 470 s ; fichier modifié mais la sortie n'est pas celle demandée : 'rvis_autotest_projets_9n57rt6l\\existant\\salut.py", line 1\n    print("Bonjour JB")\\n2|print("Au revoir JB")\n                        ^\nSyntaxError: unexpected character after line continuation character'
+[OK] 12. Exécution et vérification de tests logiciels (218 s)
+    tests lancés par Jarvis : réussite vue en 114.0 s, puis échec vu après une faute ('FAILED (failures=1)') ; avec correction redemandée à l'agent : projet « calcul tva » créé, test en échec vu par Jarvis, 1 correction, tests et lancement réussis en 2.9 s ; 4
 [OK] 13. Création d'un objet simple dans Blender (0 s)
     Blender 5.3.0 (C:\Program Files\Blender Foundation\Blender 5.3\blender.exe) : cube créé en 2.1 s, cube.blend 88284 octets, cube.stl 684 octets, relu dans Blender (objet et matière retrouvés), script faux signalé (code 1)
 [OK] 14. Mémorisation et récupération d'une préférence (0 s)
     fait retenu, retrouvé par recherche, oublié
-[OK] 15. Changement de modèle (17 s)
-    qwen3:1.7b → qwen3.5:2b-64k (profil essai) : réponse 'prête' après 3.3 s ; un seul modèle en mémoire (qwen3.5:2b-64k)
-[OK] 16. Fonctionnement conversationnel hors connexion (8 s)
-    connexions vers l'extérieur coupées dans ce programme ; réponse de qwen3:1.7b : 'Deux plus deux font quatre.' ; écoute Whisper : 'Jarvis, combien font 2 plus 2 ?' ; voix locale : NON (aucune voix n'a pu fabriquer la phrase (piper : RuntimeError: voix Piper fr_FR-siwis-mediu) ; hors connexion Jarvis parle alors avec la voix de Windows ; pour une belle voix sans Internet : voix.tts: piper ; réglage actuel voix.tts: edge = voix en ligne (repli automatique sur la voix de Windows sans Internet) ; 0 tentative(s) vers l'extérieur pendant l'essai
-[ÉCHEC] 17. Absence de régression dans le Jarvis initial (0 s)
-    RuntimeError: autotest complet : 49 / 51 sans échec ; 1 ignorée(s) : Claude répond et appelle un outil ; en échec : Hermes (tâches complexes) : routage, outils de Jar, Voix en flux (première phrase avant la fin de la r
+[ÉCHEC] 15. Changement de modèle (198 s)
+    RuntimeError: le nouveau modèle llama3.2:3b-64k n'est pas en mémoire (chargés : [])
     Traceback (most recent call last):
       File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\validation.py", line 42, in essai
         detail, statut = fn(), "OK"
                          ^^^^
-      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\validation.py", line 640, in run
-        raise RuntimeError(summary + " ; en échec : " + ", ".join(f[1][:50] for f in fails))
-    RuntimeError: autotest complet : 49 / 51 sans échec ; 1 ignorée(s) : Claude répond et appelle un outil ; en échec : Hermes (tâches complexes) : routage, outils de Jar, Voix en flux (première phrase avant la fin de la r
+      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\validation.py", line 570, in e15_changement_modele
+        raise RuntimeError(f"le nouveau modèle {brain.model} n'est pas en mémoire (chargés : {loaded})")
+    RuntimeError: le nouveau modèle llama3.2:3b-64k n'est pas en mémoire (chargés : [])
+[OK] 16. Fonctionnement conversationnel hors connexion (280 s)
+    connexions vers l'extérieur coupées dans ce programme ; réponse de qwen3:1.7b : 'Deux plus deux font quatre.' ; écoute Whisper : 'Jarvis, combien font 2 plus 2 ?' ; voix locale : NON (aucune voix n'a pu fabriquer la phrase (piper : RuntimeError: voix Piper fr_FR-siwis-mediu) ; hors connexion Jarvis parle alors avec la voix de Windows ; pour une belle voix sans Internet : voix.tts: piper ; réglage actuel voix.tts: edge = voix en ligne (repli automatique sur la voix de Windows sans Internet) ; 0 tentative(s) vers l'extérieur pendant l'essai
+[OK] 17. Absence de régression dans le Jarvis initial (0 s)
+    autotest complet : 52 / 52 sans échec ; 1 ignorée(s) : Claude répond et appelle un outil (détail : data/autotest.txt)
 
 MESURES
-  - Occupation mémoire, au départ : mémoire vive 3.3 / 16.0 Go (21 %) ; pas de carte NVIDIA
-  - Occupation mémoire, après l'essai 3 (modèle local chargé s'il existe) : mémoire vive 6.5 / 16.0 Go (41 %) ; pas de carte NVIDIA
-  - Transcription (Whisper small sur le processeur, chargé en 1.4 s) : 3.5 s de parole écrites en 2.19 s
-  - Aller-retour vocal : écoute 2.19 s + premier mot 0.61 s + voix Edge (en ligne) 1.82 s
-  - Modification d'un projet par Hermes (qwen3.5:2b-64k) : 218 s
-  - Changement de modèle qwen3:1.7b → qwen3.5:2b-64k : 3.3 s jusqu'à la première réponse
-  - Occupation mémoire, à la fin : mémoire vive 6.4 / 16.0 Go (40 %) ; pas de carte NVIDIA
-  - Plus haut pendant les essais : mémoire vive 41 %
+  - Occupation mémoire, au départ : mémoire vive 3.4 / 16.0 Go (22 %) ; pas de carte NVIDIA
+  - Modèle local qwen3:1.7b (profil rapide, contexte 16384) : chargement 1.8 s ; premier mot après 0.47 s ; 22.6 jetons/s (44 jetons en 2.4 s) ; en mémoire : 3.2 Go, sur le processeur
+  - Occupation mémoire, après l'essai 3 (modèle local chargé s'il existe) : mémoire vive 6.6 / 16.0 Go (42 %) ; pas de carte NVIDIA
+  - Transcription (Whisper small sur le processeur, chargé en 1.6 s) : 3.5 s de parole écrites en 2.91 s
+  - Aller-retour vocal : écoute 2.91 s + premier mot 0.63 s + voix Edge (en ligne) 0.66 s
+  - Occupation mémoire, à la fin : mémoire vive 9.6 / 16.0 Go (60 %) ; pas de carte NVIDIA
+  - Plus haut pendant les essais : mémoire vive 60 %
 
 À FAIRE À LA VOIX (ce programme ne peut pas le juger à ta place)
   - Dire « Jarvis, quelle heure est-il ? » dans ton micro : il doit répondre dans tes enceintes (ton micro et ton haut-parleur ne sont pas jugés par ce programme).
   - Pendant qu'il parle, dire « stop » : il doit se taire tout de suite.
+  - Dire « crée un projet nommé essai : un programme Python qui affiche l'heure », puis « lance-le ».
   - Couper le Wi-Fi ou débrancher le câble, puis lui parler : il doit entendre, répondre et parler.
 
-BILAN : 12 OK, 2 en échec, 3 non essayé(s), sur 17.
+BILAN : 13 OK, 2 en échec, 2 non essayé(s), sur 17.

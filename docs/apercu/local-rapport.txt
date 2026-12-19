@@ -1,4 +1,4 @@
-Rapport du moteur local de Jarvis — 19/12/2026 11:28 — ESSAI COURT
+Rapport du moteur local de Jarvis — 19/12/2026 17:14 — ESSAI COURT
 
 == Machine ==
 Système : Windows-2025Server-10.0.26100-SP0
@@ -12,7 +12,7 @@ Ollama absent : téléchargement de l'installateur officiel (ollama.com/download
   téléchargé : 1985 Mo
   installateur terminé (code 0)
 Programme : C:\Users\runneradmin\AppData\Local\Programs\Ollama\ollama.exe
-Version du programme : Warning: client version is 0.40.24
+Version du programme : ollama version is 0.40.24
 Service : répond à http://127.0.0.1:11434, version 0.40.24
 Modèles déjà présents : aucun
 
@@ -21,17 +21,17 @@ Modèles déjà présents : aucun
 
 == Mesures ==
 -- qwen3:1.7b (profil essai court) --
-  Fenêtre de Jarvis (16384) : chargement 8.3 s ; premier mot à froid 9.7 s, à chaud 0.34 s ; débit 24 jetons/s
+  Fenêtre de Jarvis (16384) : chargement 2.7 s ; premier mot à froid 3.7 s, à chaud 0.35 s ; débit 24 jetons/s
   Occupation : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Français : "Le ciel est bleu parce que les rayons du Soleil, lorsqu'ils pénètrent dans la atmosphère terrestre, sont diffusés par les molécules d'air. Ce phénomène, appelé réflexion ou diffusion de Rayleigh, fait que les longueurs d'onde plus courtes (blues et vertes) sont plus répandues que les longueurs d'ond"
+  Français : "Le ciel est bleu parce que la lumière du Soleil est composée de toutes les couleurs, et elle se réfléchit et se diffuse dans l'atmosphère terrestre. Cette diffusion est influencée par les molécules d'oxygène et d'azote, qui répartissent la lumière de manière spécifique. Enfin, notre œil humain perço"
   Appel d'outil : OUI
-  En vrai (consigne et outils de Jarvis) : 29 outils, 5871 jetons lus en 76.8 s ; réponse de 148 jetons à 10 jetons/s, 91 s en tout : "Je ne sais pas exactement ce que tu penses, mais je vais t'essayer de faire une analyse. En Bretagne, il y a des plages de soleil, des plages de mer, et des villages où on peut se détendre. En Alpes, il y a des montagnes, des pistes, et des villages où on peut se reposer. C'est une question de préférés, mais si tu préfères la Bretagne, je te recommande de partir en Bretagne. Si tu préfères l'Alpes"
+  En vrai (consigne et outils de Jarvis) : 35 outils, 6556 jetons lus en 92.9 s ; réponse de 40 jetons à 9 jetons/s, 97 s en tout : "Tu veux que j'encadre la météo pour voir ce qu'il fait en Bretagne et en Alpes cet été. \n\nJe vais chercher la météo pour toi."
   Occupation en vrai : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Variante qwen3:1.7b-8k : chargement 1.5 s, premier mot 1.9 s, débit 27 jetons/s
+  Variante qwen3:1.7b-8k : chargement 1.9 s, premier mot 2.2 s, débit 27 jetons/s
   Occupation à 8192 : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
 
 == Résumé ==
 profil | modèle | premier mot | débit | outil | à 8192
-essai court | qwen3:1.7b | 0.34 s | 24 jetons/s | oui | processeur seul
+essai court | qwen3:1.7b | 0.35 s | 24 jetons/s | oui | processeur seul
 
 Le choix des modèles se fait d'après ce rapport (qualité du français à lire dans les réponses ci-dessus) ; rien n'a été changé dans config.yaml.
