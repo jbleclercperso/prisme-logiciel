@@ -12,8 +12,8 @@ Mis à jour : 19/12/2026, après-midi (session « Jarvis 0.39 — vitesse et art
     floue (phonétique, distance d'édition, trigrammes, fréquence, alias appris) : « documant » → Documents,
     « snap built » → NapBuild. Plusieurs candidats → encadré « lequel ? ». Ordre direct mesuré à 6 ms. Nouveaux
     ordres : ouvrir/fermer, météo, capture, verrouiller, veille (confirmée), presse-papiers, recherche web, rappels,
-    tâches, agenda, état machine. Encadrés météo/agenda/tâches/machine/choix. **Ville météo non réglée** (`ville:`
-    dans config.yaml) : demandée à JB, sans elle « quel temps fait-il » passe par le cerveau.
+    tâches, agenda, état machine. Encadrés météo/agenda/tâches/machine/choix. Ville météo : **Blainville-sur-Mer** (Manche,
+    donnée par JB le 19/12) ; « quel temps fait-il » part en direct (données en 0,3 s). Ports marée : Pointe d'Agon.
   - **Second cerveau** (`second_cerveau.py`) : FTS5 bm25 + vecteurs `bge-m3` (Ollama, 1,2 Go téléchargé, accord de JB,
     calcule sur le processeur) sur mémoire, résumés, conversations, index ; fiches personnes/projets. ~50 ms.
     `local.est_index()` écarte les modèles d'index du choix du cerveau (bge-m3 était le plus petit installé).
@@ -47,7 +47,7 @@ Mis à jour : 19/12/2026, après-midi (session « Jarvis 0.39 — vitesse et art
   - Tests : les 7 fichiers 0.40 + artefacts + studio sans échec ; `test_core` 59 OK / 4 échecs connus du PC.
   - **Non vérifié** : rien n'a tourné dans Jarvis lancé (témoin, sons, filtre, alertes vocales, encadré de choix,
     tâche de plusieurs heures, reprise après redémarrage) ; vrai téléphone (multicast, pare-feu), vrai Gmail.
-  - **JB doit** : écouter les voix ; donner sa ville ; installer LocalSend (même Wi-Fi, « Enregistrement rapide »
+  - **JB doit** : écouter les voix ; installer LocalSend (même Wi-Fi, « Enregistrement rapide »
     activé) ; mot de passe d'application Gmail dans Paramètres → Clés.
   - Hors sujet vu : dans `.venv`, faster-whisper plante sur un chemin de fichier (`av.open metadata_errors`), micro
     non concerné.

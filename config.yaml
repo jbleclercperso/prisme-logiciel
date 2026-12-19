@@ -150,7 +150,7 @@ tele:                          # television Android TV / Google TV commandee par
   adb: ""                      # vide = programme adb trouve automatiquement
 
 rapport_matin: "08:30"         # heure du rapport du matin (vide = pas de rapport). S'il est lance plus tard, il le fait au lancement
-ville: ""                      # ta ville, pour la meteo du rapport
+ville: "Blainville-sur-Mer"                    # ta ville, pour la meteo du rapport
 veille: []                     # sujets a suivre dans le rapport du matin, ex. ["prix du gazole", "meteo marine"]
 port: ["Saint-Malo", "Pointe d'Agon"]   # tes ports habituels, pour la maree du rapport du matin
 bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
