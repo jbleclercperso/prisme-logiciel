@@ -3,9 +3,29 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 19/12/2026, fin d'après-midi (session « Barre Générations du Studio », 0.42, fusionnée avec le bandeau Studio).
+Mis à jour : 20/12/2026, 0 h 10 (session « Jarvis au doigt et à l'œil », 0.43).
 
 ## État
+- **0.43 installée à la main dans C:\Jarvis le 19/12 à 23 h 40, retouchée jusqu'à 0 h 06** (commits 611f996, 86a0a26,
+  220bca1 ; sauvegarde dans `C:\Jarvis\sauvegarde-avant-043`). `STABLE` est encore a72d60a (0.42) : **l'avancer à
+  220bca1 « 0.43.0 » dès que le banc est vert** (en cours ce soir). Ne pas écrire data/version-installee.txt.
+  Défauts vus dans data/console.log de JB et corrigés :
+  - voix inaudible : Windows sortait sur la télé (Mi TV, HDMI) → sortie auto sur les haut-parleurs du PC
+    (réglage `voix.sortie`, « parle sur les haut-parleurs / sur la télé ») ;
+  - « mets-toi à jour » plantait la relance (Jarvis.bat recevait le chemin de l'installateur) → maj.py ;
+  - réveil : plancher micro 350 → 120 (pièce à 10), « Jarvis » reconnu en milieu de phrase, bavardage avant
+    « Jarvis » retiré de la demande ;
+  - réponses de plusieurs minutes : 5 phrases dites au plus (reste affiché, « la suite ») ; `assistant.reponses: bref`
+    mis dans la config de JB ; réponse en flux plus jamais redite en entier (apostrophes ’/') ;
+  - écoute libre après réponse : 5 s après un ordre simple, 12 s sinon, délai réglé seulement après une question ;
+  - « passe en local » refusé (« modèle pas téléchargé ») : Ollama chargé répondait en 3,4 s > délai 3 s → 12 s +
+    dernière liste en secours. JB remis en **tout local** (data/reglages_voix.json, sauvegarde .avant-local.bak) ;
+  - le modèle local écrivait ses actions en texte (« chercher_index "mails" » lu tout haut) → exécutées (`appel_ecrit`) ;
+  - « ouvre mon dossier, mes téléchargements » parti au cerveau (44 s) → ordre direct ;
+  - « affiche la RAM » : encadré VRAM + RAM avec qui occupe quoi (ComfyUI, Ollama, Jarvis…), 0,5 s.
+  Mesuré chez JB après coup : réveil 18-270 ms, « quelle heure » 2,2 s aux premiers mots, local 14B 1,5-2,7 s.
+  **Reste** : quand ComfyUI (Studio, 8188) génère, le local bascule sur le 4B puis recharge le 14B (34 s à froid) ;
+  deux ComfyUI tournent (8188 Studio + 8189 Jarvis) ; non vu par JB lui-même : encadré RAM, fermeture à 5 s.
 - **19/12, 18 h 35 UTC : `STABLE` = a72d60a (0.42.0)**, banc 50510673798 vert : autotest 52 / 52 sans échec,
   « Interface (forme animée) » 12 images en 0,9 s (étape encore longue, 12,9 s : la forme se construit lentement sur
   le banc depuis la 0.39/0.40, cause non trouvée). Validation 13 / 17 : essais 11 (Hermes, llama3.2:3b : fichier
