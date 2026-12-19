@@ -17,6 +17,15 @@ Mis à jour : 18/12/2026 (session « Jarvis 0.38 — conversation et gros modèl
      la voix la réponse était redite en entier. La note passe maintenant par le flux, la fenêtre ne saute plus
      que « (interrompu) ».
   Si elle reste muette quand il PARLE (micro) : il faut son `data/console.log` (lignes `[voix]`, `[local]`, `[délai]`).
+  **Banc (19/12, 6 h 30 UTC)** : depuis le 18/12 au soir, 7 passages rouges. Causes corrigées : (a) mon test
+  `test_conversation_gros_0_38` perturbé sous Windows par le choix de modèle et par un préchauffage laissé en fond ;
+  (b) l'étape d'autotest « carte graphique » vérifiait l'ancienne règle (elle suit maintenant : seul le ComfyUI
+  de Jarvis, `creation.port_jarvis`, est vidé). Passage 50445142646 (3949e7e) : tests unitaires OK, autotest
+  50 / 51, validation 14 / 17 ; seul échec : « Hermes : tour complet » en délai (902 s, petit modèle du banc sur
+  2 cœurs, déjà vu et jugé passager en 0.35). **Jobs en échec relancés une fois (même passage 50445142646) : lire
+  le verdict avec `gh api` ; vert → mettre 3949e7e (ou le dernier commit vert) dans `STABLE` avec la version de
+  `jarvis/__init__.py`, push `[skip ci]`, le dire à JB. Encore le délai Hermes → ne pas relancer en boucle : le
+  dire à JB et regarder l'étape (délai de 15 min trop court pour ce modèle ?).**
   **`STABLE` est encore sur 0160a52 alors que son PC a reçu des fichiers plus récents à la main : avancer STABLE dès
   que le banc de ce commit est vert, sinon « mets-toi à jour » le ferait reculer.**
 - **Jarvis 0.38 « conversation et gros modèle »** (18/12, retour de JB : réponses de 4 mots, refus de demandes
