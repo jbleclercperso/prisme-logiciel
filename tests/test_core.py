@@ -4091,8 +4091,10 @@ def test_conversation_gros_0_38():
     real_choice = _res.choix_modele
     _res.choix_modele = lambda config, model, ctx: {"modele": model, "contexte": ctx, "carte": True, "raison": ""}
     # seuls les appels de conversation comptent : sur un PC où Ollama tourne, le choix du modèle peut en décharger un
+    # (ni le préchauffage qu'un essai précédent a pu laisser tourner en fond : il envoie le seul message « ok »)
+    mine = lambda url, kw: url.endswith("/api/chat") and kw["json"]["messages"][-1].get("content") != "ok"
     requests.post = lambda url, **kw: ((sent.append(copy.deepcopy(kw["json"])), R(replies.pop(0)))[1]
-                                       if url.endswith("/api/chat") else R({}))
+                                       if mine(url, kw) else R({"message": {"role": "assistant", "content": ""}}))
     saved_choose = OllamaBrain._choose
     OllamaBrain._choose = lambda self: ""          # le modèle et la fenêtre du profil, quelle que soit la carte du PC
     try:
@@ -4135,7 +4137,7 @@ def test_conversation_gros_0_38():
                                   "prompt_eval_count": 7000}).encode()
             def close(self): Stream.closed = True
         kws = []
-        requests.post = lambda url, **kw: (kws.append(kw), Stream())[1] if url.endswith("/api/chat") else R({})
+        requests.post = lambda url, **kw: (kws.append(kw), Stream())[1] if mine(url, kw) else R({})
         ob3, heard = OllamaBrain(CONFIG), []
         ob3.on_text = heard.append
         assert ob3.ask("Bretagne ou Alpes ?") == "Bonjour JB. Je pense que la Bretagne te plaira."
