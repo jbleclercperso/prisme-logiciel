@@ -763,8 +763,13 @@ class OllamaBrain(Brain):
         conn = getattr(self, "_conn", None)
         if conn is not None and conn.sock is not None:
             import socket
+            sock = conn.sock
             try:
-                conn.sock.shutdown(socket.SHUT_RDWR)      # Ollama voit la déconnexion et arrête de calculer
+                sock.shutdown(socket.SHUT_RDWR)           # Ollama voit la déconnexion et arrête de calculer
+            except OSError:
+                pass
+            try:                                          # Windows : seule la vraie fermeture réveille le recv en
+                socket.close(sock.detach())               # cours (close() attend la fin du makefile d'http.client)
             except OSError:
                 pass
 

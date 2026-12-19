@@ -1,0 +1,142 @@
+"""Jarvis 0.44 « vitesse » : ordres directs élargis, plus gros dossiers, annulation immédiate, filtre de la pièce,
+voix coupée courte, choix du modèle sans attente. Lancer : python tests/test_vitesse_044.py"""
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from jarvis import config as C, direct  # noqa: E402
+
+
+def test_ordres_directs_elargis():
+    cfg = C.load_config()
+    cas = {
+        "affiche les 5 dossiers les plus volumineux": ("plus_gros_dossiers", {"nombre": 5}),
+        "quels sont les dossiers les plus gros": ("plus_gros_dossiers", {"nombre": 5}),
+        "montre-moi les 3 plus gros dossiers": ("plus_gros_dossiers", {"nombre": 3}),
+        "combien de RAM il me reste": ("encadre_machine", {}),
+        "affiche les plus gros fichiers": ("plus_gros_fichiers", {"nombre": 5}),
+    }
+    for phrase, (tool, args) in cas.items():
+        o = direct.match(phrase, cfg, shortcuts={})
+        assert o is not None and o.tool == tool and o.args == args, (phrase, o)
+    assert direct.match("combien font 17 fois 23", cfg, shortcuts={}).reply == "Ça fait 391."
+    assert direct.match("calcule 144 divisé par 12", cfg, shortcuts={}).reply == "Ça fait 12."
+    assert direct.match("combien fait 7 moins 10", cfg, shortcuts={}).reply == "Ça fait moins 3."
+
+
+def test_plus_gros_dossiers_sans_doublon():
+    from jarvis.tools import gros_fichiers as g
+    home = str(Path.home())
+    r = {"racines": ["C:\\"], "propres": {
+        os.path.join(home, "Downloads"): 20 * 10**9,
+        os.path.join(home, "AppData", "Local", "Comfy", "models", "a"): 150 * 10**9,
+        os.path.join(home, "AppData", "Local", "Comfy", "models", "b"): 150 * 10**9,
+        os.path.join(home, "AppData", "Local", "Petit"): 1 * 10**9,
+        "C:\\Program Files\\Jeu": 30 * 10**9,
+    }}
+    top = g.gros_dossiers(r, 3)
+    noms = [os.path.basename(p) for _, p in top]
+    assert noms == ["models", "Jeu", "Downloads"], top            # « models » (pas Comfy ni AppData), ni a ni b
+
+
+def test_annuler_coupe_la_connexion():
+    """« Annuler » pendant qu'Ollama charge (rien n'arrive encore) : retour en moins d'une seconde."""
+    class Lent(BaseHTTPRequestHandler):
+        def do_POST(self):
+            time.sleep(8)
+            try:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"message": {"role": "assistant", "content": "trop tard"}, "done": true}\n')
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Lent)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    from jarvis.brain import OllamaBrain
+    cfg = C.load_config()
+    cfg["cerveau"]["ollama_url"] = f"http://127.0.0.1:{srv.server_address[1]}"
+    b = OllamaBrain.__new__(OllamaBrain)
+    b.config, b.url, b._stop = cfg, f"http://127.0.0.1:{srv.server_address[1]}/api/chat", False
+    out = {}
+
+    def run():
+        t0 = time.time()
+        try:
+            b._http({"model": "x", "messages": [], "stream": True})
+            out["r"] = "réponse"
+        except Exception as e:
+            out["r"] = type(e).__name__
+        out["t"] = time.time() - t0
+    th = threading.Thread(target=run)
+    th.start()
+    time.sleep(0.4)
+    t1 = time.time()
+    b.cancel()
+    th.join(3)
+    srv.shutdown()
+    assert out.get("r") == "ConnectionError" and time.time() - t1 < 1.0, out
+
+
+def test_filtre_de_la_piece():
+    from jarvis.voice import adressee
+    non = ["voilà, elle va auditer de tous les côtés", "tourne",
+           "tu vois, il est parti à l'école ce matin avec son cartable et ses copains de la classe"]
+    oui = ["ouvre le dossier Images", "quelle heure est-il ?", "merci", "je t'explique les boutons"]
+    for t in non:
+        assert not adressee(t, "Réponse.", 3.0)[0], (t, adressee(t, "Réponse.", 3.0))
+    for t in oui:
+        assert adressee(t, "Réponse.", 3.0)[0], (t, adressee(t, "Réponse.", 3.0))
+
+
+def test_voix_coupee_court():
+    from jarvis.widget import court
+    assert court('afficher {"titre": "Rame", "html": "<table>"}') == "…"
+    assert court("Un. Deux. Trois. Quatre.") == "Un. Deux. …"
+    assert len(court("mot " * 200)) <= 285
+
+
+def test_choix_sans_attente_et_resident_garde():
+    from jarvis import ressources
+    cfg = C.load_config()
+    cfg["cerveau"]["choix_auto"] = True
+    big, small = "huihui_ai/qwen3-abliterated:14b", "huihui_ai/qwen3-abliterated:4b"
+    saved = (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.local.unload, dict(ressources.dernier))
+    calls = []
+    try:
+        ressources._installes = lambda config: {big: 9000, small: 2500}
+        ressources.local.loaded = lambda config: []
+        ressources.cartes = lambda cache=0: [{"total": 16303, "utilise": 2000}]
+        ressources.dernier.clear(); ressources.dernier.update({"comfyui": {"en_cours": False}})
+        pick = ressources.choix_modele(cfg, big, 8192)
+        assert pick["modele"] == small and pick["precharger"] == big     # rien de chargé : résident + 14b en fond
+        ressources.local.unload = lambda config, name: calls.append(name) or True
+        snap = {"comfyui": {"en_cours": True}, "cartes": [{"total": 16303, "utilise": 16100}],
+                "modeles": [{"nom": big, "carte": 10 * 2**30, "taille": 10 * 2**30},
+                            {"nom": small, "carte": 3 * 2**30, "taille": 3 * 2**30}]}
+        assert ressources.comfy_garde_la_main(cfg, snap) and calls == [big]   # le résident reste
+    finally:
+        (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.local.unload, d) = saved
+        ressources.dernier.clear(); ressources.dernier.update(d)
+        ressources._a_rendre["oui"] = False
+
+
+if __name__ == "__main__":
+    fails = 0
+    for name, fn in list(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print(f"ok  {name}")
+            except Exception as e:
+                fails += 1
+                print(f"ECHEC {name} {type(e).__name__} {e}")
+    print(f"{fails} échec(s)" if fails else "TOUS LES TESTS PASSENT")
+    sys.exit(1 if fails else 0)
