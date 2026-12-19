@@ -303,6 +303,13 @@ def recall(text: str, known: str = "", limit: int = 4, documents: bool = True) -
             hits.append((-score, [-ord(c) for c in day], f"[{label}] {item[:220]}"))
     hits.sort()
     out = list(dict.fromkeys(line for *_, line in hits))[:limit]
+    try:                                            # 0.40 : fiches personnes/projets et souvenirs par le sens
+        from .. import second_cerveau
+        for line in second_cerveau.rappel(text, known + "\n" + "\n".join(out)):
+            if line not in out:
+                out.append(line)
+    except Exception:
+        pass
     if documents and len(terms) >= 2:
         try:
             from . import index
@@ -368,4 +375,13 @@ def se_souvenir(recherche: str = "", jour: str = "") -> str:
             parts.append(f"Résumé du {path.stem} :\n{path.read_text(encoding='utf-8').strip()}")
         return "\n".join(parts) or "Mémoire vide."
     hits = search(recherche)
+    try:                                            # 0.40 : classement plein texte + sens (second cerveau)
+        from .. import second_cerveau
+        flat = "\n".join(hits)
+        extra = second_cerveau.fiches_pour(recherche, 3) + [
+            f"[{x['source']} {x['jour']}] {x['texte'][:300]}" for x in second_cerveau.chercher(recherche, 6)
+            if x["texte"][:60] not in flat]
+        hits = extra[:3] + hits + extra[3:]
+    except Exception:
+        pass
     return "\n".join(hits) or "Rien trouvé dans ma mémoire à ce sujet."

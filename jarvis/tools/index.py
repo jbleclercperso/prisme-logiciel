@@ -370,6 +370,12 @@ def start(core) -> None:
             time.sleep(60)
 
     threading.Thread(target=loop, daemon=True).start()
+    try:                                        # 0.40 : carte du PC et second cerveau, tenus à jour en fond
+        from .. import carte_pc, second_cerveau
+        carte_pc.demarrer()
+        second_cerveau.demarrer(core)
+    except Exception as e:
+        print(f"[index] carte / second cerveau : {type(e).__name__}: {e}")
 
 
 def clear() -> None:

@@ -249,6 +249,23 @@ def taille_dossiers(chemin: str = "maison", nombre: int = 10) -> str:
                      f"{s / total * 100 if total else 0:.0f} % de ce dossier")
     if partial:
         lines.append("(Analyse interrompue au bout de 45 secondes : les tailles sont des minimums.)")
+    try:                                    # 0.39 : le classement s'affiche aussi dans la fenêtre d'aperçu
+        from .. import artefacts
+        from .gros_fichiers import categorie
+        shown = items[:max(1, int(nombre))]
+        artefacts.montrer("classement", f"Ce qui prend de la place dans {base.name or base}", {
+            "resume": [{"valeur": artefacts.taille(total), "legende": f"dans {base}", "jauge": min(100, total / disk.total * 100)},
+                       {"valeur": artefacts.taille(disk.free), "legende": f"libres sur {artefacts.taille(disk.total)}",
+                        "jauge": disk.free / disk.total * 100}],
+            "items": [{"nom": name, "detail": "dossier" if kind == "dossier" else "fichier", "valeur": s,
+                       "valeur_txt": artefacts.taille(s), "part_txt": f"{s / total * 100 if total else 0:.0f} % de ce dossier",
+                       "categorie": "dossier" if kind == "dossier" else categorie(name), "chemin": str(base / name)}
+                      for s, name, kind in shown],
+            "note": "Tailles minimales : analyse interrompue au bout de 45 s." if partial else
+                    "Clic sur une ligne : ouvert dans l'Explorateur."}, sous_titre=f"{artefacts.pct(total / disk.total * 100)} du disque")
+        lines.append("(Classement affiché dans la fenêtre d'aperçu : ne le récite pas, dis le principal en une phrase.)")
+    except Exception as e:
+        print(f"[artefacts] classement non affiché : {type(e).__name__}: {e}")
     return "\n".join(lines)
 
 

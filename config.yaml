@@ -10,13 +10,16 @@ assistant:
 
 cerveau:
   # Qui reflechit :
-  #   auto    = local (Ollama) sur une installation neuve ; une installation deja en service sur le forfait Claude
-  #             y reste tant que tu n'as pas dit « passe en mode local »
+  #   auto    = mixte si la connexion Claude est faite (Connexion-Claude.bat) et Ollama pret ; sinon local (Ollama)
+  #             sur une installation neuve ; une installation deja en service sur le forfait, sans Ollama, y reste
   #   ollama  = tout sur ce PC, jamais Claude
-  #   mixte   = local ; si le modele cale, Jarvis DEMANDE avant de passer par Claude (rien ne part sans ton oui)
+  #   mixte   = le local repond a ce qu'il sait faire ; Claude (forfait) prend le complexe, les echecs du local
+  #             et les moments ou tu t'agaces. Temoin : liseré orange sur la forme + petit son, sans phrase
   #   forfait = tout par l'abonnement Claude      |  api = cle payante
   fournisseur: auto
-  renfort_claude: false        # mode mixte : true = Claude autorise une fois pour toutes (« tu peux repasser par Claude »)
+  renfort_claude: auto         # mode mixte : auto = Claude sans demander si la connexion Claude est faite | true | false = il demande a chaque fois
+  temoin_sonore: true          # petit « ding » montant au passage sur Claude, descendant au retour en local (false = sans son)
+  temoin_volume: 0.35          # volume de ces sons, de 0 a 1
   modele_forfait: sonnet       # sonnet (equilibre) | haiku (rapide, consomme peu) | opus (le plus fort, consomme plus)
   effort: medium               # low | medium | high  (low = plus rapide mais comprend moins bien)
   delai_max: 90                # secondes au plus par demande : au-dela Jarvis s'arrete et le dit (« prends ton temps » = 5 minutes ; 0 = sans limite)
@@ -39,7 +42,7 @@ cerveau:
   ollama_demarrage: true       # lancer Ollama s'il est installe mais arrete
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
-  ollama_garde: 30m            # le modele reste charge sur la carte entre deux demandes
+  ollama_garde: -1             # le modele reste charge sans limite (-1 ; 30m avant le 19/12 : 1re reponse froide apres 30 min) ; ComfyUI le fait partir quand il genere
   ollama_contexte: 16384       # fenetre de Jarvis ; elle ne recoit que les outils utiles a la demande, pour que tout y tienne
 
 # Hermes Agent : le moteur des taches complexes (creer une application, recherche approfondie, Blender...).
@@ -84,13 +87,19 @@ voix:
   whisper_calcul_carte: int8_float16     # int8_float16 = moitie de memoire de la carte, meme justesse ; float16 sinon
   faisceau_court: 5            # phrases courtes (moins de phrase_courte s) : 1 = le plus rapide ; 5 = plus prudent
   phrase_courte: 6
-  tts: edge                    # edge (voix neuronale, Internet) | piper (voix locale, hors ligne, rapide) | sapi (voix Windows)
+  tts: edge                    # edge (voix neuronale, Internet) | local_neural (voix neuronale locale, 0.40) | piper (voix locale, hors ligne, rapide) | sapi (voix Windows)
+  tts_neural_moteur: pocket    # local_neural : pocket (Kyutai Pocket TTS, francais) | chatterbox (plus expressive mais trop lente en direct ici)
+  tts_neural_langue: french    # french (6 couches, processeur : 1er son ~0,85 s, 0 Go de carte) | french_24l (plus fine, carte graphique)
+  tts_neural_voix: estelle     # voix de femme francaise (estelle) ; autres : fantine, cosette, eve
+  tts_neural_device: cpu       # cpu = jamais en conflit avec ComfyUI | cuda (rend la carte a ComfyUI quand il genere)
   tts_voix_locale: fr_FR-siwis-medium   # voix Piper (femme) ; autres : fr_FR-upmc-medium, fr_FR-tom-medium (homme)
-  tts_voix: fr-FR-DeniseNeural # voix de femme ; autres : fr-FR-VivienneMultilingualNeural, fr-FR-EloiseNeural, fr-FR-HenriNeural (homme)
+  tts_voix: fr-FR-VivienneMultilingualNeural # voix de femme, nouvelle generation (Denise avant le 19/12) ; autres : fr-FR-DeniseNeural, fr-FR-EloiseNeural, fr-FR-RemyMultilingualNeural, fr-FR-HenriNeural (homme)
   tts_vitesse: "+8%"
   volume: 100                  # volume de sa voix, de 0 a 100 (independant du volume de Windows ; « parle plus fort », « parle moins fort »)
   conversation: continue       # continue = une fois reveillee, elle t'ecoute sans mot de reveil jusqu'a la veille (« merci » ou le silence) ; suivi = seulement quelques secondes apres chaque reponse
   conversation_veille: 45      # en conversation continue : secondes de silence avant de se remettre en veille
+  filtre_adresse: true         # sans mot de reveil, elle ne repond qu'a ce qui lui est adresse (demande, question, suite de l'echange)
+  noms_tiers: []               # prenoms des enfants ou proches : une phrase qui les interpelle n'est pas pour elle (ex. [Hugo, Lea])
   suivi_secondes: 5            # en mode suivi : apres une reponse, Jarvis ecoute encore X s sans mot de reveil (0 = jamais)
   pause_longue: 2.5            # plus tu parles longtemps, plus tes pauses sont tolerees, jusqu'a ce silence apres 12 s de parole (0 = aucune patience) ; une phrase laissee en suspens (« ... et », « euh ») est attendue aussi
   pause_dictee: 2.5            # silence qui separe deux passages d'une dictee ou d'une longue demande (« ecoute-moi jusqu'au bout » ... « a toi »)
@@ -98,7 +107,7 @@ voix:
   transcription_directe: true  # ce qu'elle comprend s'ecrit dans la fenetre pendant que tu parles
   appui_parler: "ctrl droite"  # appui-pour-parler : tenir cette touche, parler, relacher (vide = aucune) ; ex. f9, ctrl+alt+espace. Le bouton micro de la fenetre, tenu, fait pareil
   silence_fin: 1.3             # secondes de silence qui terminent votre phrase (si le detecteur de voix n'a pas tranche)
-  fin_vad: 0.7                 # le detecteur de voix termine la phrase apres ce silence (0 = desactive)
+  fin_vad: 0.55                # le detecteur de voix termine la phrase apres ce silence (0 = desactive) ; 0.7 avant le 19/12
   coupure: true                # te laisser couper Jarvis a la voix pendant qu'elle parle ou travaille (« stop », « arrete », « non », « tais-toi », « Jarvis »...) ; fort = seulement si tu parles plus fort qu'elle (si elle se coupe toute seule avec des enceintes) ; false = seulement le raccourci
   coupure_sensibilite: 1.8     # « plus fort qu'elle » = ce multiple du niveau que le micro capte d'elle (monter si elle se coupe seule, baisser si elle ne t'entend pas)
   coupure_modele: principal    # qui ecoute pendant qu'elle parle : principal (entend mieux) | reveil (petit modele, pour un PC lent)
@@ -126,7 +135,7 @@ creation:                      # images et videos creees sur ce PC par ComfyUI (
 
 ressources:                    # memoire du PC et de la carte graphique (0.37)
   actif: true                  # mesure toutes les `periode` secondes, alerte si ca deborde
-  periode: 20
+  periode: 8
   partage: true                # un seul gros occupant sur la carte : le modele local OU ComfyUI
   liberer_comfyui: true        # apres une image ou une video, ComfyUI rend la carte (le modele local y revient)
   alerte_ram: 92               # % de memoire vive a partir duquel Jarvis previent
@@ -144,7 +153,7 @@ tele:                          # television Android TV / Google TV commandee par
   adb: ""                      # vide = programme adb trouve automatiquement
 
 rapport_matin: "08:30"         # heure du rapport du matin (vide = pas de rapport). S'il est lance plus tard, il le fait au lancement
-ville: ""                      # ta ville, pour la meteo du rapport
+ville: "Blainville-sur-Mer"                    # ta ville, pour la meteo du rapport
 veille: []                     # sujets a suivre dans le rapport du matin, ex. ["prix du gazole", "meteo marine"]
 port: ["Saint-Malo", "Pointe d'Agon"]   # tes ports habituels, pour la maree du rapport du matin
 bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
@@ -181,6 +190,10 @@ securite:
 
 # Noms parles -> programme, dossier ou URL a lancer
 applications:
+  studio: http://127.0.0.1:8188/studio
+  le studio: http://127.0.0.1:8188/studio
+  prisme: C:\Users\JB\Projets\prisme-logiciel\VideoSorter.bat
+  prism: C:\Users\JB\Projets\prisme-logiciel\VideoSorter.bat
   chrome: chrome
   navigateur: chrome
   edge: msedge
@@ -197,3 +210,18 @@ applications:
   gmail: https://mail.google.com
   youtube: https://www.youtube.com
   whatsapp: https://web.whatsapp.com
+
+# 0.40 -- alertes a seuils (une fois par franchissement, rearmees en repassant le seuil). Aussi a la voix :
+# « previens-moi a 50 % de ma limite Claude », « montre mes alertes ».
+alertes:
+  claude_semaine: [25, 50, 75, 90]   # % de la limite de la semaine du forfait Claude
+  claude_5h: []                      # % de la limite des 5 heures (ex. [80, 95])
+  disque_go: [50, 20, 10]            # Go libres restants par disque
+  mails_suivis: true                 # une fois par jour : mails suivis sans reponse
+  mails_heure: "09:30"
+  silence: "22:30-08:00"             # pas de voix la nuit (l'alerte attend)
+telephone:                           # fichiers vers le telephone : application LocalSend, meme Wi-Fi
+  nom: ""                            # nom du telephone dans LocalSend s'il y en a plusieurs
+emails:
+  suivi: etoile                      # etoile | libelle | important
+  libelle: Suivi                     # libelle Gmail si suivi: libelle

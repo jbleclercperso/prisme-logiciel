@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import time
 
 from . import tools
 from .tools.extras import load_memory
@@ -24,7 +25,9 @@ TONS = {
 
 
 LONG_JOBS = """Seulement s'il demande explicitement un travail de fond ou long en plusieurs temps (trier une année de factures, préparer un dossier complet, une \
-suite de démarches), ne fais pas tout dans une seule réponse : écris le plan avec lancer_travail, il sera \
+suite de démarches), ne fais pas tout dans une seule réponse. Pour un DOCUMENT de recherche à produire (rapport, \
+dossier, PDF, page interactive sur un sujet, « va sur Internet et fais-moi… ») : outil lancer_tache_longue (suivi : \
+tache_longue). Pour une suite d'actions sur le PC : écris le plan avec lancer_travail, il sera \
 exécuté étape par étape et repris après un arrêt. S'il demande où ça en est, de mettre en pause, de reprendre \
 ou d'annuler, ou s'il répond oui ou non à un accord qu'un travail attend : outil travaux. Un message qui \
 commence par « [Travail long » est une étape d'un de ces travaux : suis exactement sa consigne.
@@ -400,7 +403,19 @@ class OllamaBrain(Brain):
         if not self.picked <= names:                # plus de place pour tout garder : on repart de cette demande
             names = registry.pick(text, budget) or names
         self.picked = set(names)
-        return [t for t in self.tools if t["function"]["name"] in names]
+        return self._ordered(names)
+
+    def _ordered(self, names) -> list:
+        """Les outils dans l'ordre où ils ont été donnés la première fois, les nouveaux À LA FIN : le début de ce
+        qu'Ollama relit reste identique d'une demande à l'autre, il le reprend de son cache au lieu de tout relire
+        (mesuré le 19/12 sur le 14b : 0,1 s au lieu de 4 s quand un outil s'insérait au milieu)."""
+        order = [n for n in getattr(self, "ordre", []) if n in names]
+        known = set(order)
+        order += [t["function"]["name"] for t in self.tools
+                  if t["function"]["name"] in names and t["function"]["name"] not in known]
+        self.ordre = order
+        by_name = {t["function"]["name"]: t for t in self.tools}
+        return [by_name[n] for n in order if n in by_name]
 
     def _fit(self, sent_tools: list) -> int:
         """Retire les plus vieux échanges tant que consigne + outils + conversation dépassent la fenêtre.
@@ -419,8 +434,19 @@ class OllamaBrain(Brain):
         return size()
 
     def _measure(self, data: dict, chars: int) -> None:
-        """Ollama dit combien de jetons il a lus : on corrige l'estimation, et on prévient si la fenêtre est pleine."""
+        """Ollama dit combien de jetons il a lus : on corrige l'estimation, et on prévient si la fenêtre est pleine.
+        Ses temps vont dans le journal (ligne [ollama]) : chargement, relecture, écriture, pour savoir où part le temps."""
         n = int(data.get("prompt_eval_count") or 0)
+        try:
+            ns = 1e9
+            load, pd = float(data.get("load_duration") or 0) / ns, float(data.get("prompt_eval_duration") or 0) / ns
+            ec, ed = int(data.get("eval_count") or 0), float(data.get("eval_duration") or 0) / ns
+            if data:
+                print(f"[ollama] {self.model.rsplit('/', 1)[-1]} : chargement {load:.2f} s | relu {n} jetons en {pd:.2f} s"
+                      f" | écrit {ec} jetons en {ed:.2f} s ({ec / ed if ed else 0:.0f}/s)"
+                      f"{' | FROID (modèle rechargé)' if load > 1.5 else ''}")
+        except (TypeError, ValueError):
+            pass
         if n < 500:
             return
         window = self._window()
@@ -488,6 +514,7 @@ class OllamaBrain(Brain):
     def reset(self) -> None:
         self.messages = [{"role": "system", "content": self.system}]
         self.picked = set()
+        self.ordre: list[str] = []
 
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
@@ -534,6 +561,8 @@ class OllamaBrain(Brain):
               f"fenêtre {pick['contexte']})")
         if pick.get("raison") == "grand":
             return f"(Toute la place est libre : je passe sur le grand modèle, {short}.)"
+        if self._cpu and pick.get("raison") == "processeur":
+            return f"(ComfyUI génère : je réponds avec {short} sur le processeur.)"
         if self._cpu:
             return f"(Carte graphique pleine : je réponds sur le processeur avec {short}, ce sera plus lent.)"
         if self.model != main and pick.get("raison") == "carte":
@@ -562,11 +591,15 @@ class OllamaBrain(Brain):
         import requests
         self._note = self._choose() or getattr(self, "_note", "")   # préparé pour le modèle qui tient maintenant ;
                                                                     # le changement sera dit à la prochaine réponse
-        try:
+        sent = self._ordered(self.picked) if self.picked else self._pick("")
+        history = list(self.messages) if len(self.messages) > 1 else [{"role": "system", "content": self.system}]
+        try:            # la conversation en cours aussi : après un passage de ComfyUI, elle n'est pas toute relue
+            t0 = time.time()
             requests.post(self.url, timeout=300, json={
-                "model": self.model, "stream": False, "tools": self._pick(""), **self._speed(),
-                "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
+                "model": self.model, "stream": False, "tools": sent, **self._speed(),
+                "messages": history + [{"role": "user", "content": "ok"}],
                 **{"options": {**self._speed()["options"], "num_predict": 1}}})
+            print(f"[local] {self.model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (prochaine réponse rapide)")
         except Exception as e:
             print(f"[local] préparation : {type(e).__name__}: {e}")
 
@@ -595,13 +628,14 @@ class OllamaBrain(Brain):
     def ask(self, text: str) -> str:
         note = self._choose() or getattr(self, "_note", "")     # 14b, petit modèle ou processeur selon la place
         self._note = ""
-        if note and self.on_text is not None:       # dite et affichée avec le reste : sans cela la voix, qui ne
-            try:                                    # retrouvait pas le début de la réponse, la redisait en entier
-                self.on_text(note + " ")
+        if note:                                    # 0.40 : plus dite (JB ne veut pas de « je repasse sur… ») :
+            print(f"[local] {note.strip('()')}")    # console et journal seulement
+            try:
+                from .core import journal
+                journal("modele", note.strip("()"))
             except Exception:
                 pass
-        out = self._ask(text)
-        return f"{note} {out}" if note and out != "(interrompu)" else out
+        return self._ask(text)
 
     def _ask(self, text: str) -> str:
         import requests
@@ -664,7 +698,7 @@ class OllamaBrain(Brain):
                         return answer
                     if fn["name"] in tools.TOOLS and self.picked and fn["name"] not in self.picked:
                         self.picked.add(fn["name"])      # outil appelé de mémoire : il reste décrit pour la suite
-                        sent = [t for t in self.tools if t["function"]["name"] in self.picked]
+                        sent = self._ordered(self.picked)
             return "J'ai dû m'arrêter : la tâche demandait trop d'étapes."
         except requests.Timeout as e:
             del self.messages[checkpoint:]
@@ -997,9 +1031,11 @@ si l'outil refaire signale qu'une procédure a échoué."""
 
 COMPLEX = re.compile(
     r"\b(?:internet|web|en ligne|actualit\w*|recherche|cherche sur|mails?|e-?mails?|courriels?|r[ée]sum\w+|analys\w+|"
-    r"compar\w+|expliqu\w+|r[ée]dig\w+|programm\w+|code|script|capture|[ée]cran|travail|plan|[ée]tapes|"
-    r"mission|pourquoi|traduis\w*|pdf|tableau|document\w*|fichiers?)\b|\bpuis\b|\bensuite\b|\bapr[eè]s [çc]a\b",
+    r"compar\w+|expliqu\w+|r[ée]dig\w+|programm\w+|code|script|capture|[ée]cran|[ée]tapes|"
+    r"mission|pourquoi|traduis\w*|pdf)\b|\bpuis\b|\bensuite\b|\bapr[eè]s [çc]a\b",
     re.I)
+# 0.40 : « fichier », « document », « dossier », « tableau », « plan », « travail » ne suffisent plus : « ouvre le
+# dossier documents » reste local (rapide, gratuit) ; c'est le verbe (résume, analyse, rédige…) qui fait le riche.
 
 
 def complex_request(text: str) -> bool:
@@ -1013,15 +1049,59 @@ YES = re.compile(r"^(?:oui|ouais|ok|okay|d'accord|vas y|allez|go|bien sur|volont
                  r"passe par claude|demande a claude|oui vas y|oui passe par claude)\b")
 NO = re.compile(r"^(?:non|nan|pas la peine|laisse|reste en local|surtout pas|pas besoin)\b")
 
+# 0.40 : réponses du modèle local qui disent qu'il a calé (en plus de DELEGUER) : Claude reprend la demande
+CALE = re.compile(r"^\W*(?:je n'ai pas compris|je n'y arrive pas|je ne sais pas (?:le )?faire|je ne sais pas comment|"
+                  r"je ne peux pas (?:faire|t'aider)|d[ée]sol[ée]e?,? je ne (?:peux|sais) pas)", re.I)
+
+# 0.40 : JB s'agace (« ALORS ??????? », « tu comprends rien », « Pourquoi tu n'arrives pas à exécuter mon ordre ? »)
+AGACE = re.compile(
+    r"\b(?:tu (?:ne )?comprends? (?:rien|que dalle|jamais|pas ce que je (?:dis|veux|demande))|t'?(?:es|est) (?:nul|nulle|"
+    r"bete|con|conne|lourd|lourde|bouche|bouchee)|pourquoi tu (?:n'?)?(?:arrives?|y arrives?) pas|pourquoi tu (?:ne )?(?:le )?"
+    r"fais pas|tu (?:ne )?(?:le )?fais (?:pas|jamais) ce que|c'?est pas (?:du tout )?ce que (?:je t'ai|j'ai) demande|"
+    r"tu (?:ne )?m'?ecoutes? pas|(?:ca|cela) fait (?:deux|trois|quatre|cinq|\d+|plusieurs|dix) fois|"
+    r"je (?:te )?l'?ai deja dit|combien de fois|tu le fais (?:ou|oui ou non)|mais (?:fais|execute)[- ]le|"
+    r"tu (?:ne )?sers? a rien|n'importe quoi|putain|bordel|merde|rien compris)\b")
+
+
+def agace(text: str) -> bool:
+    """JB s'agace-t-il ? Formules d'agacement, ou « ALORS ??? » (ponctuation en rafale, majuscules)."""
+    raw = " ".join(str(text).split())
+    if not raw:
+        return False
+    if re.search(r"[?!]{3,}", raw) and len(raw.split()) <= 6:
+        return True                                         # « ALORS ??????? », « Et ??? », « Bon !!! »
+    letters = [c for c in raw if c.isalpha()]
+    if len(letters) >= 5 and sum(c.isupper() for c in letters) / len(letters) > 0.8 and len(raw.split()) <= 6:
+        return True                                         # « ALORS », « MAIS VAS-Y »
+    return bool(AGACE.search(_fold(raw)))
+
 
 def _fold(text: str) -> str:
     from .direct import fold
     return fold(text).strip(" .!,")
 
 
+# --------------------------------------------------------------------------- témoin de bascule
+# Le coeur pose ici sa fonction : on_route("claude") quand Claude se met au travail, on_route("fin") quand il a
+# fini, on_route("local") quand le modèle local répond. Le coeur en fait un liseré sur la forme et un petit son,
+# jamais une phrase.
+on_route = None
+
+
+def signal_route(route: str) -> None:
+    hook = on_route
+    if hook is not None:
+        try:
+            hook(route)
+        except Exception as e:
+            print(f"[témoin] {type(e).__name__}: {e}")
+
+
 class MixteBrain(Brain):
-    """Le modèle local répond d'abord. S'il cale, Jarvis le dit et DEMANDE avant de passer par Claude : rien ne
-    part en ligne sans un oui (pour cette demande), sauf si JB a autorisé le renfort une fois pour toutes."""
+    """Le modèle local répond à ce qu'il sait faire. Claude (forfait) prend les demandes riches, les échecs du
+    local et les moments où JB s'agace. Renfort automatique quand la connexion Claude est faite
+    (cerveau.renfort_claude: auto) ; sinon Jarvis DEMANDE avant de passer par Claude. Témoin visuel et sonore
+    à chaque bascule, sans phrase."""
 
     def __init__(self, config: dict, on_tool=None, local=None, strong_factory=None):
         super().__init__(config, on_tool)
@@ -1034,6 +1114,7 @@ class MixteBrain(Brain):
         self.recent: list[tuple[str, str]] = []         # derniers échanges, pour donner le contexte au renfort
         self.last_route = ""
         self.pending: str | None = None                 # demande restée en plan, en attente de son oui
+        self.last_request = ""                          # dernière vraie demande (reprise quand il s'agace)
 
     @staticmethod
     def _settings():
@@ -1054,23 +1135,28 @@ class MixteBrain(Brain):
 
     def _stuck(self, answer: str) -> bool:
         return (DELEGATE in answer[:40].upper() or answer.startswith("Je n'arrive pas à joindre l'IA locale")
-                or answer.startswith("J'ai dû m'arrêter"))
+                or answer.startswith("J'ai dû m'arrêter") or bool(CALE.match(answer)))
+
+    def _remember(self, text: str, answer: str) -> str:
+        self.recent = (self.recent + [(text, answer[:300])])[-6:]
+        return answer
 
     def ask(self, text: str) -> str:
         waiting, self.pending = self.pending, None
         if waiting is not None:                     # il répond à « veux-tu que je passe par Claude ? »
             said = _fold(text)
             if len(said.split()) <= 8 and YES.match(said):
-                answer = self._claude(waiting)      # oui : pour cette demande seulement
-                self.recent = (self.recent + [(waiting, answer[:300])])[-6:]
-                return answer
+                return self._remember(waiting, self._claude(waiting))   # oui : pour cette demande seulement
             if len(said.split()) <= 8 and NO.match(said):
                 self.last_route = "local"
                 return "D'accord, je reste en local."
+        if agace(text):
+            return self._agacement(text)
+        if len(_fold(text).split()) >= 3:
+            self.last_request = text
         if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(text):
-            answer = self._claude(text)             # renfort autorisé par JB : le riche va droit à Claude
-            self.recent = (self.recent + [(text, answer[:300])])[-6:]
-            return answer
+            return self._remember(text, self._claude(text))     # renfort autorisé : le riche va droit à Claude
+        signal_route("local")
         answer = self.local.ask(text)
         self.last_route = "local"
         if self._stuck(answer):
@@ -1081,8 +1167,46 @@ class MixteBrain(Brain):
                 why = ("Ça dépasse ce que je sais faire en local." if DELEGATE in answer[:40].upper()
                        else answer.rstrip(". ") + ".")
                 answer = f"{why} Veux-tu que je passe par Claude, en ligne, pour cette demande ?"
-        self.recent = (self.recent + [(text, answer[:300])])[-6:]
-        return answer
+        return self._remember(text, answer)
+
+    def _agacement(self, text: str) -> str:
+        """Il s'agace : une excuse courte, ce qu'elle avait compris de sa demande, et la demande repart chez
+        Claude (témoin allumé). Jamais de longue justification."""
+        before = self.last_request
+        quoted = " ".join(before.split())
+        quoted = (quoted[:140].rsplit(" ", 1)[0] + "…") if len(quoted) > 140 else quoted
+        quoted = quoted.rstrip(" .?!")
+        sorry = f"Pardon. J'avais compris : {quoted}. Je reprends." if quoted else "Pardon, je reprends."
+        if not self.renfort():                      # Claude pas autorisé : il décide
+            self.pending = before or text
+            return self._remember(text, (f"Pardon. J'avais compris : {quoted}. " if quoted else "Pardon. ")
+                                  + "Veux-tu que je passe par Claude pour le faire vraiment ?")
+        task = (f"[JB s'agace : la réponse précédente ne convenait pas. Sa demande était : « {before} ». Il vient "
+                f"de dire : « {text} ». Fais vraiment ce qu'il demande, avec tes outils. Réponds en une ou deux "
+                "phrases, sans t'excuser ni te justifier : je me suis déjà excusée.]") if before else (
+                f"[JB s'agace : « {text} ». Reprends ce qu'il attendait d'après les derniers échanges et fais-le "
+                "vraiment, avec tes outils. Une ou deux phrases, sans excuse ni justification.]")
+        stream, said = self.on_text, []
+        if stream is not None:                      # l'excuse part tout de suite, Claude travaille ensuite
+            try:
+                stream(sorry + " ")
+            except Exception:
+                stream = None
+        if stream is not None:
+            def relay(chunk: str) -> None:
+                said.append(chunk)
+                stream(chunk)
+            self.on_text = relay
+        try:
+            answer = self._claude(task)
+        finally:
+            self.on_text = stream if stream is not None else self.on_text
+        if stream is not None and not said and answer:
+            try:                                    # Claude n'a rien écrit en flux : sa réponse suit l'excuse
+                stream(answer)
+            except Exception:
+                pass
+        return self._remember(before or text, f"{sorry} {answer}".strip())
 
     def _claude(self, text: str) -> str:
         if self._strong is None:
@@ -1090,11 +1214,13 @@ class MixteBrain(Brain):
         context = "".join(f"\n- Lui : {q}\n  Toi : {r}" for q, r in self.recent[-3:])
         prompt = text if not context else f"(Derniers échanges, pour contexte :{context})\n\n{text}"
         self.on_tool("renfort_claude", {})
+        signal_route("claude")                      # témoin : liseré et ding montant, pas de phrase
         self._strong.on_text = self.on_text         # la voix en flux marche aussi quand Claude prend le relais
         try:
             answer = self._strong.ask(prompt)
         finally:
             self._strong.on_text = None
+            signal_route("fin")
         self.last_route = "claude"
         return answer
 
@@ -1115,6 +1241,7 @@ class MixteBrain(Brain):
         self.local.reset()
         self.recent = []
         self.pending = None
+        self.last_request = ""
         if self._strong is not None:
             self._strong.reset()
 
@@ -1137,6 +1264,123 @@ class MixteBrain(Brain):
             self.local.cancel()
         if self._strong is not None and hasattr(self._strong, "cancel"):
             self._strong.cancel()
+
+
+# --------------------------------------------------------------------------- délégation (tâches longues)
+def claude_autorise(config: dict) -> bool:
+    """Claude peut-il être appelé ? forfait / api : oui ; tout local : jamais ; mixte : selon le renfort."""
+    import json
+    kind = (config.get("cerveau") or {}).get("fournisseur")
+    if kind in ("forfait", "api"):
+        return True
+    if kind != "mixte":
+        return False
+    try:
+        from . import config as _c
+        return bool(json.loads((_c.DATA / "reglages.json").read_text(encoding="utf-8"))["renfort_claude"])
+    except (OSError, ValueError, KeyError):
+        return bool(config["cerveau"].get("renfort_claude", False))
+
+
+def deleguer_claude(config: dict, consigne: str, system: str = "", modele: str | None = None, web: bool = True,
+                    max_tours: int = 40, delai: float = 1800.0, on_text=None) -> str:
+    """Confie une étape à Claude par le forfait (jamais l'API payante), dans une conversation jetable : celle de
+    Jarvis n'est pas touchée. Recherche web comprise (web=True) ; pas les outils du PC. Témoin allumé pendant le
+    travail. Renvoie le texte de Claude, ou « ERREUR : … » (Claude non autorisé, SDK absent, délai…)."""
+    if not claude_autorise(config):
+        return ("ERREUR : Claude n'est pas autorisé dans ce mode (tout local, ou mixte sans renfort) : "
+                "fais cette étape avec le modèle local (deleguer_local).")
+    try:
+        import asyncio
+        import claude_agent_sdk as sdk
+    except ImportError:
+        return "ERREUR : module claude-agent-sdk manquant (relancer install.bat)."
+    isolate_env()
+    c = config["cerveau"]
+    builtins = ["WebSearch", "WebFetch"] if web and c.get("recherche_web", True) else []
+
+    async def run() -> str:
+        options = sdk.ClaudeAgentOptions(
+            system_prompt=system or "Tu es l'assistant de recherche et de rédaction de Jarvis. Travaille "
+                                    "soigneusement, en français, et rends un résultat complet et sourcé.",
+            model=modele or c.get("modele_forfait", "sonnet"), effort=c.get("effort", "medium"),
+            tools=builtins, allowed_tools=builtins, setting_sources=[], max_turns=max_tours,
+            cwd=os.path.expanduser("~"))
+        parts, final = [], ""
+        async for msg in sdk.query(prompt=consigne, options=options):
+            if isinstance(msg, sdk.AssistantMessage):
+                texts = [b.text for b in msg.content if isinstance(b, sdk.TextBlock)]
+                parts += texts
+                if on_text is not None and texts:
+                    try:
+                        on_text("".join(texts))
+                    except Exception:
+                        pass
+            elif isinstance(msg, sdk.ResultMessage):
+                if msg.is_error:
+                    return "ERREUR : " + str(msg.result or "Claude a signalé une erreur.")[:300]
+                final = msg.result or ""
+        return (final or "\n".join(parts)).strip()
+
+    signal_route("claude")
+    try:
+        return asyncio.run(asyncio.wait_for(run(), timeout=delai if delai and delai > 0 else None))
+    except asyncio.TimeoutError:
+        return f"ERREUR : Claude n'a pas fini en {delai:.0f} s."
+    except Exception as e:
+        return f"ERREUR : Claude injoignable ({type(e).__name__}: {str(e)[:200]})."
+    finally:
+        signal_route("fin")
+
+
+def deleguer_local(config: dict, consigne: str, system: str = "", profil: str = "gros", delai: float = 1800.0,
+                   json_mode: bool = False) -> str:
+    """Confie une étape au modèle local (Ollama), sans outils, dans un échange jetable. profil « gros » (27 B)
+    par défaut ; s'il n'est pas téléchargé, le profil actif. Gratuit, hors ligne. Renvoie le texte, ou
+    « ERREUR : … »."""
+    import requests
+    from . import config as _c
+    from . import local as _local
+    try:
+        installed = _local.models(config)
+    except Exception:
+        installed = []
+    wanted = _c.profile(config, profil)["modele"] if profil in (config["cerveau"].get("profils") or {}) else ""
+    model = wanted if wanted and _local.present(wanted, installed) else _c.profile(config)["modele"]
+    if not model:
+        return "ERREUR : aucun modèle local configuré."
+    body = {"model": model, "stream": False, "keep_alive": config["cerveau"].get("ollama_garde", -1),
+            "think": False, "options": {"num_ctx": int(_c.profile(config, profil).get("contexte") or 16384)},
+            "messages": ([{"role": "system", "content": system}] if system else [])
+            + [{"role": "user", "content": consigne}]}
+    if json_mode:
+        body["format"] = "json"
+    try:
+        r = requests.post(_local.base(config) + "/api/chat", json=body,
+                          timeout=(5, delai if delai and delai > 0 else None))
+        if r.status_code >= 400 and "think" in r.text:
+            body.pop("think", None)
+            r = requests.post(_local.base(config) + "/api/chat", json=body,
+                              timeout=(5, delai if delai and delai > 0 else None))
+        r.raise_for_status()
+        return (r.json().get("message", {}).get("content") or "").strip() or "ERREUR : réponse vide du modèle local."
+    except requests.RequestException as e:
+        return f"ERREUR : modèle local injoignable ({type(e).__name__}: {str(e)[:200]})."
+
+
+def deleguer(config: dict, consigne: str, niveau: str = "auto", system: str = "") -> tuple[str, str]:
+    """Aiguillage pour l'orchestrateur : niveau « local » (profil actif), « gros » (gros modèle local),
+    « claude » (forfait) ou « auto » (Claude si autorisé et la consigne est riche, sinon le gros local).
+    Si Claude échoue ou n'est pas autorisé, repli sur le gros local. Renvoie (texte, qui a répondu)."""
+    if niveau == "auto":
+        niveau = "claude" if claude_autorise(config) and complex_request(consigne) else "gros"
+    if niveau == "claude":
+        out = deleguer_claude(config, consigne, system)
+        if not out.startswith("ERREUR"):
+            return out, "claude"
+        niveau = "gros"
+    profil = "gros" if niveau == "gros" else (config["cerveau"].get("profil") or "generaliste")
+    return deleguer_local(config, consigne, system, profil=profil), "local:" + profil
 
 
 def make_brain(config: dict, on_tool=None) -> Brain:

@@ -390,7 +390,7 @@ Limites connues :
 - Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
 
-## Version 0.39 — voix coupée et grand panneau de lecture (19/12/2026)
+## Version 0.41 — voix coupée et grand panneau de lecture (19/12/2026)
 JB : « par défaut elle me parle, mais des fois je voudrais qu'elle se taise et réponde à l'écrit ; le petit bandeau
 est trop petit pour suivre ». `Core.set_mute` / `muted` (`voix.muet`, gardé dans `data/reglages_voix.json`,
 événement « muet »), `Speaker.say` / `say_stream` muets, ordres directs `muet_oui` / `muet_non`, réglage `muet`

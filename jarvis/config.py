@@ -15,7 +15,9 @@ DEFAULTS = {
                   "reponses": "conversation"},    # conversation = réponses développées, naturelles | bref = une ou deux phrases
     "cerveau": {
         "fournisseur": "auto",          # auto = local, sauf installation déjà en service sur le forfait Claude
-        "renfort_claude": False,        # jamais de relais vers Claude sans un oui explicite
+        "renfort_claude": "auto",       # 0.40 : auto = relais automatique vers Claude si la connexion Claude est faite
+        "temoin_sonore": True,          # 0.40 : petit son au passage sur Claude (montant) et au retour en local (descendant)
+        "temoin_volume": 0.35,          # 0..1 : volume de ces sons (discret)
         "modele_forfait": "sonnet",
         "modele": "claude-opus-5-5",
         "effort": "medium",
@@ -28,7 +30,7 @@ DEFAULTS = {
         "profils": {},                  # complétés par PROFILS ci-dessous
         "aiguillage": True,
         "ollama_reflexion": False,
-        "ollama_garde": "30m",
+        "ollama_garde": -1,             # 0.39 : modèle gardé sans limite (ComfyUI le fait partir quand il génère)
         "ollama_contexte": 16384,
     },
     "voix": {
@@ -43,15 +45,19 @@ DEFAULTS = {
         "whisper_modele_carte": "large-v3", "whisper_calcul_carte": "int8_float16",
         "faisceau_court": 5,
         "phrase_courte": 6,
-        "fin_vad": 0.7,
+        "fin_vad": 0.55,
         "flux": True,
         "coupure": True,
         "coupure_sensibilite": 1.8,
         "coupure_mots": [],
         "phrases_max": 3,
         "tts": "edge",
-        "tts_voix": "fr-FR-DeniseNeural",
+        "tts_voix": "fr-FR-VivienneMultilingualNeural",
         "tts_voix_locale": "fr_FR-siwis-medium",
+        "tts_neural_moteur": "pocket",
+        "tts_neural_langue": "french",
+        "tts_neural_voix": "estelle",
+        "tts_neural_device": "cpu",
         "tts_vitesse": "+8%",
         "suivi_secondes": 5,
         "volume": 100,
@@ -89,9 +95,11 @@ DEFAULTS = {
                  "hauteur": 1024, "delai_max": 1800,
                  "lancement": "",       # chemin du lanceur de ComfyUI (.bat) : Jarvis le lance quand il en a besoin
                  "demarrage": "demande"},   # demande = lancé à la première création | toujours = gardé en marche | false
+    "artefacts": {                      # 0.39 : la fenêtre d'aperçu (gros fichiers, place prise, fiches)
+        "recherche": True},             # les résultats d'une recherche web s'y affichent aussi, en cartes cliquables
     "ressources": {
         "actif": True,                  # surveillance de la mémoire vive et de la carte graphique
-        "periode": 20,                  # secondes entre deux mesures
+        "periode": 8,                   # secondes entre deux mesures (0.39 : 20 → 8, ComfyUI repris plus vite)
         "partage": True,                # un seul gros occupant sur la carte : modèle local OU ComfyUI
         "liberer_comfyui": True,        # après une génération, ComfyUI rend la carte (le modèle local y revient)
         "alerte_ram": 92,               # % de mémoire vive à partir duquel Jarvis prévient
@@ -133,6 +141,17 @@ DEFAULTS = {
     },
     "travaux": {"actif": False, "etapes_max": 12, "essais": 2, "etapes_par_jour": 40, "calme": 45},
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
+    "alertes": {                        # 0.40 : alertes à seuils, dites une fois par franchissement (jarvis/alertes.py)
+        "actif": True, "periode": 300, "voix": True, "encadre": True, "bulle": False, "silence": "22:30-08:00",
+        "claude_semaine": [25, 50, 75, 90],     # % de la limite hebdomadaire du forfait Claude
+        "claude_5h": [],                        # % de la limite des 5 heures (option, ex. [80, 95])
+        "disque_go": [50, 20, 10],              # Go libres restants, par disque
+        "disques": [], "mails_suivis": True, "mails_heure": "09:30", "mails_jours": 2, "carte_temperature": 85},
+    "telephone": {                      # 0.40 : fichiers envoyés au téléphone par LocalSend (réseau local)
+        "actif": True, "nom": "", "adresse": "", "port": 53317, "pin": "", "telegram": True, "page": True,
+        "port_page": 53318},
+    "emails": {                         # 0.40 : mails suivis = étoile | libelle | important
+        "suivi": "etoile", "libelle": "Suivi", "anciennete_jours": 0, "signature": "", "brouillons": True},
     "applications": {},
 }
 
@@ -179,10 +198,56 @@ def resolve(config: dict, user: dict | None = None) -> dict:
     kind = str(c.get("fournisseur") or "auto").strip().lower()
     kind = {"local": "ollama"}.get(kind, kind)
     c["fournisseur_choisi"] = kind != "auto"
+    connected = claude_connecte()
     if kind == "auto":
         kind = _auto_choice(c)
+        if kind == "ollama" and connected:      # 0.40 : mixte d'origine quand la connexion Claude est faite
+            kind = "mixte"
+    elif kind == "ollama" and connected and _mixte_040():
+        kind = "mixte"                          # 0.40 : passage unique au mixte (accord de JB du 19/12)
     c["fournisseur"] = kind
+    r = c.get("renfort_claude", "auto")         # auto = relais automatique si la connexion Claude est faite
+    c["renfort_claude"] = connected if str(r).strip().lower() in ("auto", "", "none") else (
+        r is True or str(r).strip().lower() in ("true", "oui", "1", "yes"))
     return config
+
+
+def claude_connecte() -> bool:
+    """La connexion Claude (Connexion-Claude.bat) est-elle faite et a-t-elle déjà servi à Jarvis ? Il faut le
+    jeton du compte Claude (fichier .credentials.json de Claude Code) ET une conversation Claude déjà menée par
+    Jarvis (data/session.json, écrit après une réponse réussie par le forfait). Lecture de fichiers seulement :
+    pas de lancement de Claude Code au démarrage."""
+    import json
+    if not (DATA / "session.json").exists():
+        return False
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    try:
+        oauth = json.loads((home / ".credentials.json").read_text(encoding="utf-8")).get("claudeAiOauth") or {}
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(oauth.get("refreshToken") or oauth.get("accessToken"))
+
+
+def _mixte_040() -> bool:
+    """Une seule fois : « tout local » choisi à la voix avant la 0.40 devient « mixte » (Claude prend le
+    complexe, les échecs du local et l'agacement). « Passe en mode local » ensuite reste respecté."""
+    import json
+    mark = DATA / "mixte_040.json"
+    if mark.exists():
+        return False
+    try:
+        saved = json.loads((DATA / "reglages_voix.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if str((saved.get("cerveau") or {}).get("fournisseur") or "").lower() not in ("ollama", "local"):
+        return False
+    try:
+        saved["cerveau"]["fournisseur"] = "mixte"
+        (DATA / "reglages_voix.json").write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+        mark.write_text(json.dumps({"fait": True, "avant": "ollama"}), encoding="utf-8")
+    except OSError:
+        return False
+    return True
 
 
 def _ollama_ready(c: dict) -> bool:

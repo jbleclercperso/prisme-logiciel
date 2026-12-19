@@ -311,7 +311,8 @@ def _installes(config: dict) -> dict:
         return _tailles["mo"]
     try:
         tags = requests.get(local.base(config) + "/api/tags", timeout=3).json().get("models", [])
-        _tailles["mo"] = {str(t.get("name")): round(int(t.get("size") or 0) / MO) for t in tags}
+        _tailles["mo"] = {str(t.get("name")): round(int(t.get("size") or 0) / MO) for t in tags
+                          if not local.est_index(str(t.get("name")))}     # 0.40 : bge-m3 n'est pas un cerveau
         _tailles["t"] = time.time()
     except Exception:
         pass
@@ -330,7 +331,7 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     repli installé de la même famille qui tient (fenêtre réduite si besoin) ; rien ne tient → le processeur.
     Renvoie {modele, contexte, carte (bool), raison}."""
     out = {"modele": principal, "contexte": contexte, "carte": True, "raison": ""}
-    if not settings(config)["partage"]:
+    if not settings(config)["partage"] or config["cerveau"].get("choix_auto", True) is False:
         return out
     loaded = local.loaded(config)
     big = str(config["cerveau"].get("grand_modele", GRAND) or "")
@@ -361,15 +362,19 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     found = [(n, next((v for k, v in sizes.items() if local.same(k, n)), 0)) for n in names]
     found = [(n, mo) for n, mo in found if mo]
     for n, mo in found:
-        for ctx in dict.fromkeys([contexte, min(contexte, 8192), min(contexte, 4096)]):
+        for ctx in dict.fromkeys([contexte, min(contexte, 8192)]):   # 4k : consigne et outils n'y tiennent pas
             if besoin_mo(mo, ctx) <= free:
                 why = "" if n == principal else "carte"
                 return {"modele": n, "contexte": ctx, "carte": True, "raison": why}
     if not found:
         return out
-    n = min(found, key=lambda f: f[1])[0]               # le plus petit installé, partagé entre carte et processeur
-    # jamais tout sur le processeur : la consigne et les outils (~6 000 jetons) y prennent plus d'une minute à lire
-    return {"modele": n, "contexte": min(contexte, 4096), "carte": True, "raison": "partage"}
+    n = min(found, key=lambda f: f[1])[0]               # le plus petit installé
+    if (dernier.get("comfyui") or {}).get("en_cours") and processeur_possible():
+        # ComfyUI génère et prend la carte : le petit modèle sur le processeur, gardé en mémoire et préparé d'avance
+        # (consigne et outils lus une fois en fond, ~1 min) ; ensuite 1,5-4 s par réponse (mesuré le 19/12)
+        return {"modele": n, "contexte": min(contexte, 8192), "carte": False, "raison": "processeur"}
+    # sinon partagé entre carte et processeur ; jamais tout sur le processeur à froid (consigne : plus d'une minute)
+    return {"modele": n, "contexte": min(contexte, 8192), "carte": True, "raison": "partage"}
 
 
 _repos: dict = {}                       # url ComfyUI -> {"id": dernier travail vu, "t": dernière activité, "rendu": bool}
@@ -410,18 +415,53 @@ def comfy_repos(config: dict, now: float | None = None) -> list[str]:
     return freed
 
 
+RAM_PROCESSEUR_MO = 4500     # mémoire vive libre exigée pour répondre sur le processeur pendant une génération
+
+
+def processeur_possible() -> bool:
+    """Le petit modèle peut-il vivre sur le processeur sans étouffer le PC (Comfy Desktop garde ~12 Go de RAM) ?"""
+    try:
+        import psutil
+        return psutil.virtual_memory().available / MO >= RAM_PROCESSEUR_MO
+    except Exception:
+        return False
+
+
 def comfy_garde_la_main(config: dict, snap: dict) -> bool:
-    """ComfyUI génère et le modèle local occupe la carte : le modèle local s'en va (ComfyUI est prioritaire)."""
+    """ComfyUI génère : il garde toute la carte dont il a besoin (prioritaire). Règle du 19/12 (JB : « fais
+    l'optimum ») : un modèle local qui TIENT à côté de ComfyUI reste (aucun rechargement, réponse immédiate) ;
+    sinon il s'en va, et le petit modèle est préparé sur le processeur si la mémoire vive le permet (réponse en
+    1,5-4 s mesurée, au lieu de 30 s), sinon il reviendra dès que ComfyUI aura fini (comfy_a_fini)."""
     c = snap.get("comfyui") or {}
     if not settings(config)["partage"] or not c.get("en_cours"):
         return False
+    on_card = [m for m in snap.get("modeles") or [] if m.get("carte")]
+    cards = snap.get("cartes") or []
+    if on_card and cards and cards[0].get("total"):
+        libre = cards[0]["total"] - cards[0]["utilise"]
+        if libre >= 700:                                # tous deux tiennent sans déborder : on ne touche à rien
+            return False
     gone = False
-    for m in snap.get("modeles") or []:
-        if m.get("carte"):
-            gone = local.unload(config, m["nom"]) or gone
+    for m in on_card:
+        gone = local.unload(config, m["nom"]) or gone
     if gone:
-        print("[ressources] ComfyUI génère : le modèle local lui laisse la carte.")
+        print("[ressources] ComfyUI génère : le modèle local lui laisse la carte"
+              + (" (petit modèle préparé sur le processeur)." if processeur_possible() else "."))
+        _a_rendre["oui"] = True
     return gone
+
+
+_a_rendre = {"oui": False}      # le modèle local a quitté la carte pour ComfyUI : à remettre dès qu'il a fini
+
+
+def comfy_a_fini(snap: dict) -> bool:
+    """ComfyUI a fini de générer après avoir pris la place du modèle local : il faut le préparer TOUT DE SUITE
+    (le modèle qui tient dans la place restante, consigne et conversation relues d'avance). Sans cela la
+    demande suivante rechargeait tout : 8 s pour le 4b, 25 s + 1 min de relecture pour le 14b (mesuré le 19/12)."""
+    if not _a_rendre["oui"] or (snap.get("comfyui") or {}).get("en_cours"):
+        return False
+    _a_rendre["oui"] = False
+    return True
 
 def liberer(config: dict, cible: str = "tout", brain=None) -> str:
     """À la demande (« libère la carte ») : décharge le modèle local, ComfyUI, ou les deux. Dit ce qui a été fait."""
@@ -513,7 +553,10 @@ def start(core) -> bool:
         while True:
             try:
                 snap = mesure(config)
-                comfy_garde_la_main(config, snap)
+                if comfy_garde_la_main(config, snap) and processeur_possible() and getattr(core, "warm", None):
+                    core.warm()                     # le petit modèle se prépare sur le processeur, en fond
+                if comfy_a_fini(snap) and getattr(core, "warm", None):
+                    core.warm()                     # ComfyUI a fini : le modèle local revient sans attendre la demande
                 if comfy_repos(config) and getattr(core, "warm", None):
                     core.warm()                     # la carte est libre : le bon modèle local s'y prépare
                 for message in alertes(snap, config):

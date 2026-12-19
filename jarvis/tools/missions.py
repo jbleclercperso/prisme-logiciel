@@ -132,3 +132,58 @@ def missions(action: str, nom: str = "") -> str:
             line += f"\n  {m['resultat'][:600]}"
         lines.append(line)
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- tâches longues orchestrées (0.40)
+def _said_claude() -> bool:
+    import unicodedata
+    f = unicodedata.normalize("NFKD", (runtime.phrase or "").lower()).encode("ascii", "ignore").decode()
+    return bool(re.search(r"\b(?:avec|par|via|utilise|demande a) (?:claude|clode|claud)\b", f))
+
+
+@tool("lancer_tache_longue",
+      "Lance une TÂCHE LONGUE de recherche et de rédaction, menée seule en fond, même pendant des heures : "
+      "recherche sur Internet, lecture des pages, images libres, rédaction contrôlée section par section, puis un "
+      "PDF soigné (sommaire, photos, sources) et/ou une page interactive dans Documents/Jarvis/<sujet>. "
+      "Pour « fais-moi un PDF / un dossier / un rapport / un guide complet sur… », « une page interactive sur… », "
+      "« renseigne-toi à fond sur… et fais-m'en un document ». PRÉFÈRE cet outil à lancer_mission, lancer_travail "
+      "et confier_a_hermes pour tout document à rechercher et rédiger. Reprise automatique après un arrêt ; "
+      "il est prévenu à la fin.",
+      {"sujet": {"type": "string", "description": "Le sujet en quelques mots (sert de nom au dossier)."},
+       "demande": {"type": "string", "description": "Sa demande complète, avec ses consignes (photos, public, ton…)."},
+       "livrables": {"type": "string", "description": "'pdf', 'html' (page interactive) ou 'pdf,html' (défaut)."},
+       "pages": {"type": "integer", "description": "Nombre de pages voulu, s'il l'a dit."},
+       "sections": {"type": "integer", "description": "Nombre de parties voulu, s'il l'a dit."}},
+      ["sujet"])
+def lancer_tache_longue(sujet: str, demande: str = "", livrables: str = "pdf,html", pages: int = 0,
+                        sections: int = 0) -> str:
+    from .. import orchestre
+    kind = (runtime.config.get("cerveau") or {}).get("fournisseur")
+    claude = True if _said_claude() and kind != "ollama" else None     # « avec Claude » dit par lui = son accord
+    t = orchestre.lancer(sujet, demande or runtime.phrase or sujet, livrables, pages, sections, claude=claude,
+                         core=runtime.core)
+    orchestre.montrer_progression(t)
+    how = "avec Claude pour la rédaction" if t["claude"] else "en local"
+    return (f"Tâche longue « {t['sujet']} » lancée ({how}), dossier {t['dossier']}. Dis-lui en une phrase que tu "
+            "t'en occupes et que tu le préviendras à la fin ; il peut demander « où en est ma tâche ? ».")
+
+
+@tool("tache_longue",
+      "Suivi des tâches longues (documents recherchés et rédigés en fond) : etat (où en est-elle, avec l'encadré "
+      "de progression), detail (plan, étapes, sources, fichiers : pour en parler avec lui), pause, reprendre, "
+      "annuler. 'nom' = un mot du sujet si plusieurs tâches.",
+      {"action": {"type": "string", "enum": ["etat", "detail", "pause", "reprendre", "annuler"]},
+       "nom": {"type": "string"}}, ["action"])
+def tache_longue(action: str = "etat", nom: str = "") -> str:
+    from .. import orchestre
+    if action in ("pause", "reprendre", "annuler"):
+        return orchestre.changer(action, nom)
+    data = orchestre.load()
+    t = orchestre._find(data, nom) or orchestre._find(data, nom, states=tuple(orchestre.LIBELLES))
+    if t is None:
+        return "Aucune tâche longue" + (f" pour « {nom} »." if nom else " lancée.")
+    orchestre.montrer_progression(t)
+    if action == "detail":
+        return orchestre.resume(t, detail=True)
+    others = [x for x in data["taches"] if x["etat"] in orchestre.OUVERTES and x is not t]
+    return orchestre.resume(t) + "".join(f"\nAussi : {orchestre.resume(x)}" for x in others[-3:])

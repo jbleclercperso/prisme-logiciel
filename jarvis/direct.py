@@ -62,6 +62,7 @@ def number(text: str) -> int | None:
 
 
 UNIT = r"(?:secondes?|sec|s|minutes?|min|mn|heures?|h)"
+HEURE = (rf"(?:midi|minuit|(?:\d{{1,2}}|{NUM}) ?(?:h|heures?)(?: ?(?:\d{{2}}|{NUM}|et quart|et demie?|moins le quart))?)")
 DURATION = (rf"(?:une demi heure|un quart d'heure|trois quarts d'heure|"
             rf"{NUM}\s*{UNIT}(?:\s+(?:et\s+)?{NUM}(?:\s*{UNIT})?)?(?:\s+et\s+demie?)?)")
 
@@ -102,7 +103,9 @@ VERBS = {"mets": "mettre", "monte": "monter", "baisse": "baisser", "augmente": "
          "passe": "passer", "programme": "programmer", "ajoute": "ajouter", "retiens": "retenir", "note": "noter",
          "previens": "prevenir", "rappelle": "rappeler", "execute": "executer", "arrete": "arreter",
          "retablis": "retablir", "libere": "liberer", "vide": "vider", "decharge": "decharger",
-         "redemarre": "redemarrer", "reduis": "reduire", "fixe": "fixer", "donne": "donner", "dis": "dire"}
+         "redemarre": "redemarrer", "reduis": "reduire", "fixe": "fixer", "donne": "donner", "dis": "dire",
+         "ferme": "fermer", "quitte": "quitter", "verrouille": "verrouiller", "cherche": "chercher",
+         "recherche": "rechercher", "montre": "montrer", "affiche": "afficher", "lis": "lire", "prends": "prendre"}
 
 
 def v(*names: str) -> str:
@@ -134,7 +137,7 @@ RULES = [
                         r"brievement|en bref|moins longuement)|fais (?:plus )?court|(?:fais|donne)(?: moi)? des reponses "
                         r"(?:plus )?(?:courtes|breves)|(?:tes reponses sont|tu reponds|tu parles) trop (?:longues?|long|longuement)|"
                         r"(?:mode|reponses?) (?:bref|breves?|courtes?|concis)")),
-    # voix coupée / remise (0.39) : elle écoute toujours, mais répond seulement par écrit, en grand
+    # voix coupée / remise (0.41) : elle écoute toujours, mais répond seulement par écrit, en grand
     ("muet_oui", full(rf"(?:{v('passe', 'mets')} (?:toi )?(?:en |au )?)?(?:(?:mode )?(?:muet|muette)|mode (?:silencieux|silencieuse|silence|ecrit|texte))|"
                       rf"{v('coupe', 'arrete', 'enleve')} (?:ta|la) voix|(?:reponds|ecris)(?: moi)? (?:seulement |juste |uniquement )?"
                       r"(?:par ecrit|a l'ecrit|en silence|sans parler)|ne parle plus|arrete de parler|"
@@ -198,6 +201,12 @@ RULES = [
                              r"la carte(?: graphique)? est (?:elle )?(?:pleine|libre|occupee))")),
     ("ressources_liberer", full(rf"{v('libere', 'vide', 'decharge')} (?:la |de la )?(?:memoire de la )?(?:carte graphique|carte|vram)|"
                                 rf"{v('fais')} de la place sur la carte(?: graphique)?")),
+    # artefacts (0.39) : les plus gros fichiers, affichés dans la fenêtre d'aperçu sans passer par le modèle
+    ("gros_fichiers", full(rf"(?:(?:quels|quel) (?:sont|est) |{v('montre', 'donne', 'liste', 'affiche', 'dis', 'trouve', 'cherche')}"
+                           r"(?: moi)? )?(?:les |mes |le )?(?:(?P<n>" + NUM + r") )?(?:plus (?:gros|grands|lourds|volumineux) fichiers?|"
+                           r"fichiers? les plus (?:gros|lourds|volumineux))(?: (?:de|du|sur|dans) (?:mon |le |l')?"
+                           r"(?:pc|ordinateur|ordi|disque(?: dur)?(?: c)?|machine))?|qu'est ce qui (?:prend|occupe|bouffe) "
+                           r"(?:le plus )?(?:de )?(?:la )?place(?: sur (?:mon |le )?(?:pc|disque(?: dur)?|ordinateur|ordi))?")),
     ("services_etat", full(rf"(?:quel est |c'est quoi |donne moi )?(?:l')?etat (?:des|de tes) services|"
                            r"(?:est ce que )?tout tourne(?: bien)?|(?:est ce que )?(?:tes|les) services tournent")),
     ("services_relancer", full(rf"{v('relance', 'redemarre')} (?:les|tes) services")),
@@ -208,8 +217,93 @@ RULES = [
     ("demarrage_non", full(r"ne (?:demarre|te lance) (?:plus|pas) (?:avec windows|au demarrage(?: de windows| du pc)?)")),
     ("reprise", full(rf"(?:oui,? |ok,? |d.accord,? )?(?:{v('reprends')}|vas y reprends)(?: le travail| ce travail| ou tu en etais| la ou tu en etais)?|"
                      rf"{v('relance')} le travail(?: interrompu)?")),
+    # tâches longues orchestrées (0.40, jarvis/orchestre.py) : lancer, suivre, pause, reprendre, annuler
+    ("orchestre_lancer", full(rf"(?:va sur (?:internet|le web)\W+(?:et )?)?{v('fais', 'prepare', 'redige', 'cree', 'genere', 'ecris')}"
+                              r"(?: moi| nous)? (?:un|une) (?:pdf|rapport|dossier complet|dossier documentaire|document complet|"
+                              r"guide complet|expose|synthese complete|page interactive|livret)(?: \w+){0,4}? "
+                              r"(?:sur|a propos de|au sujet de|concernant) (?P<x>.+)")),
+    ("orchestre_etat", full(r"(?:ou en (?:est|sont)|ca avance|ca en est ou|tu en es ou)(?: avec)? (?:ma|mes|la|les|ta|tes|mon|le|ton) "
+                            r"(?:taches?|recherches?|dossiers?|pdf|rapports?|documents?|guides?)(?: longues?| de fond| en cours)?|"
+                            r"(?:mon|le|ton) (?:dossier|pdf|rapport|document),? (?:ca avance|il en est ou)|"
+                            r"(?:ma|la) tache longue,? (?:ca avance|elle en est ou)")),
+    ("orchestre_pause", full(rf"{v('mets')} (?:ma|la) (?:tache|recherche)(?: longue)? en pause|pause (?:sur )?(?:ma|la) tache(?: longue)?")),
+    ("orchestre_reprendre", full(rf"{v('reprends', 'relance')} (?:ma|la) (?:tache|recherche)(?: longue)?")),
+    ("orchestre_annuler", full(r"(?:annule|annuler|arrete|arreter|laisse tomber) (?:ma|la) (?:tache|recherche)(?: longue)?")),
+    # le Studio de création (http://127.0.0.1:8190, outil studio_app) : l'ouvrir, choisir un LoRA en cartes, suivre
+    ("studio_ouvrir", full(rf"{v('ouvre', 'lance', 'demarre', 'affiche', 'montre')}(?: moi)? (?:le |mon |ton )?studio"
+                           r"(?: de creation| video| d'images?| images?)?(?: (?:pour|en) (?:une |la )?(?P<w>video|image|photo))?")),
+    ("studio_faire", full(rf"(?:{v('fais', 'fait', 'cree', 'genere', 'realise')}(?: moi| nous)?|je veux|j'aimerais|on fait) "
+                          r"(?:une |un )(?P<w>video|image|photo|clip)(?: (?:dans|avec|sur) (?:le |mon |ton )?studio)?|"
+                          rf"{v('fais', 'fait', 'cree', 'genere')}(?: moi)? (?:une |un )(?P<w2>video|image|photo|clip) "
+                          r"(?P<x>.+?) (?:dans|avec|sur) (?:le |mon |ton )?studio")),
+    ("studio_lora", full(r"(?:quel|quels|quelle) loras?(?: (?:je prends|prendre|choisir|on prend|utiliser))?"
+                         r"(?: (?:pour|en) (?:la |une |l')?(?P<w>video|image|photo))?|"
+                         rf"{v('montre', 'affiche', 'propose', 'liste', 'donne')}(?: moi)? (?:les |des |mes |un |tes )?loras?"
+                         r"(?: (?:du studio|disponibles))?(?: (?:pour|en) (?:la |une |l')?(?P<w2>video|image|photo))?|"
+                         r"(?:aide moi a |je veux |laisse moi )?choisir (?:un |le )?lora(?: (?:pour|en) (?:la |une |l')?(?P<w3>video|image|photo))?")),
+    ("studio_suivi", full(r"(?:ou en (?:est|sont)|ca avance|ca en est ou)(?: (?:ma|mes|la|les) (?:video|image|creation)s?"
+                          r"(?: (?:dans|du) (?:le )?studio)?| (?:le |dans le )studio)|(?:et )?(?:ma|la) (?:video|creation) "
+                          r"(?:est|sera) (?:elle )?(?:prete|finie)|(?:ma|la) (?:video|creation),? (?:ca avance|elle en est ou)")),
+    ("studio_comfy", full(rf"{v('demarre', 'lance', 'allume', 'relance')}(?: moi)? comfy ?ui(?: (?:dans|avec|par) le studio)?")),
     ("projet_versions", full(rf"(?:quelles sont|{v('montre', 'liste', 'donne')}(?: moi)?) les versions(?: du projet)?")),
+    # 0.40 : encore plus d'ordres sans modèle
+    ("meteo", full(rf"(?:(?:quel temps|quelle meteo)(?: (?:fait il|il fait|fera t il|il fera|va t il faire|on a|on aura|"
+                   rf"qu'il fait|qu'il fera|il va faire))?|(?:{v('donne', 'dis', 'montre', 'affiche')}(?: moi)? )?(?:la )?meteo|"
+                   r"(?:est ce qu')?il (?:va|risque de) pleuvoir|(?:est ce qu')?il pleut)"
+                   r"(?P<q> aujourd'hui| demain| de demain| d'aujourd'hui| du jour| pour demain| ce soir| cet apres midi| ce matin| cette semaine| ce week end)?"
+                   r"(?: (?:a|pour|sur|de|du cote de) (?P<ville>[a-z][a-z' ]{1,30}?))?(?P<q2> aujourd'hui| demain| ce soir| cette semaine)?")),
+    ("capture", full(rf"(?:{v('fais', 'prends')}(?: moi)? )?une capture(?: d'ecran| de l'ecran)?|capture(?: d'ecran| l'ecran| de l'ecran)|"
+                     r"(?:fais |prends )?(?:un |une )?screenshot")),
+    ("verrouiller", full(rf"{v('verrouille')}(?: le pc| l'ordinateur| l'ordi| la session| l'ecran| la machine| tout)?")),
+    ("veille", full(rf"{v('mets')} (?:le pc|l'ordinateur|l'ordi|la machine|le systeme) en veille|mise en veille(?: du pc| de l'ordinateur)?")),
+    ("presse_papiers", full(rf"(?:{v('lis', 'dis')}(?: moi)? (?:ce qu'il y a dans |ce que contient )?le presse papiers?|"
+                            r"qu'est ce qu'il y a dans le presse papiers?|(?:que )?contient le presse papiers?|"
+                            r"(?:le )?contenu du presse papiers?)")),
+    ("recherche_web", full(rf"{v('cherche', 'recherche', 'trouve')}(?: moi)? (?P<x>.+?) sur (?P<s>google|youtube|internet|le web|"
+                           r"wikipedia|wiki|amazon|google maps|maps)|(?:fais|lance)(?: moi)? une recherche (?:google |youtube |internet )?"
+                           r"(?:sur|de|pour) (?P<x2>.+?)(?: sur (?P<s2>google|youtube|internet|le web))?")),
+    ("rappel_heure", full(rf"{v('rappelle')} moi (?:de |d'|qu'|que )?(?P<x>.+?) (?:a|vers|pour) (?P<h>{HEURE})|"
+                          rf"{v('rappelle')} moi (?:a|vers) (?P<h2>{HEURE}) (?:de |d'|qu'|que )?(?P<x2>.+)")),
+    ("taches_voir", full(rf"(?:quels sont |quelles sont |{v('montre', 'affiche', 'lis', 'donne', 'dis')}(?: moi)? )?(?:la liste de )?"
+                         r"mes (?:rappels|taches|choses a faire|minuteurs)(?: en cours| en attente)?|(?:ma|la) liste(?: de taches| de choses a faire)?|"
+                         r"qu'est ce que j'ai a faire|j'ai quoi a faire|qu'est ce qu'il me reste a faire|(?:il y a )?quoi a faire")),
+    ("agenda_voir", full(r"(?:qu'est ce que j'ai|j'ai quoi|qu'est ce qu'il y a|qu'est ce qui est prevu|quoi) (?:au programme|de prevu|"
+                         r"dans (?:mon|l') ?agenda)(?P<q> aujourd'hui| demain| cette semaine)?|"
+                         rf"(?:{v('montre', 'affiche', 'lis', 'donne')}(?: moi)? )?(?:mon|l') ?agenda(?P<q2> du jour| d'aujourd'hui| de demain| de la semaine)?|"
+                         r"(?:mes|les) rendez vous(?P<q3> d'aujourd'hui| de demain| du jour| de la semaine)?|"
+                         r"(?:mon )?programme (?P<q4>du jour|d'aujourd'hui|de demain)")),
+    ("machine", full(r"(?:quel est |c'est quoi |donne moi |montre moi |affiche )?l'?etat (?:du pc|de la machine|de l'ordinateur|de l'ordi|"
+                     r"du systeme|de mon pc)|comment va (?:le pc|la machine|l'ordinateur|l'ordi|mon pc)|(?:le pc|la machine|l'ordi) "
+                     r"(?:tient le coup|va bien)|(?:etat|sante) (?:du pc|de la machine)")),
+    # 0.40 (intégrations, jarvis/alertes.py) : fichier vers le téléphone, mails suivis, seuils d'alerte
+    ("integ_telephone", full(rf"{v('envoie', 'transfere', 'balance', 'copie', 'mets', 'met', 'passe')}(?: moi)? (?P<x>.+?) "
+                             r"(?:sur|vers|dans|a) (?:mon|le|ton) (?:telephone|tel|portable|smartphone|phone|mobile|iphone|android)")),
+    ("integ_mails", full(rf"(?:{v('affiche', 'montre', 'liste', 'donne', 'sors', 'ouvre')}(?: moi)? |quels sont |"
+                         r"(?:est ce que )?j'ai (?:des |encore des )?)(?:les |mes |des )?(?:mails?|e mails?|emails?|courriels?|messages?) "
+                         r"(?:suivis?|en suivi|etoiles?|marques?)(?: (?:sans reponse|auxquels? je n'ai pas (?:encore )?repondu|"
+                         r"en attente|non repondus?|a traiter))?(?:,? (?:et )?(?:propose|suggere|prepare|redige)(?: moi)? "
+                         r"(?:des |les |une )?reponses?)?")),
+    ("integ_alerte", full(rf"(?:{v('previens', 'alerte', 'avertis', 'signale')}(?: moi)?|(?:ne )?me {v('previens')}(?: plus)?|"
+                          r"je veux (?:etre )?(?:prevenu|alerte)|(?:mets|regle|change) (?:une |l'|les )?alertes?) (?P<x>.*"
+                          r"(?:%|pour ?cent|claude|forfait|limite|gigas?|\bgo\b|disque|degres|temperature).*)")),
+    ("integ_alertes_voir", full(rf"(?:{v('montre', 'affiche', 'donne', 'liste')}(?: moi)? (?:mes |les |tes )alertes|"
+                                r"(?:ou en est|ou j'en suis (?:de|sur)|combien (?:il me reste|reste t il) (?:de|sur)) (?:mon |le |ma )?"
+                                r"(?:forfait|limite|abonnement|quota)(?: claude)?(?: de la semaine)?|(?:quel est )?(?:mon |l')?usage (?:de )?claude)")),
+    # 0.40 (mini-applications, jarvis/applis.py) : créer, installer, ouvrir, lister ses outils ; modifier après « Modifier »
+    ("applis_liste", full(rf"(?:quels sont |{v('liste', 'montre', 'affiche', 'donne')}(?: moi)? )?(?:la liste de )?mes "
+                          r"(?:outils|applis|applications|mini applis)(?: perso| a moi| maison)?")),
+    ("applis_ouvrir", full(rf"{v('ouvre', 'lance', 'demarre', 'affiche')}(?: moi)? (?:mon |l'|le |la |ma )?(?:outil|appli|application) (?P<x>.+)")),
+    ("applis_creer", full(rf"(?:{v('cree', 'fais', 'genere', 'construis', 'developpe', 'programme', 'code')}(?: moi| nous)?|je veux|"
+                          r"j'aimerais|il me faut|il me faudrait) (?:un |une )(?:petit |nouvel |nouveau )?outil(?P<x> .+)|"
+                          rf"{v('cree', 'fais', 'genere', 'construis')}(?: moi| nous)? une (?:petite|mini) appli(?:cation)?(?P<x2> .+)")),
+    ("applis_installer", full(rf"{v('installe')}(?: le| la| l'| moi)?(?: le| l')?(?: outil| appli| application)?"
+                              r"(?: sur (?:le|mon) (?:pc|bureau|ordinateur|ordi))?")),
+    ("applis_modif", full(rf"{v('ajoute', 'enleve', 'retire', 'supprime', 'change', 'modifie', 'rends', 'mets', 'agrandis', 'remplace', 'fais')}"
+                          r" .{3,}")),
 ]
+CLOSE = full(rf"{v('ferme', 'quitte')}(?: moi)?(?: (?:les|le|la|mon|ma|mes)\b| l')?\s*(?P<x>[^,]{{2,50}}?)")
+SHOW = full(rf"(?:{v('montre', 'affiche')}(?: moi)?|va dans|vas dans|emmene moi dans|{v('ouvre')} moi) (?:le |la |les |l'|mon |ma |mes )?"
+            r"(?P<x>(?:dossier|repertoire|fichier)s? (?:de |des |du |d')?[^,]{2,60}?)")
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
 OPEN = full(rf"{v('ouvre', 'lance', 'demarre')}(?: moi)?(?: (?:les|le|la|une|un|mon|ma|mes)\b| l')?\s*(?P<x>[^,]+?)")
 FIRST_PERSON = re.compile(r"\b(?:je|j'|me|m'|moi|mon|ma|mes)\b")
@@ -226,6 +320,9 @@ class Order:
     reply: str = ""                     # ce qui est dit si l'outil réussit
     background: bool = False            # lancé à part : on répond sans attendre la fin (ouverture d'un logiciel)
     verbatim: bool = False              # la réponse de l'outil est dite telle quelle, erreur comprise (projets)
+    apres: object = None                # appelé après réussite (usage de la carte, encadré de choix…)
+    confirmer: str = ""                 # question posée avant d'agir (mise en veille)
+    dire: bool = False                  # dire la première ligne de la réponse de l'outil (encadrés) ; erreur → cerveau
 
 
 # --------------------------------------------------------------------------- reconnaissance
@@ -294,12 +391,19 @@ def mode_order(text: str) -> str | None:
     return "mixte" if mixte else ("ollama" if local else "forfait")
 
 
-def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
-    """L'ordre direct reconnu dans cette phrase, ou None (le cerveau s'en chargera)."""
+def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None = None) -> Order | None:
+    """L'ordre direct reconnu dans cette phrase, ou None (le cerveau s'en chargera).
+    carte : consulter la carte du PC (dossiers, applications, fichiers récents, tolérante aux fautes) ; par défaut
+    oui, sauf quand les essais fournissent leur propre liste de logiciels (shortcuts)."""
     orig = " ".join(str(text or "").replace("’", "'").split())
     if not orig or len(orig) > 160:
         return None
     f = fold(orig)
+    use_carte = (shortcuts is None) if carte is None else carte
+    if use_carte:
+        order = _choice_order(orig, f)                      # réponse à « lequel ? »
+        if order is not None:
+            return order
     for kind, rule in RULES:
         m = rule.match(f)
         if not m:
@@ -313,11 +417,33 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
             return Order("profil", "profil_modele", {"action": "changer", "profil": name}, f"Profil {name}.")
         if kind.startswith("voix_"):                        # sa voix à elle : volume et vitesse, par crans
             return _voice_order(kind, config)
+        if kind == "meteo":                                 # il faut une ville : dite, réglée ou retenue
+            order = _meteo_order(g, f)
+            if order is None:
+                continue
+            return order
         if kind == "reprise":                               # seulement s'il y a un travail interrompu à reprendre
             from . import services
             if services.a_reprendre() is None:
                 continue
             return Order("reprise", "services", {"action": "reprendre"}, "", verbatim=True)
+        if kind.startswith("integ_"):                       # 0.40 : téléphone, mails suivis, seuils d'alerte
+            from . import alertes
+            order = alertes.ordre_direct(kind, g, orig)
+            if order is None:
+                continue
+            return order
+        if kind.startswith("applis_"):                      # 0.40 : mini-applications (« crée-moi un outil… »)
+            from . import applis
+            order = applis.ordre_direct(kind, g, orig)
+            if order is None:
+                continue
+            return order
+        if kind.startswith("orchestre_"):
+            order = _orchestre_order(kind, g, orig)
+            if order is None:
+                continue                                    # aucune tâche longue : règles suivantes, puis cerveau
+            return order
         if kind.startswith("projet_"):
             order = _project_order(kind, g, config)
             if order is None:
@@ -346,6 +472,13 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
             if key(label) != wanted:                        # « le logiciel Prisme » → « Prisme »
                 label = apps[wanted][:1].upper() + apps[wanted][1:]
             return Order("ouvrir", "ouvrir_application", {"nom": apps[wanted]}, f"J'ouvre {label}.", background=True)
+        if use_carte:                                       # carte du PC : dossiers, applications, fichiers, au son près
+            before = f[:m.start("x")]
+            order = _carte_resolve(orig[m.start("x"):m.end("x")], "ouvrir",
+                                   lancer=bool(re.search(r"\b(?:lance|lancer|demarre|demarrer)\b", before)),
+                                   indefini=bool(re.search(r"\b(?:une?|des)\s*$", before)))
+            if order is not None:
+                return order
         if len(wanted.split()) <= 4:                        # nom écorché par la reconnaissance vocale : le plus ressemblant
             from .tools import system
             squashed = {system.squash(k): v for k, v in apps.items()}
@@ -353,7 +486,88 @@ def match(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
             if hit:                                         # elle dit le nom compris : il entend si c'est le bon
                 return Order("ouvrir", "ouvrir_application", {"nom": squashed[hit]}, f"J'ouvre {squashed[hit]}.",
                              background=True)
+    if use_carte:
+        m = SHOW.match(f)                                   # « montre-moi le dossier X », « va dans le dossier X »
+        if m:
+            order = _carte_resolve(orig[m.start("x"):m.end("x")], "ouvrir")
+            if order is not None:
+                return order
+        m = CLOSE.match(f)                                  # « ferme Word », « ferme le dossier Téléchargements »
+        if m and key(m.group("x")) not in NE_PAS_FERMER:
+            order = _carte_resolve(orig[m.start("x"):m.end("x")], "fermer")
+            if order is not None:
+                return order
     return None
+
+
+NE_PAS_FERMER = {"projet", "le projet", "programme", "logiciel", "fenetre", "la fenetre", "porte", "session", "tout",
+                 "ta gueule", "la", "toi"}
+
+
+def _carte_order(e: dict, action: str = "ouvrir", learn: str = "") -> Order | None:
+    from . import carte_pc
+    if action == "fermer" and e["genre"] == "fichier":
+        return None
+    tool, args = carte_pc.commande(e, action)
+
+    def after() -> None:
+        carte_pc.noter_usage(e["chemin"])
+        if learn:                                           # « lequel ? » → réponse retenue comme surnom
+            carte_pc.apprendre_alias(learn, e["chemin"], e["genre"])
+            carte_pc.vider_choix()
+    verb = "J'ouvre" if action == "ouvrir" else "Je ferme"
+    return Order("ouvrir" if action == "ouvrir" else "fermer", tool, args, f"{verb} {e['nom']}.",
+                 background=e["genre"] == "app" and action == "ouvrir", apres=after)
+
+
+def _carte_resolve(said: str, action: str, lancer: bool = False, indefini: bool = False) -> Order | None:
+    """Un candidat clair : l'ordre ; plusieurs proches : « lequel ? » et l'encadré de choix ; sinon None."""
+    from . import carte_pc
+    said = said.strip(" .!?,")
+    genre = carte_pc.genre_demande(said)
+    if not said or len(said.split()) > 6:
+        return None
+    r = carte_pc.resoudre(said, genre, prefere="" if genre else "app")
+    items = r["items"]
+    if not genre:                                           # « lance la musique », « ouvre une image » : pas un dossier
+        if lancer or indefini:
+            items = [e for e in items if e["genre"] == "app"]
+    if not items:
+        return None
+    if r["etat"] == "un" or len(items) == 1:
+        if r["etat"] != "un" and r["scores"][0] < carte_pc.AGIR:
+            return None
+        return _carte_order(items[0], action)
+    if action == "fermer":
+        return None
+    return Order("choix", reply=carte_pc.question(items),
+                 apres=lambda: carte_pc.proposer(items, carte_pc.normaliser(said), action))
+
+
+def _choice_order(orig: str, f: str) -> Order | None:
+    from . import carte_pc
+    if not carte_pc.choix_actif() or len(f.split()) > 7:
+        return None
+    if re.fullmatch(r"\W*(?:non,? )?(?:aucun|aucune|ni l'un ni l'autre|aucun des deux|laisse tomber|annule|non merci|rien|"
+                    r"aucun d'eux|c'est pas ca)\W*", f):
+        return Order("choix_annule", reply="D'accord.", apres=carte_pc.vider_choix)
+    e = carte_pc.choisir(orig)
+    if e is None:
+        return None
+    return _carte_order(e, carte_pc.choix["action"], learn=carte_pc.choix["texte"] or "-")
+
+
+def _meteo_order(g: dict, f: str) -> Order | None:
+    from .tools.encadres import ville_par_defaut
+    ville = (g.get("ville") or "").strip()
+    if ville and fold(ville) in ("la semaine", "ce week end", "demain", "aujourd'hui"):
+        ville = ""
+    ville = ville or ville_par_defaut()
+    if not ville:
+        return None                                         # sans ville : le cerveau la demandera
+    q = fold(g.get("q") or g.get("q2") or "")
+    quand = "demain" if "demain" in q else "semaine" if ("semaine" in q or "week" in q) else "aujourd'hui"
+    return Order("meteo", "encadre_meteo", {"ville": ville, "quand": quand}, "", dire=True)
 
 
 def _project_order(kind: str, g: dict, config: dict) -> Order | None:
@@ -418,6 +632,46 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
     if kind in ("muet_oui", "muet_non"):
         return Order(kind, "reglages", {"action": "changer", "reglage": "muet",
                                         "valeur": "oui" if kind == "muet_oui" else "non"}, "", verbatim=True)
+    if kind.startswith("studio_"):
+        return _studio_order(kind, g)
+    if kind == "gros_fichiers":
+        n = number(fold(g.get("n", ""))) if g.get("n") else 5
+        if n is None or not 1 <= n <= 25:
+            return None
+        return Order(kind, "plus_gros_fichiers", {"nombre": n}, "", verbatim=True)
+    if kind == "capture":
+        return Order(kind, "capture_ecran", {"enregistrer": True}, "Capture d'écran enregistrée dans Images.")
+    if kind == "verrouiller":
+        return Order(kind, "alimentation", {"action": "verrouiller"}, "Je verrouille.")
+    if kind == "veille":
+        return Order(kind, "alimentation", {"action": "veille"}, "Je mets le PC en veille.",
+                     confirmer="Je mets le PC en veille ?")
+    if kind == "presse_papiers":
+        return Order(kind, "presse_papiers", {"action": "lire"}, "")
+    if kind == "recherche_web":
+        x = g.get("x") or g.get("x2") or ""
+        site = fold(g.get("s") or g.get("s2") or "google")
+        site = {"internet": "google", "le web": "google", "wiki": "wikipedia", "google maps": "maps"}.get(site, site)
+        if not x or len(x) > 100:
+            return None
+        noms = {"google": "Google", "youtube": "YouTube", "wikipedia": "Wikipédia", "amazon": "Amazon", "maps": "Google Maps"}
+        return Order(kind, "recherche_navigateur", {"requete": x, "site": site}, f"Je cherche « {x} » sur {noms.get(site, site)}.")
+    if kind == "rappel_heure":
+        x = g.get("x") or g.get("x2") or ""
+        when = heure_texte(fold(g.get("h") or g.get("h2") or ""), now)
+        if not x or when is None or len(x) > 100 or FIRST_PERSON.search(fold(x)) or re.search(r"\bdemain\b", f):
+            return None                                     # message à reformuler, ou un autre jour : au cerveau
+        h, mn = when
+        return Order(kind, "rappel", {"heure": f"{h:02d}:{mn:02d}", "message": f"Rappel : {x}."},
+                     f"Je te le rappelle à {h} h {mn:02d}.")
+    if kind == "taches_voir":
+        return Order(kind, "encadre_taches", {}, "", dire=True)
+    if kind == "agenda_voir":
+        q = fold(g.get("q") or g.get("q2") or g.get("q3") or g.get("q4") or "")
+        quand = "demain" if "demain" in q else "semaine" if "semaine" in q else "aujourd'hui"
+        return Order(kind, "encadre_agenda", {"quand": quand}, "", dire=True)
+    if kind == "machine":
+        return Order(kind, "encadre_machine", {}, "", dire=True)
     if kind == "gros_installer":
         return Order(kind, "profil_modele", {"action": "installer_gros"}, "", verbatim=True)
     if kind in ("style_long", "style_bref"):
@@ -476,6 +730,67 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
     return None
 
 
+def heure_texte(text: str, now=None) -> tuple[int, int] | None:
+    """« 15 h 30 », « 3 heures et quart », « midi » → (heure, minute) ; une heure ≤ 12 déjà passée devient
+    celle de l'après-midi (« à 3 heures » dit à 14 h : 15 h)."""
+    text = " ".join(text.split())
+    if text in ("midi", "minuit"):
+        return (12, 0) if text == "midi" else (0, 0)
+    m = re.fullmatch(rf"(\d{{1,2}}|{NUM}) ?(?:h|heures?)(?: ?(\d{{2}}|{NUM}|et quart|et demie?|moins le quart))?", text)
+    if not m:
+        return None
+    h = number(m.group(1))
+    rest = m.group(2) or ""
+    mn = {"et quart": 15, "et demi": 30, "et demie": 30, "moins le quart": -15}.get(rest)
+    if mn is None:
+        mn = number(rest) if rest else 0
+    if h is None or mn is None or not 0 <= h <= 23 or not -15 <= mn <= 59:
+        return None
+    if mn < 0:
+        h, mn = (h - 1) % 24, 60 + mn
+    t = now or time.localtime()
+    if h < 12 and (h, mn) <= (t.tm_hour, t.tm_min) and (h + 12, mn) > (t.tm_hour, t.tm_min):
+        h += 12
+    return h, mn
+
+
+def _want(g: dict) -> str:
+    w = fold(g.get("w") or g.get("w2") or g.get("w3") or "")
+    return {"video": "video", "clip": "video", "image": "image", "photo": "image"}.get(w, "")
+
+
+def _studio_order(kind: str, g: dict) -> Order | None:
+    """Le Studio de création : seulement s'il est installé (sinon la phrase va au cerveau, comme avant)."""
+    from .tools import comfystudio
+    if not (comfystudio._dossier() / "server.py").is_file() and comfystudio.joignable(1.0) is None:
+        return None
+    if kind == "studio_lora":
+        return Order(kind, "studio_app", {"action": "choisir_lora", "want": _want(g)}, "", verbatim=True)
+    if kind == "studio_suivi":
+        return Order(kind, "studio_app", {"action": "suivi"}, "", verbatim=True)
+    if kind == "studio_comfy":
+        return Order(kind, "studio_app", {"action": "demarrer_comfy"}, "", verbatim=True)
+    return Order(kind, "studio_app", {"action": "ouvrir", "want": _want(g), "prompt": re.sub(r"^(?:de |d')", "", g.get("x", ""))},
+                 "", verbatim=True)
+
+
+def _orchestre_order(kind: str, g: dict, orig: str) -> Order | None:
+    """Tâches longues (0.40) : le suivi seulement s'il y a une tâche ; le lancement avec la phrase entière."""
+    from . import orchestre
+    if kind == "orchestre_lancer":
+        sujet = re.split(r",| avec | et (?:un|une|des) | en (?:\d+|deux|trois|quatre|cinq) pages", g.get("x", ""))[0]
+        if len(sujet.split()) < 2:
+            return None
+        return Order(kind, "lancer_tache_longue", {"sujet": sujet.strip(), "demande": orig},
+                     f"C'est parti, je prépare le dossier sur {sujet.strip()}. Je te préviens quand c'est prêt.")
+    data = orchestre.load()
+    if not data["taches"] or (kind != "orchestre_etat" and orchestre._find(data) is None):
+        return None
+    action = {"orchestre_etat": "etat", "orchestre_pause": "pause", "orchestre_reprendre": "reprendre",
+              "orchestre_annuler": "annuler"}[kind]
+    return Order(kind, "tache_longue", {"action": action}, "", verbatim=True)
+
+
 def _say_duration(total: int) -> str:
     h, rest = divmod(total, 3600)
     mn, s = divmod(rest, 60)
@@ -490,8 +805,25 @@ def _say_duration(total: int) -> str:
 
 
 # --------------------------------------------------------------------------- exécution
+def _after(order: Order) -> None:
+    if callable(order.apres):
+        try:
+            order.apres()
+        except Exception as e:
+            print(f"[direct] après {order.kind} : {type(e).__name__}: {e}")
+
+
 def run(order: Order, execute, wait: float = 1.0) -> str | None:
     """Exécute l'ordre. Renvoie la phrase à dire, ou None si l'outil a échoué (le cerveau prend la suite)."""
+    if order.confirmer:                                     # sauf si l'outil pose déjà la question (réglage)
+        from .tools.registry import runtime
+        if not (runtime.config.get("securite") or {}).get("confirmations", False):
+            try:
+                ok = runtime.confirm(order.confirmer)
+            except Exception:
+                ok = False
+            if not ok:
+                return "D'accord, je ne fais rien."
     if not order.tool:
         result = ""
     elif order.background:
@@ -504,13 +836,23 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
         result = execute(order.tool, order.args)
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
     if order.verbatim:                                      # sans la sortie brute des commandes, gardée dans le projet
-        said = re.split(r"\n(?:Commande|Sortie) :", text, maxsplit=1)[0].strip()
+        said = re.split(r"\n(?:Commande|Sortie) :|\n\[détail\]", text, maxsplit=1)[0].strip()
+        if not text.startswith("ERREUR"):
+            _after(order)
         return re.sub(r"^ERREUR : ", "", said)[:600] or "C'est fait."
     if text.startswith("ERREUR"):
         return None
+    if order.kind == "presse_papiers":
+        _after(order)
+        return ("Dans le presse-papiers : " + " ".join(text.split())[:300]) if text and text != "(presse-papiers vide)" \
+            else "Le presse-papiers est vide."
+    if order.dire:
+        _after(order)
+        return text.split("\n[détail]")[0].strip()[:600] or "C'est fait."
     if text.startswith("Action annulée"):
         return "D'accord, j'annule."
     if order.kind == "procedure" and not text.startswith("Procédure"):
         return text[:200] or order.reply
     _last.update(order=order, t=time.time())
+    _after(order)
     return order.reply or "C'est fait."

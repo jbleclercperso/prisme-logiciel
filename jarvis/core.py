@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import threading
@@ -31,6 +32,9 @@ ANNONCE = re.compile(r"\b(?:je (?:te |vous )?(?:le |la |les |l')?(?:lance|relanc
                      r"en cours|bon|regle|active)\b|(?:telechargement|generation|creation|video|image) (?:est )?lancee?\b|"
                      r"je m'en occupe|mode local active)")
 LONGS = {"creer", "verifier_workflow", "executer_powershell", "telecharger", "chercher_web", "lire_page_web"}
+# 0.40 : la dernière réponse de Jarvis et son heure (time.monotonic) : l'écoute s'en sert pour savoir si une phrase
+# entendue sans mot de réveil lui est adressée (suite de l'échange) ou vient d'une conversation de la pièce.
+DERNIERE = {"texte": "", "t": 0.0}
 
 
 
@@ -67,7 +71,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "memoriser": "Je le retiens", "se_souvenir": "Je cherche dans ma mémoire", "chercher_index": "Je cherche dans tes documents",
     "index_pc": "Je regarde l'index", "historique": "Je cherche dans l'historique", "lancer_mission": "Je lance la mission",
     "planifier": "Je le programme", "minuteur": "Je lance le minuteur", "rappel": "Je note le rappel",
-    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Je passe la main à Claude", "profil_modele": "Je change de modèle", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
+    "creer_extension": "Je m'ajoute une capacité", "renfort_claude": "Claude s'en occupe", "profil_modele": "Je change de modèle", "refaire": "Je refais {nom}", "faire_le_bilan": "Je fais mon bilan", "marees": "Je regarde la marée", "attendre": "Je patiente", "reglages": "Je change le réglage", "tele": "Je commande la télé", "maison": "Je commande {appareil}", "regle": "Je note la règle", "annuler": "J'annule", "interface": "Je pilote {fenetre}",
     "apprendre_procedure": "Je retiens comment faire", "proposition_procedure": "Je m'occupe de la procédure",
     "lancer_travail": "Je prépare le travail", "travaux": "Je regarde les travaux",
     "confier_a_hermes": "Je confie le travail à Hermes", "projet": "Je m'occupe du projet", "blender": "Je pilote Blender",
@@ -179,6 +183,8 @@ class Channel:
 
 
 class Core:
+    etat, _agite_t, route, _claude_n, _route_gen = "repos", 0.0, "local", 0, 0     # valeurs d'attente (essais)
+
     def __init__(self, config: dict):
         self.config = config
         self.lock = threading.RLock()           # une seule demande traitée à la fois
@@ -206,8 +212,21 @@ class Core:
         tools.runtime.log = journal
         tools.runtime.confirm = self.confirm
         tools.runtime.notify = self.notify
+        self.route = "local"                    # 0.40 : qui répond en mode mixte (témoin visuel et sonore)
+        self._claude_n = 0                      # travaux de Claude en cours (réponse, étape d'une tâche longue)
+        self._route_gen = 0
+        self._route_lock = threading.Lock()
+        self.etat, self._agite_t = "repos", 0.0  # état affiché, fin du dernier « parle / réfléchit / agit »
+        from . import brain as _brainmod
+        _brainmod.on_route = self._route
         self.brain = make_brain(config, on_tool=self._on_tool)
         self.warm()
+        if not os.environ.get("JARVIS_SANS_FENETRE"):
+            try:                        # « mes plus gros fichiers » : réponse immédiate (parcours fait en fond)
+                from .tools import gros_fichiers
+                gros_fichiers.prechauffer()
+            except Exception as e:
+                print(f"[gros fichiers] {type(e).__name__}: {e}")
 
     def warm(self) -> None:
         """Cerveau local : consigne et outils lus d'avance, en fond (première réponse rapide)."""
@@ -219,11 +238,64 @@ class Core:
     def emit(self, kind: str, text: str) -> None:
         if kind not in ("etat", "niveau", "action", "travail", "dictee", "flux", "conversation", "muet"):
             journal(kind, text)
+        if kind == "jarvis":
+            DERNIERE.update(texte=str(text), t=time.monotonic())
+        elif kind == "etat":
+            if self.etat in ("parle", "réfléchit", "agit") or text in ("parle", "réfléchit", "agit"):
+                self._agite_t = time.monotonic()
+            self.etat = text
         for obs in list(self.observers):
             try:
                 obs(kind, text)
             except Exception:
                 pass
+
+    # --- témoin de bascule local <-> Claude (mode mixte) : liseré et petit son, jamais de phrase ------------
+    def _route(self, route: str) -> None:
+        """Appelé par le cerveau : « claude » (Claude se met au travail), « fin » (il a fini), « local »
+        (le modèle local répond). Le retour au local attend qu'elle ait fini de dire la réponse de Claude."""
+        if route == "claude":
+            with self._route_lock:
+                self._claude_n += 1
+                self._route_gen += 1
+            self._set_route("claude")
+        elif route == "fin":
+            with self._route_lock:
+                self._claude_n = max(0, self._claude_n - 1)
+                idle, gen = self._claude_n == 0, self._route_gen
+            if idle:
+                threading.Thread(target=self._retour_local, args=(gen,), daemon=True, name="temoin").start()
+        elif route == "local" and not self._claude_n:
+            self._set_route("local")
+
+    def _set_route(self, route: str) -> bool:
+        if self.mode() != "mixte":              # tout local ou tout Claude : pas de bascule à signaler
+            return False
+        with self._route_lock:
+            if route == self.route:
+                return False
+            self.route = route
+        self.emit("cerveau", route)
+        try:
+            from . import temoin
+            temoin.jouer(route, self.config)
+        except Exception as e:
+            print(f"[témoin] {type(e).__name__}: {e}")
+        return True
+
+    def _retour_local(self, gen: int, calme: float = 1.5, attente: float = 180.0) -> None:
+        """Retour au local quand Claude a fini ET qu'elle a fini de parler (calme d'1,5 s)."""
+        end = time.monotonic() + attente
+        time.sleep(0.3)
+        while time.monotonic() < end:
+            if self._claude_n or gen != self._route_gen:
+                return                          # Claude s'est remis au travail entre-temps
+            busy = self.etat in ("parle", "réfléchit", "agit")
+            if not busy and time.monotonic() - self._agite_t >= calme:
+                break
+            time.sleep(0.2)
+        if not self._claude_n and gen == self._route_gen:
+            self._set_route("local")
 
     def _on_tool(self, name: str, args: dict) -> None:
         short = ", ".join(f"{k}={str(v)[:60]!r}" for k, v in (args or {}).items())
@@ -286,12 +358,17 @@ class Core:
                         self.emit("jarvis", answer)
                         return answer
                 self.emit("etat", "réfléchit")
-                if note:                            # création ou suite d'un projet : espace du projet, Hermes au travail
+                from .brain import agace
+                if note and hasattr(self.brain, "set_renfort") and agace(text):
+                    note_routes = False             # il s'agace : droit au cerveau mixte (excuse, Claude reprend)
+                else:
+                    note_routes = note
+                if note_routes:                     # création ou suite d'un projet : espace du projet, Hermes au travail
                     answer = self._route_projet(text, attached)
                     if answer is not None:
                         self.emit("jarvis", answer)
                         return answer
-                if note:                            # demande complexe : confiée à Hermes, le moteur des tâches longues
+                if note_routes:                     # demande complexe : confiée à Hermes, le moteur des tâches longues
                     answer = self._route_hermes(text, attached)
                     if answer is not None:
                         self.emit("jarvis", answer)
@@ -448,12 +525,13 @@ class Core:
         r"anime|animer|retouche|modifie|rends|colore|face ?swap|echange|swap|video|en video|bouger)\b", re.I)
 
     def _route_studio(self, text: str, pieces: list) -> str | None:
-        """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio de ComfyUI choisit le workflow,
-        sans faire réfléchir le modèle local (rapide, et sûr même quand il est replié sur un petit modèle)."""
-        from .tools import creation, studio
+        """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio (127.0.0.1:8190) choisit le
+        workflow et garde le résultat dans sa galerie ; Jarvis l'ouvre à l'écran dès qu'il est prêt. Sans le Studio :
+        l'ancien chemin (Studio de ComfyUI). Le modèle local ne réfléchit pas (rapide, sûr avec un petit modèle)."""
+        from .tools import comfystudio, creation, studio
         media = [str(p) for p in pieces if str(p).lower().endswith(studio.IMAGE_EXT + studio.VIDEO_EXT)]
         said = studio._fold(text)
-        if not media or not studio.disponible() or "?" in text or len(said.split()) < 3 \
+        if not media or "?" in text or len(said.split()) < 3 \
                 or not self.STUDIO_ORDRE.search(said):
             return None
         if re.search(r"\b(lis|resume|decris|explique|analyse|qu ?est ce|c ?est quoi|combien|traduis)\b", said):
@@ -463,7 +541,11 @@ class Core:
         m = re.search(r"\blora\s+([\w.\- ]{2,40}?)(?=[,.;]|$| avec| sur| pour| et )", said)
         if m:
             lora = m.group(1).strip()
-        answer = studio.lancer(text, media[:2], "video" if video else "", "", lora)
+        answer = comfystudio.retoucher(text, media[:2], "video" if video else "", lora)
+        if answer is None:                              # Studio injoignable : l'ancien chemin
+            if not studio.disponible():
+                return None
+            answer = studio.lancer(text, media[:2], "video" if video else "", "", lora)
         tools.runtime.suivi.append({"outil": "creer", "arguments": {"recette": "studio", "fichiers": media[:2]},
                                     "ok": not answer.startswith("ERREUR")})
         if answer.startswith("ERREUR"):
@@ -703,7 +785,7 @@ class Core:
             self.brain.reset()
 
     # --- mode et modèle, changés à chaud (menu du clic droit, zone de notification) ---
-    MODES = {"ollama": "Tout local", "mixte": "Mixte (local, Claude sur accord)", "forfait": "Claude (forfait)"}
+    MODES = {"ollama": "Tout local", "mixte": "Mixte (local, Claude au besoin)", "forfait": "Claude (forfait)"}
 
     def mode(self) -> str:
         return str(self.config["cerveau"].get("fournisseur") or "")

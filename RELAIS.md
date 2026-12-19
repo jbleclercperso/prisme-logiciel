@@ -3,15 +3,119 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.38 — conversation et gros modèle »).
+Mis à jour : 19/12/2026, après-midi (session « Jarvis 0.39 — vitesse et artefacts visuels », lot 0.40).
 
 ## État
-- **Jarvis 0.39 « voix coupée »** (19/12, demande de JB) : « mode muet » / « reparle », Ctrl+Alt+M, clic droit sur
+- **Jarvis 0.41 « voix coupée »** (19/12 après-midi, demande de JB ; fusionnée avec la 0.40 de l'autre session) : « mode muet » / « reparle », Ctrl+Alt+M, clic droit sur
   la forme ou icône de notification ; voix coupée = elle écoute toujours, répond par écrit dans un grand panneau
-  à gauche de la forme (`widget.Lecture`). Détail : `SUITE.md` (« Version 0.39 »). Tests : 65 fonctions, tout passe.
+  à gauche de la forme (`widget.Lecture`). Détail : `SUITE.md` (« Version 0.41 »). Tests : 65 fonctions, tout passe.
   Panneau vu sur un écran simulé (Linux, Xvfb 1920×1080) : lisible, 680 px de large. **Non vérifié** : sous
   Windows (mise à l'échelle, place par rapport à la forme, raccourci Ctrl+Alt+M réel), rien sur le PC de JB.
-  **Banc à lire ; vert → avancer `STABLE` (0.39.0).**
+  **Banc à lire ; vert → avancer `STABLE` (0.41.0).**
+- **Jarvis 0.40 « vrai cerveau qui aide » (19/12, après-midi)** — JB : « mets toutes tes propositions en place ».
+  Fait par 6 sous-agents en parallèle dans C:\Jarvis, regroupé, testé et poussé ici. Version 0.40.0.
+  - **Ordres directs + carte du PC** (`carte_pc.py`, `direct.py`) : 615 dossiers/applis, mise à jour en fond, recherche
+    floue (phonétique, distance d'édition, trigrammes, fréquence, alias appris) : « documant » → Documents,
+    « snap built » → NapBuild. Plusieurs candidats → encadré « lequel ? ». Ordre direct mesuré à 6 ms. Nouveaux
+    ordres : ouvrir/fermer, météo, capture, verrouiller, veille (confirmée), presse-papiers, recherche web, rappels,
+    tâches, agenda, état machine. Encadrés météo/agenda/tâches/machine/choix. Ville météo : **Blainville-sur-Mer** (Manche,
+    donnée par JB le 19/12) ; « quel temps fait-il » part en direct (données en 0,3 s). Ports marée : Pointe d'Agon.
+  - **Second cerveau** (`second_cerveau.py`) : FTS5 bm25 + vecteurs `bge-m3` (Ollama, 1,2 Go téléchargé, accord de JB,
+    calcule sur le processeur) sur mémoire, résumés, conversations, index ; fiches personnes/projets. ~50 ms.
+    `local.est_index()` écarte les modèles d'index du choix du cerveau (bge-m3 était le plus petit installé).
+  - **Mixte d'origine + témoin** (`brain.py`, `temoin.py`, `widget.py`, `hud.*`) : si la connexion Claude est faite,
+    mixte sans demander (migration unique, marqueur `data/mixte_040.json`). Plus AUCUNE annonce orale de bascule :
+    liseré cuivré quand Claude répond, ding montant vers Claude, deux notes descendantes au retour local
+    (`temoin_sonore`, `temoin_volume`). Filtre « adressé » en conversation continue (`filtre_adresse`, `noms_tiers`) :
+    127 vraies demandes gardées, phrases d'enfants du 19/12 rejetées, `[écoute] ignoré : …`. Agacement → « Pardon.
+    J'avais compris : … Je reprends. » puis Claude. API pour les autres : `deleguer_claude`, `deleguer_local`,
+    `deleguer`, `claude_autorise`, `signal_route`.
+  - **Tâches longues** (`orchestre.py`, outils `lancer_tache_longue` / `tache_longue`) : plan, étapes sur disque
+    (`data/orchestre.json`), reprise, contrôle et correction, images libres créditées, PDF par Edge sans fenêtre +
+    page interactive dans `Documents\Jarvis\<sujet>`. Essai réel : « compostage en lasagnes », 123 s, PDF 4 pages.
+    La consigne cite désormais `lancer_tache_longue` pour les documents de recherche.
+  - **Intégrations** : `envoyer_fichier_telephone` (LocalSend v2 HTTPS, puis Telegram si configuré, puis page réseau
+    local + QR, `qr.py` maison) ; `alertes.py` (forfait Claude 25/50/75/90 % semaine via `/api/oauth/usage` et le
+    jeton local, jamais journalisé — lu à 24 % ; disque 50/20/10 Go ; température carte ; mails suivis ; silence
+    22:30-08:00 ; réglable à la voix) ; mails suivis (étoile/libellé/important) avec brouillon dans l'encadré, envoi
+    seulement sur clic ou « oui, envoie ». `mail.py` : port IMAP seulement si `JARVIS_IMAP_PORT`.
+  - **« Crée-moi un outil »** (`applis.py`, `applis_lanceur.py`, outil `outil_perso`) : HTML généré par Claude (repli
+    gros local), vérifié + CSP (aucun réseau), aperçu Installer/Modifier/Jeter, installé dans
+    `%LOCALAPPDATA%\Jarvis\applis\<nom>`, icône Pillow, raccourcis Bureau + Démarrer (AppUserModelID propre).
+    Essai réel (convertisseur de cuisine, 255 s) sur un Bureau factice.
+  - **Voix** (`tts_neural.py`, `tts_serveur.py`, `.venv-voix` 3,3 Go + modèles HF 4 Go) : Pocket TTS (Kyutai, voix
+    estelle, processeur, 1er son 0,84-0,90 s) et Chatterbox (le plus enjoué mais 4-6 s, 4,3 Go de carte). Mesure :
+    pas nettement plus naturel qu'Edge → **Edge Vivienne reste par défaut** ; `tts: local_neural` pour estelle.
+    Échantillons `data/essais-voix/neural/` : à faire écouter à JB. Clonage Pocket = accepter les conditions sur
+    huggingface.co/kyutai/pocket-tts + `hf auth login`.
+  - Aussi poussé : la retouche de photo déposée via le Studio (`comfystudio.retoucher`, faite par une autre session
+    à 11 h ; core.py du dépôt l'appelait déjà).
+  - Tests : les 7 fichiers 0.40 + artefacts + studio sans échec ; `test_core` 59 OK / 4 échecs connus du PC.
+  - **Non vérifié** : rien n'a tourné dans Jarvis lancé (témoin, sons, filtre, alertes vocales, encadré de choix,
+    tâche de plusieurs heures, reprise après redémarrage) ; vrai téléphone (multicast, pare-feu), vrai Gmail.
+  - **JB doit** : écouter les voix ; installer LocalSend (même Wi-Fi, « Enregistrement rapide »
+    activé) ; mot de passe d'application Gmail dans Paramètres → Clés.
+  - Hors sujet vu : dans `.venv`, faster-whisper plante sur un chemin de fichier (`av.open metadata_errors`), micro
+    non concerné.
+- **Jarvis 0.39 « vitesse et artefacts » (19/12, 11 h 40)** — JB : « trop lent, est-ce le local ? », veut des artefacts
+  visuels premium dans une petite fenêtre. Fait dans C:\Jarvis ET poussé (le dépôt a d'abord reçu l'intégration du Studio,
+  restée hors Git, et C:\Jarvis les correctifs voix c867ac4 qui lui manquaient ; fusion à trois voies sans conflit,
+  anciens fichiers du PC dans `sauvegarde-avant-039`).
+  - **Cause de la lenteur, mesurée** : pas le local en soi. Modèle chargé sur la carte : 1er mot en 0,07–0,09 s (4b) /
+    0,19 s (14b). Le temps part dans (1) le rechargement après chaque génération ComfyUI (`comfy_garde_la_main` vide la
+    carte) : 4b froid 6,6–9,4 s ; (2) le 14b quand Comfy Desktop garde ~12 Go : débordement en mémoire partagée, 82 s
+    au 1er mot (relecture à 104 jetons/s, écriture 24/s). Journal du matin : cerveau 21–56 s, Comfy générant sans cesse.
+  - Corrigé : modèle préparé en fond dès que ComfyUI a fini (`ressources.comfy_a_fini`, avec la conversation en cours) →
+    0,08 s mesuré au lieu de ~6,6 s ; outils dans un ordre stable, nouveaux à la fin (cache Ollama gardé) ; ligne
+    `[ollama]` par réponse dans `data/console.log` (chargement / relecture / écriture, « FROID ») ; voix : premier
+    morceau coupé à la virgule si la phrase dépasse 70 caractères (Edge : 1,4 s au lieu de 1,8–4,2 s) ; fin de phrase
+    `fin_vad` 0,7 → 0,55 s (config.yaml du PC et défaut).
+  - **Artefacts** : `jarvis/artefacts.py` + `artefacts.html` — UNE fenêtre « Jarvis · Aperçu » (Edge/Chrome --app,
+    460×640, haut droite), mise à jour en direct, historique ‹ ›, rendu sombre premium fait par Jarvis (le modèle
+    n'écrit plus de HTML). Genres : fichiers, classement, liens, html, attente. Branchés : outil `plus_gros_fichiers`
+    (tous les disques fixes, un fil par disque, 4,8 s pour 731 000 fichiers, cache 30 min, parcours de fond 90 s après le
+    lancement, pagefile mis de côté, blobs Ollama nommés, clic = Explorateur sur le fichier), ordre direct « les 5 plus
+    gros fichiers (de mon PC) » / « qu'est-ce qui prend de la place », `taille_dossiers`, `afficher`, `chercher_web`
+    (réglage `artefacts.recherche`). Vérifié à l'œil dans le navigateur intégré (attente → résultat, liens, ‹ ›).
+  - **Encadré (demande de JB en cours de session : « pas trop gros, juste au-dessus de Jarvis, pas une page web, à la
+    taille du contenu »)** : `jarvis/apercu.py`, processus à part avec **pywebview** (installé dans le .venv du PC,
+    ajouté à requirements.txt) : sans bord ni barre de titre, coins arrondis, toujours devant, ne prend pas le clavier
+    (le premier plan est rendu à la fenêtre d'avant), hors barre des tâches, 400 px de large, hauteur = contenu
+    (au plus 2/3 de l'écran), posé au-dessus de la bulle et aligné sur son bord droit (`artefacts.ancre` donnée par
+    widget.py, suit la bulle déplacée) ; croix = caché, revient au résultat suivant ; fermé avec Jarvis. Sans
+    pywebview : repli Edge --app (avec barre). Vérifié sur le PC **hors de l'écran** (rien montré à JB) : styles,
+    premier plan inchangé, 555 px logiques pour 5 fichiers, 188 pour un lien, capture du rendu conforme.
+    Une fenêtre Edge d'essai s'était ouverte sur son écran pendant un test (11 h 22), fermée aussitôt ; les essais ne
+    peuvent plus en ouvrir (`test_*` / `autotest` → jamais de fenêtre).
+  - Tests : `tests/test_artefacts.py` 8/8 ; `tests/test_core.py` 59 OK / 4 échecs, tous liés au PC et hors de mes
+    changements (rappels : lecture sans encodage ; local_first_0_32 et menu_mode : Ollama présent ; interface_unique :
+    échelle d'écran) — la suite s'arrête au 1er échec, lancée en entier par un lanceur à part. Version 0.39.0,
+    `STABLE` inchangé (pas de banc Windows lancé).
+  - **Non vérifié chez JB** : Jarvis n'était pas lancé (il avait dit « au revoir » à 10 h 33) ; je ne l'ai pas relancé.
+    À voir à la prochaine utilisation : lignes `[ollama]` (plus de « FROID » après une génération), fenêtre d'aperçu
+    réelle sur son écran, coupure de la première phrase, fin de phrase à 0,55 s (coupe-t-elle trop tôt ?).
+  - **JB (19/12, 11 h 45) : « ces décisions te reviennent, fais l'optimum partout (le plus rapide, le plus performant,
+    le modèle le plus intelligent possible) »** — ne plus lui poser ce genre de question. Appliqué :
+    - modèle gardé sans limite (`ollama_garde: -1`, 30 min avant : 1re réponse froide après une pause) ;
+    - surveillance toutes les 8 s (20 avant) : ComfyUI repris plus vite ;
+    - ComfyUI génère : un modèle qui TIENT à côté (≥ 700 Mo libres) reste sur la carte ; sinon il part et le 4b est
+      préparé sur le PROCESSEUR si ≥ 4,5 Go de RAM libre (mesuré : préparation 56 s en fond, puis 1er mot 1,5–4 s,
+      8 jetons/s) ; sinon comme avant (revient dès que ComfyUI a fini). Phrase dite : « ComfyUI génère : je réponds
+      avec QWEN3 4B sur le processeur. » ;
+    - grand modèle (30b-a3b) : règle inchangée (carte presque libre ET 6 Go de RAM libres) — en pratique jamais
+      tant que Comfy Desktop garde ~12 Go de RAM (2,3 Go libres mesurés).
+  - **Voix** : JB trouve Kokoro robotique, veut mieux, d'accord pour payer UNE fois, pas d'abonnement. Fait : voix
+    Edge passée sur `fr-FR-VivienneMultilingualNeural` (nouvelle génération, gratuite, 1er son 0,99 s contre 1,12 s
+    pour Denise). Échantillons dans `data/essais-voix/` (Denise, Vivienne, Rémy, Éloïse, Henri). Piste locale
+    sérieuse, non faite (téléchargement de modèle = son oui) : Kyutai TTS (français natif, flux, ~220 ms annoncés,
+    mais prend de la carte).
+  - Vu au passage (pas corrigé) : Jarvis répond aux conversations de la pièce (enfants) en mode conversation continue.
+- **Studio de création intégré (19/12, session « Intégrer le Studio »)** : `jarvis/cartes.py` (cartes de choix
+  génériques au premier plan, clic / numéro / mot), outil `studio_app` (`jarvis/tools/comfystudio.py`), ordres
+  directs « ouvre le studio », « quel LoRA ? », « où en est ma vidéo ? », « démarre ComfyUI ». Détail et non vérifié :
+  `docs/STUDIO-INTEGRATION.md`. **Un seul studio** : photo glissée + consigne → passe par le Studio (galerie), ouverte
+  à l'écran comme avant ; ancien chemin en secours (`core._route_studio`). Cartes sans flou (demande de JB).
+  **Fait directement dans C:\Jarvis (pas de Git ici) : à reporter dans le dépôt.**
 - **19/12 — JB : « elle écrit mais elle ne répond pas à la voix »** (session « Jarvis 0.38 — conversation »). Pas
   d'accès à son PC ni à son `data/console.log` : cause cherchée dans le code, DEUX défauts trouvés et corrigés,
   **non confirmés chez lui** :
@@ -576,3 +680,11 @@ maintenant DANS le dépôt — ne pas les retirer :
   ComfyUI de secours (8189) lancé avec un environnement propre : les DLL cuDNN de Whisper dans le PATH de Jarvis
   faisaient échouer les générations (CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH). Place estimée par modèle corrigée
   (14b à 16k = 10,3 Go). NON VÉRIFIÉ : vidéos du Studio par Jarvis (pas lancées), grand modèle 30b (mesure à faire).
+- 19/12, 2 h 20 — micro comme dans Claude : dans la fenêtre, un clic sur le gros bouton micro (52 px, rouge qui pulse
+  pendant l'écoute) = elle écoute sans fin de phrase automatique (pauses permises), second clic (■) = envoyé ; oubli :
+  envoyé au bout de 10 min. Bâti sur l'appui-pour-parler existant (`Listener.hold`). Vérifié : phrase + 3 s de pause +
+  phrase → un seul message, texte complet (voix de synthèse injectée). Dépôt sur la bulle → elle écoute tout de suite
+  (`interface_options.depot_ecoute`). NON VÉRIFIÉ à la souris dans la vraie fenêtre.
+  Tests : `CONFIG["cerveau"]["choix_auto"] = False` (pas de choix de modèle d'après la vraie carte pendant les tests).
+- 19/12, 10 h : scénario « ComfyUI chargé » refait avec le 4b (accord de JB) : VERT 2 fois (≈ 11 Go pris par ComfyUI,
+  réponse juste en 6 et 12 s, aucun /free). Fenêtre minimale 8k pour les replis : à 4k le 4b ne répondait plus juste.

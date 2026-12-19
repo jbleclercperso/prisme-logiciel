@@ -524,7 +524,7 @@ avant le premier mot, débit du modèle, occupation mémoire. Chaque essai finit
 (avec la raison). Rapport : `data\validation-rapport.txt`. Composants installés, ports, fichiers et dépannage :
 `docs/COMPOSANTS.md`.
 
-### Couper sa voix (0.39)
+### Couper sa voix (0.41)
 Elle parle d'origine. Pour qu'elle se taise et réponde seulement par écrit : dire « mode muet » (ou « coupe la
 voix », « réponds par écrit »), appuyer sur **Ctrl+Alt+M**, ou clic droit sur la forme → « Voix coupée ». Elle
 écoute toujours. Ses réponses s'écrivent alors en grand dans un panneau à gauche de la forme, au fil de

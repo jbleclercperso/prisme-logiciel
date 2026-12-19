@@ -104,6 +104,29 @@ def _search_bing(query: str, limit: int) -> tuple[list[str], str]:
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 
 
+def _montrer_liens(requete: str, results: list[str]) -> None:
+    """0.39 : les résultats s'affichent aussi en cartes cliquables dans la fenêtre d'aperçu (artefacts.recherche)."""
+    from .. import config as _cfg
+    try:
+        if not ((_cfg.load_config().get("artefacts") or {}).get("recherche", True)):
+            return
+        from urllib.parse import urlparse
+        from .. import artefacts
+        items = []
+        for r in results:
+            lines = [x.strip() for x in r.strip().lstrip("- ").split("\n")]
+            url = next((x for x in lines if x.startswith("http")), "")
+            if not url:
+                continue
+            items.append({"titre": lines[0], "url": url, "site": urlparse(url).netloc.removeprefix("www."),
+                          "extrait": " ".join(x for x in lines[1:] if x != url)})
+        if items:
+            artefacts.montrer("liens", requete[:1].upper() + requete[1:], {"items": items[:8]},
+                              sous_titre=f"{len(items)} résultats sur Internet")
+    except Exception as e:
+        print(f"[artefacts] liens non affichés : {type(e).__name__}: {e}")
+
+
 @tool("chercher_web",
       "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait). À enchaîner avec "
       "lire_page_web pour lire la page la plus prometteuse.",
@@ -116,6 +139,7 @@ def chercher_web(requete: str, nombre: int = 6) -> str:
         except Exception as e:
             results, note = [], f"{engine.__name__} : {type(e).__name__}"
         if results:
+            _montrer_liens(requete, results)
             return "\n".join(results)
         notes.append(note)
     return ("ERREUR : aucun résultat. Les moteurs ont répondu sans résultat exploitable (" + " ; ".join(notes)

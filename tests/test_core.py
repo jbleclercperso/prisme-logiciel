@@ -24,6 +24,7 @@ pc.DATA = tmp / "data"
 from jarvis.brain import ClaudeBrain, OllamaBrain  # noqa: E402
 
 CONFIG = cfgmod.load_config()
+CONFIG["cerveau"]["choix_auto"] = False      # pas de choix de modèle d'après la vraie carte du PC pendant les tests
 assert CONFIG["cerveau"]["fournisseur"] == "ollama"     # installation neuve : locale d'office (0.32)
 CONFIG["cerveau"]["fournisseur"] = "forfait"            # la suite des tests couvre l'installation de JB (forfait)
 CONFIG["securite"]["confirmations"] = True      # les tests couvrent le mode avec confirmations
@@ -155,6 +156,7 @@ def test_folder_sizes_and_cards():
     (big / "sous" / "a.bin").write_bytes(b"x" * 300_000)
     (tmp / "Documents" / "Petit").mkdir(exist_ok=True)
     (tmp / "Documents" / "Petit" / "b.bin").write_bytes(b"x" * 1_000)
+    os.environ["JARVIS_SANS_FENETRE"] = "1"                 # 0.39 : le classement s'affiche dans l'aperçu
     out = tools.execute("taille_dossiers", {"chemin": "documents", "nombre": "2"})
     lines = out.splitlines()
     assert "Gros (dossier)" in lines[1] and "293 Ko" in lines[1] and "% du disque" in lines[1], out
@@ -162,7 +164,7 @@ def test_folder_sizes_and_cards():
     cfgmod.DATA = tmp / "data"
     res = tools.execute("afficher", {"titre": "Dossiers <test>", "html":
                         "<table><tr><td>Gros</td></tr></table><script>alert(1)</script><p onclick='x()'>ok</p>"})
-    page = next((tmp / "data" / "fiches").glob("*.html")).read_text(encoding="utf-8")
+    page = next((tmp / "data" / "fiches").glob("*-dossiers-test.html")).read_text(encoding="utf-8")
     assert "Dossiers &lt;test&gt;" in page and "<table>" in page and "alert(1)" not in page and "onclick" not in page
     assert "mode test" in res
 
@@ -1595,7 +1597,7 @@ def test_gpu_listening_and_stopwatch():
     stop_at = {"fin": win - int(0.8 * SR)}
     det = EndDetector.create(cfg, detect=lambda audio: [(0, stop_at["fin"])])
     frames = [np.zeros(FRAME, "int16")] * 25
-    assert det.tail == 0.7 and det.ended(frames)
+    assert det.tail == 0.55 and det.ended(frames)      # 0.39 : 0,7 → 0,55 s
     stop_at["fin"] = win - int(0.2 * SR)
     assert not det.ended(frames)
     assert not EndDetector(0.5, lambda a: []).ended(frames)                 # rien reconnu : on attend le silence
@@ -1957,7 +1959,7 @@ def test_small_local_model_for_simple_requests():
         assert ob.ask("salut") == "Bonjour."
     finally:
         requests.post = saved
-    assert sent[0]["keep_alive"] == "30m" and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
+    assert sent[0]["keep_alive"] == -1 and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
 
 
 def test_voice_cut_while_speaking():
@@ -2780,7 +2782,7 @@ def test_interface_unique_0_34():
         assert requests.get(base + "/etat", params={"t": hud.token}, headers={"Host": "evil.example"},
                             timeout=10).status_code == 403
         st = get("/etat").json()
-        assert st["mode"] == "compact" and st["version"].startswith("0.3") and st["premier_plan"] is False
+        assert st["mode"] == "compact" and st["version"].startswith("0.") and st["premier_plan"] is False
 
         # --- conversations : enregistrées, plusieurs, reprise avec le fil rendu au cerveau
         assert post("/ask", {"text": "bonjour"}).json()["ok"]
@@ -3244,7 +3246,7 @@ def test_voix_naturelle_0_35():
         post = lambda path, body=None: requests.post(base + path, params={"t": hud.token}, json=body or {}, timeout=10)
         try:
             page = get("/").text
-            for part in ("id=\"conv\"", "onpointerdown", "function live(", "function flux(", "'dictee'", "'flux'"):
+            for part in ("id=\"conv\"", "micState(", "function live(", "function flux(", "'dictee'", "'flux'"):
                 assert part in page, part
             for key in ("volume_voix", "conversation", "conversation_veille", "pause_longue", "transcription_directe",
                         "appui_parler"):
@@ -4203,8 +4205,8 @@ def test_conversation_gros_0_38():
     assert b"--profils gros --sans-hermes --choisir --oui" in bat and b"\r\n" in bat
 
 
-def test_mode_muet_0_39():
-    """0.39 : voix coupée d'un mot, d'une touche ou d'un clic ; elle écoute toujours et répond par écrit, en grand."""
+def test_mode_muet_0_41():
+    """0.41 : voix coupée d'un mot, d'une touche ou d'un clic ; elle écoute toujours et répond par écrit, en grand."""
     import copy
     import threading
     from jarvis import direct

@@ -31,7 +31,8 @@
 
   /* barre du haut */
   header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--bg2); flex: none; }
-  #goutte { width: 44px; height: 44px; flex: none; cursor: pointer; }
+  #goutte { width: 44px; height: 44px; flex: none; cursor: pointer; border-radius: 50%; transition: box-shadow .3s; }
+  #goutte.claude { box-shadow: 0 0 0 2px #d97757, 0 0 10px 2px rgba(217,119,87,.55); }   /* 0.40 : Claude répond */
   .who { min-width: 0; flex: 1; }
   .who b { display: block; font-size: 14px; letter-spacing: .04em; }
   .who span { display: block; font-size: 12px; color: var(--state); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -76,7 +77,15 @@
   #stop { border-color: var(--bad); color: var(--bad); }
   .msg.live .b { opacity: .72; font-style: italic; border-style: dashed; }
   .msg.flux .b::after { content: " ▍"; color: var(--accent); }
-  #mic.tenu { background: var(--bad); color: #200; border-color: var(--bad); }
+  #mic { width: 52px; height: 52px; min-width: 52px; border-radius: 50%; font-size: 26px; padding: 0;
+         display: inline-flex; align-items: center; justify-content: center; background: var(--panel2);
+         border: 2px solid var(--line, #444); color: var(--ink); cursor: pointer; }
+  #mic:hover { filter: brightness(1.2); }
+  #mic.tenu { background: var(--bad); color: #fff; border-color: var(--bad); font-size: 22px;
+              animation: ecoute 1.2s ease-in-out infinite; }
+  @keyframes ecoute { 0%,100% { box-shadow: 0 0 0 0 rgba(255,80,80,.55); } 50% { box-shadow: 0 0 0 10px rgba(255,80,80,0); } }
+  #mic-aide { font-size: 13px; color: var(--bad); text-align: center; padding: 4px 0 0; }
+  body.m-compact #mic { width: 44px; height: 44px; min-width: 44px; font-size: 22px; }
   #conv { color: var(--accent); white-space: nowrap; }
   #projet { font-size: 12px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
   .outils { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
@@ -176,10 +185,11 @@
       <div class="champ">
         <button class="ghost" id="joindre" title="Joindre un fichier">📎</button>
         <textarea id="in" rows="1" placeholder="Écrire à Jarvis…"></textarea>
-        <button class="ghost" id="mic" title="Clic : parler. Tenir : appui-pour-parler (relâcher pour envoyer).">🎙</button>
+        <button id="mic" title="Parler (clique, parle, fais des pauses, reclique pour envoyer)">🎙</button>
         <button id="stop" class="hide" title="Arrêter la demande en cours">■ Arrêter</button>
         <button class="primary" id="send" title="Envoyer">➤</button>
       </div>
+      <div id="mic-aide" class="hide">J'écoute… parle, fais des pauses si tu veux. Reclique sur ■ pour envoyer.</div>
       <div class="outils">
         <select id="modele" title="Modèle"></select>
         <label title="Dire les réponses à voix haute"><input type="checkbox" id="lecture"> à voix haute</label>
@@ -360,17 +370,21 @@ $('in').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey)
 $('send').onclick = send;
 $('stop').onclick = $('t-stop').onclick = () => post('/stop');
 $('goutte').onclick = () => post('/micro');
-let micTimer = null, micHeld = false, micSkip = false, canHold = false;
-$('mic').onpointerdown = e => {                 // tenu 0,3 s : appui-pour-parler ; clic bref : parler, comme avant
-  if (!canHold) return;
-  try { $('mic').setPointerCapture(e.pointerId); } catch (x) {}
-  micTimer = setTimeout(() => { micHeld = true; $('mic').classList.add('tenu'); post('/micro', {appui: true}).catch(() => {}); }, 300);
+let canHold = false, dicte = false;
+// micro comme dans Claude : un clic, il écoute (pauses permises, rien ne part tout seul) ; un second clic, c'est envoyé
+function micState(on) {
+  dicte = on;
+  $('mic').classList.toggle('tenu', on);
+  $('mic').textContent = on ? '■' : '🎙';
+  $('mic').title = on ? "J'écoute… Clique pour envoyer" : 'Parler (clique, parle, fais des pauses, reclique pour envoyer)';
+  $('mic-aide').classList.toggle('hide', !on);
+}
+$('mic').onclick = () => {
+  if (!canHold) { post('/micro'); return; }             // voix sans appui-pour-parler : l'écoute habituelle
+  const on = !dicte;
+  micState(on);
+  post('/micro', {appui: on}).catch(() => micState(false));
 };
-$('mic').onpointerup = $('mic').onpointercancel = () => {
-  clearTimeout(micTimer);
-  if (micHeld) { micHeld = false; micSkip = true; $('mic').classList.remove('tenu'); post('/micro', {appui: false}).catch(() => {}); setTimeout(() => micSkip = false, 400); }
-};
-$('mic').onclick = () => { if (!micSkip) post('/micro'); };
 $('joindre').onclick = () => $('fichiers').click();
 $('fichiers').onchange = e => { attach([...e.target.files]); e.target.value = ''; };
 addEventListener('dragover', e => e.preventDefault());
@@ -387,7 +401,7 @@ async function loadModels() {
     const o = el('option', '', p.nom + ' — ' + (p.modele || 'modèle non choisi') + (p.present === false ? ' (pas téléchargé)' : ''));
     o.value = p.nom; o.selected = p.actif; sel.appendChild(o);
   }
-  const noms = {forfait: 'Claude (forfait)', ollama: 'local (Ollama)', mixte: 'mixte (local, Claude sur accord)'};
+  const noms = {forfait: 'Claude (forfait)', ollama: 'local (Ollama)', mixte: 'mixte (local, Claude au besoin)'};
   let m = 'Moteur : ' + (noms[d.fournisseur] || d.fournisseur) + (d.fournisseur === 'forfait' ? ' — le profil servira en mode local' : '');
   if (!d.ollama) m += ' · Ollama ne répond pas';
   if (d.hermes) m += ' · Hermes : ' + (d.hermes.ok ? 'prêt' : d.hermes.etat);
@@ -592,11 +606,13 @@ function onEvent(kind, text) {
   else if (kind === 'premier_plan') showPin(!!text);
   else if (kind === 'page') openParam(text === 'parametres' ? null : text);
   else if (kind === 'dictee') live(text);
+  else if (kind === 'micro') micState(text === 'on');
+  else if (kind === 'cerveau') { const on = text === 'claude'; $('goutte').classList.toggle('claude', on); $('goutte').title = on ? 'Claude répond' : 'Parler'; }
   else if (kind === 'flux') flux(text);
   else if (kind === 'conversation') showConv(text);
   else if (kind === 'projet') showProject(text);
   else if (kind === 'outil') { if (mode !== 'compact') addMsg('outil', text); }
-  else if (['vous', 'jarvis', 'notification'].includes(kind)) { if (kind === 'vous') live(''); if (kind !== 'notification') flux(null); addMsg(kind, text); if (kind === 'vous' && mode !== 'compact') setTimeout(loadConversations, 400); }
+  else if (['vous', 'jarvis', 'notification'].includes(kind)) { if (kind === 'vous') { live(''); if (dicte) micState(false); } if (kind !== 'notification') flux(null); addMsg(kind, text); if (kind === 'vous' && mode !== 'compact') setTimeout(loadConversations, 400); }
 }
 let wasOff = false;
 function connect() {
