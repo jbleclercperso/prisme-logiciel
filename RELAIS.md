@@ -6,6 +6,13 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 19/12/2026, fin d'après-midi (session « Barre Générations du Studio », 0.42, fusionnée avec le bandeau Studio).
 
 ## État
+- **19/12, 18 h 35 UTC : `STABLE` = a72d60a (0.42.0)**, banc 50510673798 vert : autotest 52 / 52 sans échec,
+  « Interface (forme animée) » 12 images en 0,9 s (étape encore longue, 12,9 s : la forme se construit lentement sur
+  le banc depuis la 0.39/0.40, cause non trouvée). Validation 13 / 17 : essais 11 (Hermes, llama3.2:3b : fichier
+  modifié mais mauvaise sortie) et 15 (changement de modèle : le modèle n'est pas en mémoire après 198 s, juste après
+  les 759 s de l'essai 11) en échec, 6 et 7 non essayés. L'essai 15 passait sur 3949e7e : à surveiller au prochain
+  passage (charge du banc ou vraie régression du choix de modèle ?). Contient la voix coupée (0.41), la 0.40, la 0.42.
+  **Rien de la voix coupée n'a été vu sous Windows ni chez JB** (panneau de lecture, Ctrl+Alt+M).
 - **Tour d'amélioration** (19/12 soir, session « vitesse et artefacts ») : bandeau Studio de l'encadré : bouton
   « Annuler » (deux clics) sur un travail en cours, « Relancer » sur un travail en erreur (API Studio
   `/jobs/<id>/cancel|retry`) ; « où en sont mes générations » / « mes générations » remet l'encadré devant
