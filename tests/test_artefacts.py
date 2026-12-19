@@ -1,0 +1,94 @@
+"""0.39 : fenêtre d'aperçu (artefacts), plus gros fichiers, latence (ordre stable des outils, voix, ComfyUI)."""
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ["JARVIS_SANS_FENETRE"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from jarvis import artefacts, config as C, direct, ressources  # noqa: E402
+from jarvis.tools import gros_fichiers as G  # noqa: E402
+from jarvis.voice import SentenceFeed  # noqa: E402
+
+
+def test_ordre_direct_gros_fichiers():
+    cfg = C.load_config()
+    for text, n in [("Les 5 plus gros fichiers de mon PC", 5), ("quels sont mes plus gros fichiers ?", 5),
+                    ("montre-moi les dix plus gros fichiers", 10), ("quels sont les fichiers les plus lourds du pc", 5),
+                    ("qu'est-ce qui prend de la place sur mon disque ?", 5)]:
+        o = direct.match(text, cfg)
+        assert o is not None and o.tool == "plus_gros_fichiers" and o.args["nombre"] == n, (text, o)
+    assert direct.match("le plus gros", cfg) is None
+    assert direct.match("ouvre le fichier gros", cfg) is None or direct.match("ouvre le fichier gros", cfg).tool != "plus_gros_fichiers"
+
+
+def test_parcours_et_donnees():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / "a").mkdir()
+        (root / "a" / "modele.safetensors").write_bytes(b"x" * 5000)
+        (root / "film.mp4").write_bytes(b"x" * 3000)
+        (root / "petit.txt").write_bytes(b"x" * 10)
+        (root / "pagefile.sys").write_bytes(b"x" * 9000)
+        r = G.parcourir([str(root)], 2)
+        assert [Path(p).name for _, p in r["fichiers"]] == ["modele.safetensors", "film.mp4"]
+        assert r["systeme"] and Path(r["systeme"][0][1]).name == "pagefile.sys"
+        d2 = G.donnees({**r, "racines": [str(root)]})
+        assert d2["items"][0]["categorie"] == "modele" and d2["items"][1]["categorie"] == "video"
+        assert d2["items"][0]["dossier"].endswith("a") and "pagefile.sys" in d2["note"]
+        assert d2["total_octets"] == 8000
+
+
+def test_montrer_remplace_et_page():
+    n = len(artefacts._etat["items"])
+    artefacts.montrer("attente", "Essai", {"message": "…"}, ident="essai-x")
+    artefacts.montrer("classement", "Essai", {"items": []}, ident="essai-x")
+    assert len(artefacts._etat["items"]) == n + 1 and artefacts._etat["items"][-1]["genre"] == "classement"
+    page = artefacts.page_autonome([{"genre": "html", "titre": "</script><b>", "donnees": {"html": "<p>ok</p>"}}])
+    assert "window.ARTEFACTS = " in page and "</script><b>" not in page
+    assert artefacts.taille(1536) == "1,5 Ko" and artefacts.taille(29.1e9).endswith("Go")
+
+
+def test_premiere_phrase_coupee():
+    f = SentenceFeed()
+    text = "Très bien, je vais regarder tout ça de près pour toi, avec les dossiers et les sous-dossiers. Voilà."
+    for w in text.split(" "):
+        f.feed(w + " ")
+    f.close()
+    assert f.pieces[0].strip().endswith(",") and len(f.pieces[0]) <= 70, f.pieces
+    f = SentenceFeed()
+    for w in "Bonjour JB. Il fait beau, vingt degrés.".split(" "):
+        f.feed(w + " ")
+    f.close()
+    assert f.pieces == ["Bonjour JB. Il fait beau, vingt degrés."] or f.pieces[0].startswith("Bonjour JB. Il fait beau, vingt")
+
+
+def test_ordre_stable_des_outils():
+    from jarvis import brain
+    cfg = C.load_config()
+    b = brain.OllamaBrain(cfg)
+    first = [t["function"]["name"] for t in b._ordered({"meteo", "volume", "calculer"})]
+    second = [t["function"]["name"] for t in b._ordered({"meteo", "volume", "calculer", "copier", "afficher"})]
+    assert second[:3] == first and set(second[3:]) == {"copier", "afficher"}
+
+
+def test_comfy_a_fini():
+    ressources._a_rendre["oui"] = True
+    assert not ressources.comfy_a_fini({"comfyui": {"en_cours": True}})
+    assert ressources.comfy_a_fini({"comfyui": {"en_cours": False}})
+    assert not ressources.comfy_a_fini({"comfyui": {"en_cours": False}})
+
+
+if __name__ == "__main__":
+    fails = 0
+    for name, fn in list(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print(f"OK    {name}")
+            except Exception as e:
+                fails += 1
+                print(f"ÉCHEC {name} : {type(e).__name__}: {e}")
+    print(f"{fails} échec(s)")
+    sys.exit(1 if fails else 0)

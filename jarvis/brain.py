@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import time
 
 from . import tools
 from .tools.extras import load_memory
@@ -400,7 +401,19 @@ class OllamaBrain(Brain):
         if not self.picked <= names:                # plus de place pour tout garder : on repart de cette demande
             names = registry.pick(text, budget) or names
         self.picked = set(names)
-        return [t for t in self.tools if t["function"]["name"] in names]
+        return self._ordered(names)
+
+    def _ordered(self, names) -> list:
+        """Les outils dans l'ordre où ils ont été donnés la première fois, les nouveaux À LA FIN : le début de ce
+        qu'Ollama relit reste identique d'une demande à l'autre, il le reprend de son cache au lieu de tout relire
+        (mesuré le 19/12 sur le 14b : 0,1 s au lieu de 4 s quand un outil s'insérait au milieu)."""
+        order = [n for n in getattr(self, "ordre", []) if n in names]
+        known = set(order)
+        order += [t["function"]["name"] for t in self.tools
+                  if t["function"]["name"] in names and t["function"]["name"] not in known]
+        self.ordre = order
+        by_name = {t["function"]["name"]: t for t in self.tools}
+        return [by_name[n] for n in order if n in by_name]
 
     def _fit(self, sent_tools: list) -> int:
         """Retire les plus vieux échanges tant que consigne + outils + conversation dépassent la fenêtre.
@@ -419,8 +432,19 @@ class OllamaBrain(Brain):
         return size()
 
     def _measure(self, data: dict, chars: int) -> None:
-        """Ollama dit combien de jetons il a lus : on corrige l'estimation, et on prévient si la fenêtre est pleine."""
+        """Ollama dit combien de jetons il a lus : on corrige l'estimation, et on prévient si la fenêtre est pleine.
+        Ses temps vont dans le journal (ligne [ollama]) : chargement, relecture, écriture, pour savoir où part le temps."""
         n = int(data.get("prompt_eval_count") or 0)
+        try:
+            ns = 1e9
+            load, pd = float(data.get("load_duration") or 0) / ns, float(data.get("prompt_eval_duration") or 0) / ns
+            ec, ed = int(data.get("eval_count") or 0), float(data.get("eval_duration") or 0) / ns
+            if data:
+                print(f"[ollama] {self.model.rsplit('/', 1)[-1]} : chargement {load:.2f} s | relu {n} jetons en {pd:.2f} s"
+                      f" | écrit {ec} jetons en {ed:.2f} s ({ec / ed if ed else 0:.0f}/s)"
+                      f"{' | FROID (modèle rechargé)' if load > 1.5 else ''}")
+        except (TypeError, ValueError):
+            pass
         if n < 500:
             return
         window = self._window()
@@ -488,6 +512,7 @@ class OllamaBrain(Brain):
     def reset(self) -> None:
         self.messages = [{"role": "system", "content": self.system}]
         self.picked = set()
+        self.ordre: list[str] = []
 
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
@@ -562,11 +587,15 @@ class OllamaBrain(Brain):
         import requests
         self._note = self._choose() or getattr(self, "_note", "")   # préparé pour le modèle qui tient maintenant ;
                                                                     # le changement sera dit à la prochaine réponse
-        try:
+        sent = self._ordered(self.picked) if self.picked else self._pick("")
+        history = list(self.messages) if len(self.messages) > 1 else [{"role": "system", "content": self.system}]
+        try:            # la conversation en cours aussi : après un passage de ComfyUI, elle n'est pas toute relue
+            t0 = time.time()
             requests.post(self.url, timeout=300, json={
-                "model": self.model, "stream": False, "tools": self._pick(""), **self._speed(),
-                "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
+                "model": self.model, "stream": False, "tools": sent, **self._speed(),
+                "messages": history + [{"role": "user", "content": "ok"}],
                 **{"options": {**self._speed()["options"], "num_predict": 1}}})
+            print(f"[local] {self.model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (prochaine réponse rapide)")
         except Exception as e:
             print(f"[local] préparation : {type(e).__name__}: {e}")
 
@@ -664,7 +693,7 @@ class OllamaBrain(Brain):
                         return answer
                     if fn["name"] in tools.TOOLS and self.picked and fn["name"] not in self.picked:
                         self.picked.add(fn["name"])      # outil appelé de mémoire : il reste décrit pour la suite
-                        sent = [t for t in self.tools if t["function"]["name"] in self.picked]
+                        sent = self._ordered(self.picked)
             return "J'ai dû m'arrêter : la tâche demandait trop d'étapes."
         except requests.Timeout as e:
             del self.messages[checkpoint:]

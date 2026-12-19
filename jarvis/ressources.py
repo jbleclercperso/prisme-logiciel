@@ -421,7 +421,21 @@ def comfy_garde_la_main(config: dict, snap: dict) -> bool:
             gone = local.unload(config, m["nom"]) or gone
     if gone:
         print("[ressources] ComfyUI génère : le modèle local lui laisse la carte.")
+        _a_rendre["oui"] = True
     return gone
+
+
+_a_rendre = {"oui": False}      # le modèle local a quitté la carte pour ComfyUI : à remettre dès qu'il a fini
+
+
+def comfy_a_fini(snap: dict) -> bool:
+    """ComfyUI a fini de générer après avoir pris la place du modèle local : il faut le préparer TOUT DE SUITE
+    (le modèle qui tient dans la place restante, consigne et conversation relues d'avance). Sans cela la
+    demande suivante rechargeait tout : 8 s pour le 4b, 25 s + 1 min de relecture pour le 14b (mesuré le 19/12)."""
+    if not _a_rendre["oui"] or (snap.get("comfyui") or {}).get("en_cours"):
+        return False
+    _a_rendre["oui"] = False
+    return True
 
 def liberer(config: dict, cible: str = "tout", brain=None) -> str:
     """À la demande (« libère la carte ») : décharge le modèle local, ComfyUI, ou les deux. Dit ce qui a été fait."""
@@ -514,6 +528,8 @@ def start(core) -> bool:
             try:
                 snap = mesure(config)
                 comfy_garde_la_main(config, snap)
+                if comfy_a_fini(snap) and getattr(core, "warm", None):
+                    core.warm()                     # ComfyUI a fini : le modèle local revient sans attendre la demande
                 if comfy_repos(config) and getattr(core, "warm", None):
                     core.warm()                     # la carte est libre : le bon modèle local s'y prépare
                 for message in alertes(snap, config):

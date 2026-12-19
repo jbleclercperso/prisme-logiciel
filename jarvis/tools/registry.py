@@ -93,15 +93,16 @@ SOCLE = ("ouvrir_application", "fermer_application", "ouvrir_url", "recherche_na
          "executer_powershell", "afficher", "reglages", "profil_modele", "calculer", "taches", "agenda",
          "presse_papiers", "infos_systeme")
 FAMILLES = [
-    (r"copi|deplac|renomm|supprim|effac|corbeille|dossier|fichier|zip|compress|archive|taille|espace|imprim|range|\btri",
-     ("copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),
+    (r"copi|deplac|renomm|supprim|effac|corbeille|dossier|fichier|zip|compress|archive|taille|espace|imprim|range|\btri|"
+     r"gros|volumineu|place|disque",
+     ("plus_gros_fichiers", "copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),
     (r"mail|courriel|boite|ecris a|reponds a|envoie a|contact|numero|adresse",
      ("lire_emails", "emails_a_traiter", "envoyer_email", "repondre_email", "contacts")),
     (r"cliqu|souris|fenetre|bouton|\btape|raccourci|touche|capture|ecran|interface|champ|menu|coche|selectionn|"
      r"site|page|navigateur|onglet|formulaire|connecte",
      ("interface", "souris", "capture_ecran", "fenetres", "taper_texte", "raccourci_clavier", "navigateur")),
-    (r"image|photo|video|dessin|gener|anime|comfy|visage|montage|workflow|civitai|lora|retouch|illustr|portrait",
-     ("creer", "verifier_workflow", "liberer_carte_graphique")),
+    (r"image|photo|video|dessin|gener|anime|comfy|visage|montage|workflow|civitai|lora|retouch|illustr|portrait|studio",
+     ("creer", "studio_app", "verifier_workflow", "liberer_carte_graphique")),
     (r"wifi|bluetooth|reseau|luminosite|etein|redemarr|veille|verrouill|batterie|install|logiciel|mise a jour|"
      r"a jour|parametre|sombre|notif|service|memoire vive|carte graphique|ressource|ollama",
      ("reglage_windows", "reseau", "alimentation", "logiciels", "notification", "services", "ressources",

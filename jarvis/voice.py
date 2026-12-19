@@ -103,6 +103,8 @@ class SentenceFeed:
     la voix. Itérable : on y lit les phrases jusqu'à la fermeture. La liste des sources n'est jamais dite."""
 
     BOUND = re.compile(r"[.!?…](?=\s)|\n")
+    CLAUSE = re.compile(r"[,;:](?=\s)")
+    PREMIER = 70                # au-delà, la première phrase est dite en deux fois (coupée à une virgule)
     SOURCES = re.compile(r"(?im)(?:^|\n)[\s*_#]*sources?[\s*_]*:")
 
     def __init__(self, minimum: int = 12):
@@ -122,6 +124,10 @@ class SentenceFeed:
                 self.buf, self.muted = self.buf[:cut.start()], True
             while self.buf.count("```") % 2 == 0:          # pas de coupe au milieu d'un bloc de code
                 m = self.BOUND.search(self.buf, min(self.minimum, len(self.buf)))
+                if not self.pieces and (m.end() > self.PREMIER if m else len(self.buf) >= self.PREMIER):
+                    m = self.CLAUSE.search(self.buf[:self.PREMIER], 20) or m
+                    # premier morceau court (jusqu'à la première virgule) : la voix part en ≈ 1,5 s au lieu
+                    # d'attendre la synthèse d'une longue phrase entière (4 s mesurées avec Edge le 19/12)
                 if not m:
                     break
                 self._emit(self.buf[:m.end()])

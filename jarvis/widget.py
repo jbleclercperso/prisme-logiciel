@@ -196,6 +196,12 @@ class Widget:
         root.configure(bg="#%02x%02x%02x" % KEY)
         self.place()
         root.update_idletasks()
+        self._ecran = (root.winfo_screenwidth(), root.winfo_screenheight())
+        try:                    # 0.39 : l'encadré d'aperçu se pose juste au-dessus de la bulle, où qu'elle soit
+            from . import artefacts
+            artefacts.ancre = lambda: (self._ecran[0] - W - self.margin[0], self._ecran[1] - H - self.margin[1], W, H)
+        except Exception:
+            pass
         self.layer, self.label, self.photo = None, None, None
         if sys.platform == "win32":
             try:

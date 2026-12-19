@@ -3,9 +3,56 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 18/12/2026 (session « Jarvis 0.38 — conversation et gros modèle »).
+Mis à jour : 19/12/2026, 11 h 40 (session « Jarvis 0.39 — vitesse et artefacts visuels »).
 
 ## État
+- **Jarvis 0.39 « vitesse et artefacts » (19/12, 11 h 40)** — JB : « trop lent, est-ce le local ? », veut des artefacts
+  visuels premium dans une petite fenêtre. Fait dans C:\Jarvis ET poussé (le dépôt a d'abord reçu l'intégration du Studio,
+  restée hors Git, et C:\Jarvis les correctifs voix c867ac4 qui lui manquaient ; fusion à trois voies sans conflit,
+  anciens fichiers du PC dans `sauvegarde-avant-039`).
+  - **Cause de la lenteur, mesurée** : pas le local en soi. Modèle chargé sur la carte : 1er mot en 0,07–0,09 s (4b) /
+    0,19 s (14b). Le temps part dans (1) le rechargement après chaque génération ComfyUI (`comfy_garde_la_main` vide la
+    carte) : 4b froid 6,6–9,4 s ; (2) le 14b quand Comfy Desktop garde ~12 Go : débordement en mémoire partagée, 82 s
+    au 1er mot (relecture à 104 jetons/s, écriture 24/s). Journal du matin : cerveau 21–56 s, Comfy générant sans cesse.
+  - Corrigé : modèle préparé en fond dès que ComfyUI a fini (`ressources.comfy_a_fini`, avec la conversation en cours) →
+    0,08 s mesuré au lieu de ~6,6 s ; outils dans un ordre stable, nouveaux à la fin (cache Ollama gardé) ; ligne
+    `[ollama]` par réponse dans `data/console.log` (chargement / relecture / écriture, « FROID ») ; voix : premier
+    morceau coupé à la virgule si la phrase dépasse 70 caractères (Edge : 1,4 s au lieu de 1,8–4,2 s) ; fin de phrase
+    `fin_vad` 0,7 → 0,55 s (config.yaml du PC et défaut).
+  - **Artefacts** : `jarvis/artefacts.py` + `artefacts.html` — UNE fenêtre « Jarvis · Aperçu » (Edge/Chrome --app,
+    460×640, haut droite), mise à jour en direct, historique ‹ ›, rendu sombre premium fait par Jarvis (le modèle
+    n'écrit plus de HTML). Genres : fichiers, classement, liens, html, attente. Branchés : outil `plus_gros_fichiers`
+    (tous les disques fixes, un fil par disque, 4,8 s pour 731 000 fichiers, cache 30 min, parcours de fond 90 s après le
+    lancement, pagefile mis de côté, blobs Ollama nommés, clic = Explorateur sur le fichier), ordre direct « les 5 plus
+    gros fichiers (de mon PC) » / « qu'est-ce qui prend de la place », `taille_dossiers`, `afficher`, `chercher_web`
+    (réglage `artefacts.recherche`). Vérifié à l'œil dans le navigateur intégré (attente → résultat, liens, ‹ ›).
+  - **Encadré (demande de JB en cours de session : « pas trop gros, juste au-dessus de Jarvis, pas une page web, à la
+    taille du contenu »)** : `jarvis/apercu.py`, processus à part avec **pywebview** (installé dans le .venv du PC,
+    ajouté à requirements.txt) : sans bord ni barre de titre, coins arrondis, toujours devant, ne prend pas le clavier
+    (le premier plan est rendu à la fenêtre d'avant), hors barre des tâches, 400 px de large, hauteur = contenu
+    (au plus 2/3 de l'écran), posé au-dessus de la bulle et aligné sur son bord droit (`artefacts.ancre` donnée par
+    widget.py, suit la bulle déplacée) ; croix = caché, revient au résultat suivant ; fermé avec Jarvis. Sans
+    pywebview : repli Edge --app (avec barre). Vérifié sur le PC **hors de l'écran** (rien montré à JB) : styles,
+    premier plan inchangé, 555 px logiques pour 5 fichiers, 188 pour un lien, capture du rendu conforme.
+    Une fenêtre Edge d'essai s'était ouverte sur son écran pendant un test (11 h 22), fermée aussitôt ; les essais ne
+    peuvent plus en ouvrir (`test_*` / `autotest` → jamais de fenêtre).
+  - Tests : `tests/test_artefacts.py` 6/6 ; `tests/test_core.py` 59 OK / 4 échecs, tous liés au PC et hors de mes
+    changements (rappels : lecture sans encodage ; local_first_0_32 et menu_mode : Ollama présent ; interface_unique :
+    échelle d'écran) — la suite s'arrête au 1er échec, lancée en entier par un lanceur à part. Version 0.39.0,
+    `STABLE` inchangé (pas de banc Windows lancé).
+  - **Non vérifié chez JB** : Jarvis n'était pas lancé (il avait dit « au revoir » à 10 h 33) ; je ne l'ai pas relancé.
+    À voir à la prochaine utilisation : lignes `[ollama]` (plus de « FROID » après une génération), fenêtre d'aperçu
+    réelle sur son écran, coupure de la première phrase, fin de phrase à 0,55 s (coupe-t-elle trop tôt ?).
+  - **À trancher par JB** : (a) garder le 4b (≈ 3,9 Go) toujours sur la carte même quand ComfyUI génère → réponses
+    toujours < 1 s, mais 4 Go de moins pour ComfyUI ; (b) voix locale Kokoro/Piper (téléchargement d'une voix ≈ 60–300 Mo,
+    il faut son oui ; Piper est archivé depuis 10/2025) ; (c) quand la carte est prise, répondre avec Claude (forfait).
+  - Vu au passage (pas corrigé) : Jarvis répond aux conversations de la pièce (enfants) en mode conversation continue.
+- **Studio de création intégré (19/12, session « Intégrer le Studio »)** : `jarvis/cartes.py` (cartes de choix
+  génériques au premier plan, clic / numéro / mot), outil `studio_app` (`jarvis/tools/comfystudio.py`), ordres
+  directs « ouvre le studio », « quel LoRA ? », « où en est ma vidéo ? », « démarre ComfyUI ». Détail et non vérifié :
+  `docs/STUDIO-INTEGRATION.md`. **Un seul studio** : photo glissée + consigne → passe par le Studio (galerie), ouverte
+  à l'écran comme avant ; ancien chemin en secours (`core._route_studio`). Cartes sans flou (demande de JB).
+  **Fait directement dans C:\Jarvis (pas de Git ici) : à reporter dans le dépôt.**
 - **19/12 — JB : « elle écrit mais elle ne répond pas à la voix »** (session « Jarvis 0.38 — conversation »). Pas
   d'accès à son PC ni à son `data/console.log` : cause cherchée dans le code, DEUX défauts trouvés et corrigés,
   **non confirmés chez lui** :

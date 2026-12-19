@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import threading
@@ -207,6 +208,12 @@ class Core:
         tools.runtime.notify = self.notify
         self.brain = make_brain(config, on_tool=self._on_tool)
         self.warm()
+        if not os.environ.get("JARVIS_SANS_FENETRE"):
+            try:                        # « mes plus gros fichiers » : réponse immédiate (parcours fait en fond)
+                from .tools import gros_fichiers
+                gros_fichiers.prechauffer()
+            except Exception as e:
+                print(f"[gros fichiers] {type(e).__name__}: {e}")
 
     def warm(self) -> None:
         """Cerveau local : consigne et outils lus d'avance, en fond (première réponse rapide)."""
@@ -447,12 +454,13 @@ class Core:
         r"anime|animer|retouche|modifie|rends|colore|face ?swap|echange|swap|video|en video|bouger)\b", re.I)
 
     def _route_studio(self, text: str, pieces: list) -> str | None:
-        """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio de ComfyUI choisit le workflow,
-        sans faire réfléchir le modèle local (rapide, et sûr même quand il est replié sur un petit modèle)."""
-        from .tools import creation, studio
+        """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio (127.0.0.1:8190) choisit le
+        workflow et garde le résultat dans sa galerie ; Jarvis l'ouvre à l'écran dès qu'il est prêt. Sans le Studio :
+        l'ancien chemin (Studio de ComfyUI). Le modèle local ne réfléchit pas (rapide, sûr avec un petit modèle)."""
+        from .tools import comfystudio, creation, studio
         media = [str(p) for p in pieces if str(p).lower().endswith(studio.IMAGE_EXT + studio.VIDEO_EXT)]
         said = studio._fold(text)
-        if not media or not studio.disponible() or "?" in text or len(said.split()) < 3 \
+        if not media or "?" in text or len(said.split()) < 3 \
                 or not self.STUDIO_ORDRE.search(said):
             return None
         if re.search(r"\b(lis|resume|decris|explique|analyse|qu ?est ce|c ?est quoi|combien|traduis)\b", said):
@@ -462,7 +470,11 @@ class Core:
         m = re.search(r"\blora\s+([\w.\- ]{2,40}?)(?=[,.;]|$| avec| sur| pour| et )", said)
         if m:
             lora = m.group(1).strip()
-        answer = studio.lancer(text, media[:2], "video" if video else "", "", lora)
+        answer = comfystudio.retoucher(text, media[:2], "video" if video else "", lora)
+        if answer is None:                              # Studio injoignable : l'ancien chemin
+            if not studio.disponible():
+                return None
+            answer = studio.lancer(text, media[:2], "video" if video else "", "", lora)
         tools.runtime.suivi.append({"outil": "creer", "arguments": {"recette": "studio", "fichiers": media[:2]},
                                     "ok": not answer.startswith("ERREUR")})
         if answer.startswith("ERREUR"):

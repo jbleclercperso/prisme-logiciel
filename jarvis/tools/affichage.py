@@ -107,5 +107,7 @@ def afficher(titre: str, html: str, sous_titre: str = "", taille: str = "moyenne
     page = (PAGE.replace("__TITRE__", _html.escape(titre)).replace("__SOUS_TITRE__", _html.escape(sous_titre))
             .replace("__DATE__", time.strftime("%d/%m/%Y %H:%M")).replace("__CORPS__", _clean(html)))
     path.write_text(page, encoding="utf-8")
-    w, h = {"petite": (440, 420), "grande": (860, 760)}.get(taille, (600, 640))
-    return f"Fiche « {titre} » {_open(path, w, h)} ({path})."
+    # 0.39 : dans la fenêtre d'aperçu unique (artefacts), qui se met à jour, au lieu d'une fenêtre neuve par fiche
+    from .. import artefacts
+    shown = artefacts.montrer("html", titre, {"html": _clean(html)}, sous_titre=sous_titre)
+    return f"Fiche « {titre} » {shown} ({path})."

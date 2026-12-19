@@ -190,6 +190,12 @@ RULES = [
                              r"la carte(?: graphique)? est (?:elle )?(?:pleine|libre|occupee))")),
     ("ressources_liberer", full(rf"{v('libere', 'vide', 'decharge')} (?:la |de la )?(?:memoire de la )?(?:carte graphique|carte|vram)|"
                                 rf"{v('fais')} de la place sur la carte(?: graphique)?")),
+    # artefacts (0.39) : les plus gros fichiers, affichés dans la fenêtre d'aperçu sans passer par le modèle
+    ("gros_fichiers", full(rf"(?:(?:quels|quel) (?:sont|est) |{v('montre', 'donne', 'liste', 'affiche', 'dis', 'trouve', 'cherche')}"
+                           r"(?: moi)? )?(?:les |mes |le )?(?:(?P<n>" + NUM + r") )?(?:plus (?:gros|grands|lourds|volumineux) fichiers?|"
+                           r"fichiers? les plus (?:gros|lourds|volumineux))(?: (?:de|du|sur|dans) (?:mon |le |l')?"
+                           r"(?:pc|ordinateur|ordi|disque(?: dur)?(?: c)?|machine))?|qu'est ce qui (?:prend|occupe|bouffe) "
+                           r"(?:le plus )?(?:de )?(?:la )?place(?: sur (?:mon |le )?(?:pc|disque(?: dur)?|ordinateur|ordi))?")),
     ("services_etat", full(rf"(?:quel est |c'est quoi |donne moi )?(?:l')?etat (?:des|de tes) services|"
                            r"(?:est ce que )?tout tourne(?: bien)?|(?:est ce que )?(?:tes|les) services tournent")),
     ("services_relancer", full(rf"{v('relance', 'redemarre')} (?:les|tes) services")),
@@ -200,6 +206,22 @@ RULES = [
     ("demarrage_non", full(r"ne (?:demarre|te lance) (?:plus|pas) (?:avec windows|au demarrage(?: de windows| du pc)?)")),
     ("reprise", full(rf"(?:oui,? |ok,? |d.accord,? )?(?:{v('reprends')}|vas y reprends)(?: le travail| ce travail| ou tu en etais| la ou tu en etais)?|"
                      rf"{v('relance')} le travail(?: interrompu)?")),
+    # le Studio de création (http://127.0.0.1:8190, outil studio_app) : l'ouvrir, choisir un LoRA en cartes, suivre
+    ("studio_ouvrir", full(rf"{v('ouvre', 'lance', 'demarre', 'affiche', 'montre')}(?: moi)? (?:le |mon |ton )?studio"
+                           r"(?: de creation| video| d'images?| images?)?(?: (?:pour|en) (?:une |la )?(?P<w>video|image|photo))?")),
+    ("studio_faire", full(rf"(?:{v('fais', 'fait', 'cree', 'genere', 'realise')}(?: moi| nous)?|je veux|j'aimerais|on fait) "
+                          r"(?:une |un )(?P<w>video|image|photo|clip)(?: (?:dans|avec|sur) (?:le |mon |ton )?studio)?|"
+                          rf"{v('fais', 'fait', 'cree', 'genere')}(?: moi)? (?:une |un )(?P<w2>video|image|photo|clip) "
+                          r"(?P<x>.+?) (?:dans|avec|sur) (?:le |mon |ton )?studio")),
+    ("studio_lora", full(r"(?:quel|quels|quelle) loras?(?: (?:je prends|prendre|choisir|on prend|utiliser))?"
+                         r"(?: (?:pour|en) (?:la |une |l')?(?P<w>video|image|photo))?|"
+                         rf"{v('montre', 'affiche', 'propose', 'liste', 'donne')}(?: moi)? (?:les |des |mes |un |tes )?loras?"
+                         r"(?: (?:du studio|disponibles))?(?: (?:pour|en) (?:la |une |l')?(?P<w2>video|image|photo))?|"
+                         r"(?:aide moi a |je veux |laisse moi )?choisir (?:un |le )?lora(?: (?:pour|en) (?:la |une |l')?(?P<w3>video|image|photo))?")),
+    ("studio_suivi", full(r"(?:ou en (?:est|sont)|ca avance|ca en est ou)(?: (?:ma|mes|la|les) (?:video|image|creation)s?"
+                          r"(?: (?:dans|du) (?:le )?studio)?| (?:le |dans le )studio)|(?:et )?(?:ma|la) (?:video|creation) "
+                          r"(?:est|sera) (?:elle )?(?:prete|finie)|(?:ma|la) (?:video|creation),? (?:ca avance|elle en est ou)")),
+    ("studio_comfy", full(rf"{v('demarre', 'lance', 'allume', 'relance')}(?: moi)? comfy ?ui(?: (?:dans|avec|par) le studio)?")),
     ("projet_versions", full(rf"(?:quelles sont|{v('montre', 'liste', 'donne')}(?: moi)?) les versions(?: du projet)?")),
 ]
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
@@ -407,6 +429,13 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return Order(kind, "services", {"action": "mettre_a_jour" if kind == "maj_faire" else "version"}, "", verbatim=True)
     if kind in ("demarrage_oui", "demarrage_non"):
         return Order(kind, "services", {"action": "demarrage_windows", "actif": kind == "demarrage_oui"}, "", verbatim=True)
+    if kind.startswith("studio_"):
+        return _studio_order(kind, g)
+    if kind == "gros_fichiers":
+        n = number(fold(g.get("n", ""))) if g.get("n") else 5
+        if n is None or not 1 <= n <= 25:
+            return None
+        return Order(kind, "plus_gros_fichiers", {"nombre": n}, "", verbatim=True)
     if kind == "gros_installer":
         return Order(kind, "profil_modele", {"action": "installer_gros"}, "", verbatim=True)
     if kind in ("style_long", "style_bref"):
@@ -465,6 +494,26 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
     return None
 
 
+def _want(g: dict) -> str:
+    w = fold(g.get("w") or g.get("w2") or g.get("w3") or "")
+    return {"video": "video", "clip": "video", "image": "image", "photo": "image"}.get(w, "")
+
+
+def _studio_order(kind: str, g: dict) -> Order | None:
+    """Le Studio de création : seulement s'il est installé (sinon la phrase va au cerveau, comme avant)."""
+    from .tools import comfystudio
+    if not (comfystudio._dossier() / "server.py").is_file() and comfystudio.joignable(1.0) is None:
+        return None
+    if kind == "studio_lora":
+        return Order(kind, "studio_app", {"action": "choisir_lora", "want": _want(g)}, "", verbatim=True)
+    if kind == "studio_suivi":
+        return Order(kind, "studio_app", {"action": "suivi"}, "", verbatim=True)
+    if kind == "studio_comfy":
+        return Order(kind, "studio_app", {"action": "demarrer_comfy"}, "", verbatim=True)
+    return Order(kind, "studio_app", {"action": "ouvrir", "want": _want(g), "prompt": re.sub(r"^(?:de |d')", "", g.get("x", ""))},
+                 "", verbatim=True)
+
+
 def _say_duration(total: int) -> str:
     h, rest = divmod(total, 3600)
     mn, s = divmod(rest, 60)
@@ -493,7 +542,7 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
         result = execute(order.tool, order.args)
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
     if order.verbatim:                                      # sans la sortie brute des commandes, gardée dans le projet
-        said = re.split(r"\n(?:Commande|Sortie) :", text, maxsplit=1)[0].strip()
+        said = re.split(r"\n(?:Commande|Sortie) :|\n\[détail\]", text, maxsplit=1)[0].strip()
         return re.sub(r"^ERREUR : ", "", said)[:600] or "C'est fait."
     if text.startswith("ERREUR"):
         return None

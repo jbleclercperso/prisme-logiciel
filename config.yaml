@@ -96,7 +96,7 @@ voix:
   transcription_directe: true  # ce qu'elle comprend s'ecrit dans la fenetre pendant que tu parles
   appui_parler: "ctrl droite"  # appui-pour-parler : tenir cette touche, parler, relacher (vide = aucune) ; ex. f9, ctrl+alt+espace. Le bouton micro de la fenetre, tenu, fait pareil
   silence_fin: 1.3             # secondes de silence qui terminent votre phrase (si le detecteur de voix n'a pas tranche)
-  fin_vad: 0.7                 # le detecteur de voix termine la phrase apres ce silence (0 = desactive)
+  fin_vad: 0.55                # le detecteur de voix termine la phrase apres ce silence (0 = desactive) ; 0.7 avant le 19/12
   coupure: true                # te laisser couper Jarvis a la voix pendant qu'elle parle ou travaille (« stop », « arrete », « non », « tais-toi », « Jarvis »...) ; fort = seulement si tu parles plus fort qu'elle (si elle se coupe toute seule avec des enceintes) ; false = seulement le raccourci
   coupure_sensibilite: 1.8     # « plus fort qu'elle » = ce multiple du niveau que le micro capte d'elle (monter si elle se coupe seule, baisser si elle ne t'entend pas)
   coupure_modele: principal    # qui ecoute pendant qu'elle parle : principal (entend mieux) | reveil (petit modele, pour un PC lent)

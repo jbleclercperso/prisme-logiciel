@@ -156,6 +156,7 @@ def test_folder_sizes_and_cards():
     (big / "sous" / "a.bin").write_bytes(b"x" * 300_000)
     (tmp / "Documents" / "Petit").mkdir(exist_ok=True)
     (tmp / "Documents" / "Petit" / "b.bin").write_bytes(b"x" * 1_000)
+    os.environ["JARVIS_SANS_FENETRE"] = "1"                 # 0.39 : le classement s'affiche dans l'aperçu
     out = tools.execute("taille_dossiers", {"chemin": "documents", "nombre": "2"})
     lines = out.splitlines()
     assert "Gros (dossier)" in lines[1] and "293 Ko" in lines[1] and "% du disque" in lines[1], out
@@ -163,7 +164,7 @@ def test_folder_sizes_and_cards():
     cfgmod.DATA = tmp / "data"
     res = tools.execute("afficher", {"titre": "Dossiers <test>", "html":
                         "<table><tr><td>Gros</td></tr></table><script>alert(1)</script><p onclick='x()'>ok</p>"})
-    page = next((tmp / "data" / "fiches").glob("*.html")).read_text(encoding="utf-8")
+    page = next((tmp / "data" / "fiches").glob("*-dossiers-test.html")).read_text(encoding="utf-8")
     assert "Dossiers &lt;test&gt;" in page and "<table>" in page and "alert(1)" not in page and "onclick" not in page
     assert "mode test" in res
 
@@ -1596,7 +1597,7 @@ def test_gpu_listening_and_stopwatch():
     stop_at = {"fin": win - int(0.8 * SR)}
     det = EndDetector.create(cfg, detect=lambda audio: [(0, stop_at["fin"])])
     frames = [np.zeros(FRAME, "int16")] * 25
-    assert det.tail == 0.7 and det.ended(frames)
+    assert det.tail == 0.55 and det.ended(frames)      # 0.39 : 0,7 → 0,55 s
     stop_at["fin"] = win - int(0.2 * SR)
     assert not det.ended(frames)
     assert not EndDetector(0.5, lambda a: []).ended(frames)                 # rien reconnu : on attend le silence

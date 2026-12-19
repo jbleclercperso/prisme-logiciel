@@ -41,7 +41,7 @@ DEFAULTS = {
         "whisper_modele_carte": "large-v3", "whisper_calcul_carte": "int8_float16",
         "faisceau_court": 5,
         "phrase_courte": 6,
-        "fin_vad": 0.7,
+        "fin_vad": 0.55,
         "flux": True,
         "coupure": True,
         "coupure_sensibilite": 1.8,
@@ -87,6 +87,8 @@ DEFAULTS = {
                  "hauteur": 1024, "delai_max": 1800,
                  "lancement": "",       # chemin du lanceur de ComfyUI (.bat) : Jarvis le lance quand il en a besoin
                  "demarrage": "demande"},   # demande = lancé à la première création | toujours = gardé en marche | false
+    "artefacts": {                      # 0.39 : la fenêtre d'aperçu (gros fichiers, place prise, fiches)
+        "recherche": True},             # les résultats d'une recherche web s'y affichent aussi, en cartes cliquables
     "ressources": {
         "actif": True,                  # surveillance de la mémoire vive et de la carte graphique
         "periode": 20,                  # secondes entre deux mesures
