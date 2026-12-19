@@ -116,8 +116,8 @@ voix:
   flux: true                   # la premiere phrase est dite pendant que Claude ecrit la suite (false = reponse entiere d'abord)
   micro: null                  # null = micro par defaut, sinon numero (voir: python -m jarvis --micros)
 
-generations:                   # barre « Generations du Studio » : au-dessus de la forme et en haut de la fenetre, seulement s'il y a des creations
-  actif: true
+generations:                   # variante : barre « Generations du Studio » au-dessus de la forme et en haut de la fenetre. Coupee d'origine : l'encadre a deja son bandeau (studio_app.suivi) ; n'activer que l'un des deux
+  actif: false
   adresse: http://127.0.0.1:8190
   rythme: 2.5                  # secondes entre deux lectures quand des creations sont actives
   repos: 20                    # ... quand il n'y en a pas

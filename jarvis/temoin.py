@@ -13,7 +13,8 @@ from pathlib import Path
 
 RATE = 22050
 # (fréquences des notes en Hz, durée d'une note en s) : quinte montante / quarte descendante, très courtes
-SONS = {"claude": ((660.0, 990.0), 0.13), "local": ((880.0, 587.3), 0.12)}
+SONS = {"claude": ((660.0, 990.0), 0.13), "local": ((880.0, 587.3), 0.12),
+        "fini": ((784.0, 988.0, 1318.5), 0.11)}         # génération du Studio terminée : trois notes montantes
 
 
 def dossier() -> Path:

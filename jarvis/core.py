@@ -227,6 +227,11 @@ class Core:
                 gros_fichiers.prechauffer()
             except Exception as e:
                 print(f"[gros fichiers] {type(e).__name__}: {e}")
+            try:                        # générations du Studio : bandeau de progression dans l'encadré
+                from . import studio_suivi
+                studio_suivi.demarrer(config)
+            except Exception as e:
+                print(f"[studio] suivi : {type(e).__name__}: {e}")
 
     def warm(self) -> None:
         """Cerveau local : consigne et outils lus d'avance, en fond (première réponse rapide)."""

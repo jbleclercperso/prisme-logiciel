@@ -391,6 +391,9 @@ Limites connues :
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
 
 ## Version 0.42 — barre « Générations du Studio » (19/12/2026)
+**Variante coupée par défaut** (`generations.actif: false`) : la même demande a été livrée le même jour par une autre
+session dans l'encadré (`jarvis/studio_suivi.py`, vérifiée avec les vraies créations) ; les deux se poseraient au même
+endroit et préviendraient deux fois. À JB de choisir.
 JB : voir en permanence les créations du Studio (file, avancement, fin). `jarvis/generations.py` (nouveau, lecture
 seule de `GET http://127.0.0.1:8190/studio-api/jobs`, rien de changé côté Studio ni dans les modules de création) :
 - `Suivi` : fil discret, lecture toutes les 2,5 s s'il y a des créations actives, 20 s sinon, 30 s si le Studio est

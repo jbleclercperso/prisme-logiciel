@@ -85,7 +85,7 @@ def test_lecture_http_et_studio_ferme():
 def test_notification_par_la_bulle_sans_la_voix():
     from types import SimpleNamespace
     emis, dits = [], []
-    core = SimpleNamespace(config={"generations": {"adresse": "http://127.0.0.1:9"}},
+    core = SimpleNamespace(config={"generations": {"actif": True, "adresse": "http://127.0.0.1:9"}},
                            emit=lambda k, t: emis.append((k, t)), notify=dits.append)
     g.SUIVI = None
     suivi = g.start(core)

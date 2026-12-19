@@ -524,8 +524,9 @@ avant le premier mot, débit du modèle, occupation mémoire. Chaque essai finit
 (avec la raison). Rapport : `data\validation-rapport.txt`. Composants installés, ports, fichiers et dépannage :
 `docs/COMPOSANTS.md`.
 
-### Générations du Studio (0.42)
-Dès qu'une création est en file ou en cours dans le Studio, une petite barre apparaît au-dessus de la forme (et en
+### Générations du Studio : variante en barre (0.42, coupée d'origine)
+Le suivi des créations se voit d'origine en haut de l'encadré. Variante, avec `generations.actif: true` (et
+`studio_app.suivi: false`) : dès qu'une création est en file ou en cours dans le Studio, une petite barre apparaît au-dessus de la forme (et en
 haut de la fenêtre de Jarvis) : une ligne par création, avec son état, son avancement en % et le temps restant.
 Quand une création finit : une bulle le signale, et un clic sur sa ligne ouvre l'image ou la vidéo. La croix retire
 une ligne finie ; sans rien à montrer, la barre disparaît. Réglages : `generations` dans `config.yaml`.

@@ -141,8 +141,8 @@ DEFAULTS = {
     },
     "travaux": {"actif": False, "etapes_max": 12, "essais": 2, "etapes_par_jour": 40, "calme": 45},
     "missions": {"modele": "sonnet", "terminal": False, "etapes_max": 80},
-    "generations": {                    # 0.42 : barre « Générations du Studio » (jarvis/generations.py), lecture seule
-        "actif": True, "adresse": "http://127.0.0.1:8190", "rythme": 2.5, "repos": 20, "garde_min": 10,
+    "generations": {                    # 0.42 : barre « Générations du Studio » (jarvis/generations.py), lecture seule ; coupée d'origine : l'encadré a son bandeau (studio_app.suivi)
+        "actif": False, "adresse": "http://127.0.0.1:8190", "rythme": 2.5, "repos": 20, "garde_min": 10,
         "notification": True, "voix": False, "lignes_max": 10},
     "alertes": {                        # 0.40 : alertes à seuils, dites une fois par franchissement (jarvis/alertes.py)
         "actif": True, "periode": 300, "voix": True, "encadre": True, "bulle": False, "silence": "22:30-08:00",

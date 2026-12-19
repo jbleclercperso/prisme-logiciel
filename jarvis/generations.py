@@ -7,6 +7,9 @@ GET /studio-api/jobs → {"active": [...], "recent": [...]}. Rien n'est modifié
 - `Suivi` : fil discret qui interroge le Studio (toutes les 2,5 s s'il y a des créations actives, lentement
   sinon), repère celles qui finissent et prévient.
 - `Barre` : le panneau Tk posé au-dessus de la forme, montré seulement quand il y a quelque chose à voir.
+
+Coupé par défaut (`generations.actif: false`) : l'encadré a déjà son bandeau (`jarvis/studio_suivi.py`,
+`studio_app.suivi`). N'activer que l'un des deux, sinon double affichage et double notification.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ import urllib.request
 import webbrowser
 from urllib.parse import quote
 
-DEFAUT = {"actif": True, "adresse": "http://127.0.0.1:8190",
+DEFAUT = {"actif": False, "adresse": "http://127.0.0.1:8190",
           "rythme": 2.5,            # secondes entre deux lectures quand des créations sont actives
           "repos": 20,              # … quand il n'y en a pas
           "garde_min": 10,          # une création finie reste affichée ce nombre de minutes
