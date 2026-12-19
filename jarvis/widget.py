@@ -220,7 +220,9 @@ class Lecture:
             self.win.geometry(f"{width}x{int(sh * 0.3)}+{max(8, right - width)}+{max(8, bottom - int(sh * 0.3))}")
             self.win.update_idletasks()
             try:
-                wanted = int(t.count("1.0", "end", "ypixels")[0]) + 2 * int(16 * SCALE) + int(10 * SCALE)
+                got = t.count("1.0", "end", "update", "ypixels")      # « update » : Tk mesure tout, tout de suite
+                got = got[-1] if isinstance(got, (tuple, list)) else got
+                wanted = int(got) + 2 * int(16 * SCALE) + int(10 * SCALE)
             except Exception:
                 wanted = int(sh * 0.3)
             height = max(int(90 * SCALE), min(wanted, int(sh * 0.7)))
