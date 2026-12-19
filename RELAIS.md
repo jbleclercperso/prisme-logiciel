@@ -36,16 +36,28 @@ Mis à jour : 19/12/2026, 11 h 40 (session « Jarvis 0.39 — vitesse et artefac
     premier plan inchangé, 555 px logiques pour 5 fichiers, 188 pour un lien, capture du rendu conforme.
     Une fenêtre Edge d'essai s'était ouverte sur son écran pendant un test (11 h 22), fermée aussitôt ; les essais ne
     peuvent plus en ouvrir (`test_*` / `autotest` → jamais de fenêtre).
-  - Tests : `tests/test_artefacts.py` 6/6 ; `tests/test_core.py` 59 OK / 4 échecs, tous liés au PC et hors de mes
+  - Tests : `tests/test_artefacts.py` 8/8 ; `tests/test_core.py` 59 OK / 4 échecs, tous liés au PC et hors de mes
     changements (rappels : lecture sans encodage ; local_first_0_32 et menu_mode : Ollama présent ; interface_unique :
     échelle d'écran) — la suite s'arrête au 1er échec, lancée en entier par un lanceur à part. Version 0.39.0,
     `STABLE` inchangé (pas de banc Windows lancé).
   - **Non vérifié chez JB** : Jarvis n'était pas lancé (il avait dit « au revoir » à 10 h 33) ; je ne l'ai pas relancé.
     À voir à la prochaine utilisation : lignes `[ollama]` (plus de « FROID » après une génération), fenêtre d'aperçu
     réelle sur son écran, coupure de la première phrase, fin de phrase à 0,55 s (coupe-t-elle trop tôt ?).
-  - **À trancher par JB** : (a) garder le 4b (≈ 3,9 Go) toujours sur la carte même quand ComfyUI génère → réponses
-    toujours < 1 s, mais 4 Go de moins pour ComfyUI ; (b) voix locale Kokoro/Piper (téléchargement d'une voix ≈ 60–300 Mo,
-    il faut son oui ; Piper est archivé depuis 10/2025) ; (c) quand la carte est prise, répondre avec Claude (forfait).
+  - **JB (19/12, 11 h 45) : « ces décisions te reviennent, fais l'optimum partout (le plus rapide, le plus performant,
+    le modèle le plus intelligent possible) »** — ne plus lui poser ce genre de question. Appliqué :
+    - modèle gardé sans limite (`ollama_garde: -1`, 30 min avant : 1re réponse froide après une pause) ;
+    - surveillance toutes les 8 s (20 avant) : ComfyUI repris plus vite ;
+    - ComfyUI génère : un modèle qui TIENT à côté (≥ 700 Mo libres) reste sur la carte ; sinon il part et le 4b est
+      préparé sur le PROCESSEUR si ≥ 4,5 Go de RAM libre (mesuré : préparation 56 s en fond, puis 1er mot 1,5–4 s,
+      8 jetons/s) ; sinon comme avant (revient dès que ComfyUI a fini). Phrase dite : « ComfyUI génère : je réponds
+      avec QWEN3 4B sur le processeur. » ;
+    - grand modèle (30b-a3b) : règle inchangée (carte presque libre ET 6 Go de RAM libres) — en pratique jamais
+      tant que Comfy Desktop garde ~12 Go de RAM (2,3 Go libres mesurés).
+  - **Voix** : JB trouve Kokoro robotique, veut mieux, d'accord pour payer UNE fois, pas d'abonnement. Fait : voix
+    Edge passée sur `fr-FR-VivienneMultilingualNeural` (nouvelle génération, gratuite, 1er son 0,99 s contre 1,12 s
+    pour Denise). Échantillons dans `data/essais-voix/` (Denise, Vivienne, Rémy, Éloïse, Henri). Piste locale
+    sérieuse, non faite (téléchargement de modèle = son oui) : Kyutai TTS (français natif, flux, ~220 ms annoncés,
+    mais prend de la carte).
   - Vu au passage (pas corrigé) : Jarvis répond aux conversations de la pièce (enfants) en mode conversation continue.
 - **Studio de création intégré (19/12, session « Intégrer le Studio »)** : `jarvis/cartes.py` (cartes de choix
   génériques au premier plan, clic / numéro / mot), outil `studio_app` (`jarvis/tools/comfystudio.py`), ordres

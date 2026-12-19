@@ -39,7 +39,7 @@ cerveau:
   ollama_demarrage: true       # lancer Ollama s'il est installe mais arrete
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
-  ollama_garde: 30m            # le modele reste charge sur la carte entre deux demandes
+  ollama_garde: -1             # le modele reste charge sans limite (-1 ; 30m avant le 19/12 : 1re reponse froide apres 30 min) ; ComfyUI le fait partir quand il genere
   ollama_contexte: 16384       # fenetre de Jarvis ; elle ne recoit que les outils utiles a la demande, pour que tout y tienne
 
 # Hermes Agent : le moteur des taches complexes (creer une application, recherche approfondie, Blender...).
@@ -84,7 +84,7 @@ voix:
   phrase_courte: 6
   tts: edge                    # edge (voix neuronale, Internet) | piper (voix locale, hors ligne, rapide) | sapi (voix Windows)
   tts_voix_locale: fr_FR-siwis-medium   # voix Piper (femme) ; autres : fr_FR-upmc-medium, fr_FR-tom-medium (homme)
-  tts_voix: fr-FR-DeniseNeural # voix de femme ; autres : fr-FR-VivienneMultilingualNeural, fr-FR-EloiseNeural, fr-FR-HenriNeural (homme)
+  tts_voix: fr-FR-VivienneMultilingualNeural # voix de femme, nouvelle generation (Denise avant le 19/12) ; autres : fr-FR-DeniseNeural, fr-FR-EloiseNeural, fr-FR-RemyMultilingualNeural, fr-FR-HenriNeural (homme)
   tts_vitesse: "+8%"
   volume: 100                  # volume de sa voix, de 0 a 100 (independant du volume de Windows ; « parle plus fort », « parle moins fort »)
   conversation: continue       # continue = une fois reveillee, elle t'ecoute sans mot de reveil jusqu'a la veille (« merci » ou le silence) ; suivi = seulement quelques secondes apres chaque reponse
@@ -123,7 +123,7 @@ creation:                      # images et videos creees sur ce PC par ComfyUI (
 
 ressources:                    # memoire du PC et de la carte graphique (0.37)
   actif: true                  # mesure toutes les `periode` secondes, alerte si ca deborde
-  periode: 20
+  periode: 8
   partage: true                # un seul gros occupant sur la carte : le modele local OU ComfyUI
   liberer_comfyui: true        # apres une image ou une video, ComfyUI rend la carte (le modele local y revient)
   alerte_ram: 92               # % de memoire vive a partir duquel Jarvis previent

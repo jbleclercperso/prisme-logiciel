@@ -1959,7 +1959,7 @@ def test_small_local_model_for_simple_requests():
         assert ob.ask("salut") == "Bonjour."
     finally:
         requests.post = saved
-    assert sent[0]["keep_alive"] == "30m" and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
+    assert sent[0]["keep_alive"] == -1 and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
 
 
 def test_voice_cut_while_speaking():

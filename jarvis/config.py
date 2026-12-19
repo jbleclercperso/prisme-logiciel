@@ -28,7 +28,7 @@ DEFAULTS = {
         "profils": {},                  # complétés par PROFILS ci-dessous
         "aiguillage": True,
         "ollama_reflexion": False,
-        "ollama_garde": "30m",
+        "ollama_garde": -1,             # 0.39 : modèle gardé sans limite (ComfyUI le fait partir quand il génère)
         "ollama_contexte": 16384,
     },
     "voix": {
@@ -48,7 +48,7 @@ DEFAULTS = {
         "coupure_mots": [],
         "phrases_max": 3,
         "tts": "edge",
-        "tts_voix": "fr-FR-DeniseNeural",
+        "tts_voix": "fr-FR-VivienneMultilingualNeural",
         "tts_voix_locale": "fr_FR-siwis-medium",
         "tts_vitesse": "+8%",
         "suivi_secondes": 5,
@@ -91,7 +91,7 @@ DEFAULTS = {
         "recherche": True},             # les résultats d'une recherche web s'y affichent aussi, en cartes cliquables
     "ressources": {
         "actif": True,                  # surveillance de la mémoire vive et de la carte graphique
-        "periode": 20,                  # secondes entre deux mesures
+        "periode": 8,                   # secondes entre deux mesures (0.39 : 20 → 8, ComfyUI repris plus vite)
         "partage": True,                # un seul gros occupant sur la carte : modèle local OU ComfyUI
         "liberer_comfyui": True,        # après une génération, ComfyUI rend la carte (le modèle local y revient)
         "alerte_ram": 92,               # % de mémoire vive à partir duquel Jarvis prévient

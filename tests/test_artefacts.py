@@ -80,6 +80,44 @@ def test_comfy_a_fini():
     assert not ressources.comfy_a_fini({"comfyui": {"en_cours": False}})
 
 
+def test_comfy_garde_la_main_optimum():
+    """19/12 : un modèle qui tient à côté de ComfyUI reste ; sinon il part (et le processeur prend le relais)."""
+    cfg = C.load_config()
+    calls = []
+    real = ressources.local.unload
+    ressources.local.unload = lambda config, name: calls.append(name) or True
+    try:
+        snap = {"comfyui": {"en_cours": True}, "modeles": [{"nom": "q:4b", "carte": 3900 * ressources.MO, "taille": 3900 * ressources.MO}],
+                "cartes": [{"total": 16303, "utilise": 12000}]}
+        assert ressources.comfy_garde_la_main(cfg, snap) is False and not calls      # 4,3 Go libres : il reste
+        snap["cartes"] = [{"total": 16303, "utilise": 15900}]
+        assert ressources.comfy_garde_la_main(cfg, snap) is True and calls == ["q:4b"]
+        snap["comfyui"] = {"en_cours": False}
+        assert ressources.comfy_garde_la_main(cfg, snap) is False
+    finally:
+        ressources.local.unload = real
+        ressources._a_rendre["oui"] = False
+
+
+def test_choix_processeur_pendant_comfy():
+    cfg = C.load_config()
+    cfg["cerveau"]["choix_auto"] = True
+    saved = (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.processeur_possible, dict(ressources.dernier))
+    try:
+        ressources.local.loaded = lambda config: []
+        ressources._installes = lambda config: {"huihui_ai/qwen3-abliterated:14b": 9000, "huihui_ai/qwen3-abliterated:4b": 2500}
+        ressources.cartes = lambda cache=0: [{"total": 16303, "utilise": 16000}]
+        ressources.dernier.clear(); ressources.dernier.update({"comfyui": {"en_cours": True}})
+        ressources.processeur_possible = lambda: True
+        pick = ressources.choix_modele(cfg, "huihui_ai/qwen3-abliterated:14b", 16384)
+        assert pick["carte"] is False and pick["raison"] == "processeur" and pick["modele"].endswith(":4b"), pick
+        ressources.processeur_possible = lambda: False                           # mémoire vive trop pleine
+        assert ressources.choix_modele(cfg, "huihui_ai/qwen3-abliterated:14b", 16384)["raison"] == "partage"
+    finally:
+        (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.processeur_possible, d) = saved
+        ressources.dernier.clear(); ressources.dernier.update(d)
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

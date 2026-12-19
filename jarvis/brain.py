@@ -559,6 +559,8 @@ class OllamaBrain(Brain):
               f"fenêtre {pick['contexte']})")
         if pick.get("raison") == "grand":
             return f"(Toute la place est libre : je passe sur le grand modèle, {short}.)"
+        if self._cpu and pick.get("raison") == "processeur":
+            return f"(ComfyUI génère : je réponds avec {short} sur le processeur.)"
         if self._cpu:
             return f"(Carte graphique pleine : je réponds sur le processeur avec {short}, ce sera plus lent.)"
         if self.model != main and pick.get("raison") == "carte":
