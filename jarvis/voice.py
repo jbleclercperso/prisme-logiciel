@@ -318,9 +318,13 @@ class Speaker:
         chrono.premier_son()
         self._sapi.runAndWait()
 
+    def muted(self) -> bool:
+        """Voix coupée (voix.muet) : les réponses sont seulement écrites."""
+        return bool(self.cfg.get("muet"))
+
     def say(self, text: str) -> None:
         text = clean_for_speech(text)
-        if not text:
+        if not text or self.muted():
             return
         with self.talk:
             self.stop.clear()
@@ -360,7 +364,7 @@ class Speaker:
             broken = self._engine() == "sapi"
             for piece in pieces:
                 text = clean_for_speech(piece)
-                if not text or self.stop.is_set():
+                if not text or self.stop.is_set() or self.muted():
                     continue
                 if not broken:
                     try:

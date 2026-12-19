@@ -161,6 +161,73 @@ class FileDrop:
             sh.DragAcceptFiles(hwnd, True)
 
 
+class Lecture:
+    """Grand panneau de lecture, à gauche de la forme : quand la voix est coupée, la réponse s'y écrit en gros,
+    au fil de l'écriture, et y reste le temps d'être lue. Molette pour remonter, clic pour fermer."""
+
+    def __init__(self, tk, root, size: int = 17):
+        self.tk, self.root = tk, root
+        family = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
+        self.big = (family, -max(14, int(round(size * 1.35 * SCALE))))
+        self.small = (family, -max(11, int(round(size * 0.82 * SCALE))))
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.configure(bg="#c9c5bc")
+        self.text = tk.Text(self.win, wrap="word", bd=0, relief="flat", bg="#fffdf9", fg="#26262e", font=self.big,
+                            padx=int(22 * SCALE), pady=int(16 * SCALE), spacing1=int(2 * SCALE),
+                            spacing3=int(5 * SCALE), cursor="arrow", highlightthickness=0, takefocus=0)
+        self.text.pack(fill="both", expand=True, padx=1, pady=1)
+        self.text.tag_configure("dit", font=self.small, foreground="#80808c", spacing3=int(10 * SCALE))
+        self.text.tag_configure("pied", font=self.small, foreground="#a0a0aa", spacing1=int(12 * SCALE))
+        self.text.configure(state="disabled")
+        for w in (self.win, self.text):
+            w.bind("<Button-1>", lambda e: self.hide())
+            w.bind("<MouseWheel>", lambda e: self.text.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        self.shown, self.content = False, None
+        self.win.withdraw()
+
+    def show(self, said: str, reply: str, right: int, bottom: int, writing: bool = False) -> None:
+        """right, bottom : le coin bas-droit où poser le panneau (juste à gauche de la forme)."""
+        content = (said, reply, writing)
+        if content != self.content:
+            self.content = content
+            t = self.text
+            t.configure(state="normal")
+            t.delete("1.0", "end")
+            if said:
+                t.insert("end", "« " + said.strip() + " »\n", "dit")
+            t.insert("end", reply.strip() + (" …" if writing else ""))
+            t.insert("end", "\nVoix coupée  ·  « reparle » ou Ctrl+Alt+M pour la remettre  ·  clic pour fermer", "pied")
+            t.configure(state="disabled")
+            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            width = max(320, min(int(680 * SCALE), right - 12, int(sw * 0.6)))
+            self.win.geometry(f"{width}x{int(sh * 0.3)}+{max(8, right - width)}+{max(8, bottom - int(sh * 0.3))}")
+            self.win.update_idletasks()
+            try:
+                wanted = int(t.count("1.0", "end", "ypixels")[0]) + 2 * int(16 * SCALE) + int(10 * SCALE)
+            except Exception:
+                wanted = int(sh * 0.3)
+            height = max(int(90 * SCALE), min(wanted, int(sh * 0.7)))
+            self.win.geometry(f"{width}x{height}+{max(8, right - width)}+{max(8, bottom - height)}")
+            if writing or wanted > height:
+                t.see("end" if writing else "1.0")
+        if not self.shown:
+            self.shown = True
+            self.win.deiconify()
+            self.win.lift()
+
+    def hide(self) -> None:
+        if self.shown:
+            self.shown = False
+            self.win.withdraw()
+
+    @staticmethod
+    def linger(reply: str) -> float:
+        """Le temps de lire : une douzaine de caractères par seconde, entre 12 s et 4 minutes."""
+        return max(12.0, min(240.0, len(reply or "") / 12.0 + 6.0))
+
+
 class Widget:
     def __init__(self, core, on_quit=None):
         import tkinter as tk
@@ -171,6 +238,9 @@ class Widget:
         self.click = str(core.config.get("interface_options", {}).get("clic", "carte"))
         cfg = core.config.get("interface_options", {})
         self.linger = float(cfg.get("delai_repli", 7))
+        self.muted = bool(core.muted()) if hasattr(core, "muted") else False
+        self.lecture, self.lecture_size = None, int(cfg.get("taille_lecture", 19) or 19)
+        self.stream, self.read = "", ""                 # réponse en cours d'écriture ; texte montré dans le panneau
         set_scale(screen_scale() * float(cfg.get("taille", 1.0) or 1.0))
         self.events: queue.Queue = queue.Queue()
         events = self.events
@@ -235,6 +305,11 @@ class Widget:
         self.menu.add_cascade(label="   Modèle local", menu=self.model_menu)
         self.menu.configure(postcommand=self.refresh_menu)
         self.menu.add_separator()
+        self.mute_var = tk.BooleanVar(value=self.muted)
+        self.menu.add_checkbutton(label="Voix coupée (réponses écrites, en grand)", variable=self.mute_var,
+                                  command=lambda: threading.Thread(
+                                      target=lambda: self.core.set_mute(None, announce=True), daemon=True).start())
+        self.menu.add_separator()
         self.menu.add_command(label="Écrire à Jarvis", command=self.show_entry)
         self.menu.add_command(label="Parler", command=lambda: self.on_mic())
         self.menu.add_command(label="Annuler la demande en cours", command=self.cancel)
@@ -287,11 +362,13 @@ class Widget:
     def compose(self) -> np.ndarray:
         frame = np.zeros((H, W, 4), dtype=np.uint8)
         status = self.status()
-        key = (self.said, self.reply, self.asking, status, self.state)
+        reading = bool(self.lecture is not None and self.lecture.shown and not self.asking)
+        said, reply = ("", "") if reading else (self.said, self.reply)     # voix coupée : le texte est dans le grand panneau
+        key = (said, reply, self.asking, status, self.state)
         if key != self.bubble_key:
             self.bubble_key = key
             color = tuple(int(v * 0.8) for v in PALETTES.get(self.state, PALETTES["repos"])[0])
-            img, self.buttons = (None, {}) if self.typing else bubble(self.said, self.reply, self.asking,
+            img, self.buttons = (None, {}) if self.typing else bubble(said, reply, self.asking,
                                                                      status=status, status_color=color,
                                                                      scale=SCALE)
             self.bubble_img = None if img is None else np.asarray(img)
@@ -309,6 +386,23 @@ class Widget:
         region[..., 3:4] = (a + region[..., 3:4] / 255.0 * (1 - a)) * 255.0
         frame[y0:y0 + B, x0:x0 + B] = region.astype(np.uint8)
         return frame
+
+    def _read(self, now: float) -> None:
+        """Voix coupée : la réponse (ou ce qui s'en écrit déjà) est montrée en grand, le temps d'être lue."""
+        text = self.stream or self.read
+        if not self.muted or not text or self.typing:
+            if self.lecture is not None and (not self.muted or self.typing):
+                self.lecture.hide()
+            return
+        if self.lecture is None:
+            self.lecture = Lecture(self.tk, self.root, self.lecture_size)
+        if not self.stream and self.state == "repos" and now - self.last_activity > Lecture.linger(text):
+            self.read = ""
+            return self.lecture.hide()
+        if not self.stream and not self.lecture.shown and self.lecture.content == (self.said, text, False):
+            return                                      # fermé d'un clic : il ne revient pas pour le même texte
+        ox, oy = self.origin()
+        self.lecture.show(self.said, text, ox + W - B + int(8 * SCALE), oy + H - int(6 * SCALE), writing=bool(self.stream))
 
     def status(self) -> str:
         """Ce que Jarvis est en train de faire, en clair, avec la durée quand ça dure."""
@@ -357,8 +451,17 @@ class Widget:
                     self.level = min(1.0, float(text or 0))
                 elif kind == "vous":
                     self.said, self.reply = text, ""
+                    self.stream = self.read = ""
+                elif kind == "flux":
+                    self.stream += text
+                elif kind == "muet":
+                    self.muted = bool(text)
+                    self.mute_var.set(self.muted)
+                    if not self.muted and self.lecture is not None:
+                        self.lecture.hide()
                 elif kind in ("jarvis", "notification", "question"):
                     self.reply = text
+                    self.stream, self.read = "", text
                     if kind == "notification":
                         self.said = ""
                 elif kind == "boutons":
@@ -374,6 +477,10 @@ class Widget:
         if (self.said or self.reply) and self.state == "repos" and not self.asking \
                 and now - self.last_activity > self.linger:
             self.said = self.reply = ""                 # l'échange est fini : la bulle s'efface
+        try:
+            self._read(now)
+        except Exception as e:
+            print(f"[interface] panneau de lecture : {type(e).__name__}: {e}")
         dt, self._last = min(0.1, now - self._last), now
         self.blob.step(dt, self.state, self.level)
         self.level *= 0.85
@@ -473,6 +580,7 @@ class Widget:
     def refresh_menu(self) -> None:
         """À l'ouverture du menu : coche le mode en service et liste les modèles présents dans Ollama."""
         try:
+            self.mute_var.set(bool(self.core.muted()))
             self.mode_var.set(self.core.mode())
             self.model_menu.delete(0, "end")
             names = self.core.local_models()

@@ -33,6 +33,8 @@ DEFAULTS = {
     },
     "voix": {
         "mot_reveil": "jarvis",
+        "muet": False,                  # true = voix coupée : réponses seulement écrites, en grand (« mode muet », « reparle »)
+        "raccourci_muet": "ctrl+alt+m", # coupe ou remet la voix d'une touche
         "seuil_reveil": 0.5,
         "raccourci": "ctrl+alt+j",
         "whisper_modele": "small",

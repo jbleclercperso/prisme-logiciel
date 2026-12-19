@@ -302,6 +302,8 @@ SETTINGS = {
     "taille_forme": ("interface_options", "taille", "taille de la forme à l'écran : 1 = normale, 1.5 = moitié plus "
                      "grande (pris en compte au prochain lancement)"),
     "ton": ("assistant", "ton", "sobre, familier ou cru (façon de parler ; pris en compte au prochain lancement)"),
+    "muet": ("voix", "muet", "oui = voix coupée, elle répond seulement par écrit, en grand à l'écran ; non = elle "
+             "reparle. Pour « coupe ta voix », « réponds par écrit », « mode muet », « reparle », « remets la voix »"),
     "reponses": ("assistant", "reponses", "conversation (réponses développées, naturelles, comme une discussion) ou "
                  "bref (une ou deux phrases) ; appliqué tout de suite. Pour « réponds plus longuement », « sois bref »"),
     "confirmations": ("securite", "confirmations", "oui ou non"),
@@ -368,6 +370,11 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
         if value not in ("sobre", "familier", "cru"):
             return "ERREUR : tons possibles : sobre, familier, cru."
         note = " Ce changement sera pris en compte au prochain lancement de Jarvis."
+    elif reglage == "muet":
+        value = valeur.strip().lower() in ("oui", "true", "1", "on", "vrai", "muet", "coupe", "coupee", "coupée")
+        core = getattr(runtime, "core", None)
+        if core is not None and hasattr(core, "set_mute") and getattr(core, "config", None) is cfg:
+            return core.set_mute(value)
     elif reglage == "reponses":
         from ..brain import style_of
         value = style_of({"assistant": {"reponses": valeur}})

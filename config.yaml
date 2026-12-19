@@ -72,6 +72,8 @@ blender:
   chemin: ""                   # vide = cherche tout seul (Program Files\Blender Foundation) ; sinon chemin de blender.exe
 
 voix:
+  muet: false                  # true = voix coupee : elle ecoute toujours mais repond seulement par ecrit, en grand a l'ecran. A la voix : « mode muet », « reparle » ; au clavier : Ctrl+Alt+M ; clic droit sur la forme
+  raccourci_muet: ctrl+alt+m   # coupe ou remet la voix d'une touche (vide = aucun)
   mot_reveil: jarvis           # jarvis = il suffit de dire "Jarvis" (seul ou en debut de phrase) ; hey_jarvis = seulement "Hey Jarvis"
   seuil_reveil: 0.5            # 0.3 = plus sensible, 0.7 = moins de faux declenchements
   raccourci: ctrl+alt+j        # raccourci clavier pour parler sans mot de reveil
@@ -111,6 +113,7 @@ interface_options:
   clic: carte                  # clic sur la goutte : carte = ouvre la fenetre de Jarvis (carte compacte, conversation, travail) ; parler = ecoute tout de suite, comme avant
   raccourci: ctrl+alt+space    # montre ou range la fenetre de Jarvis ; vide = aucun
   zone_notification: true      # icone de Jarvis pres de l'horloge (ouvrir, niveaux, premier plan, quitter)
+  taille_lecture: 19           # taille du texte du grand panneau de lecture (voix coupee) ; 24 = plus gros
   taille: 1.0                  # grossir ou reduire la forme (1.3 = 30 % plus grande) ; la mise a l'echelle de Windows est deja prise en compte
 creation:                      # images et videos creees sur ce PC par ComfyUI (voir creation/LISEZ-MOI.md)
   comfyui_url: http://127.0.0.1:8188

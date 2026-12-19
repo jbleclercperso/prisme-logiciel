@@ -390,6 +390,15 @@ Limites connues :
 - Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
 
+## Version 0.39 — voix coupée et grand panneau de lecture (19/12/2026)
+JB : « par défaut elle me parle, mais des fois je voudrais qu'elle se taise et réponde à l'écrit ; le petit bandeau
+est trop petit pour suivre ». `Core.set_mute` / `muted` (`voix.muet`, gardé dans `data/reglages_voix.json`,
+événement « muet »), `Speaker.say` / `say_stream` muets, ordres directs `muet_oui` / `muet_non`, réglage `muet`
+de l'outil `reglages`, raccourci `voix.raccourci_muet` (Ctrl+Alt+M), case dans le clic droit de la forme et dans
+l'icône de notification. `widget.Lecture` : panneau Tk à gauche de la forme (texte ~26 px, flux « … », durée de
+lecture selon la longueur, clic = fermer). Aussi : demandes écrites dites d'origine (`lecture_choisie`), note de
+changement de modèle passée par le flux.
+
 ## Version 0.38 — conversation et gros modèle (18/12/2026, retour de JB sur le mode local)
 JB : « réponses de 4 mots », « n'a même pas réussi à télécharger des fichiers », « des requêtes toutes simples, il
 dit qu'il ne les fait pas », « brancher un 27 ou 32 milliards ».

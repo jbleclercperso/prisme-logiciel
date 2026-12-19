@@ -134,6 +134,14 @@ RULES = [
                         r"brievement|en bref|moins longuement)|fais (?:plus )?court|(?:fais|donne)(?: moi)? des reponses "
                         r"(?:plus )?(?:courtes|breves)|(?:tes reponses sont|tu reponds|tu parles) trop (?:longues?|long|longuement)|"
                         r"(?:mode|reponses?) (?:bref|breves?|courtes?|concis)")),
+    # voix coupée / remise (0.39) : elle écoute toujours, mais répond seulement par écrit, en grand
+    ("muet_oui", full(rf"(?:{v('passe', 'mets')} (?:toi )?(?:en |au )?)?(?:(?:mode )?(?:muet|muette)|mode (?:silencieux|silencieuse|silence|ecrit|texte))|"
+                      rf"{v('coupe', 'arrete', 'enleve')} (?:ta|la) voix|(?:reponds|ecris)(?: moi)? (?:seulement |juste |uniquement )?"
+                      r"(?:par ecrit|a l'ecrit|en silence|sans parler)|ne parle plus|arrete de parler|"
+                      r"tais toi et (?:ecris|reponds par ecrit)|sans la voix|sans le son")),
+    ("muet_non", full(rf"reparle(?: moi)?|{v('remets', 'retablis', 'rallume', 'rends')}(?: moi)? (?:ta|la) voix|"
+                      r"parle(?: moi)?(?: de nouveau| a nouveau| encore)?|tu peux (?:re)?parler|(?:mode )?(?:voix|vocal|parole)|"
+                      r"reponds(?: moi)? (?:a voix haute|a la voix|en parlant)|avec la voix")),
     ("gros_installer", full(rf"{v('installe', 'telecharge', 'mets', 'prends')}(?: moi)? (?:le|un) (?:gros|grand|plus gros) modele"
                             r"(?: local)?(?: de 27 milliards| 27 milliards)?")),
     ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?plus fort")),
@@ -407,6 +415,9 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return Order(kind, "services", {"action": "mettre_a_jour" if kind == "maj_faire" else "version"}, "", verbatim=True)
     if kind in ("demarrage_oui", "demarrage_non"):
         return Order(kind, "services", {"action": "demarrage_windows", "actif": kind == "demarrage_oui"}, "", verbatim=True)
+    if kind in ("muet_oui", "muet_non"):
+        return Order(kind, "reglages", {"action": "changer", "reglage": "muet",
+                                        "valeur": "oui" if kind == "muet_oui" else "non"}, "", verbatim=True)
     if kind == "gros_installer":
         return Order(kind, "profil_modele", {"action": "installer_gros"}, "", verbatim=True)
     if kind in ("style_long", "style_bref"):

@@ -388,6 +388,8 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     core.emit("notification", "Je suis prête. Dis « Jarvis », ou clique sur moi.")
     voice = VoiceChannel(core, speaker, listener, beep)
     core.default = voice
+    if hasattr(core, "on_mute"):            # voix coupée pendant qu'elle parle : elle se tait tout de suite
+        core.on_mute.append(lambda on: speaker.stop.set() if on and speaker.speaking.is_set() else None)
     listener.on_level = lambda v: core.emit("niveau", f"{v:.2f}")       # anime l'interface
     for face in (ui, getattr(ui, "panel", None)):     # la forme et la fenêtre : micro, saisie, lecture à voix haute
         if face is not None:
@@ -589,6 +591,14 @@ def run_app(core: Core) -> None:
         fenetre.hotkey(options.get("raccourci", ""), hud.toggle)
         if mode == "tableau" or widget is None:
             hud.open_window()
+
+    try:                                    # couper ou remettre la voix d'une touche (Ctrl+Alt+M)
+        combo = str(core.config["voix"].get("raccourci_muet") or "")
+        if combo:
+            from . import fenetre as _fenetre
+            _fenetre.hotkey(combo, lambda: core.set_mute(None, announce=True))
+    except Exception as e:
+        print(f"[interface] raccourci du mode muet indisponible ({type(e).__name__}: {e}).")
 
     if widget is None:
         try:

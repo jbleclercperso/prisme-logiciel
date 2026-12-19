@@ -182,6 +182,7 @@ class Core:
     def __init__(self, config: dict):
         self.config = config
         self.lock = threading.RLock()           # une seule demande traitée à la fois
+        self.on_mute: list = []                 # fonctions(coupée) appelées quand la voix est coupée ou remise
         self.default: Channel = Channel()       # canal principal (voix ou console)
         self.channel: Channel | None = None     # canal de la demande en cours
         self.observers: list = []               # fonctions(kind, text) : interface, journal...
@@ -216,7 +217,7 @@ class Core:
 
     # --- événements -------------------------------------------------------
     def emit(self, kind: str, text: str) -> None:
-        if kind not in ("etat", "niveau", "action", "travail", "dictee", "flux", "conversation"):
+        if kind not in ("etat", "niveau", "action", "travail", "dictee", "flux", "conversation", "muet"):
             journal(kind, text)
         for obs in list(self.observers):
             try:
@@ -741,6 +742,31 @@ class Core:
         if kind == "forfait":
             return "C'est fait : je passe par Claude, le forfait."
         return f"C'est fait : je tourne {'en local' if kind == 'ollama' else 'en mixte'}, sur {_config.profile(self.config)['modele']}."
+
+    def muted(self) -> bool:
+        return bool((self.config.get("voix") or {}).get("muet"))
+
+    def set_mute(self, on: bool | None = None, announce: bool = False) -> str:
+        """Voix coupée (réponses seulement écrites, en grand à l'écran) ou remise. on=None : bascule.
+        announce : le changement vient d'un raccourci ou d'un menu, il faut le signaler soi-même."""
+        from . import config as _config
+        on = (not self.muted()) if on is None else bool(on)
+        self.config.setdefault("voix", {})["muet"] = on
+        try:
+            _config.save_setting("voix", "muet", on)
+        except Exception as e:
+            print(f"[muet] {type(e).__name__}: {e}")
+        for fn in list(getattr(self, "on_mute", [])):       # la voix en cours se tait tout de suite
+            try:
+                fn(on)
+            except Exception:
+                pass
+        self.emit("muet", "1" if on else "")
+        out = ("Voix coupée : je réponds par écrit, en grand. Dis « reparle » pour me rendre la voix." if on
+               else "Je te reparle.")
+        if announce:
+            self.notify(out)
+        return out
 
     def set_style(self, style: str) -> str:
         """Réponses développées (conversation) ou brèves (bref) : tout de suite, gardé pour les prochains lancements."""

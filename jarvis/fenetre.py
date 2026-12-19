@@ -204,6 +204,10 @@ class Tray:
             items += [menu.SEPARATOR, item("Mode", menu(*[
                 item(label, run(switch(kind)), checked=lambda it, k=kind: core.mode() == k, radio=True)
                 for kind, label in core.MODES.items()]))]
+        if core is not None and hasattr(core, "set_mute"):       # voix coupée : réponses écrites, en grand
+            items += [menu.SEPARATOR, item("Voix coupée (réponses écrites)",
+                                           run(lambda: core.set_mute(None, announce=True)),
+                                           checked=lambda it: core.muted())]
         items += [menu.SEPARATOR] + [item(label, run(fn)) for label, fn in self.entries[5:7]]
         items += [item("Toujours au premier plan", run(lambda: panel.set_top(not panel.top)),
                        checked=lambda it: bool(panel.top)),

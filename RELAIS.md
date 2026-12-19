@@ -6,6 +6,12 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 18/12/2026 (session « Jarvis 0.38 — conversation et gros modèle »).
 
 ## État
+- **Jarvis 0.39 « voix coupée »** (19/12, demande de JB) : « mode muet » / « reparle », Ctrl+Alt+M, clic droit sur
+  la forme ou icône de notification ; voix coupée = elle écoute toujours, répond par écrit dans un grand panneau
+  à gauche de la forme (`widget.Lecture`). Détail : `SUITE.md` (« Version 0.39 »). Tests : 65 fonctions, tout passe.
+  Panneau vu sur un écran simulé (Linux, Xvfb 1920×1080) : lisible, 680 px de large. **Non vérifié** : sous
+  Windows (mise à l'échelle, place par rapport à la forme, raccourci Ctrl+Alt+M réel), rien sur le PC de JB.
+  **Banc à lire ; vert → avancer `STABLE` (0.39.0).**
 - **19/12 — JB : « elle écrit mais elle ne répond pas à la voix »** (session « Jarvis 0.38 — conversation »). Pas
   d'accès à son PC ni à son `data/console.log` : cause cherchée dans le code, DEUX défauts trouvés et corrigés,
   **non confirmés chez lui** :

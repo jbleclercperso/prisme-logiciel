@@ -4203,6 +4203,58 @@ def test_conversation_gros_0_38():
     assert b"--profils gros --sans-hermes --choisir --oui" in bat and b"\r\n" in bat
 
 
+def test_mode_muet_0_39():
+    """0.39 : voix coupée d'un mot, d'une touche ou d'un clic ; elle écoute toujours et répond par écrit, en grand."""
+    import copy
+    import threading
+    from jarvis import direct
+    from jarvis.core import Core
+    from jarvis.voice import Speaker
+    from jarvis.widget import Lecture
+    m = lambda t: direct.match(t, CONFIG)
+    for said in ("mode muet", "Jarvis, coupe la voix", "réponds par écrit", "passe en mode silencieux", "ne parle plus",
+                 "tais-toi et écris", "mets-toi en muet"):
+        o = m(said)
+        assert o and o.kind == "muet_oui" and o.args == {"action": "changer", "reglage": "muet", "valeur": "oui"}, said
+    for said in ("reparle", "remets la voix", "parle-moi", "mode voix", "tu peux reparler", "réponds à voix haute"):
+        o = m(said)
+        assert o and o.kind == "muet_non" and o.args["valeur"] == "non", said
+    assert m("parle plus fort").kind == "voix_fort" and m("coupe le son").kind == "muet"      # le volume de Windows
+    assert m("écris un mail à Claire") is None and m("silence") is None
+    assert cfgmod.DEFAULTS["voix"]["muet"] is False and cfgmod.DEFAULTS["voix"]["raccourci_muet"] == "ctrl+alt+m"
+
+    cfg = copy.deepcopy(CONFIG)
+    core = Core.__new__(Core)
+    core.config, core.lock, core.observers, seen, stopped = cfg, threading.RLock(), [], [], []
+    core.observers.append(lambda kind, text: seen.append((kind, text)))
+    core.on_mute = [stopped.append]
+    from jarvis.core import Channel
+    core.default, core.extra_notifiers = Channel(), []
+    saved_core, saved_cfg, data = tools.runtime.core, tools.runtime.config, cfgmod.DATA
+    with tempfile.TemporaryDirectory() as d:
+        cfgmod.DATA = Path(d)
+        tools.runtime.core, tools.runtime.config = core, cfg
+        try:
+            out = tools.execute("reglages", {"action": "changer", "reglage": "muet", "valeur": "oui"})
+            assert out.startswith("Voix coupée") and core.muted() and stopped == [True] and ("muet", "1") in seen
+            assert json.loads((Path(d) / "reglages_voix.json").read_text(encoding="utf-8"))["voix"]["muet"] is True
+            sp, played = Speaker(cfg["voix"]), []
+            sp._edge = played.append
+            sp._sapi_say = played.append
+            sp._clip = lambda text: (text, False)
+            sp._play = played.append
+            sp.say("Tu ne dois pas m'entendre.")
+            assert sp.say_stream(iter(["Une phrase. ", "Une autre phrase."])) == 0 and played == []
+            assert core.set_mute(None, announce=True) == "Je te reparle." and not core.muted()      # bascule (raccourci, menu)
+            assert seen[-1] == ("notification", "Je te reparle.") and ("muet", "") in seen
+            sp.say("Là, oui.")
+            assert played == ["Là, oui."]
+            assert tools.execute("reglages", {"action": "changer", "reglage": "muet", "valeur": "non"}) == "Je te reparle."
+        finally:
+            tools.runtime.core, tools.runtime.config, cfgmod.DATA = saved_core, saved_cfg, data
+    assert Lecture.linger("court") == 12.0 and 40 < Lecture.linger("x" * 600) < 70 and Lecture.linger("x" * 9000) == 240.0
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
