@@ -1,40 +1,47 @@
-Autotest Jarvis 0.38.0 — 18/12/2026 20:37 — Python 3.12.10 — win32
+Autotest Jarvis 0.38.0 — 19/12/2026 04:37 — Python 3.12.10 — win32
 
 [OK] Modules installés
     tous les modules sont importables
 [OK] Claude Code (forfait)
-    Claude Code 2.1.352 (Claude Code) présent (connexion non testée en intégration continue)
+    Claude Code 2.1.353 (Claude Code) présent (connexion non testée en intégration continue)
 [IGNORÉ] Claude répond et appelle un outil
     pas de compte Claude en intégration continue
-[AVERT.] Cerveau local (Ollama) : réponse, appel d'outil, profil
-    RuntimeError: aucun appel d'outil par qwen3:1.7b (réponse : 'L\'outil lire_memoire a répondu : "prête".')
+[OK] Cerveau local (Ollama) : réponse, appel d'outil, profil
+    Ollama 0.40.24, qwen3:1.7b : première réponse en 6.7 s ('prête') ; outil appelé puis réponse en 2.4 s ('Prête.') ; changement de profil : Profil rapide : qwen3:1.7b. ; avec les 90 outils de Jarvis : non mesuré ici (processeur seul : plus de 4 minutes) ; consigne + 29 outils choisis = 5850 jetons lus sur une fenêtre de 16384 ; jetons lus avec tous les outils : non mesuré (ReadTimeout) ; modèle déchargé à la demande
+[OK] Hermes (tâches complexes) : routage, outils de Jarvis, tour complet
+    serveur d'outils : 24 outils offerts, clé exigée, appel réussi ; Hermes 1.0.7, modèle qwen3.5:2b-64k : travail fini en 407 s, 77 événements suivis, outils ['skill_manage', 'skill_view', 'search_files', 'terminal', 'terminal', 'memory', 'terminal'], réponse "L'outil `infos_systeme` du serveur MCP Jarvis ne semble pas être dispo" ; ATTENTION : l'outil de Jarvis n'a pas été appelé par Hermes (modèle trop petit ?) ; arrêt en route obtenu en 27 s
+[OK] Projets : dossier, Git, tests, correction, retour en arrière (agent simulé)
+    projet « calcul tva » créé, test en échec vu par Jarvis, 1 correction, tests et lancement réussis en 7.0 s ; 4 versions Git, retour en arrière fait (remise.py retiré, le reste intact), 6 ordres à la voix reconnus
+[AVERT.] Projet : Hermes écrit un programme pour de vrai, Jarvis le lance
+    RuntimeError: Hermes 1.0.7, modèle qwen3.5:2b-64k : 1 travail(s) en 273 s, outils aucun ; bonjour.py n'a PAS été créé dans le projet. Réponse : 'Attention : aucun fichier du projet n\'a changé. Rien n\'a pu être contrôlé : ni commande de test ni commande de lancement. ```python\nprint("Bonjour JB")\n```\n\n```\nLANÇER: python bonjour.py\n\n```'
     Traceback (most recent call last):
       File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\autotest.py", line 30, in step
         detail = fn()
                  ^^^^
-      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\autotest.py", line 586, in t_modele_local
-        raise RuntimeError(f"aucun appel d'outil par {model} (réponse : {answer[:120]!r})")
-    RuntimeError: aucun appel d'outil par qwen3:1.7b (réponse : 'L\'outil lire_memoire a répondu : "prête".')
-[OK] Hermes (tâches complexes) : routage, outils de Jarvis, tour complet
-    serveur d'outils : 24 outils offerts, clé exigée, appel réussi ; Hermes 1.0.7, modèle qwen3.5:2b-64k : travail fini en 281 s, 51 événements suivis, outils ['tool_call', 'tool_search', 'terminal', 'memory', 'search_files', 'read_file'], réponse "L'outil infos_systeme de Jarvis n'existe pas dans ce système. Aucun de" ; ATTENTION : l'outil de Jarvis n'a pas été appelé par Hermes (modèle trop petit ?) ; arrêt en route obtenu en 33 s
-[OK] Projets : dossier, Git, tests, correction, retour en arrière (agent simulé)
-    projet « calcul tva » créé, test en échec vu par Jarvis, 1 correction, tests et lancement réussis en 0.9 s ; 4 versions Git, retour en arrière fait (remise.py retiré, le reste intact), 6 ordres à la voix reconnus
-[OK] Projet : Hermes écrit un programme pour de vrai, Jarvis le lance
-    Hermes 1.0.7, modèle qwen3.5:2b-64k : 1 travail(s) en 209 s, outils ['write_file'] ; bonjour.py créé par Hermes dans le projet, lancé par Jarvis : 'Bonjour JB' ; 2 versions Git ; verdict dit : ')` — ça affiche exactement ce que vous avez demandé dans le terminal.\n\n**commandes.txt** (41 bytes) avec les deux lignes exactes que vous avez demandées :\n\n\n```'
+      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\autotest.py", line 881, in t_projet_hermes
+        raise RuntimeError(f"{facts} ; bonjour.py n'a PAS été créé dans le projet. Réponse : {said[:200]!r}")
+    RuntimeError: Hermes 1.0.7, modèle qwen3.5:2b-64k : 1 travail(s) en 273 s, outils aucun ; bonjour.py n'a PAS été créé dans le projet. Réponse : 'Attention : aucun fichier du projet n\'a changé. Rien n\'a pu être contrôlé : ni commande de test ni commande de lancement. ```python\nprint("Bonjour JB")\n```\n\n```\nLANÇER: python bonjour.py\n\n```'
 [OK] Blender par script (cube créé, enregistré, relu)
-    Blender 5.3.0 (C:\Program Files\Blender Foundation\Blender 5.3\blender.exe) : cube créé en 2.6 s, cube.blend 88283 octets, cube.stl 684 octets, relu dans Blender (objet et matière retrouvés), script faux signalé (code 1)
-[OK] Mémoire et carte graphique : mesure, partage avec ComfyUI (simulé)
-    mémoire vive 3.3 / 16.0 Go (20 %), Jarvis 24 Mo ; pas de carte NVIDIA sur ce PC (nvidia-smi absent) ; vrai Ollama : qwen3:1.7b chargé (1.8 Go) puis déchargé avant une génération (1763 Mo de mémoire vive rendus) ; ComfyUI simulé : rend la carte après une génération, laissé tranquille quand il génère
+    Blender 5.3.0 (C:\Program Files\Blender Foundation\Blender 5.3\blender.exe) : cube créé en 2.5 s, cube.blend 88284 octets, cube.stl 684 octets, relu dans Blender (objet et matière retrouvés), script faux signalé (code 1)
+[ÉCHEC] Mémoire et carte graphique : mesure, partage avec ComfyUI (simulé)
+    RuntimeError: après une génération, ComfyUI (simulé) n'a pas reçu la demande de rendre la carte
+    Traceback (most recent call last):
+      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\autotest.py", line 30, in step
+        detail = fn()
+                 ^^^^
+      File "D:\a\prisme-logiciel\prisme-logiciel\jarvis\autotest.py", line 967, in t_ressources
+        raise RuntimeError("après une génération, ComfyUI (simulé) n'a pas reçu la demande de rendre la carte")
+    RuntimeError: après une génération, ComfyUI (simulé) n'a pas reçu la demande de rendre la carte
 [OK] Services : garde et relance, démarrage avec Windows, reprise après un arrêt
     état : ollama en marche, hermes en marche, outils arrêté, comfyui arrêté ; garde : panne SIMULÉE relancée (Ollama de ce PC non touché) ; lanceur de session exécuté depuis un autre dossier ; démarrage avec Windows : entrée écrite dans le registre, relue (pythonw.exe), retirée, état d'origine remis (non) ; reprise : travail interrompu retrouvé et proposé (Le PC a redémarré pendant que je travaillais dans le projet …), « reprends » reconnu, rien après un arrêt voulu
 [OK] Fichiers (écrire, lire, copier, zip, corbeille)
     bureau=C:\Users\runneradmin\Desktop ; téléchargements=C:\Users\runneradmin\Downloads
 [OK] État du système
-    Système : Windows 2025Server (runnervm8z2it) | Processeur : 8.7 % (4 cœurs) | Mémoire : 21.5 % utilisée (3.4 / 16.0 Go) | Disque C:\ : 93.9 % (9 Go libres) | Disque D:\ : 0.3 % (219 Go libres) | Plus gourmands en mémoire : explorer.exe (160 Mo), StartMenuExperienceHost.exe (130 Mo), python.exe (122
+    Système : Windows 2025Server (runnervm8z2it) | Processeur : 12.5 % (4 cœurs) | Mémoire : 19.2 % utilisée (3.1 / 16.0 Go) | Disque C:\ : 91.8 % (12 Go libres) | Disque D:\ : 2.4 % (146 Go libres) | Plus gourmands en mémoire : explorer.exe (159 Mo), StartMenuExperienceHost.exe (130 Mo), SearchHost.exe
 [OK] PowerShell
     sortie : é5
 [OK] Détection des applications
-    170 raccourcis du menu Démarrer, 100 applications Windows
+    171 raccourcis du menu Démarrer, 100 applications Windows
 [OK] Presse-papiers
     écriture et lecture identiques
 [OK] Capture d'écran
@@ -64,25 +71,25 @@ Autotest Jarvis 0.38.0 — 18/12/2026 20:37 — Python 3.12.10 — win32
 [OK] Travaux longs (plan, contrôle, accord, reprise)
     plan de 3 étapes : exécuté, arrêté avant l'irréversible, repris après un arrêt, terminé, tout effacé
 [OK] Taille des dossiers et fiche visuelle
-    Analyse de C:\Users\runneradmin : 17 Go au total, soit 11.0 % du disque (disque : 150 Go,  ; fiche écrite (Edge/Chrome trouvé)
+    Analyse de C:\Users\runneradmin : 16 Go au total, soit 10.9 % du disque (disque : 150 Go,  ; fiche écrite (Edge/Chrome trouvé)
 [OK] Réseau
-    Ethernet 3 : 10.1.0.109 | vEthernet (nat) : 172.25.144.1 | Internet : connecté
+    Ethernet 3 : 10.1.0.102 | vEthernet (nat) : 172.27.144.1 | Internet : connecté
 [OK] Météo (Internet)
-    Paris (France) maintenant : 9.4°C (ressenti 6.8°C), couvert, vent 12.6 km/h.
+    Paris (France) maintenant : 8.5°C (ressenti 4.3°C), pluie faible, vent 22.5 km/h.
 [OK] Recherche Internet de Jarvis
-    - Météo-France - PREVISIONS METEO FRANCE - Site Officiel de ...
+    - Google Translate
 [OK] Minuteur
     minuteur déclenché
 [OK] Ordres directs sans IA (volume, pause, heure, minuteur, logiciel)
-    5 ordres reconnus (le plus lent en 2 ms), 3 phrases douteuses laissées au cerveau ; 190 logiciels connus par leur nom (lus en 0.0 s)
+    5 ordres reconnus (le plus lent en 2 ms), 3 phrases douteuses laissées au cerveau ; 191 logiciels connus par leur nom (lus en 0.0 s)
 [OK] Extensions (outil créé à chaud)
     extension créée, exécutée puis supprimée
 [OK] Interface (forme animée)
-    15 images en 0,9 s, transparence complète
+    20 images en 0,9 s, transparence complète
 [OK] Interface : page, conversations, travail, paramètres
     page servie, commande reçue, accès sans jeton refusé ; fenêtre via C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
 [OK] Fenêtre de Jarvis (trois niveaux, premier plan, zone de notification, raccourci)
-    ouverte et connectée en 3.4 s ; niveaux 400×580, 1000×720, 1024×720 ; premier plan, rangée puis remontrée ; raccourci ctrl+alt+espace : range puis remontre la fenêtre (posé par Windows (RegisterHotKey)) ; icône dans la zone de notification, menu actif
+    ouverte et connectée en 3.5 s ; niveaux 400×580, 1000×720, 1024×720 ; premier plan, rangée puis remontrée ; raccourci ctrl+alt+espace : range puis remontre la fenêtre (posé par Windows (RegisterHotKey)) ; icône dans la zone de notification, menu actif
 [OK] Coffre des clés et API ajoutées
     chiffrée par Windows (DPAPI), relue, jamais renvoyée ; API ajoutée puis retirée
 [OK] Navigateur piloté (formulaire)
@@ -90,29 +97,29 @@ Autotest Jarvis 0.38.0 — 18/12/2026 20:37 — Python 3.12.10 — win32
 [OK] Synthèse vocale (fichier)
     voix fr-FR-DeniseNeural : 22 Ko
 [OK] Voix en flux (première phrase avant la fin de la réponse)
-    première phrase confiée à la voix avant la fin de la réponse, dite 0.77 s après le premier mot ; sources non lues ; voix Edge
+    première phrase confiée à la voix avant la fin de la réponse, dite 0.79 s après le premier mot ; sources non lues ; voix Edge
 [OK] Voix locale Piper (hors ligne)
-    voix fr_FR-siwis-medium chargée en 2.5 s (téléchargée pour l’essai, puis effacée) ; 4.2 s de parole fabriquées en 0.32 s
+    voix fr_FR-siwis-medium chargée en 2.0 s (téléchargée pour l’essai, puis effacée) ; 4.1 s de parole fabriquées en 0.40 s
 [OK] Reconnaissance vocale Whisper
-    modèle small chargé en 17s ; 3.8s d'audio transcrites en 3.0s : 'Gervis, ouvre le bloc note et mets le volume à 30.'
+    modèle small chargé en 8s ; 3.8s d'audio transcrites en 2.9s : 'Jarvis, ouvre le bloc note et mets le volume à 30.'
 [OK] Écoute rapide (carte graphique, faisceau court, fin de phrase)
-    Whisper 'small' sur processeur, chargé en 1.3 s ; 3.8 s d'audio : faisceau 1 en 1.97 s, faisceau 5 en 2.07 s ; fin de phrase vue par le détecteur après 0.7 s de silence (décision en 3 ms)
+    Whisper 'small' sur processeur, chargé en 1.3 s ; 3.8 s d'audio : faisceau 1 en 2.58 s, faisceau 5 en 2.70 s ; fin de phrase vue par le détecteur après 0.7 s de silence (décision en 6 ms)
 [OK] Voix naturelle : longue demande avec pauses, texte en direct, appui-pour-parler
-    longue demande de 12 s avec 1.4 s de pause : entendue d'un seul tenant, fin par détecteur après 2.6 s de silence, texte en 6.1 s (small, cpu)
-    affichage en direct : premier texte 4.8 s après le début, 3 mises à jour pendant la parole (dernière : « pars une réponse poly pour le garage au sujet de la facture. »)
+    longue demande de 12 s avec 1.4 s de pause : entendue d'un seul tenant, fin par détecteur après 2.6 s de silence, texte en 6.9 s (small, cpu)
+    affichage en direct : premier texte 6.0 s après le début, 2 mises à jour pendant la parole (dernière : « se vraiment et que tu prépares une réponse poly pour le gar… »)
     ordre court : conclu après 0.8 s de silence
     ATTENTION phrase en suspens non rattrapée : « ouvre le dossier défacturé »
-    appui-pour-parler : 2,2 s de silence au milieu, rien de coupé tant que c'est tenu : « ouvre le dossier défacturé, montre-moi celle du garage »
+    appui-pour-parler : 2,2 s de silence au milieu, rien de coupé tant que c'est tenu : « ouvre le dossier défacturé, montre-moi celle du garage. »
     touche F9 réellement enfoncée : frappe brève ignorée, appui tenu vu, relâchement vu
 [OK] Coupure à la voix (mots, écho, suite de la phrase)
-    10 contrôles, décision en 0.04 ms par trame
+    10 contrôles, décision en 0.07 ms par trame
 [OK] Coupure à la voix avec de vraies voix mélangées
-    modèle base (auto) | [modèle principal small (réglage livré)] 6/10 entendus, 1.0 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » 1.3 s (« Stop ! ») ; 25 % « Arrête, arrête. » 0.7 s (« Arrête. ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » 0.5 s (« Demain matin, le ciel sera... Tais-toi. ») ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non, pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » 2.2 s (« Arrête, arrête. ») ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 0.5 s (« Demain matin, le ciel sera... Non. ») | [petit modèle base] 3/10 entendus, 1.1 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » PAS ENTENDU ; 25 % « Arrête, arrête. » 0.5 s (« Demain matin, le ciel s'arrête. ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » PAS ENTENDU ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non, pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » PAS ENTENDU ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 1.9 s (« Non, pas ça, j'accueule. »)
+    modèle base (auto) | [modèle principal small (réglage livré)] 6/10 entendus, 1.0 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » 1.3 s (« Stop ! ») ; 25 % « Arrête, arrête. » 0.7 s (« Arrête ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » 1.3 s (« Tais-toi. ») ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non ? Pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » 1.2 s (« Arrête, arrête. ») ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 0.5 s (« Demain matin, le ciel sera... Non. ») | [petit modèle base] 3/10 entendus, 1.0 s en moyenne, ne se coupe pas seule : 25 % « Stop ! » PAS ENTENDU ; 25 % « Arrête, arrête. » 0.5 s (« Demain matin, le ciel s'arrête. ») ; 25 % « Jarvis ? » PAS ENTENDU ; 25 % « Tais-toi. » PAS ENTENDU ; 25 % « Non, pas ça, laisse tomber. » 1.0 s (« Non, pas... ») ; 60 % « Stop ! » PAS ENTENDU ; 60 % « Arrête, arrête. » PAS ENTENDU ; 60 % « Jarvis ? » PAS ENTENDU ; 60 % « Tais-toi. » PAS ENTENDU ; 60 % « Non, pas ça, laisse tomber. » 1.7 s (« Non, pas ça, la copa... »)
 [OK] Mot de réveil « Hey Jarvis »
     silence=0.00 ; « Hey Jarvis » synthétique : score 1.00 (seuil 0.5) -> détecté
 [OK] Réveil au seul mot « Jarvis »
     8/8 : ok « Jarvis. » → entendu « Jarvis » | ok « Jarvis, ouvre le bloc-notes. » → entendu « Jarvis, ouvre le bloc note. » | ok « Jarvis ? » → entendu « Jarvis » | ok « Il fait beau aujourd'hui, on va se promener. » → entendu « Il fait beau aujourd'hui, on va se promener. » | ok « Jarvis. » → entendu « Jarvis » | ok « Jarvis, ouvre le bloc-notes. » → entendu « Jarvis, ouvre le bloc note. » | ok « Jarvis ? » → entendu « Jarvis » | ok « Il fait beau aujourd'hui, on va se promener. » → entendu « Il fait beau aujourd'hui, on va se promener. »
 [OK] Réveil rapide (petit modèle)
-    modèle base, 5/6, 589 ms en moyenne (un raté est rattrapé par le modèle principal, plus lent) : ok « Jarvis. » → « Jarvis » en 570 ms | raté « Jarvis, ouvre le bloc-notes. » → « ouvre le bloc note » en 585 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 609 ms | ok « Jarvis. » → « Jarvis » en 559 ms | ok « Jarvis, ouvre le bloc-notes. » → « J'avise ou volet bloc note » en 602 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 607 ms
+    modèle base, 4/6, 902 ms en moyenne (un raté est rattrapé par le modèle principal, plus lent) : ok « Jarvis. » → « Jarvis » en 701 ms | raté « Jarvis, ouvre le bloc-notes. » → « ouvre le bloc note » en 738 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 752 ms | raté « Jarvis. » → « L'hérité » en 1704 ms | ok « Jarvis, ouvre le bloc-notes. » → « J'avise ou volet bloc note. » en 761 ms | ok « Il fait beau aujourd'hui, on va se promener. » → « Il fait beau aujourd'hui, on va se promener. » en 755 ms
 
-BILAN : 51 / 51 sans échec.
+BILAN : 50 / 51 sans échec.
