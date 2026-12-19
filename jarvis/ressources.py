@@ -361,7 +361,7 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     found = [(n, next((v for k, v in sizes.items() if local.same(k, n)), 0)) for n in names]
     found = [(n, mo) for n, mo in found if mo]
     for n, mo in found:
-        for ctx in dict.fromkeys([contexte, min(contexte, 8192), min(contexte, 4096)]):
+        for ctx in dict.fromkeys([contexte, min(contexte, 8192)]):   # 4k : consigne et outils n'y tiennent pas
             if besoin_mo(mo, ctx) <= free:
                 why = "" if n == principal else "carte"
                 return {"modele": n, "contexte": ctx, "carte": True, "raison": why}
@@ -369,7 +369,7 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
         return out
     n = min(found, key=lambda f: f[1])[0]               # le plus petit installé, partagé entre carte et processeur
     # jamais tout sur le processeur : la consigne et les outils (~6 000 jetons) y prennent plus d'une minute à lire
-    return {"modele": n, "contexte": min(contexte, 4096), "carte": True, "raison": "partage"}
+    return {"modele": n, "contexte": min(contexte, 8192), "carte": True, "raison": "partage"}
 
 
 _repos: dict = {}                       # url ComfyUI -> {"id": dernier travail vu, "t": dernière activité, "rendu": bool}

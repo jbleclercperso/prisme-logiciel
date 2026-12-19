@@ -576,3 +576,5 @@ maintenant DANS le dépôt — ne pas les retirer :
   phrase → un seul message, texte complet (voix de synthèse injectée). Dépôt sur la bulle → elle écoute tout de suite
   (`interface_options.depot_ecoute`). NON VÉRIFIÉ à la souris dans la vraie fenêtre.
   Tests : `CONFIG["cerveau"]["choix_auto"] = False` (pas de choix de modèle d'après la vraie carte pendant les tests).
+- 19/12, 10 h : scénario « ComfyUI chargé » refait avec le 4b (accord de JB) : VERT 2 fois (≈ 11 Go pris par ComfyUI,
+  réponse juste en 6 et 12 s, aucun /free). Fenêtre minimale 8k pour les replis : à 4k le 4b ne répondait plus juste.
