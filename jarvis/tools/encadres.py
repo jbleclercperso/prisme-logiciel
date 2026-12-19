@@ -241,6 +241,100 @@ def encadre_taches() -> str:
 
 
 # --------------------------------------------------------------------------- machine
+def _qui(nom: str, cmd: str) -> str:
+    """Nom lisible d'un processus : à qui appartient cette mémoire ?"""
+    n, c = nom.lower(), cmd.lower()
+    if "llama-server" in n or n.startswith("ollama"):
+        return "Modèle local (Ollama)"
+    if "comfyui" in c or "comfy-desktop" in c:
+        port = re.search(r"--port\s+(\d+)", c)
+        return "ComfyUI" + (" (celui de Jarvis)" if port and port.group(1) == "8189" else "")
+    if "comfystudio" in c:
+        return "Studio"
+    if "-m jarvis" in c or "jarvis.apercu" in c or "tts_serveur" in c:
+        return "Jarvis (voix, écoute)"
+    if n.startswith("claude"):
+        return "Claude"
+    if n.startswith(("chrome", "msedge", "firefox", "brave")):
+        return "Navigateur"
+    if n in ("dwm.exe", "explorer.exe", "memcompression", "system", "registry", "csrss.exe", "svchost.exe"):
+        return "Windows"
+    return re.sub(r"\.exe$", "", nom, flags=re.I)
+
+
+def _vram_par_pid() -> dict[int, int]:
+    """Mémoire de la carte graphique par processus (octets), lue dans les compteurs de Windows : nvidia-smi ne la
+    donne pas sous Windows (pilote WDDM). Vide hors Windows ou si les compteurs manquent."""
+    out: dict[int, int] = {}
+    try:
+        import win32pdh
+        chemins = win32pdh.ExpandCounterPath(r"\GPU Process Memory(*)\Dedicated Usage")
+        q = win32pdh.OpenQuery()
+        try:
+            hs = [(p, win32pdh.AddCounter(q, p)) for p in chemins]
+            win32pdh.CollectQueryData(q)
+            for p, h in hs:
+                m = re.search(r"pid_(\d+)_", p)
+                if not m:
+                    continue
+                try:
+                    v = int(win32pdh.GetFormattedCounterValue(h, win32pdh.PDH_FMT_LARGE)[1])
+                except Exception:
+                    continue
+                out[int(m.group(1))] = out.get(int(m.group(1)), 0) + v
+        finally:
+            win32pdh.CloseQuery(q)
+    except Exception:
+        pass
+    return out
+
+
+def processus_memoire(nb: int = 6, ram: bool = True) -> dict:
+    """Qui occupe la mémoire vive et la carte graphique, regroupé par programme (ComfyUI, modèle local, Jarvis…).
+    ram=False : la carte graphique seule (0,2 s ; parcourir tous les processus pour la mémoire vive prend 1 à 2 s)."""
+    try:
+        import psutil
+    except ImportError:
+        return {"ram": [], "vram": []}
+    vram = _vram_par_pid()
+    ram_g: dict[str, int] = {}
+    vram_g: dict[str, int] = {}
+    if ram:
+        procs = psutil.process_iter(["pid", "name", "memory_info"])
+    else:
+        procs = []
+        for pid, v in vram.items():
+            if v >= 64 * 2**20:
+                try:
+                    pr = psutil.Process(pid)
+                    pr.info = {"pid": pid, "name": pr.name(), "memory_info": None}
+                    procs.append(pr)
+                except Exception:
+                    pass
+    for p in procs:
+        try:
+            nom = p.info["name"] or "?"
+            rss = p.info["memory_info"].rss if p.info["memory_info"] else 0
+            v = vram.get(p.info["pid"], 0)
+            if rss < 150 * 2**20 and v < 100 * 2**20:
+                continue                                    # les petits ne comptent pas
+            cmd = ""
+            if nom.lower().startswith("python"):            # seul un Python a besoin de sa ligne de commande (lent)
+                try:
+                    cmd = " ".join(p.cmdline())
+                except Exception:
+                    pass
+            qui = _qui(nom, cmd)
+            ram_g[qui] = ram_g.get(qui, 0) + rss
+            if v >= 64 * 2**20:
+                vram_g[qui] = vram_g.get(qui, 0) + v
+        except Exception:
+            continue
+    fmt = lambda b: f"{b / 2**30:.1f} Go".replace(".", ",")        # noqa: E731
+    top = lambda g: [{"nom": k, "taille": v, "txt": fmt(v)} for k, v in sorted(g.items(), key=lambda x: -x[1])[:nb]]  # noqa: E731
+    return {"ram": top(ram_g), "vram": top(vram_g)}
+
+
 def machine_donnees(snap: dict | None = None) -> dict:
     from .. import ressources
     cfg = runtime.config or {}
@@ -271,7 +365,7 @@ def machine_donnees(snap: dict | None = None) -> dict:
                                          "temperature": gpu.get("temperature"),
                                          "utilise_txt": f"{gpu['utilise'] / 1024:.1f} Go".replace(".", ","),
                                          "total_txt": f"{gpu['total'] / 1024:.0f} Go"},
-            "cpu": cpu, "disque": disque, "modeles": modeles,
+            "cpu": cpu, "disque": disque, "modeles": modeles, "qui": processus_memoire(ram=False),
             "comfy": None if comfy is None else {"en_cours": comfy.get("en_cours", 0), "en_attente": comfy.get("en_attente", 0)},
             "mode": {"forfait": "Claude (forfait)", "ollama": "Local", "mixte": "Mixte"}.get(mode, mode or "—")}
 
@@ -281,10 +375,23 @@ def machine_donnees(snap: dict | None = None) -> dict:
 def encadre_machine() -> str:
     d = machine_donnees()
     artefacts.montrer("machine", "État de la machine", d, sous_titre=f"Cerveau : {d['mode']}", ident="machine")
+
+    def completer() -> None:                            # la mémoire vive par programme arrive une seconde après
+        try:
+            d["qui"] = processus_memoire()
+            artefacts.montrer("machine", "État de la machine", d, sous_titre=f"Cerveau : {d['mode']}", ident="machine")
+        except Exception as e:
+            print(f"[machine] {type(e).__name__}: {e}")
+    import threading
+    threading.Thread(target=completer, daemon=True).start()
     s = f"Mémoire vive à {d['ram']['pct']:.0f} %" if d["ram"]["pct"] is not None else "Mémoire vive inconnue"
     if d["gpu"]:
         s += f", carte graphique à {d['gpu']['pct']:.0f} %"
     if d["modeles"]:
         s += f", {d['modeles'][0]['nom']} chargé"
-    s += ", ComfyUI " + ("fermé" if d["comfy"] is None else "ouvert")
+    qui = d.get("qui") or {}
+    if qui.get("vram"):
+        s += ". Sur la carte : " + ", ".join(f"{x['nom']} {x['txt']}" for x in qui["vram"][:3])
+    else:
+        s += ", ComfyUI " + ("fermé" if d["comfy"] is None else "ouvert")
     return s + "."

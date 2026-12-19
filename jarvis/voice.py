@@ -20,6 +20,29 @@ LEAD = re.compile(r"^\W*(?:(?:h[eé]y?|et|eh|ok|dis|bonjour|salut)\b\W*)?", flag
 NOT_WAKE = ("jarrive", "jarriv", "jaivu", "jairevu", "jaireçu", "jaurais", "javais", "jaime", "jadore", "jarrete")
 
 
+# sortie du son : la télé (HDMI) devient vite la sortie par défaut de Windows ; si elle est éteinte ou sur une autre
+# entrée, Jarvis parle dans le vide (19/12 : « je ne l'entends plus »). voix.sortie = auto évite alors la télé.
+TV_SORTIE = re.compile(r"hdmi|display ?audio|displayport|high definition audio|\btv\b|t[eé]l[eé]|moniteur|monitor", re.I)
+PC_SORTIE = re.compile(r"haut.?parleur|speaker|casque|headphone|headset|[eé]couteur|realtek|usb audio", re.I)
+
+
+def choisir_sortie(noms: list[str], defaut: str, voulu: str = "auto") -> str | None:
+    """Le nom de l'appareil où parler, ou None (sortie par défaut de Windows).
+    voulu : auto | haut-parleurs | tv | un morceau du nom d'un appareil."""
+    noms = [n for n in noms if n]
+    v = str(voulu or "auto").strip().lower()
+    pc = [n for n in noms if not TV_SORTIE.search(n)]
+    pc = [n for n in pc if PC_SORTIE.search(n)] + [n for n in pc if not PC_SORTIE.search(n)]
+    tv = [n for n in noms if TV_SORTIE.search(n)]
+    if v in ("auto", "", "defaut", "none", "null"):
+        return pc[0] if defaut and TV_SORTIE.search(defaut) and pc else None
+    if v in ("haut-parleurs", "haut parleurs", "hautparleurs", "pc", "ordinateur", "casque", "speakers"):
+        return pc[0] if pc else None
+    if v in ("tv", "tele", "télé", "television", "télévision", "hdmi", "ecran", "écran"):
+        return tv[0] if tv else None
+    return next((n for n in noms if v in n.lower()), None)
+
+
 def _looks_like_jarvis(letters: str) -> bool:
     """Whisper écrit parfois « Jarvis » de travers : « J'ai revis », « J'ai un vis », « J'en revisse »,
     « Jarvice »… On compare les lettres, sans espaces ni apostrophes, au mot attendu."""
@@ -33,22 +56,36 @@ def _looks_like_jarvis(letters: str) -> bool:
         and difflib.SequenceMatcher(None, letters, "jarvis").ratio() >= 0.7
 
 
-def find_wake(text: str) -> tuple[bool, str]:
+def find_wake(text: str, partout: bool = False) -> tuple[bool, str]:
     """Le texte commence-t-il par « Jarvis » (ou « hé Jarvis », « dis Jarvis »…), même mal transcrit ?
+    partout=True : « Jarvis » n'importe où dans la phrase (« bon, Jarvis, ouvre… », bruit de la télé avant).
     Renvoie aussi la suite de la phrase, qui sert de demande si elle fait au moins deux mots."""
     text = text or ""
     start = LEAD.match(text).end()
     words = list(re.finditer(r"[^\s,.;:!?…]+", text[start:]))
-    for n in (3, 2, 1):                                 # « J'en revisse » = 2 mots, « J'ai un vis » = 3
-        if len(words) < n:
-            continue
-        chunk = text[start:start + words[n - 1].end()]
-        letters = re.sub(r"[^a-zà-ÿ]", "", chunk.lower())
-        letters = letters.translate(str.maketrans("àâäéèêëîïôöùûüç", "aaaeeeeiioouuuc"))
-        if _looks_like_jarvis(letters):
-            rest = text[start + words[n - 1].end():].lstrip(" ,.;:!?…-").strip()
-            return True, rest if len(rest.split()) >= 2 else ""
+    firsts = range(len(words)) if partout else range(min(1, len(words)))
+    for i in firsts:
+        for n in (3, 2, 1):                             # « J'en revisse » = 2 mots, « J'ai un vis » = 3
+            if len(words) < i + n:
+                continue
+            chunk = text[start + words[i].start():start + words[i + n - 1].end()]
+            letters = re.sub(r"[^a-zà-ÿ]", "", chunk.lower())
+            letters = letters.translate(str.maketrans("àâäéèêëîïôöùûüç", "aaaeeeeiioouuuc"))
+            if _looks_like_jarvis(letters):
+                rest = text[start + words[i + n - 1].end():].lstrip(" ,.;:!?…-").strip()
+                return True, rest if len(rest.split()) >= 2 else ""
     return False, ""
+
+
+def plancher(noise: float, cfg: dict | None = None) -> float:
+    """Niveau à partir duquel on considère qu'il parle (RMS int16) : 4 fois le bruit de la pièce, au moins
+    voix.seuil_micro (120). Le plancher fixe de 350 d'avant laissait passer sa voix quand il est loin du micro
+    d'un portable (pièce calme mesurée le 19/12 : bruit 10)."""
+    try:
+        mini = float((cfg or {}).get("seuil_micro", 120) or 120)
+    except (TypeError, ValueError):
+        mini = 120.0
+    return max(mini, noise * 4.0)
 
 
 # mots seuls acceptés en conversation ouverte (sans mot de réveil) : réponses et ordres courants
@@ -170,7 +207,42 @@ class Speaker:
         self.recent = collections.deque(maxlen=2)   # dernières phrases dites : ce que le micro entend d'elle
         self._sapi = None
         self._mixer = None
+        self._sortie = None                  # (réglage voix.sortie, appareil choisi) du mélangeur ouvert
         self.prechauffer()
+
+    def sortie(self) -> str | None:
+        """Ouvre (ou rouvre si voix.sortie a changé) le mélangeur sur la bonne sortie. Renvoie l'appareil choisi."""
+        import pygame
+        voulu = str(self.cfg.get("sortie", "auto") or "auto")
+        if self._mixer is not None and self._sortie and self._sortie[0] == voulu:
+            return self._sortie[1]
+        appareil = None
+        try:
+            if self._mixer is not None:
+                pygame.mixer.quit()
+            pygame.mixer.init()
+            from pygame._sdl2 import audio as sdl_audio
+            noms = list(sdl_audio.get_audio_device_names(False))
+            pygame.mixer.quit()
+            try:
+                import sounddevice as sd
+                defaut = str(sd.query_devices(kind="output")["name"])
+            except Exception:
+                defaut = ""
+            appareil = choisir_sortie(noms, defaut, voulu)
+            pygame.mixer.init(devicename=appareil) if appareil else pygame.mixer.init()
+            if appareil or voulu != "auto":
+                print(f"[voix] sortie du son : {appareil or 'défaut de Windows'} (réglage {voulu}, défaut {defaut or '?'})")
+        except Exception as e:
+            print(f"[voix] sortie {voulu} impossible ({type(e).__name__}: {e}) : sortie par défaut")
+            appareil = None
+            try:
+                pygame.mixer.init()
+            except Exception:
+                pass
+        self._mixer = pygame.mixer
+        self._sortie = (voulu, appareil)
+        return appareil
 
     def volume(self) -> float:
         """Volume de sa voix (voix.volume, 0 à 100), de 0.0 à 1.0 : indépendant du volume de Windows."""
@@ -269,10 +341,7 @@ class Speaker:
         return path, not keep
 
     def _play(self, path: str) -> None:
-        import pygame
-        if self._mixer is None:
-            pygame.mixer.init()
-            self._mixer = pygame.mixer
+        self.sortie()
         self._mixer.music.load(path)
         self._mixer.music.set_volume(self.volume())
         self._mixer.music.play()
@@ -455,7 +524,7 @@ class Listener:
         import sounddevice as sd
         self.np, self.cfg, self.speaker = np, cfg, speaker
         self.q: queue.Queue = queue.Queue()
-        self.noise = 150.0                  # niveau de bruit ambiant (RMS int16), ajusté en continu
+        self.noise = 30.0                   # niveau de bruit ambiant (RMS int16), ajusté en continu
         self.hotkey = threading.Event()
         self.pending = ""                   # demande déjà entendue avec le mot de réveil
         self.cancel = threading.Event()     # mis quand la demande arrive par le clavier : on arrête d'écouter
@@ -645,12 +714,12 @@ class Listener:
         """Le mot de réveil est-il au début de ce qui vient d'être dit ? Essai éclair d'abord ; si le petit
         modèle ne l'a pas entendu, le modèle principal réécoute le début (2,5 s au plus)."""
         t0 = time.time()
-        found, rest = find_wake(self.quick_text(audio)) if self.fast else (False, "")
+        found, rest = find_wake(self.quick_text(audio), partout=True) if self.fast else (False, "")
         how = "rapide"
         if not found:
             how = "principal"
-            found, rest = find_wake(self.transcribe(audio[:int(SR * 2.5)], hotwords="Jarvis"))
-            if found and len(audio) > SR * 2.5:
+            found, rest = find_wake(self.transcribe(audio[:int(SR * 6)], hotwords="Jarvis"), partout=True)
+            if found and len(audio) > SR * 6:
                 rest = "?"                                      # la suite n'a pas été transcrite
         if not found:
             return False, ""
@@ -660,8 +729,10 @@ class Listener:
                 self.on_wake()
             except Exception:
                 pass
-        if rest and len(audio) > SR * 1.4:                      # une demande suit : le modèle principal la relit
-            again, better = find_wake(self.transcribe(audio, hotwords="Jarvis"))
+        if how == "principal" and len(audio) <= SR * 6:        # le principal a déjà tout entendu
+            pass
+        elif rest and len(audio) > SR * 1.4:                    # une demande suit : le modèle principal la relit
+            again, better = find_wake(self.transcribe(audio, hotwords="Jarvis"), partout=True)
             rest = better if again else ("" if rest == "?" else rest)
         elif rest == "?":
             rest = ""
@@ -703,7 +774,7 @@ class Listener:
             if not by_name:
                 self.noise = 0.97 * self.noise + 0.03 * level
                 continue
-            limit = max(350.0, self.noise * 3.0)
+            limit = plancher(self.noise, self.cfg)
             if not speaking:
                 pre.append(frame)
                 if level > limit:
@@ -747,7 +818,7 @@ class Listener:
             self._keep = False
         else:
             self._flush()
-        threshold = max(350.0, self.noise * 3.0)
+        threshold = plancher(self.noise, self.cfg)
         silence_frames = int(float(silence if silence else self.cfg.get("silence_fin", 1.0)) * SR / FRAME)
         vad = self.vad if silence is None else None             # dictée : on tolère les pauses
         vad_frames = max(2, int(round(vad.tail * SR / FRAME))) if vad else 0

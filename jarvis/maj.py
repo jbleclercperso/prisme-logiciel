@@ -87,8 +87,10 @@ def lancer() -> str:
     from . import services
     services.fermer_session()
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVIS_INSTALL_")}
-    subprocess.Popen(["cmd", "/c", "start", "Jarvis", str(INSTALLATEUR)], cwd=str(_config.ROOT), env=env,
-                     creationflags=0x00000008 | 0x00000200)   # détaché : survit à l'arrêt de Jarvis
+    # Ni « start » ni titre : `cmd /c start Jarvis <bat>` lançait Jarvis.bat (le titre non entouré de guillemets était
+    # pris pour la commande), qui relançait Jarvis avec un argument inconnu : la mise à jour ne se faisait jamais (19/12).
+    subprocess.Popen(["cmd", "/c", str(INSTALLATEUR)], cwd=str(_config.ROOT), env=env,
+                     creationflags=0x00000010 | 0x00000200)   # nouvelle console, groupe à part : survit à l'arrêt de Jarvis
     return "Je me mets à jour : je me ferme, puis je reviens dans une minute ou deux."
 
 

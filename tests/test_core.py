@@ -1124,13 +1124,15 @@ def test_fast_wake():
     calls.clear()
     assert make("Jarvis, ouvre crome", "Jarvis, ouvre Chrome.").spot_wake(long_) == (True, "ouvre Chrome.")
     assert calls == ["rapide", "principal 4.0"]
-    calls.clear()                                                # raté par le petit modèle : rattrapage sur 2,5 s
+    calls.clear()                          # raté par le petit modèle : le principal écoute tout (6 s au plus), une fois
     assert make("Charme vise", "Jarvis, mets la radio").spot_wake(long_) == (True, "mets la radio")
-    assert calls == ["rapide", "principal 2.5", "principal 4.0"]
+    assert calls == ["rapide", "principal 4.0"]
     calls.clear()
     del woke[:]
     assert make("il fait beau", "il fait beau dehors").spot_wake(long_) == (False, "") and not woke
-    assert calls == ["rapide", "principal 2.5"]
+    assert calls == ["rapide", "principal 4.0"]
+    calls.clear()                          # 19/12 : « Jarvis » au milieu de la phrase (bruit avant) réveille aussi
+    assert make("bon alors Jarvis ouvre mes images", "x").spot_wake(short) == (True, "ouvre mes images")
 
 
 def test_speech_starts_early():

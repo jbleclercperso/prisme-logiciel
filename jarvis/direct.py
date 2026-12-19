@@ -125,6 +125,11 @@ RULES = [
     ("voix_fort", full(rf"parle{LOUDER} plus fort|{v('monte', 'augmente')}{LOUDER} ta voix")),
     ("voix_bas", full(rf"parle{LOUDER} (?:moins fort|plus doucement)|{v('baisse', 'diminue')}{LOUDER} ta voix")),
     ("voix_vite", full(rf"parle{LOUDER} plus vite|accelere(?: un peu)?(?: ta voix| le debit)?")),
+    ("sortie_pc", full(r"(?:parle|parles|reponds)(?: moi)? (?:sur|dans|par) (?:les |le )?(?:haut parleurs?|enceintes?|pc|ordi|ordinateur|casque)|"
+                       r"(?:je ne t'entends|je t'entends|j'entends|on t'entend|on ne t'entend) (?:pas|plus|rien|que dalle)(?: du tout)?|"
+                       r"(?:mets|remets|passe|repasse)(?: le son| ta voix)? sur (?:les )?(?:haut parleurs?|enceintes?|pc|ordi)")),
+    ("sortie_tv", full(r"(?:parle|parles|reponds)(?: moi)? (?:sur|dans|par) (?:la )?(?:tele|television|tv)|"
+                       r"(?:mets|passe)(?: le son| ta voix)? sur (?:la )?(?:tele|television|tv)")),
     ("voix_lent", full(rf"parle{LOUDER} (?:moins vite|plus lentement)|ralentis(?: un peu)?(?: ta voix| le debit)?")),
     # style des réponses (0.38) : développées comme une conversation, ou brèves
     ("style_long", full(r"(?:reponds|parle)(?: moi)? (?:plus longuement|plus long|plus en detail|normalement|comme une personne)|"
@@ -273,7 +278,11 @@ RULES = [
                          rf"(?:{v('montre', 'affiche', 'lis', 'donne')}(?: moi)? )?(?:mon|l') ?agenda(?P<q2> du jour| d'aujourd'hui| de demain| de la semaine)?|"
                          r"(?:mes|les) rendez vous(?P<q3> d'aujourd'hui| de demain| du jour| de la semaine)?|"
                          r"(?:mon )?programme (?P<q4>du jour|d'aujourd'hui|de demain)")),
-    ("machine", full(r"(?:quel est |c'est quoi |donne moi |montre moi |affiche )?l'?etat (?:du pc|de la machine|de l'ordinateur|de l'ordi|"
+    ("machine", full(r"(?:affiche|montre|donne|dis)(?: moi)? (?:la |le |l'|ma |mon |les )?(?:ram|v ?ram|memoire(?: vive)?|"
+                     r"carte graphique|gpu|ressources|utilisation(?: de la (?:ram|memoire|carte graphique))?)"
+                     r"(?: (?:et|ou) (?:la |le |l')?(?:ram|v ?ram|memoire(?: vive)?|carte graphique|gpu))?(?: du pc| de l'ordi)?|"
+                     r"(?:qu'est ce qui|qui) (?:prend|occupe|utilise|bouffe) (?:la |ma )?(?:ram|v ?ram|memoire|carte graphique)|"
+                     r"(?:quel est |c'est quoi |donne moi |montre moi |affiche )?l'?etat (?:du pc|de la machine|de l'ordinateur|de l'ordi|"
                      r"du systeme|de mon pc)|comment va (?:le pc|la machine|l'ordinateur|l'ordi|mon pc)|(?:le pc|la machine|l'ordi) "
                      r"(?:tient le coup|va bien)|(?:etat|sante) (?:du pc|de la machine)")),
     # 0.40 (intégrations, jarvis/alertes.py) : fichier vers le téléphone, mails suivis, seuils d'alerte
@@ -416,6 +425,11 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
             if name is None:
                 continue                                    # pas un profil (« mode sombre »…) : règles suivantes, puis cerveau
             return Order("profil", "profil_modele", {"action": "changer", "profil": name}, f"Profil {name}.")
+        if kind in ("sortie_pc", "sortie_tv"):              # où elle parle : haut-parleurs du PC ou télé
+            pc_ = kind == "sortie_pc"
+            return Order(kind, "reglages", {"action": "changer", "reglage": "sortie_voix",
+                                            "valeur": "haut-parleurs" if pc_ else "tv"},
+                         "Je parle maintenant sur les haut-parleurs du PC." if pc_ else "Je parle maintenant sur la télé.")
         if kind.startswith("voix_"):                        # sa voix à elle : volume et vitesse, par crans
             return _voice_order(kind, config)
         if kind == "meteo":                                 # il faut une ville : dite, réglée ou retenue

@@ -373,7 +373,12 @@ const RENDUS = {
     const c = d.comfy;
     const comfy = `<div class="etat"><span class="pastille ${c ? "on" : "off"}"></span><div class="nm"><b>ComfyUI ${c ? "ouvert" : "fermé"}</b><span>${c ? `${c.en_cours} en cours · ${c.en_attente} en attente` : "démarré à la demande"}</span></div></div>`;
     const mode = `<div class="etat"><span class="pastille on"></span><div class="nm"><b>Cerveau : ${esc(d.mode)}</b><span>qui réfléchit en ce moment</span></div></div>`;
-    return tuiles + `<div class="section entree">Modèles et services</div><div class="entree" ${delai(2)}>${mods}${comfy}${mode}</div>`;
+    const q = d.qui || {}, liste = (rows, tot, c1) => rows.map(x => { const w = tot ? Math.max(3, Math.round(100 * x.taille / tot)) : 0;
+      return `<div class="etat"><div class="nm"><b>${esc(x.nom)}</b><div class="barre" style="height:4px;margin-top:4px;background:rgba(255,255,255,.07);border-radius:4px"><i style="display:block;height:100%;width:${w}%;border-radius:4px;background:${c1}"></i></div></div><span class="chip">${esc(x.txt)}</span></div>`; }).join("");
+    const totV = g && g.total_txt ? parseFloat(g.total_txt) * 2 ** 30 : 0, totR = r.total_txt ? parseFloat(r.total_txt) * 2 ** 30 : 0;
+    const quiV = (q.vram || []).length ? `<div class="section entree">Carte graphique : qui l'occupe</div><div class="entree" ${delai(2)}>${liste(q.vram, totV, "linear-gradient(90deg,#4cc9f0,#8b7cff)")}</div>` : "";
+    const quiR = (q.ram || []).length ? `<div class="section entree">Mémoire vive : qui l'occupe</div><div class="entree" ${delai(3)}>${liste(q.ram, totR, "linear-gradient(90deg,#8b7cff,#ff6e8a)")}</div>` : "";
+    return tuiles + quiV + quiR + `<div class="section entree">Modèles et services</div><div class="entree" ${delai(4)}>${mods}${comfy}${mode}</div>`;
   },
   choix(d) {
     const rows = (d.items || []).map((it, i) => `<div class="ligne entree cliquable" ${delai(i)} data-choix="${esc(it.chemin)}" title="Ouvrir">

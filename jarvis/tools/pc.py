@@ -290,6 +290,8 @@ SETTINGS = {
     "moteur_voix": ("voix", "tts", "edge (voix par Internet, la plus naturelle), piper (voix locale, hors ligne, "
                     "plus rapide) ou sapi (voix Windows)"),
     "volume_voix": ("voix", "volume", "volume de sa voix, de 0 à 100 (indépendant du volume de Windows)"),
+    "sortie_voix": ("voix", "sortie", "où elle parle : auto (évite la télé / HDMI s'il y a des haut-parleurs), "
+                    "haut-parleurs, tv, ou un morceau du nom de l'appareil"),
     "conversation": ("voix", "conversation", "continue (une fois réveillée, elle écoute sans mot de réveil jusqu'à "
                      "la veille) ou suivi (quelques secondes d'écoute après chaque réponse)"),
     "veille_conversation": ("voix", "conversation_veille", "secondes de silence avant de se remettre en veille, "
@@ -350,6 +352,10 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
     elif reglage == "vitesse_voix":
         n = max(-30, min(50, int(float(valeur.replace("%", "").replace("+", "") or 0))))
         value = f"{n:+d}%"
+    elif reglage == "sortie_voix":
+        value = valeur.strip().lower() or "auto"
+        value = {"haut parleurs": "haut-parleurs", "hautparleurs": "haut-parleurs", "pc": "haut-parleurs",
+                 "ordinateur": "haut-parleurs", "tele": "tv", "télé": "tv", "television": "tv", "télévision": "tv"}.get(value, value)
     elif reglage == "volume_voix":
         value = max(0, min(100, int(float(valeur.replace("%", "").replace(",", ".") or 100))))
     elif reglage == "conversation":
