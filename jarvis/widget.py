@@ -466,6 +466,11 @@ class Widget:
         self.core.emit("jarvis", f"Reçu ({len(kept)}) : {names}. Dis-moi quoi en faire, à la voix ou par écrit.")
         if self.core.config.get("interface_options", {}).get("depot_ouvre", True):
             self.open_panel("conversation", None)       # la conversation s'ouvre : il peut parler ou écrire tout de suite
+        if self.core.config.get("interface_options", {}).get("depot_ecoute", True):
+            try:
+                self.on_mic()                           # elle écoute tout de suite, sans « Jarvis » (comme un clic)
+            except Exception:
+                pass
 
     def cancel(self) -> None:
         threading.Thread(target=self.core.cancel, daemon=True).start()

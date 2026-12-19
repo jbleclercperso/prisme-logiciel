@@ -524,8 +524,8 @@ class Hud(Channel):
                 timer, self._hold_timer = getattr(self, "_hold_timer", None), None
                 if timer is not None:
                     timer.cancel()
-                if held:                        # la page a disparu sans relâcher : on relâche pour elle
-                    self._hold_timer = threading.Timer(180, self.on_hold, args=(False,))
+                if held:                        # oubli : au bout de 10 minutes, c'est envoyé quand même
+                    self._hold_timer = threading.Timer(600, self._hold_end)
                     self._hold_timer.daemon = True
                     self._hold_timer.start()
             else:
@@ -571,6 +571,14 @@ class Hud(Channel):
                 print(f"[interface] lecture à voix haute : {type(e).__name__}: {e}")
 
     # pièces jointes : rangées dans data/pieces, désignées ensuite par leur identifiant
+    def _hold_end(self) -> None:
+        if self.on_hold is not None:
+            self.on_hold(False)
+        try:
+            self.core.emit("micro", "off")
+        except Exception:
+            pass
+
     def attach(self, name: str, data: bytes) -> dict:
         name = re.sub(r"[^\w .()\-]+", "_", Path(str(name)).name).strip(" .") or "piece"
         folder = _config.DATA / "pieces"

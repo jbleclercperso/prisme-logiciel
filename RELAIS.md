@@ -570,3 +570,9 @@ maintenant DANS le dépôt — ne pas les retirer :
   ComfyUI de secours (8189) lancé avec un environnement propre : les DLL cuDNN de Whisper dans le PATH de Jarvis
   faisaient échouer les générations (CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH). Place estimée par modèle corrigée
   (14b à 16k = 10,3 Go). NON VÉRIFIÉ : vidéos du Studio par Jarvis (pas lancées), grand modèle 30b (mesure à faire).
+- 19/12, 2 h 20 — micro comme dans Claude : dans la fenêtre, un clic sur le gros bouton micro (52 px, rouge qui pulse
+  pendant l'écoute) = elle écoute sans fin de phrase automatique (pauses permises), second clic (■) = envoyé ; oubli :
+  envoyé au bout de 10 min. Bâti sur l'appui-pour-parler existant (`Listener.hold`). Vérifié : phrase + 3 s de pause +
+  phrase → un seul message, texte complet (voix de synthèse injectée). Dépôt sur la bulle → elle écoute tout de suite
+  (`interface_options.depot_ecoute`). NON VÉRIFIÉ à la souris dans la vraie fenêtre.
+  Tests : `CONFIG["cerveau"]["choix_auto"] = False` (pas de choix de modèle d'après la vraie carte pendant les tests).

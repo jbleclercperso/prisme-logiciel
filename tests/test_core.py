@@ -24,6 +24,7 @@ pc.DATA = tmp / "data"
 from jarvis.brain import ClaudeBrain, OllamaBrain  # noqa: E402
 
 CONFIG = cfgmod.load_config()
+CONFIG["cerveau"]["choix_auto"] = False      # pas de choix de modèle d'après la vraie carte du PC pendant les tests
 assert CONFIG["cerveau"]["fournisseur"] == "ollama"     # installation neuve : locale d'office (0.32)
 CONFIG["cerveau"]["fournisseur"] = "forfait"            # la suite des tests couvre l'installation de JB (forfait)
 CONFIG["securite"]["confirmations"] = True      # les tests couvrent le mode avec confirmations
@@ -3244,7 +3245,7 @@ def test_voix_naturelle_0_35():
         post = lambda path, body=None: requests.post(base + path, params={"t": hud.token}, json=body or {}, timeout=10)
         try:
             page = get("/").text
-            for part in ("id=\"conv\"", "onpointerdown", "function live(", "function flux(", "'dictee'", "'flux'"):
+            for part in ("id=\"conv\"", "micState(", "function live(", "function flux(", "'dictee'", "'flux'"):
                 assert part in page, part
             for key in ("volume_voix", "conversation", "conversation_veille", "pause_longue", "transcription_directe",
                         "appui_parler"):

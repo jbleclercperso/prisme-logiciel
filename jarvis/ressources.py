@@ -330,7 +330,7 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     repli installé de la même famille qui tient (fenêtre réduite si besoin) ; rien ne tient → le processeur.
     Renvoie {modele, contexte, carte (bool), raison}."""
     out = {"modele": principal, "contexte": contexte, "carte": True, "raison": ""}
-    if not settings(config)["partage"]:
+    if not settings(config)["partage"] or config["cerveau"].get("choix_auto", True) is False:
         return out
     loaded = local.loaded(config)
     big = str(config["cerveau"].get("grand_modele", GRAND) or "")
