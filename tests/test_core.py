@@ -200,7 +200,8 @@ def test_reminders_survive_restart():
     missed = extras.restore_reminders()
     assert len(missed) == 1 and "vieux" in missed[0]
     assert "bientôt" in tools.execute("lister_rappels", {})
-    assert "bientôt" in extras.REMINDERS_FILE.read_text() and "vieux" not in extras.REMINDERS_FILE.read_text()
+    saved = extras.REMINDERS_FILE.read_text(encoding="utf-8")
+    assert "bientôt" in saved and "vieux" not in saved
 
 
 def test_tasks_archive_and_scale():
@@ -2293,6 +2294,19 @@ def make_brain_options():
     return o
 
 
+class sans_ollama:
+    """Ni le vrai Ollama du PC ni son programme : « installation sans Ollama », sur le PC de JB aussi."""
+    def __enter__(self):
+        from jarvis import local
+        self.fake, self.prog = FakeOllama(up=False).__enter__(), local.program
+        local.program = lambda: None
+        return self
+    def __exit__(self, *exc):
+        from jarvis import local
+        local.program = self.prog
+        return self.fake.__exit__(*exc)
+
+
 class FakeOllama:
     """Faux service Ollama : remplace requests.get / requests.post le temps d'un test."""
     def __init__(self, models=(), up=True):
@@ -2365,9 +2379,10 @@ def test_local_first_0_32():
         used = tmp / "en_service"
         (used / "journal").mkdir(parents=True, exist_ok=True)
         cfgmod.DATA = used
-        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"
-        shutil.rmtree(used / "journal")                      # le choix est gardé, même si les traces disparaissent
-        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"
+        with sans_ollama():                                  # le vrai Ollama du PC ne compte pas ici
+            assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"
+            shutil.rmtree(used / "journal")                  # le choix est gardé, même si les traces disparaissent
+            assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"
         cfgmod.save_setting("cerveau", "fournisseur", "ollama")     # « passe en mode local » : son choix prime
         c = cfgmod.load_config()
         assert c["cerveau"]["fournisseur"] == "ollama" and c["cerveau"]["fournisseur_choisi"] is True
@@ -2876,7 +2891,8 @@ def test_interface_unique_0_34():
         assert json.loads((tmp / "data" / "interface.json").read_text(encoding="utf-8")) == {
             "mode": "travail", "premier_plan": True, "lecture": True, "lecture_choisie": False}
         x, y, w_, h_ = fenetre.geometry("compact")
-        assert (w_, h_) == (400, 580) and x > 0 and y > 0 and fenetre.geometry("travail")[2] <= 1920
+        k_ = fenetre.scale()                         # écran du PC : mise à l'échelle Windows
+        assert (w_, h_) == (int(400 * k_), int(580 * k_)) and x > 0 and y > 0 and fenetre.geometry("travail")[2] <= fenetre.work_area()[2] - fenetre.work_area()[0]
         assert fenetre.find("Jarvis") is None or sys.platform == "win32"
 
         # --- coffre : clé jamais renvoyée, retirée de .env, API ajoutée et appelée sans que le modèle voie la clé
@@ -3970,7 +3986,8 @@ def test_menu_mode_model_and_adoption():
     saved_prog, local.program = local.program, lambda: None
     saved_cfg = tools.runtime.config
     try:
-        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"       # sans Ollama : forfait
+        with sans_ollama():
+            assert cfgmod.load_config()["cerveau"]["fournisseur"] == "forfait"   # sans Ollama : forfait
         mine = "huihui_ai/qwen3-abliterated:14b"
         with FakeOllama(models=["nomic-embed-text:latest", mine + "-64k", mine]) as fake:
             c = cfgmod.load_config()                    # Ollama a un modèle : local repris, « forfait » gardé revu

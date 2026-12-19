@@ -241,8 +241,9 @@ RULES = [
                          rf"{v('montre', 'affiche', 'propose', 'liste', 'donne')}(?: moi)? (?:les |des |mes |un |tes )?loras?"
                          r"(?: (?:du studio|disponibles))?(?: (?:pour|en) (?:la |une |l')?(?P<w2>video|image|photo))?|"
                          r"(?:aide moi a |je veux |laisse moi )?choisir (?:un |le )?lora(?: (?:pour|en) (?:la |une |l')?(?P<w3>video|image|photo))?")),
-    ("studio_suivi", full(r"(?:ou en (?:est|sont)|ca avance|ca en est ou)(?: (?:ma|mes|la|les) (?:video|image|creation)s?"
-                          r"(?: (?:dans|du) (?:le )?studio)?| (?:le |dans le )studio)|(?:et )?(?:ma|la) (?:video|creation) "
+    ("studio_suivi", full(r"(?:(?:montre|affiche)(?: moi)? )?(?:mes|les) generations(?: (?:du|en cours|dans le) ?(?:studio|cours)?)?|"
+                          r"(?:ou en (?:est|sont)|ca avance|ca en est ou)(?: (?:ma|mes|la|les) (?:video|image|creation|generation)s?"
+                          r"(?: (?:dans|du) (?:le )?studio)?| (?:le |dans le )studio)|(?:et )?(?:ma|la) (?:video|creation|generation) "
                           r"(?:est|sera) (?:elle )?(?:prete|finie)|(?:ma|la) (?:video|creation),? (?:ca avance|elle en est ou)")),
     ("studio_comfy", full(rf"{v('demarre', 'lance', 'allume', 'relance')}(?: moi)? comfy ?ui(?: (?:dans|avec|par) le studio)?")),
     ("projet_versions", full(rf"(?:quelles sont|{v('montre', 'liste', 'donne')}(?: moi)?) les versions(?: du projet)?")),

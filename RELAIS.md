@@ -6,6 +6,14 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 Mis à jour : 19/12/2026, fin d'après-midi (session « Barre Générations du Studio », 0.42, fusionnée avec le bandeau Studio).
 
 ## État
+- **Tour d'amélioration** (19/12 soir, session « vitesse et artefacts ») : bandeau Studio de l'encadré : bouton
+  « Annuler » (deux clics) sur un travail en cours, « Relancer » sur un travail en erreur (API Studio
+  `/jobs/<id>/cancel|retry`) ; « où en sont mes générations » / « mes générations » remet l'encadré devant
+  (`studio_suivi.montrer`, appelé par `comfystudio.suivi`). Visionneuse vidéo vérifiée sur une vraie vidéo
+  (InfiniteTalk 5 s). **test_core enfin vert sur le PC de JB** (64/64) : les 4 « échecs connus » étaient des défauts
+  des tests (vrai Ollama du PC → `sans_ollama()`, fichier lu en cp1252, écran 150 %), pas de Jarvis.
+  À savoir : `C:\Jarvis` est en retard sur ce dépôt (0.41 voix coupée, 0.42 générations) → JB doit lancer
+  Mise-a-jour.bat pour tout avoir.
 - **Banc Windows, 19/12 16 h UTC (session « conversation et gros modèle », qui a fait la voix coupée 0.41)** :
   `STABLE` est toujours 3949e7e (0.38.0) ; aucun passage vert depuis. Corrigé côté essais : version « 0.3 » en dur
   dans `test_interface_unique_0_34`, « Voix en flux » (première phrase dite en deux fois depuis la 0.39).

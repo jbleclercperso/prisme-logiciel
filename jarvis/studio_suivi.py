@@ -20,7 +20,7 @@ STATUTS = {"waiting": "En attente", "queued": "Dans la file", "running": "En cou
            "error": "Erreur", "cancelled": "Annulé"}
 RAPIDE, LENT, ETEINT = 2.5, 20.0, 30.0       # secondes entre deux lectures : travail en cours / rien / Studio éteint
 
-_etat = {"lignes": [], "seq": 0, "joignable": False, "lu": 0.0, "fil": None, "config": None, "vus": {}}
+_etat = {"lignes": [], "seq": 0, "reveil": 0, "joignable": False, "lu": 0.0, "fil": None, "config": None, "vus": {}}
 _lock = threading.Lock()
 
 
@@ -126,7 +126,7 @@ def etat() -> dict:
     """Pour l'encadré : {"seq", "joignable", "lignes", "studio"}."""
     with _lock:
         return {"seq": _etat["seq"], "joignable": _etat["joignable"], "lignes": list(_etat["lignes"]),
-                "studio": base() + "/"}
+                "studio": base() + "/", "reveil": _etat["reveil"]}
 
 
 def maj(data: dict | None, now: float | None = None) -> dict:
@@ -186,6 +186,8 @@ def demarrer(config: dict) -> bool:
     from . import artefacts
     artefacts.studio = etat
     artefacts.actions["studio_ouvrir"] = ouvrir
+    artefacts.actions["studio_annuler"] = lambda d: commander(str((d or {}).get("id") or ""), "cancel")
+    artefacts.actions["studio_relancer"] = lambda d: commander(str((d or {}).get("id") or ""), "retry")
     _etat["fil"] = threading.Thread(target=_boucle, daemon=True, name="studio-suivi")
     _etat["fil"].start()
     return True
@@ -204,3 +206,31 @@ def ouvrir(donnees: dict) -> str:
         return "ouvert"
     webbrowser.open(base() + "/")
     return "ouvert"
+
+
+def montrer() -> bool:
+    """« Où en sont mes générations ? » : l'état relu tout de suite et l'encadré remis devant (même fermé)."""
+    if _etat["fil"] is None:
+        return False
+    from . import artefacts
+    maj(lire())
+    with _lock:
+        _etat["reveil"] += 1
+    artefacts.ouvrir_cadre()
+    return True
+
+
+def commander(jid: str, quoi: str) -> str:
+    """Bouton de l'encadré : annuler un travail (cancel) ou relancer un travail en erreur (retry), par l'API du
+    Studio (POST /studio-api/jobs/<id>/cancel|retry). Seul un identifiant connu du bandeau est accepté."""
+    if quoi not in ("cancel", "retry") or not any(li["id"] == jid for li in _etat["lignes"]):
+        return "ERREUR : travail inconnu"
+    req = urllib.request.Request(f"{base()}/studio-api/jobs/{quote(jid)}/{quoi}", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            r.read()
+    except Exception as e:
+        return f"ERREUR : {type(e).__name__}: {e}"[:200]
+    maj(lire())
+    return "annulé" if quoi == "cancel" else "relancé"

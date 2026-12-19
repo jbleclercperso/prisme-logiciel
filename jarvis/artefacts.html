@@ -211,6 +211,13 @@
   .st-droite b { display:block; font:700 15px "Segoe UI Variable Display","Segoe UI",sans-serif; color:var(--encre); }
   .st-ligne.done .st-droite b { color:var(--ok); font-size:12.5px; }
   html.sans-items.avec-studio #vue { display:none; }
+  .st-act { all:unset; cursor:pointer; font-size:11px; padding:2px 7px; border-radius:7px; margin-top:4px; display:none;
+            color:var(--doux); border:1px solid var(--bord); }
+  .st-ligne:hover .st-act, .st-act.arme { display:inline-block; }
+  .st-act[hidden] { display:none !important; }
+  .st-act:hover { color:#fff; background:rgba(255,110,138,.18); }
+  .st-act.arme { color:#fff; background:rgba(255,110,138,.35); border-color:rgba(255,110,138,.6); }
+  .st-act.relance:hover { background:rgba(76,201,240,.18); }
   #visio { margin:0 0 12px; }
   #visio .media { border-radius:var(--rayon); overflow:hidden; background:#000; border:1px solid var(--bord); }
   #visio img, #visio video { display:block; width:100%; max-height:62vh; object-fit:contain; background:#000; }
@@ -450,8 +457,21 @@ function stLigne(l) {
   const el = document.createElement("div");
   el.className = "st-ligne";
   el.innerHTML = `<div class="st-vign"></div><div class="st-centre"><div class="st-nom"></div><div class="st-phase"></div>
-    <div class="st-barre"><i></i></div></div><div class="st-droite"></div>`;
+    <div class="st-barre"><i></i></div></div><div class="st-droite"><div class="st-pct"></div><button class="st-act"></button></div>`;
   el.onclick = () => { const d = ST.lignes[el.dataset.id]; if (d && d.statut === "done" && d.media) voir(d); };
+  const b = el.querySelector(".st-act");
+  b.onclick = async ev => {                    // annuler : deux clics (le premier arme le bouton 3 s)
+    ev.stopPropagation();
+    const d = ST.lignes[el.dataset.id];
+    if (!d) return;
+    if (d.statut === "error") { b.textContent = "…"; await action("studio_relancer", { id: d.id }); return; }
+    if (!b.classList.contains("arme")) {
+      b.classList.add("arme"); b.textContent = "Sûr ?";
+      setTimeout(() => { b.classList.remove("arme"); b.textContent = "Annuler"; }, 3000);
+      return;
+    }
+    b.textContent = "…"; await action("studio_annuler", { id: d.id });
+  };
   return el;
 }
 function stMaj(el, l) {
@@ -471,8 +491,12 @@ function stMaj(el, l) {
                    l.statut === "done" ? `Terminé à ${l.fini_a} · cliquer pour voir` :
                    [l.phase || l.statut_txt, l.reste_txt].filter(Boolean).join(" · ");
   el.querySelector(".st-barre i").style.width = (l.statut === "done" ? 100 : Math.max(l.actif ? 2 : 0, l.pct)) + "%";
-  el.querySelector(".st-droite").innerHTML = l.statut === "done" ? `<b>✓ Prêt</b>` :
+  el.querySelector(".st-pct").innerHTML = l.statut === "done" ? `<b>✓ Prêt</b>` :
       l.statut === "running" ? `<b>${Math.floor(l.pct)} %</b>` : `<b style="font-size:12px;color:var(--doux)">${esc(l.statut_txt)}</b>`;
+  const b = el.querySelector(".st-act");
+  b.hidden = !(l.actif || l.statut === "error");
+  b.classList.toggle("relance", l.statut === "error");
+  if (!b.classList.contains("arme")) b.textContent = l.statut === "error" ? "Relancer" : "Annuler";
 }
 function rendreStudio(d) {
   const box = document.getElementById("studio"), ls = d.lignes || [];
@@ -506,6 +530,8 @@ function rendreStudio(d) {
       if (liste.children[i] !== el) liste.insertBefore(el, liste.children[i] || null);
     });
   }
+  if (d.reveil !== undefined && ST.reveil !== undefined && d.reveil !== ST.reveil) remontrer = true;   // « où en sont… ? »
+  ST.reveil = d.reveil;
   if (remontrer && api()) api().montrer();
   if (CADRE && ST.avait && !ls.length && !items.length && document.getElementById("visio").hidden && api()) api().fermer();
   ST.avait = !!ls.length; ST.premier = false;

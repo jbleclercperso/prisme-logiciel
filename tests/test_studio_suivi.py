@@ -104,6 +104,40 @@ def test_serveur_studio_et_page():
     assert S.demarrer({}) is False          # mode essai : aucun fil, aucune fenêtre
 
 
+def test_annuler_relancer_et_ordre_vocal():
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    recus = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_POST(self):
+            recus.append(self.path); self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+        def do_GET(self):
+            body = json.dumps({"active": [job("j1", "running", started=NOW)], "recent": []}).encode()
+            self.send_response(200); self.end_headers(); self.wfile.write(body)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    old = S._etat["config"]
+    S._etat["config"] = {"studio_app": {"url": f"http://127.0.0.1:{srv.server_address[1]}"}}
+    try:
+        S.maj(S.lire())
+        assert S.commander("j1", "cancel") == "annulé" and recus[-1] == "/studio-api/jobs/j1/cancel"
+        assert S.commander("j1", "retry") == "relancé" and recus[-1] == "/studio-api/jobs/j1/retry"
+        assert S.commander("inconnu", "cancel").startswith("ERREUR") and len(recus) == 2
+        assert S.commander("j1", "delete").startswith("ERREUR")
+    finally:
+        S._etat["config"] = old
+        srv.shutdown()
+    assert S.montrer() is False                 # sans fil de suivi (essais) : rien
+    from jarvis import config as C, direct
+    from jarvis.tools import runtime
+    cfg = C.load_config(); runtime.config = cfg
+    for t in ("où en sont mes générations", "mes générations", "ma génération est-elle prête ?"):
+        o = direct.match(t, cfg)
+        assert o is not None and o.tool == "studio_app" and o.args == {"action": "suivi"}, (t, o)
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

@@ -218,6 +218,11 @@ def _suivre(ids: list[str], estimation: int) -> None:
 
 
 def suivi() -> str:
+    try:                                    # le bandeau des générations remis devant, dans l'encadré
+        from .. import studio_suivi
+        studio_suivi.montrer()
+    except Exception:
+        pass
     st = joignable()
     if st is None:
         return "Le Studio ne répond pas."
