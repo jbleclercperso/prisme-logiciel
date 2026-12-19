@@ -941,7 +941,13 @@ def t_ressources():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     saved = (config["creation"].get("comfyui_url"), dict(R.dernier))
     config["creation"]["comfyui_url"] = f"http://127.0.0.1:{server.server_address[1]}"
+    saved_port = config["creation"].get("port_jarvis")
     try:
+        # Règle du 18/12 au soir : le Comfy Desktop de JB garde la main, seul le ComfyUI lancé par Jarvis est vidé.
+        config["creation"]["port_jarvis"] = server.server_address[1] + 1
+        if R.apres_generation(config) or seen["free"]:
+            raise RuntimeError("un ComfyUI qui n'est pas celui de Jarvis (Comfy Desktop) a été vidé après une génération")
+        config["creation"]["port_jarvis"] = server.server_address[1]       # la suite : le ComfyUI de Jarvis lui-même
         state = local.check(config, launch=True)
         if state["ok"]:                                     # vrai Ollama : modèle chargé, puis rendu avant une génération
             import requests
@@ -979,6 +985,10 @@ def t_ressources():
         server.shutdown()
         server.server_close()
         config["creation"]["comfyui_url"] = saved[0]
+        if saved_port is None:
+            config["creation"].pop("port_jarvis", None)
+        else:
+            config["creation"]["port_jarvis"] = saved_port
         R.dernier.clear()
         R.dernier.update(saved[1])
     return " ; ".join(detail)
