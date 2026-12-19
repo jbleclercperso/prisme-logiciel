@@ -246,6 +246,9 @@ class Lecture:
 
 
 class Widget:
+    lecture = barre = None                          # panneaux créés à la demande (valeurs d'attente)
+    muted, stream, read, typing, _barre_t = False, "", "", False, 0.0
+
     def __init__(self, core, on_quit=None):
         import tkinter as tk
         self.tk, self.core, self.on_quit = tk, core, on_quit
@@ -258,6 +261,7 @@ class Widget:
         self.muted = bool(core.muted()) if hasattr(core, "muted") else False
         self.lecture, self.lecture_size = None, int(cfg.get("taille_lecture", 19) or 19)
         self.stream, self.read = "", ""                 # réponse en cours d'écriture ; texte montré dans le panneau
+        self.barre, self._barre_t = None, 0.0           # « Générations du Studio » (jarvis/generations.py)
         set_scale(screen_scale() * float(cfg.get("taille", 1.0) or 1.0))
         self.events: queue.Queue = queue.Queue()
         events = self.events
@@ -437,6 +441,23 @@ class Widget:
         ox, oy = self.origin()
         self.lecture.show(self.said, text, ox + W - B + int(8 * SCALE), oy + H - int(6 * SCALE), writing=bool(self.stream))
 
+    def _generations(self, now: float) -> None:
+        """Barre « Générations du Studio » au-dessus de la forme : montrée seulement s'il y a des créations."""
+        if now - self._barre_t < 0.5:
+            return
+        self._barre_t = now
+        from . import generations
+        suivi = generations.courant()
+        lignes = suivi.lignes(now) if suivi is not None else []
+        if not lignes:
+            if self.barre is not None:
+                self.barre.hide()
+            return
+        if self.barre is None:
+            self.barre = generations.Barre(self.tk, self.root, suivi, SCALE)
+        ox, oy = self.origin()
+        self.barre.show(lignes, ox + W - int(6 * SCALE), oy, oy + H)
+
     def status(self) -> str:
         """Ce que Jarvis est en train de faire, en clair, avec la durée quand ça dure."""
         if self.state == "écoute":
@@ -516,6 +537,10 @@ class Widget:
             self._read(now)
         except Exception as e:
             print(f"[interface] panneau de lecture : {type(e).__name__}: {e}")
+        try:
+            self._generations(now)
+        except Exception as e:
+            print(f"[interface] générations du Studio : {type(e).__name__}: {e}")
         dt, self._last = min(0.1, now - self._last), now
         self.blob.step(dt, self.state, self.level)
         self.level *= 0.85
@@ -698,6 +723,6 @@ class Widget:
         finally:
             if self._observer in self.core.observers:
                 self.core.observers.remove(self._observer)
-            for name in ("label", "photo", "entry", "entry_win", "menu", "root", "tk", "layer"):
+            for name in ("label", "photo", "entry", "entry_win", "menu", "root", "tk", "layer", "barre", "lecture"):
                 self.__dict__.pop(name, None)
             gc.collect()

@@ -3,9 +3,16 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 19/12/2026, après-midi (session « Jarvis 0.39 — vitesse et artefacts visuels », lot 0.40).
+Mis à jour : 19/12/2026, fin d'après-midi (session « Barre Générations du Studio », 0.42).
 
 ## État
+- **Jarvis 0.42 « Générations du Studio »** (19/12, demande de JB) : barre au-dessus de la forme + bandeau en haut
+  de la fenêtre, une ligne par création du Studio (état, %, temps restant), bulle à la fin, clic = ouvrir le
+  résultat. `jarvis/generations.py`, lecture seule de `127.0.0.1:8190/studio-api/jobs`. Détail : `SUITE.md`
+  (« Version 0.42 »). Tests : `tests/test_generations.py` (6, contre `tests/faux_studio.py`), captures sur écran
+  simulé. **Non vérifié** : contre le vrai Studio de JB (aucun PC joignable depuis la session : format réel de
+  `started`/`finished`, ouverture du résultat, place de la barre sous Windows avec mise à l'échelle). **Banc Windows
+  0.42 à lire** (nouvelle étape « Générations du Studio »). Zip pas encore envoyé.
 - **Jarvis 0.41 « voix coupée »** (19/12 après-midi, demande de JB ; fusionnée avec la 0.40 de l'autre session) : « mode muet » / « reparle », Ctrl+Alt+M, clic droit sur
   la forme ou icône de notification ; voix coupée = elle écoute toujours, répond par écrit dans un grand panneau
   à gauche de la forme (`widget.Lecture`). Détail : `SUITE.md` (« Version 0.41 »). Tests : 65 fonctions, tout passe.

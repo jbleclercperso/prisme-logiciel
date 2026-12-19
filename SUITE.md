@@ -390,6 +390,22 @@ Limites connues :
 - Une demande d'accord née d'une demande vocale se règle à la voix, pas par un bouton de la fenêtre.
 - Changer de conversation pendant une demande est refusé (attendre ou arrêter).
 
+## Version 0.42 — barre « Générations du Studio » (19/12/2026)
+JB : voir en permanence les créations du Studio (file, avancement, fin). `jarvis/generations.py` (nouveau, lecture
+seule de `GET http://127.0.0.1:8190/studio-api/jobs`, rien de changé côté Studio ni dans les modules de création) :
+- `Suivi` : fil discret, lecture toutes les 2,5 s s'il y a des créations actives, 20 s sinon, 30 s si le Studio est
+  fermé ; repère les créations vues se terminer → petite notification (bulle + fenêtre, sans la voix ;
+  `generations.voix: true` pour qu'il le dise). Ce qui était déjà fini au lancement ne prévient pas.
+- % = (segDone + value/max) / nseg si max > 0, sinon temps écoulé / estimate plafonné à 95 %. Temps restant : d'après
+  l'allure réelle dès 5 %, sinon d'après l'estimation ; en file : durée estimée.
+- `Barre` (Tk) au-dessus de la forme, et bandeau en haut de la fenêtre de Jarvis (`/generations`, avec miniatures) :
+  une ligne par création, toute la file visible (10 lignes, puis « + N autres »), montrés seulement s'il y a des
+  créations actives ou finies depuis moins de 10 min (`garde_min`). Clic sur une ligne finie = ouvre l'image ou la
+  vidéo (`/out/<fichier>`) ; autre ligne ou titre = page du Studio ; croix = retirer la ligne.
+- Réglages `generations` (actif, adresse, rythme, repos, garde_min, notification, voix, lignes_max).
+- Essais : `tests/test_generations.py` contre `tests/faux_studio.py` (même API) ; étape du banc Windows
+  « Générations du Studio » (panneau réellement posé). **Pas essayé contre le vrai Studio de JB** (PC injoignable).
+
 ## Version 0.41 — voix coupée et grand panneau de lecture (19/12/2026)
 JB : « par défaut elle me parle, mais des fois je voudrais qu'elle se taise et réponde à l'écrit ; le petit bandeau
 est trop petit pour suivre ». `Core.set_mute` / `muted` (`voix.muet`, gardé dans `data/reglages_voix.json`,

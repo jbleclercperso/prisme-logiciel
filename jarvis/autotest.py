@@ -1622,6 +1622,41 @@ def t_widget():
     return f"{seen[0][0]} images en 0,9 s, {'transparence complète' if seen[0][1] else 'mode simple (bords nets)'}"
 
 
+def t_generations():
+    """Barre « Générations du Studio » : calcul des lignes et panneau réellement posé à l'écran (sans Studio)."""
+    need_win()
+    import tkinter as tk
+    from . import generations as g
+    now = time.time()
+    data = {"active": [
+        {"id": "a", "label": "Voilier au coucher du soleil, plan large au drone", "status": "running", "nseg": 4, "segDone": 1,
+         "progress": {"seg": 1, "value": 10, "max": 20, "phase": "diffusion"}, "estimate": 80, "started": now - 30},
+        {"id": "b", "label": "Portrait", "status": "queued", "nseg": 1, "segDone": 0, "estimate": 20},
+        {"id": "c", "label": "Logo", "status": "waiting", "nseg": 1, "segDone": 0, "estimate": 15}],
+        "recent": [{"id": "d", "label": "Plage", "status": "done", "finished": now - 20, "out": "image",
+                    "result": {"file": "d.png", "thumb": "d.jpg", "kind": "image"}}]}
+    suivi = g.Suivi({}, lire=lambda: data)
+    assert suivi.lire() and suivi.actif()
+    lignes = suivi.lignes(now)
+    assert [l["etat"] for l in lignes] == ["cours", "file", "file", "fini"] and lignes[0]["pct"] == 38, lignes
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        from .widget import screen_scale
+        barre = g.Barre(tk, root, suivi, screen_scale())
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        barre.show(lignes, sw - 20, sh - 220, sh - 30)
+        root.update()
+        w, h, x, y = barre.win.winfo_width(), barre.win.winfo_height(), barre.win.winfo_x(), barre.win.winfo_y()
+        assert barre.shown and len(barre.zones) == 4 and w > 200 and h > 100, (w, h, len(barre.zones))
+        assert 0 <= x and x + w <= sw and 0 <= y and y + h <= sh - 200, f"panneau mal placé : {w}x{h}+{x}+{y} sur {sw}x{sh}"
+        barre.show([], 0, 0, 0)
+        assert not barre.shown
+    finally:
+        root.destroy()
+    return f"4 lignes, panneau {w}×{h} posé au-dessus de la forme ({x},{y}) sur {sw}×{sh}, 38 % et reste {lignes[0]['restant_texte']}"
+
+
 def t_interface():
     import urllib.request
     from .hud import Hud, find_browser
@@ -2005,6 +2040,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Ordres directs sans IA (volume, pause, heure, minuteur, logiciel)", t_ordres_directs)
     step("Extensions (outil créé à chaud)", t_extension)
     step("Interface (forme animée)", t_widget)
+    step("Générations du Studio (barre au-dessus de la forme)", t_generations)
     step("Interface : page, conversations, travail, paramètres", t_interface)
     step("Fenêtre de Jarvis (trois niveaux, premier plan, zone de notification, raccourci)", t_fenetre)
     step("Coffre des clés et API ajoutées", t_coffre)

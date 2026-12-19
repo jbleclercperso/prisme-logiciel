@@ -166,6 +166,11 @@ def boot(config: dict) -> Core:
     ressources.start(core)                  # mémoire vive et carte graphique : mesure, alertes, partage avec ComfyUI
     from . import alertes
     alertes.start(core)                     # 0.40 : alertes à seuils (forfait Claude, disque, mails suivis)
+    try:
+        from . import generations
+        generations.start(core)             # 0.42 : barre « Générations du Studio » (lecture seule du Studio)
+    except Exception as e:
+        print(f"[générations] suivi indisponible ({type(e).__name__}: {e}).")
     services.start(core)                    # garde des services (relance) et battement de la session
     from . import maj
     maj.start(core)                         # version validée plus récente : annoncée, installée sur demande

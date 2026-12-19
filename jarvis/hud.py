@@ -374,6 +374,11 @@ class Hud(Channel):
             return self.settings()
         if path == "/systeme":
             return self.system()
+        if path == "/generations":
+            from . import generations
+            suivi = generations.courant()
+            return {"lignes": suivi.lignes() if suivi else [], "studio": suivi.base + "/" if suivi else "",
+                    "actif": bool(suivi and suivi.actif())}
         return None
 
     def status(self) -> dict:
@@ -546,6 +551,15 @@ class Hud(Channel):
             from . import tools as _tools
             return {"ok": True, "texte": str(self._tool(_tools.execute, "projet", {
                 "action": action, "nom": str(body.get("nom") or ""), "texte": str(body.get("texte") or "")}))}
+        elif path == "/generations":
+            from . import generations
+            suivi = generations.courant()
+            if suivi is None:
+                raise ValueError("suivi des générations coupé")
+            if body.get("action") == "cacher":
+                suivi.cacher(str(body.get("id") or ""))
+            else:
+                threading.Thread(target=suivi.ouvrir, args=(str(body.get("id") or ""),), daemon=True).start()
         elif path == "/modele":
             return self._model(body)
         elif path == "/parametres/cle":

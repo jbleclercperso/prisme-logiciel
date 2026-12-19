@@ -40,6 +40,20 @@
   .modes button { border: 0; background: transparent; padding: 5px 10px; color: var(--muted); border-radius: 8px; font-size: 12.5px; }
   .modes button.on { background: var(--panel2); color: var(--ink); }
 
+  /* générations du Studio : montrée seulement s'il y a des créations */
+  #gens { flex: none; background: var(--bg2); border-bottom: 1px solid var(--line); padding: 5px 10px 7px; max-height: 42vh; overflow-y: auto; }
+  #gens .t { font-size: 10.5px; letter-spacing: .12em; color: var(--muted); display: flex; justify-content: space-between; cursor: pointer; margin-bottom: 2px; }
+  #gens .g { display: grid; grid-template-columns: auto 1fr auto auto; gap: 2px 8px; align-items: center; padding: 4px 0; cursor: pointer; }
+  #gens .g:hover .n { color: var(--accent2); }
+  #gens .g img { grid-row: span 2; width: 34px; height: 34px; object-fit: cover; border-radius: 6px; }
+  #gens .n { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; grid-column: 2; }
+  #gens .d { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  #gens .x { border: 0; background: transparent; color: var(--muted); padding: 0 2px; font-size: 12px; }
+  #gens .p { grid-column: 2 / -1; height: 5px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
+  #gens .p i { display: block; height: 100%; border-radius: 5px; background: var(--accent); transition: width .6s linear; }
+  #gens .cours .d { color: var(--accent); } #gens .fini .d, #gens .fini .p i { color: var(--ok); } #gens .fini .p i { background: var(--ok); }
+  #gens .erreur .d { color: var(--bad); } #gens .erreur .p i { background: var(--bad); } #gens .file .p i { background: var(--muted); }
+
   /* corps : colonnes selon le niveau */
   #corps { flex: 1; min-height: 0; display: flex; }
   #cote { width: 250px; flex: none; border-right: 1px solid var(--line); background: var(--bg2); display: flex; flex-direction: column; }
@@ -171,6 +185,7 @@
   <button class="ghost" id="reglages" title="Paramètres">⚙</button>
   <button class="ghost" id="ranger" title="Ranger dans la zone de notification">▾</button>
 </header>
+<div id="gens" class="hide"></div>
 <div id="corps">
   <aside id="cote">
     <div class="tete"><input id="cherche" placeholder="Chercher…"><button id="nouvelle" title="Nouvelle conversation">＋</button></div>
@@ -614,6 +629,41 @@ function onEvent(kind, text) {
   else if (kind === 'outil') { if (mode !== 'compact') addMsg('outil', text); }
   else if (['vous', 'jarvis', 'notification'].includes(kind)) { if (kind === 'vous') { live(''); if (dicte) micState(false); } if (kind !== 'notification') flux(null); addMsg(kind, text); if (kind === 'vous' && mode !== 'compact') setTimeout(loadConversations, 400); }
 }
+// --- générations du Studio : une ligne par création, lue toutes les 2,5 s s'il y en a d'actives, lentement sinon
+let gensTimer = null;
+function gensDetail(l) {
+  if (l.etat === 'cours') return 'en cours · ' + l.pct + ' %' + (l.restant_texte ? ' · reste ' + l.restant_texte : '');
+  if (l.etat === 'file') return 'en file' + (l.restant_texte ? ' · ≈ ' + l.restant_texte : '');
+  if (l.etat === 'fini') return 'fini · ouvrir';
+  return l.libelle;
+}
+function showGens(d) {
+  const box = $('gens'), lignes = d.lignes || [];
+  box.classList.toggle('hide', !lignes.length);
+  if (!lignes.length) { box.textContent = ''; return; }
+  const actives = lignes.filter(l => l.etat === 'cours' || l.etat === 'file').length;
+  box.textContent = '';
+  const t = el('div', 't'); t.append(el('span', '', 'GÉNÉRATIONS DU STUDIO'), el('span', '', actives ? actives + ' en cours ou en file' : 'terminé'));
+  t.title = 'Ouvrir le Studio'; t.onclick = () => post('/generations', {});
+  box.append(t);
+  for (const l of lignes) {
+    const finie = l.etat === 'fini' || l.etat === 'erreur';
+    const g = el('div', 'g ' + l.etat);
+    g.title = l.etat === 'fini' ? 'Ouvrir le résultat' : l.etat === 'erreur' ? (l.erreur || 'Erreur') : (l.phase || 'Voir dans le Studio');
+    if (l.vignette) { const im = el('img'); im.src = l.vignette; im.onerror = () => im.remove(); g.append(im); }
+    g.append(el('div', 'n', l.nom), el('div', 'd', gensDetail(l)));
+    if (finie) { const x = el('button', 'x', '✕'); x.title = 'Retirer de la liste'; x.onclick = e => { e.stopPropagation(); post('/generations', {action: 'cacher', id: l.id}).then(loadGens); }; g.append(x); }
+    const p = el('div', 'p'), i = el('i'); i.style.width = (finie ? 100 : l.pct) + '%'; p.append(i); g.append(p);
+    g.onclick = () => post('/generations', {id: l.id});
+    box.append(g);
+  }
+}
+async function loadGens() {
+  clearTimeout(gensTimer);
+  let d = {};
+  try { d = await get('/generations'); showGens(d); } catch (e) {}
+  gensTimer = setTimeout(loadGens, d.actif ? 2500 : (d.lignes || []).length ? 5000 : 15000);
+}
 let wasOff = false;
 function connect() {
   const es = new EventSource(url('/events'));
@@ -633,7 +683,7 @@ async function start() {
   await loadConversation(); loadModels(); loadWork();
   if (Q.get('p')) openParam(Q.get('p') === 'parametres' ? null : Q.get('p'));
 }
-start().then(connect); requestAnimationFrame(drawDrop); setInterval(loadModels, 60000);
+start().then(connect); loadGens(); requestAnimationFrame(drawDrop); setInterval(loadModels, 60000);
 </script>
 </body>
 </html>
