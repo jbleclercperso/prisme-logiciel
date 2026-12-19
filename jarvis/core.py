@@ -348,6 +348,7 @@ class Core:
                 tools.runtime.phrase = text
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
             self.erreurs = []
+            self.voie = ""                                      # « direct » si un ordre simple a suffi (écoute après)
             self.interrupted = False
             try:
                 self.emit("vous", text + ("\n📎 " + ", ".join(Path(str(p)).name for p in pieces) if attached else ""))
@@ -600,6 +601,7 @@ class Core:
         if chrono.current is not None:
             chrono.current.voie = "direct"
             chrono.current.mesure("direct", time.monotonic() - t0)
+        self.voie = "direct"
         journal("direct", f"{order.kind} en {(time.monotonic() - t0) * 1000:.0f} ms")
         self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
         return answer

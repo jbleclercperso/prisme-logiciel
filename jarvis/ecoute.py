@@ -30,6 +30,20 @@ def window(cfg: dict) -> float:
         return 45.0 if mode(cfg) == "continue" else 6.0
 
 
+def apres_reponse(cfg: dict, voie: str = "", derniere: str = "") -> float:
+    """Écoute sans mot de réveil après CETTE réponse (19/12 au soir : 45 s d'écoute libre après « quelle heure
+    est-il » faisaient prendre les conversations de la pièce pour des demandes, et Jarvis parlait par-dessus).
+    Ordre simple : 5 s ; réponse qui pose une question : le délai réglé ; autre réponse : 12 s au plus."""
+    w = window(cfg)
+    if w <= 0:
+        return 0.0
+    if voie == "direct":
+        return min(w, 5.0)
+    if str(derniere or "").rstrip(" »\"')").endswith("?"):
+        return w
+    return min(w, 12.0)
+
+
 CONV_ON = re.compile(r"^(?:jarvis )?(?:passe en |mets toi en |active (?:le |la )?)?(?:mode conversation|conversation continue|"
                      r"mode discussion|reste a l'ecoute|restes? avec moi|on discute)(?: jarvis)?[ .!]*$")
 CONV_OFF = re.compile(r"^(?:jarvis )?(?:(?:arrete|coupe|desactive|quitte) (?:le |la )?(?:mode conversation|conversation continue|"

@@ -3421,7 +3421,8 @@ def test_boucle_vocale_0_35():
         run(voix, ["quelle est la capitale du Pérou", "et celle du Chili", "merci"])
         assert asked == ["quelle est la capitale du Pérou", "et celle du Chili"]
         listens = [c for c in calls if c[0] == "écoute"]
-        assert listens[0] == ("écoute", 6, False) and listens[1] == ("écoute", 45, True) == listens[2]
+        # 0.43 : réponse sans question → 12 s d'écoute libre au plus (45 s prenaient les conversations de la pièce)
+        assert listens[0] == ("écoute", 6, False) and listens[1] == ("écoute", 12, True) == listens[2]
         assert calls.count("réveil") == 2 and calls[-1] == "fermé"          # « merci » : retour à la veille
         assert ("conversation", "ouverte") in events and events.count(("conversation", "veille")) == 2
         # mode suivi : quelques secondes seulement
@@ -4074,11 +4075,13 @@ def test_conversation_gros_0_38():
             assert cfg["assistant"]["reponses"] == "bref"
         finally:
             tools.runtime.core, tools.runtime.config, cfgmod.DATA = saved_core, saved_cfg, data
-    # la voix : tout est dit en conversation, trois phrases en bref
-    from jarvis.__main__ import VoiceChannel
+    # la voix : 5 phrases dites au plus en conversation (0.43 : « elle parle 4 minutes »), trois en bref
+    from jarvis.__main__ import VoiceChannel, deja_dit
     vc = VoiceChannel.__new__(VoiceChannel)
     vc.core = B(config={"voix": {"phrases_max": 3}, "assistant": {"reponses": "conversation"}})
-    assert vc._limit("quel temps fait-il") == 0
+    assert vc._limit("quel temps fait-il") == 5 and vc._limit("explique-moi en détail") == 0
+    assert deja_dit("J’ai relu l’historique, JB. Rien à faire.", "J'ai relu l'historique, JB.")      # pas redite
+    assert not deja_dit("Il est 23 h 41.", "Je regarde.")
     vc.core.config["assistant"]["reponses"] = "bref"
     assert vc._limit("quel temps fait-il") == 3 and vc._limit("explique-moi la marée") == 0
 

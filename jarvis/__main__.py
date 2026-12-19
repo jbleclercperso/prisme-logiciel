@@ -18,6 +18,24 @@ DICTEE = re.compile(r"^(mode dictee|dictee|je dicte|je te dicte|prends en dictee
 SUITE = re.compile(r"^(la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
 LONG = re.compile(r"\b(expliqu\w*|detaill\w*|en detail|racont\w*|lis|lire|lecture|resum\w*|developp\w*|dict\w*|"
                   r"rapport|recit\w*|histoire|complet\w*|en entier|tout dire|dis-moi tout)\b")
+def _lettres(text: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(text or "").lower())
+    return "".join(c for c in t if c.isalnum())
+
+
+def deja_dit(answer: str, heard: str) -> bool:
+    """La réponse finale a-t-elle déjà été dite en flux ? Comparaison sur les seules lettres (apostrophes droites
+    ou courbes, espaces, ponctuation) : avant le 19/12 au soir, un écart de ce genre la faisait redire en entier
+    (45 s de voix pour une réponse de 20 s)."""
+    a, h = _lettres(answer), _lettres(heard)
+    if not a:
+        return True
+    if not h:
+        return False
+    return a[:20] in h or a[-20:] in h
+
+
 NEW = re.compile(r"^(nouvelle conversation|oublie la conversation|on recommence)[ .!]*$")
 
 
@@ -275,16 +293,17 @@ class VoiceChannel(Channel):
         self.core.emit("etat", "repos")
 
     def _limit(self, request: str) -> int:
-        """Nombre de phrases dites au plus (voix.phrases_max) ; 0 = tout, aussi quand il demande du détail.
-        En style conversation (d'origine depuis la 0.38) tout est dit : le plafond ne vaut qu'en style bref."""
+        """Nombre de phrases dites au plus (voix.phrases_max) ; 0 = tout, quand il demande du détail.
+        19/12 au soir (« elle parle pendant 4 minutes, tous les détails ») : même en style conversation, au plus
+        5 phrases dites ; le reste est affiché, et « la suite » le dit."""
         from .brain import style_of
-        if style_of(self.core.config) == "conversation":
-            return 0
         try:
             n = int(self.core.config["voix"].get("phrases_max", 3) or 0)
         except (TypeError, ValueError):
             n = 3
-        return 0 if n <= 0 or LONG.search(plain(request)) else n
+        if style_of(self.core.config) == "conversation":
+            n = max(n, 5) if n > 0 else 5
+        return 0 if LONG.search(plain(request)) else n
 
     def _say_short(self, answer: str, limit: int) -> None:
         from .voice import clean_for_speech, split_sentences
@@ -347,8 +366,7 @@ class VoiceChannel(Channel):
             self._say_short(answer, limit)
         else:
             print(f"{self.core.config['assistant']['nom']} > {answer}")
-            start = clean_for_speech(answer)[:25]
-            if start and start not in heard and not self.speaker.stop.is_set():
+            if not deja_dit(answer, heard) and not self.speaker.stop.is_set():
                 self._say_short(answer, limit)  # la réponse finale n'est pas celle qui a été dite (erreur en route)
             elif limit and len(feed.pieces) > limit:
                 self.rest = " ".join(clean_for_speech(p) for p in feed.pieces[limit:])
@@ -546,7 +564,8 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     voice.rest = ""
                     timeout = max(ecoute.window(vcfg), 5.0)
                     continue
-                follow = ecoute.window(vcfg)        # relu à chaque tour : le réglage change sans relancer
+                from . import core as _core_mod                 # relu à chaque tour : le réglage change sans relancer
+                follow = ecoute.apres_reponse(vcfg, getattr(core, "voie", ""), _core_mod.DERNIERE.get("texte", ""))
                 if follow <= 0:
                     break
                 timeout = follow

@@ -43,11 +43,26 @@ def est_index(nom: str) -> bool:
     return any(k in n for k in INDEX) or n.startswith("bge")
 
 
+_models_cache: dict = {"t": 0.0, "noms": []}
+
+
 def models(config: dict) -> list[str]:
-    """Noms des modèles de conversation installés (vide si le service ne répond pas ; sans les modèles d'index)."""
+    """Noms des modèles de conversation installés (vide si le service ne répond pas ; sans les modèles d'index).
+    19/12 au soir : Ollama chargé mettait 3,4 s à répondre, plus que l'ancien délai de 3 s ; la liste vide faisait
+    refuser « passe en local » (« modèle pas téléchargé ») alors qu'il était en mémoire. Délai de 12 s, et la
+    dernière liste lue (moins de 30 min) sert si Ollama tarde encore."""
+    import requests
+    url = base(config)
     try:
-        return [n for n in (str(m.get("name") or m.get("model") or "") for m in _get(base(config) + "/api/tags").get("models", []))
+        noms = [n for n in (str(m.get("name") or m.get("model") or "")
+                            for m in _get(url + "/api/tags", timeout=12.0).get("models", []))
                 if not est_index(n)]
+        _models_cache.update(t=time.time(), noms=noms, url=url)
+        return noms
+    except requests.Timeout:                        # Ollama tarde (pas absent) : la dernière liste lue
+        if _models_cache.get("url") == url and time.time() - _models_cache["t"] < 1800:
+            return list(_models_cache["noms"])
+        return [n for n in (m["nom"] for m in loaded(config)) if n and not est_index(n)]
     except Exception:
         return []
 
