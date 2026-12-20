@@ -44,11 +44,11 @@ Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
   notés à chaque phrase, justesse vérifiée ; résultats dans `data/banc-etalon.jsonl`). Fait sous charge le 20/12
   (« charge-20dec », « charge-prio-gpu »). **À faire demain avec JB : même banc PC libre (ComfyUI fermé),
   étiquette « libre-21dec », puis `compare charge-prio-gpu libre-21dec`** : c'est son point zéro.
-- Décidé le 20/12 (sur mesures, JB ne veut pas trancher lui-même) : **pendant une génération ComfyUI, Claude
-  (forfait) répond aux questions à la place du 4b** (`OllamaBrain._comfy_relais`, réglage
-  `cerveau.claude_pendant_comfy`) : 4b 2 à 4 justes sur 7, Claude 4/4, premiers mots 0,6-3,4 s (3,5-4,5 s au banc
-  vocal). Le 14b ne sert JAMAIS pendant une génération (état ComfyUI lu à chaque demande ; sinon 2 jetons/s, 43 s).
-  Les ordres directs restent locaux et instantanés.
+- **RÈGLE DE JB (20/12, ferme) : Jarvis 100 % LOCAL.** Claude n'est qu'une colonne de comparaison, jamais une
+  solution. Le relais « Claude pendant les générations ComfyUI » est COUPÉ par défaut (91e8165 ;
+  `cerveau.claude_pendant_comfy: true` pour le rallumer) et `renfort_claude: false` dans son config.yaml.
+  Le 14b ne sert JAMAIS pendant une génération (sinon 2 jetons/s, 43 s) : sous charge, c'est le 4b qui répond.
+  Chantier : pousser la justesse du local sous charge (4b : 2 à 4 justes sur 7) ; banc `local-charge-20dec`.
 - Ouvert : Claude reste à 3,5-4,5 s par question (pas « immédiat ») ; recette 18 s à cause de la photo (signalé à
   la session rendu) ; Whisper a entendu « 17 fois 3 » une fois ; premier mot d'edge-tts 1,5-3 s.
 - Deux chantiers lancés en parallèle le 20/12 (sessions à part) : rendu premium noir des réponses et artefacts
