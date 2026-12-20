@@ -68,9 +68,12 @@ def test_ordre_stable_des_outils():
     from jarvis import brain
     cfg = C.load_config()
     b = brain.OllamaBrain(cfg)
-    first = [t["function"]["name"] for t in b._ordered({"meteo", "volume", "calculer"})]
-    second = [t["function"]["name"] for t in b._ordered({"meteo", "volume", "calculer", "copier", "afficher"})]
-    assert second[:3] == first and set(second[3:]) == {"copier", "afficher"}
+    from jarvis.tools import registry
+    core = [n for n in registry.SOCLE_LOCAL if n in brain.tools.TOOLS]       # 0.44 : socle fixe en tête
+    first = [t["function"]["name"] for t in b._ordered({"copier"})]
+    second = [t["function"]["name"] for t in b._ordered({"copier", "imprimer"})]
+    assert first[:len(core)] == core and second[:len(first)] == first and second[-1] == "imprimer"
+    assert [t["function"]["name"] for t in b._pick("bonjour")][:len(core)] == core
 
 
 def test_comfy_a_fini():

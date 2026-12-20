@@ -83,7 +83,7 @@ voix:
   whisper_reveil: base         # petit modele reserve au mot de reveil (tiny | base) : c'est lui qui fait la rapidite
   whisper_modele: small        # tiny | base | small | medium | large-v3 (plus gros = plus precis, plus lent)
   whisper_device: auto         # auto (carte NVIDIA si elle repond, sinon processeur) | cpu | cuda
-  whisper_modele_carte: large-v3          # modele sur la carte graphique : large-v3 = le plus juste (34/36 contre 19/36 mesures le 18/12)
+  whisper_modele_carte: large-v3-turbo    # 0.44 : meme justesse que large-v3 sur nos phrases, moitie de carte, plus rapide (large-v3 : 34/36 contre 19/36 pour small, 18/12)
   whisper_calcul_carte: int8_float16     # int8_float16 = moitie de memoire de la carte, meme justesse ; float16 sinon
   faisceau_court: 5            # phrases courtes (moins de phrase_courte s) : 1 = le plus rapide ; 5 = plus prudent
   phrase_courte: 6

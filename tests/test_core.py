@@ -1573,7 +1573,7 @@ def test_gpu_listening_and_stopwatch():
     cfg = dict(CONFIG["voix"])
     assert cfg["whisper_device"] == "auto" and cfg["whisper_modele"] == "small"      # PC d'attente : comme avant
     assert whisper_plan(cfg, cards=0) == [("cpu", "small")]
-    assert whisper_plan(cfg, cards=1) == [("cuda", "large-v3"), ("cpu", "small")]
+    assert whisper_plan(cfg, cards=1) == [("cuda", "large-v3-turbo"), ("cpu", "small")]
     assert whisper_plan(dict(cfg, whisper_device="cpu"), cards=1) == [("cpu", "small")]
     assert whisper_plan(dict(cfg, whisper_device="cuda"), cards=0)[0][0] == "cuda"
 
@@ -1589,9 +1589,9 @@ def test_gpu_listening_and_stopwatch():
                 raise RuntimeError("Library cublas64_12.dll is not found")
             return iter([]), None
     model, device, name = load_whisper(cfg, factory=Model, cards=1)       # bibliothèques CUDA absentes : repli
-    assert (device, name) == ("cpu", "small") and made == [("large-v3", "cuda", "int8_float16"), ("small", "cpu", "int8")]
+    assert (device, name) == ("cpu", "small") and made == [("large-v3-turbo", "cuda", "int8_float16"), ("small", "cpu", "int8")]
     Model.transcribe = lambda self, audio, **kw: (iter([]), None)
-    assert load_whisper(cfg, factory=Model, cards=1)[1:] == ("cuda", "large-v3")
+    assert load_whisper(cfg, factory=Model, cards=1)[1:] == ("cuda", "large-v3-turbo")
 
     assert beam_for(cfg, 2.0) == 5 and beam_for(dict(cfg, faisceau_court=1), 2.0) == 1 and beam_for(cfg, 12.0) == 5 and beam_for(dict(cfg, phrase_courte=0), 2.0) == 5
 

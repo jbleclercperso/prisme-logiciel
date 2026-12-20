@@ -210,7 +210,7 @@ RULES = [
     # artefacts (0.39) : les plus gros fichiers, affichés dans la fenêtre d'aperçu sans passer par le modèle
     ("calcul", full(r"(?:combien (?:font|fait|ca fait)|calcule(?: moi)?|ca fait combien) (?P<a>[\d ,.]+|" + NUM + r") "
                     r"(?P<op>fois|x|multiplie par|plus|\+|moins|-|divise par|sur) (?P<b>[\d ,.]+|" + NUM + r")")),
-    ("machine_ram", full(r"combien (?:de |d')?(?:ram|memoire(?: vive)?) (?:il me reste|il reste|reste t il|j'ai(?: de libre)?|"
+    ("machine_ram", full(r"combien (?:de |d')?(?:ram|rame|memoire(?: vive)?) (?:il me reste|il reste|reste t il|j'ai(?: de libre)?|"
                          r"est (?:utilisee|libre|prise|occupee)|de libre|libre)|(?:il me reste|il reste) combien de (?:ram|memoire)")),
     ("gros_dossiers", full(rf"(?:(?:quels|quel) (?:sont|est) |{v('montre', 'donne', 'liste', 'affiche', 'dis', 'trouve', 'cherche')}"
                            r"(?: moi)? )?(?:les |mes |le )?(?:(?P<n>" + NUM + r") )?(?:plus (?:gros|grands|lourds|volumineux) "
@@ -288,7 +288,7 @@ RULES = [
                          rf"(?:{v('montre', 'affiche', 'lis', 'donne')}(?: moi)? )?(?:mon|l') ?agenda(?P<q2> du jour| d'aujourd'hui| de demain| de la semaine)?|"
                          r"(?:mes|les) rendez vous(?P<q3> d'aujourd'hui| de demain| du jour| de la semaine)?|"
                          r"(?:mon )?programme (?P<q4>du jour|d'aujourd'hui|de demain)")),
-    ("machine", full(r"(?:affiche|montre|donne|dis)(?: moi)? (?:la |le |l'|ma |mon |les )?(?:ram|v ?ram|memoire(?: vive)?|"
+    ("machine", full(r"(?:affiche|montre|donne|dis)(?: moi)? (?:la |le |l'|ma |mon |les )?(?:ram|rame|v ?ram|memoire(?: vive)?|"
                      r"carte graphique|gpu|ressources|utilisation(?: de la (?:ram|memoire|carte graphique))?)"
                      r"(?: (?:et|ou) (?:la |le |l')?(?:ram|v ?ram|memoire(?: vive)?|carte graphique|gpu))?(?: du pc| de l'ordi)?|"
                      r"(?:qu'est ce qui|qui) (?:prend|occupe|utilise|bouffe) (?:la |ma )?(?:ram|v ?ram|memoire|carte graphique)|"

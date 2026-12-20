@@ -89,6 +89,18 @@ incompréhensible), ne fais rien et réponds par un seul mot : « Pardon ? ».""
 _APPEL_TEXTE = re.compile(r'^\s*`*\s*([a-z][a-z0-9_]{2,40})\s*(?:\((.*)\)|((?:\s+"[^"]*"|\s+\S+)*))\s*`*\s*$', re.S)
 
 
+_ANNONCE = re.compile(r"^\W*(?:(?:c'est |voila,? )?(?:fait|ouvert|ouverte|lance|lancee|affiche|affichee|ferme|fermee)\b|"
+                      r"(?:dossier|fichier|application|logiciel|fenetre)\s+[\w' -]{1,40}\s+(?:ouvert|ouverte|ferme|fermee|lance|affiche)\b|"
+                      r"j'(?:ouvre|ai ouvert|affiche|ai affiche|ai lance|ai ferme)\b|je (?:lance|ferme|t'ouvre|t'affiche)\b)")
+
+
+def _annonce_sans_outil(content: str) -> bool:
+    """« Dossier Images ouvert. », « C'est fait. », « J'ouvre… » sans aucun appel d'outil : action inventée."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(content or "")).encode("ascii", "ignore").decode().lower().strip()
+    return bool(t) and len(t) < 160 and bool(_ANNONCE.search(t))
+
+
 def appel_ecrit(content: str) -> list[dict]:
     """Le petit modèle local écrit parfois l'appel d'outil en texte au lieu de l'appeler (19/12 au soir :
     « chercher_index "derniers mails" "tout" "8" » ou « ouvrir_dossier "dossier" "mes téléchargements" » lus à voix
@@ -96,10 +108,16 @@ def appel_ecrit(content: str) -> list[dict]:
     l'ordre de ses paramètres. Nom inconnu (« ouvrir_dossier ») : l'outil le plus proche (ouvrir_fichier…)."""
     import json as _json
     from . import tools as _tools
-    m = _APPEL_TEXTE.match(str(content or "").strip())
-    if not m:
-        return []
-    name, inside, loose = m.group(1), m.group(2), m.group(3)
+    text = str(content or "").strip().rstrip(".!…")      # 0.44 : « encadre_machine. » (vu en vrai, 20/12)
+    j = re.match(r'^\s*`*\s*([a-z][a-z0-9_]{2,40})\s*(\{.*\})\s*`*\s*$', text, re.S)   # « nom{json} », « nom\n{json} »
+    if j:
+        m = None
+        name, inside, loose = j.group(1), j.group(2), None
+    else:
+        m = _APPEL_TEXTE.match(text)
+        if not m:
+            return []
+        name, inside, loose = m.group(1), m.group(2), m.group(3)
     if name not in _tools.TOOLS:
         said = [a or b for a, b in re.findall(r'"([^"]*)"|([^\s",()]+)', inside if inside is not None else (loose or ""))]
         if name.startswith(("ouvr", "lanc", "montr")) and said:     # « ouvrir_dossier "mes téléchargements" »
@@ -499,34 +517,42 @@ class OllamaBrain(Brain):
         return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 8192))
 
     def _pick(self, text: str) -> list:
-        """Les outils décrits au modèle pour cette demande : tous s'ils tiennent dans la moitié de la fenêtre,
-        sinon le socle et les familles que la demande évoque (la liste ne fait que grandir dans une conversation,
-        pour que le modèle n'ait pas à tout relire ; elle repart du socle quand elle déborde)."""
+        """Les outils décrits au modèle pour cette demande (0.44) : le SOCLE FIXE d'abord (même liste, même ordre à
+        chaque demande : Ollama reprend consigne + socle de son cache), puis les outils des familles évoquées dans
+        cette conversation, ajoutés À LA FIN dans leur ordre d'arrivée. Place : la moitié de la fenêtre ; s'il en
+        manque, les plus vieux ajouts que la demande n'évoque pas partent."""
         from .tools import registry
         budget = int(self._window() * self.ratio * 0.5)
-        if sum(len(str(t)) for t in self.tools) <= budget:
-            self.picked = set()
-            return self.tools
-        names = registry.pick(text, budget, keep=sorted(self.picked))
-        if names is None:
-            self.picked = set()
-            return self.tools
-        if not self.picked <= names:                # plus de place pour tout garder : on repart de cette demande
-            names = registry.pick(text, budget) or names
-        self.picked = set(names)
-        return self._ordered(names)
+        core = [n for n in registry.SOCLE_LOCAL if n in tools.TOOLS]
+        if sum(registry._weight(n) for n in tools.TOOLS) <= budget:
+            core = list(tools.TOOLS)
+        want = [n for n in registry.familles(text) if n not in core]
+        extra = [n for n in getattr(self, "ordre", []) if n not in core and n in tools.TOOLS]
+        extra += [n for n in want if n not in extra]
+        used = sum(registry._weight(n) for n in core + extra)
+        for n in list(extra):                          # trop long : les vieux ajouts non évoqués partent d'abord
+            if used <= budget:
+                break
+            if n not in want:
+                extra.remove(n)
+                used -= registry._weight(n)
+        while extra and used > budget:
+            used -= registry._weight(extra.pop())
+        self.ordre = extra
+        self.picked = set(core + extra)
+        by_name = {t["function"]["name"]: t for t in self.tools}
+        return [by_name[n] for n in core + extra if n in by_name]
 
     def _ordered(self, names) -> list:
-        """Les outils dans l'ordre où ils ont été donnés la première fois, les nouveaux À LA FIN : le début de ce
-        qu'Ollama relit reste identique d'une demande à l'autre, il le reprend de son cache au lieu de tout relire
-        (mesuré le 19/12 sur le 14b : 0,1 s au lieu de 4 s quand un outil s'insérait au milieu)."""
-        order = [n for n in getattr(self, "ordre", []) if n in names]
-        known = set(order)
-        order += [t["function"]["name"] for t in self.tools
-                  if t["function"]["name"] in names and t["function"]["name"] not in known]
-        self.ordre = order
+        """Mêmes outils que _pick, dans le même ordre (socle puis ajouts) : appelé quand un outil vient d'être
+        utilisé de mémoire, pour qu'il reste décrit."""
+        from .tools import registry
+        core = [n for n in registry.SOCLE_LOCAL if n in tools.TOOLS]
+        extra = [n for n in getattr(self, "ordre", []) if n in names and n not in core]
+        extra += [n for n in names if n not in core and n not in extra]
+        self.ordre = extra
         by_name = {t["function"]["name"]: t for t in self.tools}
-        return [by_name[n] for n in order if n in by_name]
+        return [by_name[n] for n in core + extra if n in by_name]
 
     def _fit(self, sent_tools: list) -> int:
         """Retire les plus vieux échanges tant que consigne + outils + conversation dépassent la fenêtre.
@@ -839,8 +865,19 @@ class OllamaBrain(Brain):
                     if calls:                       # action écrite en texte (« chercher_index "mails" ») : faite, pas lue
                         print(f"[local] action écrite en texte, exécutée : {calls[0]['function']}")
                         msg["tool_calls"], msg["content"] = calls, ""
+                if not calls and not getattr(self, "_relance", False) and _annonce_sans_outil(msg.get("content") or ""):
+                    # 0.44 (banc) : le 4b dit « Dossier Images ouvert. » sans rien faire : une relance, une seule
+                    self._relance = True
+                    self.messages.append({"role": "user", "content": "(Tu n'as appelé aucun outil : rien n'a été fait. "
+                                          "Appelle l'outil nécessaire maintenant, sans rien affirmer.)"})
+                    continue
                 if not calls:                       # réponse vide : on ne prétend pas avoir fait quelque chose
-                    return (msg.get("content") or "").strip() or "Je n'ai pas compris. Redis-le-moi autrement."
+                    self._relance = False
+                    content = (msg.get("content") or "").strip()
+                    if _annonce_sans_outil(content):
+                        return "Je n'ai pas réussi à le faire. Redis-le-moi autrement."
+                    return content or "Je n'ai pas compris. Redis-le-moi autrement."
+                self._relance = False
                 for call in calls:
                     fn = call["function"]
                     args = fn.get("arguments") or {}
@@ -1324,6 +1361,8 @@ class MixteBrain(Brain):
             self.last_request = text
         if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(text):
             return self._remember(text, self._claude(text))     # renfort autorisé : le riche va droit à Claude
+        if self.renfort() and self.config["cerveau"].get("claude_si_resident", True) and self._resident_seul():
+            return self._remember(text, self._claude(text))     # 0.44 : gros modèle absent (ComfyUI) : Claude, 0,7 s
         signal_route("local")
         answer = self.local.ask(text)
         self.last_route = "local"
@@ -1336,6 +1375,16 @@ class MixteBrain(Brain):
                        else answer.rstrip(". ") + ".")
                 answer = f"{why} Veux-tu que je passe par Claude, en ligne, pour cette demande ?"
         return self._remember(text, answer)
+
+    def _resident_seul(self) -> bool:
+        """Le gros modèle local n'est pas sur la carte (ComfyUI génère) : seul le petit résident répondrait, rapide
+        mais peu sûr (banc du 20/12 : 4/7, « Sydney »)."""
+        try:
+            from . import ressources
+            pick = ressources.choix_modele(self.config, self.local.profile["modele"], self.local._window())
+            return pick.get("raison") == "resident"
+        except Exception:
+            return False
 
     def _agacement(self, text: str) -> str:
         """Il s'agace : une excuse courte, ce qu'elle avait compris de sa demande, et la demande repart chez

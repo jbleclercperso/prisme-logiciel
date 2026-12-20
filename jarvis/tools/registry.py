@@ -92,7 +92,38 @@ SOCLE = ("ouvrir_application", "fermer_application", "ouvrir_url", "recherche_na
          "lister_dossier", "lire_fichier", "ecrire_fichier", "chercher_fichiers", "ouvrir_fichier", "chercher_index",
          "executer_powershell", "afficher", "reglages", "profil_modele", "calculer", "taches", "agenda",
          "presse_papiers", "infos_systeme")
+# 0.44 : socle FIXE du modèle local, toujours le même et dans le même ordre, en tête de ce qu'Ollama relit : son
+# cache de préfixe sert à chaque demande (0,4 s au lieu de 3-5 s mesuré sur le 14b), et les outils des tâches de
+# base y sont toujours (le tri par budget écartait encadre_machine, taille_dossiers, lire_emails : 4/7 au banc).
+SOCLE_LOCAL = ("ouvrir_fichier", "ouvrir_application", "fermer_application", "encadre_machine", "plus_gros_dossiers",
+               "plus_gros_fichiers", "chercher_fichiers", "lister_dossier", "lire_emails", "chercher_web", "calculer",
+               "afficher", "se_souvenir", "memoriser", "rappel", "minuteur", "volume", "media", "encadre_meteo",
+               "chercher_index", "infos_systeme")
+
+
+def familles(text: str) -> list[str]:
+    """Les outils des familles que la demande évoque (sans limite de place), dans l'ordre des familles."""
+    import unicodedata
+    f = unicodedata.normalize("NFKD", str(text).lower()).encode("ascii", "ignore").decode()
+    out: list[str] = []
+    for pattern, names in FAMILLES:
+        if re.search(pattern, f):
+            out += [n for n in names if n in TOOLS and n not in out]
+    return out
+
+
 FAMILLES = [
+    # 0.44 : ce qui était dans l'ancien socle et n'est plus dans SOCLE_LOCAL vient quand la demande l'évoque
+    (r"telecharg", ("telecharger",)),
+    (r"site|url|lien|page web|navigat|internet|youtube|google|\bweb\b", ("ouvrir_url", "recherche_navigateur", "lire_page_web")),
+    (r"\blis\b|\blire\b|contenu|ecris|ecrire|redige|note dans|fichier texte|document", ("lire_fichier", "ecrire_fichier")),
+    (r"powershell|commande|script|terminal|invite", ("executer_powershell",)),
+    (r"regl|parametr|ta voix|plus vite|moins vite|style|sois bref|plus court", ("reglages",)),
+    (r"profil|modele", ("profil_modele",)),
+    (r"tache|a faire|todo|liste de", ("taches",)),
+    (r"agenda|rendez|calendrier|reunion|programme de", ("agenda",)),
+    (r"presse.papier|copie|colle", ("presse_papiers",)),
+    (r"meteo|quel temps|pluie|pleuv|temperature|vent", ("meteo",)),
     (r"copi|deplac|renomm|supprim|effac|corbeille|dossier|fichier|zip|compress|archive|taille|espace|imprim|range|\btri|"
      r"gros|volumineu|place|disque",
      ("plus_gros_fichiers", "plus_gros_dossiers", "copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),

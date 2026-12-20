@@ -42,7 +42,7 @@ DEFAULTS = {
         "whisper_modele": "small",
         "whisper_reveil": "base",
         "whisper_device": "auto",
-        "whisper_modele_carte": "large-v3", "whisper_calcul_carte": "int8_float16",
+        "whisper_modele_carte": "large-v3-turbo", "whisper_calcul_carte": "int8_float16",
         "faisceau_court": 5,
         "phrase_courte": 6,
         "fin_vad": 0.55,
