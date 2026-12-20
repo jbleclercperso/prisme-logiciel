@@ -29,6 +29,17 @@ def test_ordres_directs_elargis():
     assert direct.match("combien fait 7 moins 10", cfg, shortcuts={}).reply == "Ça fait moins 3."
 
 
+def test_ordre_en_tete_de_phrase():
+    """20/12 : le bavardage de la pièce collé derrière l'ordre ne l'empêche plus."""
+    cfg = C.load_config()
+    o = direct.match_tete("affiche les 5 dossiers les plus volumineux je vais pouvoir utiliser la longueur max", cfg, shortcuts={})
+    assert o is not None and o.tool == "plus_gros_dossiers"
+    o = direct.match_tete("affiche la RAM même pour la file d'attente toi des fois je peux", cfg, shortcuts={})
+    assert o is not None and o.tool == "encadre_machine"
+    assert direct.match_tete("ferme Chrome et puis après on verra bien", cfg, shortcuts={}) is None     # pas sûr
+    assert direct.match_tete("donne moi une idée de repas rapide pour ce soir", cfg, shortcuts={}) is None
+
+
 def test_plus_gros_dossiers_sans_doublon():
     from jarvis.tools import gros_fichiers as g
     home = str(Path.home())

@@ -876,6 +876,9 @@ class OllamaBrain(Brain):
                     content = (msg.get("content") or "").strip()
                     if _annonce_sans_outil(content):
                         return "Je n'ai pas réussi à le faire. Redis-le-moi autrement."
+                    first = re.match(r"[a-z_]{4,40}", content)
+                    if first and first.group(0) in tools.TOOLS:     # « afficher "arabe" » : jamais lu à voix haute
+                        return "Je n'ai pas compris. Redis-le-moi autrement."
                     return content or "Je n'ai pas compris. Redis-le-moi autrement."
                 self._relance = False
                 for call in calls:

@@ -288,7 +288,7 @@ RULES = [
                          rf"(?:{v('montre', 'affiche', 'lis', 'donne')}(?: moi)? )?(?:mon|l') ?agenda(?P<q2> du jour| d'aujourd'hui| de demain| de la semaine)?|"
                          r"(?:mes|les) rendez vous(?P<q3> d'aujourd'hui| de demain| du jour| de la semaine)?|"
                          r"(?:mon )?programme (?P<q4>du jour|d'aujourd'hui|de demain)")),
-    ("machine", full(r"(?:affiche|montre|donne|dis)(?: moi)? (?:la |le |l'|ma |mon |les )?(?:ram|rame|v ?ram|memoire(?: vive)?|"
+    ("machine", full(r"(?:affiche|montre|donne|dis)(?: moi)? (?:la |le |l'|ma |mon |les )?(?:ram|rame|arabe|v ?ram|memoire(?: vive)?|"
                      r"carte graphique|gpu|ressources|utilisation(?: de la (?:ram|memoire|carte graphique))?)"
                      r"(?: (?:et|ou) (?:la |le |l')?(?:ram|v ?ram|memoire(?: vive)?|carte graphique|gpu))?(?: du pc| de l'ordi)?|"
                      r"(?:qu'est ce qui|qui) (?:prend|occupe|utilise|bouffe) (?:la |ma )?(?:ram|v ?ram|memoire|carte graphique)|"
@@ -531,6 +531,38 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
             order = _carte_resolve(orig[m.start("x"):m.end("x")], "fermer")
             if order is not None:
                 return order
+    return None
+
+
+TETE_SURS = {"ouvrir", "machine", "gros_dossiers", "gros_fichiers", "heure", "date", "meteo", "calcul", "volume_haut",
+             "volume_bas", "pause", "suivant", "precedent", "studio_ouvrir", "studio_suivi"}
+
+
+BAVARDAGE = set("je j'ai tu toi moi il elle on nous vous ils ca c'est deja meme parce alors bon euh ben bah "
+                "donc mais puis apres enfin genre quoi voila tiens attends regarde ecoute ah oh hein".split())
+# pas « la » (article), ni « et », « pour », « de » : « ouvre Word et Excel », « le navigateur de la maison »
+
+
+def match_tete(text: str, config: dict, shortcuts=None, now=None) -> Order | None:
+    """0.44 : l'ordre reconnu en TÊTE de phrase quand la suite est du bavardage de la pièce collé par la
+    transcription (vu le 20/12 : « ouvre mes téléchargements déjà tout ce que je crée dans mes projets… »).
+    Phrase entière d'abord ; sinon les débuts de phrase, du plus long au plus court (2 mots au moins), et seulement
+    pour des ordres sans risque (ouvrir, afficher, heure, volume…)."""
+    order = match(text, config, shortcuts, now)
+    if order is not None:
+        return order
+    words = " ".join(str(text or "").replace("’", "'").split()).split(" ")
+    if len(words) < 4:
+        return None
+    for k in range(min(len(words) - 1, 9), 1, -1):
+        nxt = fold(words[k]).strip(" ,;:.")
+        if not (words[k - 1].endswith((",", ";", ":")) or nxt in BAVARDAGE):
+            continue                                    # « ouvre le navigateur habituel… » : la suite fait partie de l'ordre
+        head = " ".join(words[:k]).rstrip(" ,;:")
+        o = match(head, config, shortcuts, now)
+        if o is not None and o.kind in TETE_SURS:
+            print(f"[direct] ordre pris en tête de phrase : « {head} » (suite ignorée : « {' '.join(words[k:])[:80]} »)")
+            return o
     return None
 
 

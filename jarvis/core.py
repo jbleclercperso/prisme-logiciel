@@ -583,7 +583,7 @@ class Core:
             self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
             return answer
         try:
-            order = direct.match(text, self.config)
+            order = direct.match_tete(text, self.config)
         except Exception as e:
             print(f"[direct] {type(e).__name__}: {e}")
             return None
