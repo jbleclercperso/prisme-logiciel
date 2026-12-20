@@ -53,7 +53,7 @@ def test_pas_de_14b_pendant_une_generation():
 
 
 def test_claude_pendant_une_generation():
-    """20/12 : ComfyUI génère et seul le résident tient → la question part à Claude (forfait) ; sinon local."""
+    """20/12 : par défaut tout reste local (JB) ; Claude pendant une génération seulement si claude_pendant_comfy: true."""
     from jarvis import brain, ressources
     cfg = C.load_config(); cfg["cerveau"]["renfort_claude"] = True
     b = brain.OllamaBrain(cfg, lambda *a: None)
@@ -68,6 +68,8 @@ def test_claude_pendant_une_generation():
         b._ask = lambda t: "Sydney."
         b.model = "huihui_ai/qwen3-abliterated:4b"; b.profile = dict(b.profile, modele="huihui_ai/qwen3-abliterated:14b")
         ressources.comfy_genere = lambda config: True
+        assert b.ask("capitale de l'Australie ?") == "Sydney." and not vus
+        cfg["cerveau"]["claude_pendant_comfy"] = True
         assert b.ask("capitale de l'Australie ?") == "Canberra." and vus
         ressources.comfy_genere = lambda config: False
         assert b.ask("capitale de l'Australie ?") == "Sydney."

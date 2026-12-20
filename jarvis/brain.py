@@ -828,9 +828,9 @@ class OllamaBrain(Brain):
         """20/12 : ComfyUI génère, seul le petit résident tient sur la carte. Mesures : 4b 2 à 4 justes sur 7
         (« Sydney », « l'Avram » inventée) et 1,6-3 s sous charge ; Claude par le forfait 5/5 en 0,7-1,1 s, sans
         mémoire graphique. Alors la question part à Claude, le temps de la génération seulement (le reste du
-        temps tout reste local). cerveau.claude_pendant_comfy: false pour l'interdire."""
+        temps tout reste local). Coupé par défaut (JB veut du 100 % local) : cerveau.claude_pendant_comfy: true pour l'autoriser."""
         cfg = self.config.get("cerveau") or {}
-        if cfg.get("claude_pendant_comfy", True) is False or not cfg.get("renfort_claude") or getattr(self, "_direct", False):
+        if cfg.get("claude_pendant_comfy", False) is not True or not cfg.get("renfort_claude") or getattr(self, "_direct", False):
             return False
         try:
             from . import local, ressources
