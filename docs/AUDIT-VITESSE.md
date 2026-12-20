@@ -85,3 +85,17 @@ Changer num_ctx entre deux demandes = rechargement (5-11 s sur le 14b). Cache de
 
 - Qualité de transcription de large-v3-turbo contre large-v3 (plus rapide, moitié de VRAM) : à mesurer.
 - Exclusion Defender du dossier des modèles Ollama : demande l'accord de JB.
+
+## 100 % local sous charge — 20/12 après-midi (ComfyUI 8188 génère, RAM 87-98 %, VRAM 11-15 Go)
+
+| Série | Transcription (méd.) | Réponse (méd.) | Justes | Remarque |
+|---|---|---|---|---|
+| `charge-20dec` (avant priorité carte) | 2,6 s (max 30 s) | 5,0 s (max 31 s) | 20/24 | |
+| `local-charge-20dec` | 0,3 s (max 0,7 s) | 2,1 s | 23/24 | 3 questions à 22-28 s : 4b RECHARGÉ |
+| `mouchard-20dec` (après correction) | — | 2,3 s | 11/12 (12/12 réel) | aucun rechargement |
+
+- Cause des rechargements : tout appel sans `num_ctx` → Ollama prend 4096 et recharge le 4b tenu à 8192
+  (« runner options changed », toutes les 18 s). Venait des essais (validation/autotest) lancés en même temps ;
+  corrigé en b5f9285. Jarvis seul envoie toujours 8192 (vérifié avec un relais mouchard).
+- Le 4b local suffit sous charge : Canberra, VRAM, PDF, météo justes. Seul lent : « les 5 plus gros dossiers »
+  (24-37 s, parcours du disque, pas le modèle).
