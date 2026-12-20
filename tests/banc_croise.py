@@ -333,6 +333,7 @@ def passe(nom: str, scenarios: dict, b) -> dict:
 
     def simule(name, args):
         args = dict(args or {})
+        premier.setdefault("outil", time.time())      # le moment où il commence à exécuter
         trace.append((name, args))
         f = scenarios.get("outils", {}).get(name)
         if f:
@@ -345,8 +346,8 @@ def passe(nom: str, scenarios: dict, b) -> dict:
             return "Aucun résultat."
         return f"OK ({name})."
 
-    b.reset()
     premier = {}
+    b.reset()
 
     def flux(morceau):
         premier.setdefault("t", time.time())
@@ -368,20 +369,23 @@ def passe(nom: str, scenarios: dict, b) -> dict:
         except Exception:
             ok = False
         notes.append((lib, ok))
-    return {"total_s": total, "premier_s": round(premier["t"] - t0, 1) if premier else None, "reponse": rep,
+    return {"total_s": total, "premier_outil_s": round(premier["outil"] - t0, 1) if "outil" in premier else None,
+            "premier_s": round(premier["t"] - t0, 1) if premier else None, "reponse": rep,
             "erreur": err, "outils": [[n, a] for n, a in trace], "controles": notes,
             "note": round(100 * sum(ok for _, ok in notes) / len(notes))}
 
 
 def mesure(etiq: str, nom: str, choix: list[str]) -> None:
-    noms = choix or list(SCENARIOS)
+    tours = int(next((c.split("=")[1] for c in choix if c.startswith("--tours=")), 1))
+    choix = [c for c in choix if not c.startswith("--")]
+    noms = (choix or list(SCENARIOS)) * tours
     charge = None if nom == "claude" else prechauffe(nom.partition("+")[0])
     print(f"== {etiq} — {nom} — chargement {charge} s — {etat()}", flush=True)
     b = cerveau(nom)
-    for k in noms:
+    for i, k in enumerate(noms):
         e = etat()
         r = passe(nom, SCENARIOS[k], b)
-        ligne = {"etiq": etiq, "modele": nom, "scenario": k, "heure": time.strftime("%Y-%m-%d %H:%M:%S"),
+        ligne = {"etiq": etiq, "modele": nom, "scenario": k, "tour": noms[:i + 1].count(k), "heure": time.strftime("%Y-%m-%d %H:%M:%S"),
                  "chargement_s": charge, "etat": e, **r}
         with OUT.open("a", encoding="utf-8") as f:
             f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
@@ -390,7 +394,14 @@ def mesure(etiq: str, nom: str, choix: list[str]) -> None:
               f"{e.get('comfy8188')} {e.get('ollama')} | raté : {', '.join(rates) or '—'} {r['erreur']}", flush=True)
 
 
+def _place(x) -> str:
+    p = [o for o in (x["etat"].get("ollama") or []) if not o.startswith("bge")]
+    return p[0].split(" ", 1)[1] if p else "?"
+
+
 def tableau(etiqs: list[str]) -> None:
+    """Par modèle : justesse moyenne et écart entre passages ; puis, ordre par ordre, réussite sur les passages,
+    temps médian, RAM / VRAM occupées et part du modèle sur la carte au moment de l'ordre."""
     import statistics as st
     L = [json.loads(l) for l in OUT.open(encoding="utf-8")] if OUT.exists() else []
     if etiqs:
@@ -409,18 +420,26 @@ def tableau(etiqs: list[str]) -> None:
     groupes = {}
     for x in L:
         groupes.setdefault((x["etiq"], x["modele"]), []).append(x)
-    print(f"{'série':22} {'modèle':38} {'note':>5} {'méd.':>6} {'max':>6} {'charg.':>6}  RAM  VRAM")
+    print(f"{'série':14} {'modèle':18} {'justesse':>9} {'écart passages':>15} {'temps méd.':>10} {'pire':>7} "
+          f"{'RAM':>5} {'VRAM occ.':>9}  sur la carte")
     for (e, m), r in groupes.items():
+        par_tour = {}
+        for x in r:
+            par_tour.setdefault(x.get("tour") or 1, []).append(x["note"])
+        moy = [st.mean(v) for v in par_tour.values()]
+        ecart = f"{round(min(moy))}-{round(max(moy))} %" if len(moy) > 1 else "1 passage"
         t = [x["total_s"] for x in r]
-        print(f"{e:22} {m:38} {round(st.mean(x['note'] for x in r)):4d}% {st.median(t):6.1f} {max(t):6.1f} "
-              f"{str(r[0].get('chargement_s')):>6}  {round(st.mean(x['etat'].get('ram', 0) for x in r))} % "
-              f"{round(st.mean(x['etat'].get('vram_go', 0) for x in r), 1)} Go")
-    scen = sorted({x["scenario"] for x in L})
-    print("\npar ordre :", " | ".join(f"{(e, m.split(':')[-1])}" for (e, m) in groupes))
-    for s in scen:
-        print(f"{s:26}", "  ".join(f"{next((x['note'] for x in r if x['scenario'] == s), '-'):>4}%/"
-                                   f"{next((x['total_s'] for x in r if x['scenario'] == s), '-'):>5}s"
-                                   for r in groupes.values()))
+        places = sorted({_place(x) for x in r})
+        print(f"{e:14} {m.split('/')[-1].replace('qwen3-abliterated:', 'qwen3 '):18} {round(st.mean(x['note'] for x in r)):8d}% "
+              f"{ecart:>15} {st.median(t):9.1f}s {max(t):6.0f}s {round(st.median(x['etat'].get('ram', 0) for x in r)):4d}% "
+              f"{st.median(x['etat'].get('vram_go', 0) for x in r):7.1f} Go  {', '.join(places)}")
+    for (e, m), r in groupes.items():
+        print(f"\n— {e} / {m.split('/')[-1]} : ordre, réussite par passage, temps médian, RAM, VRAM, carte")
+        for s_ in [k for k in SCENARIOS if any(x["scenario"] == k for x in r)]:
+            xs = [x for x in r if x["scenario"] == s_]
+            print(f"  {s_:26} {' '.join(f'{x['note']:3d}%' for x in xs):18} {st.median(x['total_s'] for x in xs):6.1f}s "
+                  f"RAM {round(st.median(x['etat'].get('ram', 0) for x in xs))}% "
+                  f"VRAM {st.median(x['etat'].get('vram_go', 0) for x in xs):.1f} Go  {_place(xs[0])}")
 
 
 if __name__ == "__main__":

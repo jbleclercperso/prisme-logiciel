@@ -123,3 +123,22 @@ devis à trouver/ouvrir/lire). Outils simulés (rien de réel), chaque étape no
 - Le 30b déborde de la carte (VRAM pleine avec ComfyUI) : 1,5 à 6 min par ordre ; la 2e série a dépassé 600 s
   puis Jarvis est retombé sur le 4b (série v2 du 30b non valable après le 1er ordre ; chiffres de la série 1).
 - À faire : même banc PC LIBRE (ComfyUI fermé) = point zéro ; puis un vrai 27B dense (à télécharger, accord JB).
+
+### Banc croisé repris : 3 passages par ordre (série `charge-x3`, ComfyUI génère tout du long)
+
+| Modèle | Sur la carte | Justesse (écart entre passages) | Temps médian par ordre | Pire |
+|---|---|---|---|---|
+| 4b | 100 % | 48 % (45-55) | 0,9 s | 4 s |
+| 14b | 100 % | 49 % (46-52) | 1,9 s | 6 s |
+| 4b + réflexion | 100 % | 66 % (63-70) | 10 s | 491 s (boucle de réflexion sur VLC) |
+| 14b + réflexion | 100 % | 66 % (61-71) | 10 s | 87 s |
+
+- 4b = 14b : l'écart de la première série était du bruit. Les deux étaient ENTIERS sur la carte : la charge les
+  ralentit, elle ne les rend pas moins justes.
+- Ce qui plafonne tout le monde à 50-66 % : des échecs COMMUNS à tous les modèles (aucun ne montre le mail avant
+  de l'envoyer, ne finit le tri de PDF, ne lance VLC avec --start-time/--zoom, n'écrit le total TVA) et des actions
+  annoncées sans être faites (14b : « Volume à trente. Spotify est ouvert. » sans aucun outil appelé). Le
+  garde-fou `_annonce_sans_outil` ne reconnaît que les phrases qui COMMENCENT par « ouvert / c'est fait ».
+- Temps par tâche (premier outil lancé → réponse affichée) dans `tableau` et data/banc-croise.jsonl.
+- Le 30b (série 1) : 64 %, mais 76 % seulement sur la carte (ComfyUI prend le reste) → 1 min 30 par ordre.
+  À mesurer carte libre avant toute décision de modèle (27B/32B abliterated compris).
