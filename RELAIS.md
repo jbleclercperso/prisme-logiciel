@@ -23,6 +23,10 @@ Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
 - **Vérifié** : séries de tests vertes (+ `tests/test_rendu_premium.py`, 9) ; à l'écran de JB (captures) : forme →
   encadré noir → fiche recette, encadré mémoire (✕ puis Annuler), dossiers réels (390 Go), lecture seule.
   Démo faite par script posé au-dessus de la forme (JB absent : pas de demande tapée dans Jarvis).
+- **Vitesse de la recette** (demande du directeur, 18,5 s mesurées) : la photo était déjà en fond (outil rendu en
+  0,07 s) ; le délai venait de Claude qui écrivait toute la recette dans l'appel d'outil AVANT de parler. Consigne de
+  l'outil : annonce d'abord (« …, la fiche arrive »), puis l'outil, puis « Bon appétit ! » ; fiche courte (8 ingrédients,
+  6 étapes). Mesuré avec Claude (forfait), cerveau réel : premiers mots 0,6-3,4 s (7,8 s avant), fiche à 3-6 s (00830b1).
 - **Non vérifié** : le 14b appelle-t-il bien `fiche_recette` pour « une idée de repas rapide » (surtout en voix
   coupée, où on lui demande « une ou deux phrases ») ; photo ComfyUI 8189 (il était éteint) ; arrêt réel d'un programme
   de JB depuis l'encadré (testé sur un processus d'essai seulement).
