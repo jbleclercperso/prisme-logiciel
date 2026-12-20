@@ -23,7 +23,32 @@ Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
   « 17 fois 3 » une fois ; premier mot d'edge-tts 1,5-3 s.
 - Deux chantiers lancés en parallèle le 20/12 (sessions à part) : rendu premium noir des réponses et artefacts
   (recette avec photo, RAM avec processus et bouton X, gros dossiers en barres) et apprentissage des applis
-  (cartes UI Automation, ordres complexes). Leur paragraphe suivra ici.
+  (cartes UI Automation, ordres complexes). Paragraphe « applis » ci-dessous.
+
+## Chantier « Jarvis apprend les applis » (20/12, 2 h 10, commit 071472b)
+- **Apprentissage en fond** (`jarvis/cartes_applis.py`, lancé par core.py) : un fil lit le bouton gauche 20×/s
+  (pas de crochet système, souris jamais ralentie) et demande à UI Automation l'élément cliqué ; un clic dans un
+  menu déroulant ou une fenêtre ouverte juste après un clic garde ce clic comme **chemin** (« Nouveau projet » par
+  « Fichier »). Relevé complet de la fenêtre de devant restée 1,5 s : un seul appel en cache (0,02-0,7 s), fil de
+  priorité minimale, ≤ 1 toutes les 20 s, refait après 6 h, **sauté si RAM libre < 1 200 Mo ou processeur > 85 %**
+  (remis à plus tard ; ce soir RAM à 99 % → seuls les clics sont notés). Rien de ce que JB tape ni du contenu des
+  pages (navigateurs : seulement leurs propres boutons). Cartes : `data/cartes_applis/<appli>.json` (jamais
+  poussées). Réglages : `apprentissage_applis: {actif, ram_min_mo, ecart_s, rafraichir_h}` (défauts dans le code).
+- **Outil `piloter_appli`** (famille, pas dans SOCLE_LOCAL ; appelé aussi quand la demande nomme une appli apprise) :
+  `faire` (le cerveau — local d'abord, `Brain.side` — fait un plan JSON depuis la carte + les éléments visibles,
+  exécuté par les noms, 2 reprises, accord demandé avant Publier/Envoyer/Supprimer/payer), `carte`, `apprendre`
+  (relevé + chaque menu de la barre ouvert puis Échap), `lister`, `etat`. `interface` suit aussi le chemin appris
+  quand un élément n'est pas visible.
+- **Cartographiées sur le PC de JB** : Bloc-notes (55 éléments, menus compris), NapBuild (29), Explorateur (60),
+  Claude (appris seul pendant que JB s'en servait), Chrome, Edge. Applis réelles relevées (UserAssist) : Claude,
+  Comfy Desktop, Edge, Chrome, Explorateur, Codex, Grok, NapBuild (= « AppBuild »), Pense-bêtes, Calculatrice, Paint.
+- **Vérifié à l'écran** : « ouvre un nouvel onglet, écris Courses : pain, lait, beurre, puis sélectionne tout et
+  mets-le en gras et en italique » dans le Bloc-notes → 5 étapes justes (cerveau local, 26,7 s ; plan 4b seul : 1 s).
+  Tests : `tests/test_applis_apprises.py` (6) + toute la batterie verte.
+- **Non vérifié / à faire** : rien de dit à la voix par JB lui-même ; NapBuild est à l'écran de premier lancement
+  sur ce PC (choix de l'IA, essai 24,90 €/mois, « Claude Code manque ») → l'ordre « démarre un projet avec
+  publication Google Play » attend que JB le configure (dépense : à lui) ; menus des applis Electron (pas de barre)
+  appris seulement par ses clics ; 26 s par ordre = surtout le plan du 14b, à raccourcir (plan 4b + reprise 14b).
 
 ## État (0.43)
 - **0.43 installée à la main dans C:\Jarvis le 19/12 à 23 h 40, retouchée jusqu'à 0 h 06** (commits 611f996, 86a0a26,
