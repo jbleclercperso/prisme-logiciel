@@ -99,3 +99,27 @@ Changer num_ctx entre deux demandes = rechargement (5-11 s sur le 14b). Cache de
   corrigé en b5f9285. Jarvis seul envoie toujours 8192 (vérifié avec un relais mouchard).
 - Le 4b local suffit sous charge : Canberra, VRAM, PDF, météo justes. Seul lent : « les 5 plus gros dossiers »
   (24-37 s, parcours du disque, pas le modèle).
+
+## Banc croisé — ordres complexes, SOUS CHARGE (20/12, ComfyUI 8188 génère, RAM 91-95 %, VRAM 13-15,5 Go)
+
+`tests/banc_croise.py` : 14 ordres en plusieurs étapes (mail à retrouver/répondre/afficher, mail → agenda, VLC
+seconde 14 zoom x2, tri de PDF > 5 Mo, dernière capture dans Paint, résumé de fichier, TVA écrite dans un fichier,
+rappel calculé, web + calcul, correction → presse-papiers, Bloc-notes, volume + Spotify + rappel, diagnostic,
+devis à trouver/ouvrir/lire). Outils simulés (rien de réel), chaque étape notée. Note = moyenne des étapes.
+
+| Modèle (local) | Justesse | Temps médian | Pire | Chargement |
+|---|---|---|---|---|
+| qwen3 4b | 49-52 % | 1,1 s | 3,5 s | 8 s |
+| qwen3 4b + réflexion | 63 % | 15,9 s | 52 s | — |
+| qwen3 14b | 40-43 % | 2,3 s | 114 s (1er ordre) | 23 s |
+| qwen3 14b + réflexion | 66 % | 15,1 s | 27 s | — |
+| qwen3 30b-a3b (76 % sur la carte) | 64 % | 88 s | 363 s (une fois > 600 s) | 58-67 s |
+| *Claude (comparaison)* | *88 %* | *7,3 s* | *24,5 s* | — |
+
+- Sous charge, AUCUN local ne dépasse 66 %. Échecs typiques : annonce « c'est fait » sans appeler l'outil,
+  s'arrête après la 1re étape (tri de PDF, devis), mauvais calcul de tête (rappel 8 h 20 au lieu de 8 h, 15 mois
+  au lieu de 16), VLC sans les options --start-time / --zoom.
+- La réflexion qwen3 apporte +15 à +25 points mais coûte ~15 s par ordre.
+- Le 30b déborde de la carte (VRAM pleine avec ComfyUI) : 1,5 à 6 min par ordre ; la 2e série a dépassé 600 s
+  puis Jarvis est retombé sur le 4b (série v2 du 30b non valable après le 1er ordre ; chiffres de la série 1).
+- À faire : même banc PC LIBRE (ComfyUI fermé) = point zéro ; puis un vrai 27B dense (à télécharger, accord JB).

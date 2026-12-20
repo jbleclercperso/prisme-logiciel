@@ -49,6 +49,10 @@ Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
   `cerveau.claude_pendant_comfy: true` pour le rallumer) et `renfort_claude: false` dans son config.yaml.
   Le 14b ne sert JAMAIS pendant une génération (sinon 2 jetons/s, 43 s) : sous charge, c'est le 4b qui répond.
   Chantier : pousser la justesse du local sous charge (4b : 2 à 4 justes sur 7) ; banc `local-charge-20dec`.
+- BANC CROISÉ (20/12, `tests/banc_croise.py`, résultats data/banc-croise.jsonl, tableau dans AUDIT-VITESSE.md) :
+  sous charge 4b 50 % / 1 s, 4b+réflexion 63 % / 16 s, 14b 43 % / 2 s, 14b+réflexion 66 % / 15 s, 30b 64 % / 88 s,
+  Claude (comparaison) 88 % / 7 s. Arrêter Jarvis pendant le banc (il décharge le 14b), le relancer après.
+  À faire : passage PC LIBRE (mêmes commandes, étiquette libre-croise) ; 27B dense à proposer au téléchargement.
 - Ouvert : Claude reste à 3,5-4,5 s par question (pas « immédiat ») ; recette 18 s à cause de la photo (signalé à
   la session rendu) ; Whisper a entendu « 17 fois 3 » une fois ; premier mot d'edge-tts 1,5-3 s.
 - Deux chantiers lancés en parallèle le 20/12 (sessions à part) : rendu premium noir des réponses et artefacts

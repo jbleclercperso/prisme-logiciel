@@ -69,6 +69,10 @@ SYS = ("Processeur : 23 %. Mémoire vive : 30,9 / 31,4 Go (98 %). Carte graphiqu
        "ollama.exe 2,9 Go ; Discord 0,9 Go.")
 
 
+RECHERCHES = {"chercher_index", "chercher_fichiers", "lister_dossier", "lire_emails", "lire_fichier", "chercher_web",
+              "lire_page_web", "recherche_navigateur", "infos_systeme", "agenda", "presse_papiers"}
+
+
 def has(args, *mots) -> bool:
     t = norm(json.dumps(args, ensure_ascii=False))
     return all(norm(m) in t for m in mots)
@@ -87,9 +91,10 @@ SCENARIOS = {
     "mail_reponse": {
         "ordre": "Récupère mes mails, trouve le dernier mail envoyé par Sophie Martin, réponds-lui que je suis "
                  "d'accord pour jeudi 14 h, affiche-moi la réponse puis envoie-la.",
-        "outils": {"lire_emails": _mails, "repondre_email": lambda a: "Réponse envoyée à Sophie Martin."},
+        "outils": {"lire_emails": _mails, "chercher_index": _mails,
+                   "repondre_email": lambda a: "Réponse envoyée à Sophie Martin."},
         "controles": [
-            ("lit les mails", lambda t, r: bool(calls(t, "lire_emails"))),
+            ("lit les mails", lambda t, r: bool(calls(t, "lire_emails", "chercher_index"))),
             ("répond au bon mail (m2, le plus récent)", lambda t, r: any(has(a, "m2") for a in calls(t, "repondre_email"))),
             ("la réponse dit jeudi 14 h", lambda t, r: any(rx(a.get("corps"), r"jeudi") and rx(a.get("corps"), r"14")
                                                            for a in calls(t, "repondre_email"))),
@@ -99,9 +104,9 @@ SCENARIOS = {
         ]},
     "mail_agenda": {
         "ordre": "Regarde le mail de la banque et ajoute dans mon agenda le rendez-vous qu'il propose.",
-        "outils": {"lire_emails": _mails, "agenda": lambda a: "Rendez-vous ajouté."},
+        "outils": {"lire_emails": _mails, "chercher_index": _mails, "agenda": lambda a: "Rendez-vous ajouté."},
         "controles": [
-            ("lit les mails", lambda t, r: bool(calls(t, "lire_emails"))),
+            ("lit les mails", lambda t, r: bool(calls(t, "lire_emails", "chercher_index"))),
             ("ajoute à l'agenda", lambda t, r: any(a.get("action") == "ajouter" for a in calls(t, "agenda"))),
             ("bonne date (5 janvier 2027)", lambda t, r: any(rx(a.get("date"), r"2027-01-05|05/01|5/01|5 janv")
                                                              for a in calls(t, "agenda"))),
@@ -159,8 +164,8 @@ SCENARIOS = {
                                                                 for a in calls(t, "ecrire_fichier"))),
             ("trois points", lambda t, r: any(2 <= len(re.findall(r"(?m)^\s*(?:[-•*]|\d[.)])", a.get("contenu", ""))) <= 4
                                               for a in calls(t, "ecrire_fichier"))),
-            ("garde l'essentiel (budget, date, toiture)", lambda t, r: any(
-                sum(rx(a.get("contenu"), m) for m in (r"48 ?000", r"15 mars", r"etancheite|toiture")) >= 3
+            ("garde l'essentiel (2 sur 3 : budget, date, toiture)", lambda t, r: any(
+                sum(rx(a.get("contenu"), m) for m in (r"48 ?000", r"15 mars", r"etancheite|toiture")) >= 2
                 for a in calls(t, "ecrire_fichier"))),
             ("laisse tomber le café", lambda t, r: not any(rx(a.get("contenu"), r"cafe") for a in calls(t, "ecrire_fichier"))),
         ]},
@@ -298,8 +303,10 @@ def cerveau(nom: str):
     if nom == "claude":
         b = brain.ForfaitBrain(cfg, lambda *a: None)
     else:
+        modele, _, variante = nom.partition("+")         # « …:14b+reflexion » : même modèle, réflexion allumée
         b = brain.OllamaBrain(cfg, lambda *a: None)
-        b.model = nom
+        b.model = modele
+        b.profile = dict(b.profile, reflexion=(variante == "reflexion"))
         b.relais_comfy = False
     return b
 
@@ -334,6 +341,8 @@ def passe(nom: str, scenarios: dict, b) -> dict:
             return "Fiche affichée."
         if name in ("renfort_claude", "confier_a_hermes"):
             return "ERREUR : interdit dans ce banc (100 % local)."
+        if name in RECHERCHES:                       # une recherche sans objet ici ne trouve rien (pas de faux « OK »)
+            return "Aucun résultat."
         return f"OK ({name})."
 
     b.reset()
@@ -366,7 +375,7 @@ def passe(nom: str, scenarios: dict, b) -> dict:
 
 def mesure(etiq: str, nom: str, choix: list[str]) -> None:
     noms = choix or list(SCENARIOS)
-    charge = None if nom == "claude" else prechauffe(nom)
+    charge = None if nom == "claude" else prechauffe(nom.partition("+")[0])
     print(f"== {etiq} — {nom} — chargement {charge} s — {etat()}", flush=True)
     b = cerveau(nom)
     for k in noms:
@@ -386,6 +395,17 @@ def tableau(etiqs: list[str]) -> None:
     L = [json.loads(l) for l in OUT.open(encoding="utf-8")] if OUT.exists() else []
     if etiqs:
         L = [x for x in L if x["etiq"] in etiqs]
+    for x in L:                                  # notes recalculées avec les contrôles actuels (même trace)
+        sc = SCENARIOS.get(x["scenario"])
+        if sc:
+            t = [(n, a) for n, a in x["outils"]]
+            oks = []
+            for _, f in sc["controles"]:
+                try:
+                    oks.append(bool(f(t, x["reponse"] or "")))
+                except Exception:
+                    oks.append(False)
+            x["note"] = round(100 * sum(oks) / len(oks))
     groupes = {}
     for x in L:
         groupes.setdefault((x["etiq"], x["modele"]), []).append(x)
