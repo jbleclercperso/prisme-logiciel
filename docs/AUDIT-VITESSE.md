@@ -58,6 +58,29 @@ Changer num_ctx entre deux demandes = rechargement (5-11 s sur le 14b). Cache de
 | 17 × 23 | cerveau | ordre direct 0,0 s | 0,0 s |
 | Annuler | ~10 s et plus | 0,4 s (essai) | 0,4 s |
 
+## Sous charge (20/12, 1 h 30-1 h 45 : ComfyUI de JB génère, RAM 94-99 %, VRAM 14,8-15,6/16 Go)
+
+`tests/banc_etalon.py`, 12 phrases, temps = fin de la phrase → première ligne « Jarvis > » (médianes).
+
+| Phrase | Sans priorité (2 tours) | Priorité GPU haute | Transcription avant → après |
+|---|---|---|---|
+| ouvre mes téléchargements | 2,0 s | 3,6 s | 1,8 → 1,9 s |
+| affiche la RAM | 10,8 s | 2,0 s | 7,7 → 0,7 s |
+| 5 dossiers les plus volumineux | 7,1 s | 2,6 s | 2,3 → 0,8 s |
+| 17 × 23 | 17,3 s | 1,0 s | 16,6 → 0,35 s |
+| quelle heure | 8,5 s | 1,0 s | 7,9 → 0,5 s |
+| ouvre / ferme le bloc-notes | 4,8 / 3,5 s | 2,2 / 1,8 s | 3,3 → 0,4 s |
+| capitale de l'Australie (4b) | 13,2 s | 11,7 s (4b froid, « Sydnie ») | 3,1 → 1,1 s |
+| idée de repas (4b) | 4,5 s | 0,5 s | 3,1 → 0,2 s |
+| météo demain | 2,7 s | 0,6 s | 1,7 → 0,2 s |
+
+- Le goulot sous charge était la **transcription** : Whisper attendait son tour sur la carte derrière ComfyUI.
+  Whisper sur le processeur n'aide pas (turbo 6 s, « small » 1,4 s mais fautif).
+- Correctif : `D3DKMTSetProcessSchedulingPriorityClass` (priorité GPU haute, sans admin) + processeur au-dessus
+  de la normale. Attention : pendant la 2e série, ComfyUI est passé par des phases plus légères (VRAM 6,5-9 Go) ;
+  à charge comparable (RAM 93-94 %, VRAM 14,8 Go), transcription 0,35-1,1 s au lieu de 2,3-16 s.
+- Reste lent : le 4b sous charge (1,6-3 s, parfois rechargé à froid, réponses fausses).
+
 ## Non vérifié / reste
 
 - Qualité de transcription de large-v3-turbo contre large-v3 (plus rapide, moitié de VRAM) : à mesurer.

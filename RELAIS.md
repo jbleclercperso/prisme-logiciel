@@ -3,9 +3,29 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 20/12/2026, 0 h 10 (session « Jarvis au doigt et à l'œil », 0.43).
+Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
 
-## État
+## 0.44 — vitesse (20/12, 1 h 55) — détail et mesures dans `docs/AUDIT-VITESSE.md`
+- Poussé jusqu'à 4671656 (branche ccr-4ebd9c8f-428bf3), installé dans C:\Jarvis. STABLE PAS avancé : banc
+  Windows du 7c68139 en attente, lire les suivants avec `gh api` et avancer STABLE (« <sha> 0.44.0 », [skip ci]) au vert.
+- Fait : jamais attendre un chargement (ordres directs sans modèle ; résident 4b toujours sur la carte ; 14b
+  seulement s'il est chargé, préchargé en fond ; plus de processeur ni de 30b) ; liste d'outils fixe
+  (`registry.SOCLE_LOCAL`, cache Ollama : 14b 7/7 à 0,4 s) ; contexte fixe 8192 ; annulation qui coupe la
+  connexion (0,4 s au lieu de ~10 s) ; Whisper large-v3-turbo ; ordre reconnu en tête de phrase malgré le
+  bavardage de la pièce ; nom d'outil jamais lu ; filtre de la pièce durci ; réponses courtes en voix coupée ;
+  gros dossiers instantanés (cache) ; **priorité GPU haute de Jarvis face à ComfyUI** (`ressources.priorite_carte`).
+- Banc d'étalonnage : `tests/banc_etalon.py mesure <étiquette> [tours]` puis `compare A B` (RAM, VRAM, ComfyUI
+  notés à chaque phrase, justesse vérifiée ; résultats dans `data/banc-etalon.jsonl`). Fait sous charge le 20/12
+  (« charge-20dec », « charge-prio-gpu »). **À faire demain avec JB : même banc PC libre (ComfyUI fermé),
+  étiquette « libre-21dec », puis `compare charge-prio-gpu libre-21dec`** : c'est son point zéro.
+- Non vérifié / ouvert : le 4b se trompe sous charge (« Sydney », invente « l'Avram ») → décision de JB : Claude
+  par le forfait pendant les générations ComfyUI, ou télécharger un meilleur petit modèle ; Whisper a entendu
+  « 17 fois 3 » une fois ; premier mot d'edge-tts 1,5-3 s.
+- Deux chantiers lancés en parallèle le 20/12 (sessions à part) : rendu premium noir des réponses et artefacts
+  (recette avec photo, RAM avec processus et bouton X, gros dossiers en barres) et apprentissage des applis
+  (cartes UI Automation, ordres complexes). Leur paragraphe suivra ici.
+
+## État (0.43)
 - **0.43 installée à la main dans C:\Jarvis le 19/12 à 23 h 40, retouchée jusqu'à 0 h 06** (commits 611f996, 86a0a26,
   220bca1 ; sauvegarde dans `C:\Jarvis\sauvegarde-avant-043`). `STABLE` est encore a72d60a (0.42) : **l'avancer à
   220bca1 « 0.43.0 » dès que le banc est vert** (en cours ce soir). Ne pas écrire data/version-installee.txt.
