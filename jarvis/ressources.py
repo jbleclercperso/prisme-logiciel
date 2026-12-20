@@ -360,6 +360,32 @@ def place_pour(config: dict, nom: str, contexte: int, loaded: list[dict] | None 
     return besoin_mo(mo, contexte) <= free
 
 
+_vu_comfy = {"t": 0.0, "gen": False}
+
+
+def comfy_genere(config: dict) -> bool:
+    """ComfyUI génère-t-il EN CE MOMENT (le sien de JB ou celui de Jarvis) ? Interrogé à la demande (quelques ms,
+    gardé 1 s) : la surveillance ne passe que toutes les 20 s, trop tard pour choisir le modèle."""
+    if (dernier.get("comfyui") or {}).get("en_cours"):
+        return True
+    now = time.time()
+    if now - _vu_comfy["t"] < 1.0:
+        return _vu_comfy["gen"]
+    import requests
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    gen = False
+    for url in dict.fromkeys([comfy_url(config), f"http://127.0.0.1:{port}"]):
+        try:
+            q = requests.get(url + "/queue", timeout=0.3).json()
+            if q.get("queue_running"):
+                gen = True
+                break
+        except Exception:
+            continue
+    _vu_comfy.update(t=now, gen=gen)
+    return gen
+
+
 def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     """Quel modèle local pour CETTE demande (0.44 : « jamais attendre un chargement »).
     Le principal (14b) s'il est DÉJÀ en entier sur la carte ; sinon le résident (4b, toujours prêt), et le principal
@@ -373,9 +399,14 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     if not res or local.same(res, principal):
         return out
     loaded = local.loaded(config)
+    gen = comfy_genere(config)
     if sur_carte(loaded, principal):
-        return out
-    gen = bool((dernier.get("comfyui") or {}).get("en_cours"))
+        if not gen:
+            return out
+        # 20/12 : 14b et ComfyUI ensemble sur la carte = débordement en mémoire partagée, 2 jetons/s (43 s
+        # mesurées chez JB pour 78 jetons). Pendant une génération : le résident répond, le 14b s'en va.
+        threading.Thread(target=local.unload, args=(config, principal), daemon=True).start()
+        return {"modele": res, "contexte": contexte, "carte": True, "raison": "comfyui", "precharger": ""}
     fits = not gen and place_pour(config, principal, contexte, loaded)
     return {"modele": res, "contexte": contexte, "carte": True, "raison": "resident",
             "precharger": principal if fits else ""}
@@ -465,11 +496,8 @@ def comfy_garde_la_main(config: dict, snap: dict) -> bool:
     if not settings(config)["partage"] or not c.get("en_cours"):
         return False
     on_card = [m for m in snap.get("modeles") or [] if m.get("carte")]
-    cards = snap.get("cartes") or []
-    if on_card and cards and cards[0].get("total"):
-        libre = cards[0]["total"] - cards[0]["utilise"]
-        if libre >= 700:                                # tous deux tiennent sans déborder : on ne touche à rien
-            return False
+    # 20/12 : plus d'exception « ça tient » : ComfyUI prend de la mémoire en cours de génération, le 14b
+    # débordait alors en mémoire partagée (2 jetons/s). Le gros modèle part toujours, le résident reste.
     gone = False
     res = resident(config)
     for m in on_card:

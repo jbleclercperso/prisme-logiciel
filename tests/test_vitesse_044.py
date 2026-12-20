@@ -29,6 +29,29 @@ def test_ordres_directs_elargis():
     assert direct.match("combien fait 7 moins 10", cfg, shortcuts={}).reply == "Ça fait moins 3."
 
 
+def test_pas_de_14b_pendant_une_generation():
+    """20/12 : 14b déjà chargé mais ComfyUI génère → le résident répond et le 14b est déchargé (43 s sinon)."""
+    from jarvis import ressources
+    cfg = C.load_config(); cfg["cerveau"]["choix_auto"] = True
+    big, small = "huihui_ai/qwen3-abliterated:14b", "huihui_ai/qwen3-abliterated:4b"
+    saved = (ressources.local.loaded, ressources.local.unload, ressources._installes, dict(ressources.dernier))
+    partis = []
+    try:
+        ressources._installes = lambda config: {big: 9000, small: 2500}
+        ressources.local.loaded = lambda config: [{"nom": big, "taille": 9600 * 2**20, "carte": 9600 * 2**20}]
+        ressources.local.unload = lambda config, name: partis.append(name) or True
+        ressources.dernier.clear(); ressources.dernier.update({"comfyui": {"en_cours": 1}})
+        c = ressources.choix_modele(cfg, big, 8192)
+        time.sleep(0.2)
+        assert c["modele"] == small and c["raison"] == "comfyui" and partis == [big], (c, partis)
+        ressources.dernier.update({"comfyui": {"en_cours": 0}}); ressources._vu_comfy["t"] = time.time()
+        ressources._vu_comfy["gen"] = False
+        assert ressources.choix_modele(cfg, big, 8192)["modele"] == big
+    finally:
+        ressources.local.loaded, ressources.local.unload, ressources._installes = saved[:3]
+        ressources.dernier.clear(); ressources.dernier.update(saved[3])
+
+
 def test_priorite_carte():
     """20/12 : Jarvis passe devant ComfyUI sur la carte ; désactivable par priorite_carte: false."""
     from jarvis import ressources

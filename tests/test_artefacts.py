@@ -84,7 +84,8 @@ def test_comfy_a_fini():
 
 
 def test_comfy_garde_la_main_optimum():
-    """19/12 : un modèle qui tient à côté de ComfyUI reste ; sinon il part (et le processeur prend le relais)."""
+    """20/12 : pendant une génération, le gros modèle part TOUJOURS (ComfyUI grossit en cours de route : 2 jetons/s
+    mesurés quand le 14b restait) ; le résident reste."""
     cfg = C.load_config()
     calls = []
     real = ressources.local.unload
@@ -92,9 +93,10 @@ def test_comfy_garde_la_main_optimum():
     try:
         snap = {"comfyui": {"en_cours": True}, "modeles": [{"nom": "q:4b", "carte": 3900 * ressources.MO, "taille": 3900 * ressources.MO}],
                 "cartes": [{"total": 16303, "utilise": 12000}]}
-        assert ressources.comfy_garde_la_main(cfg, snap) is False and not calls      # 4,3 Go libres : il reste
-        snap["cartes"] = [{"total": 16303, "utilise": 15900}]
-        assert ressources.comfy_garde_la_main(cfg, snap) is True and calls == ["q:4b"]
+        assert ressources.comfy_garde_la_main(cfg, snap) is True and calls == ["q:4b"]   # même avec 4,3 Go libres
+        res = ressources.resident(cfg)
+        calls.clear(); snap["modeles"] = [{"nom": res, "carte": 3900 * ressources.MO, "taille": 3900 * ressources.MO}]
+        assert ressources.comfy_garde_la_main(cfg, snap) is False and not calls          # le résident reste
         snap["comfyui"] = {"en_cours": False}
         assert ressources.comfy_garde_la_main(cfg, snap) is False
     finally:
