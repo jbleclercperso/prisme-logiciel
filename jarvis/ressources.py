@@ -559,7 +559,8 @@ def start(core) -> bool:
         while True:
             try:
                 snap = mesure(config)
-                comfy_garde_la_main(config, snap)   # le gros modèle part, le résident reste (0.44)
+                if comfy_garde_la_main(config, snap) and getattr(core, "warm", None):
+                    core.warm()                     # le gros modèle part ; le résident (re)prend place tout de suite
                 if comfy_a_fini(snap) and getattr(core, "warm", None):
                     core.warm()                     # ComfyUI a fini : le modèle local revient sans attendre la demande
                 if comfy_repos(config) and getattr(core, "warm", None):
