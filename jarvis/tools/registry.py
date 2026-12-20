@@ -109,7 +109,15 @@ def familles(text: str) -> list[str]:
     for pattern, names in FAMILLES:
         if re.search(pattern, f):
             out += [n for n in names if n in TOOLS and n not in out]
+    for fn in DYNAMIQUES:                   # chantier applis : le nom d'un logiciel appris appelle ses outils
+        try:
+            out += [n for n in fn(f) if n in TOOLS and n not in out]
+        except Exception:
+            pass
     return out
+
+
+DYNAMIQUES: list = []                       # fonctions (demande repliée) -> noms d'outils
 
 
 FAMILLES = [
@@ -137,6 +145,7 @@ FAMILLES = [
     (r"cliqu|souris|fenetre|bouton|\btape|raccourci|touche|capture|ecran|interface|champ|menu|coche|selectionn|"
      r"site|page|navigateur|onglet|formulaire|connecte",
      ("interface", "souris", "capture_ecran", "fenetres", "taper_texte", "raccourci_clavier", "navigateur")),
+    (r"logiciel|appli|apprends|nouveau projet|dans le menu", ("piloter_appli", "interface")),
     (r"image|photo|video|dessin|gener|anime|comfy|visage|montage|workflow|civitai|lora|retouch|illustr|portrait|studio",
      ("creer", "studio_app", "verifier_workflow", "liberer_carte_graphique")),
     (r"wifi|bluetooth|reseau|luminosite|etein|redemarr|veille|verrouill|batterie|install|logiciel|mise a jour|"

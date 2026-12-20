@@ -232,6 +232,11 @@ class Core:
                 studio_suivi.demarrer(config)
             except Exception as e:
                 print(f"[studio] suivi : {type(e).__name__}: {e}")
+            try:                        # chantier applis : cartes des logiciels apprises en fond
+                from . import cartes_applis
+                cartes_applis.demarrer(config)
+            except Exception as e:
+                print(f"[applis] apprentissage : {type(e).__name__}: {e}")
 
     def warm(self) -> None:
         """Cerveau local : consigne et outils lus d'avance, en fond (première réponse rapide)."""

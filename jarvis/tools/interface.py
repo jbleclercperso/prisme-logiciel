@@ -156,7 +156,12 @@ def interface(action: str, fenetre: str, element: str = "", valeur: str = "", ty
             return head + "\n" + "\n".join(lines[:200])
         if not element:
             return "ERREUR : il faut le nom de l'élément."
-        e = _find_anywhere(fenetre, element, type)
+        try:
+            e = _find_anywhere(fenetre, element, type)
+        except LookupError:                     # absent : le chemin appris (menu à ouvrir, fenêtre à faire venir)
+            from .. import cartes_applis
+            e, _ = cartes_applis.trouver_avec_chemin(
+                fenetre, element, type, wins_fn=lambda: cartes_applis._fenetres_appli(fenetre) or _candidates(fenetre))
         kind = KINDS[e.element_info.control_type]
         if action == "cliquer":
             _press(e)
