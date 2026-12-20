@@ -338,6 +338,30 @@ class Core:
     # --- demandes ---------------------------------------------------------
     def ask(self, text: str, channel: Channel | None = None, note: bool = True, stream=None,
             pieces: list | None = None) -> str:
+        """Toute demande passe ici : elle est chronométrée et notée dans data/journal-ordres.jsonl (20/12)."""
+        if not note and chrono.current is None:     # étape interne d'un travail : pas un ordre de JB
+            return self._ask(text, channel, note, stream, pieces)
+        own = chrono.current is None
+        c = chrono.current or chrono.begin()
+        if not c.texte:
+            c.texte = str(text)
+        answer = ""
+        try:
+            answer = self._ask(text, channel, note, stream, pieces)
+            return answer
+        finally:
+            b = self.brain
+            c.modele = c.modele or str(getattr(b, "model", "") or getattr(getattr(b, "local", None), "model", "")
+                                       or type(b).__name__)
+            if c.voie != "cerveau":
+                c.modele = ""
+            c.reponse = str(answer or "")
+            c.fin_reponse = time.monotonic()
+            if own:
+                chrono.finish()
+
+    def _ask(self, text: str, channel: Channel | None = None, note: bool = True, stream=None,
+             pieces: list | None = None) -> str:
         """note=False : demande interne (étape d'un travail long), ni retenue ni proposée en procédure.
         stream : fonction(morceau) qui reçoit la réponse pendant qu'elle s'écrit (voix en flux continu).
         pieces : chemins de fichiers joints à la demande (fenêtre de conversation)."""

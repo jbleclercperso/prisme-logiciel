@@ -22,14 +22,18 @@ class Chrono:
         self.voix_debut: float | None = None
         self.voix_fin: float | None = None
         self.voie = "cerveau"           # cerveau | direct (ordre reconnu sans IA)
+        self.texte, self.modele, self.reponse = "", "", ""     # 20/12 : journal de chaque ordre (journal_ordres)
+        self.outils_detail: list = []   # (nom, lancé à … s, durée, réussi)
 
     def mesure(self, nom: str, secondes: float) -> None:
         self.etapes[nom] = self.etapes.get(nom, 0.0) + max(0.0, secondes)
 
-    def outil(self, secondes: float) -> None:
+    def outil(self, secondes: float, nom: str = "", ok: bool = True) -> None:
         with _lock:
             self.outils += max(0.0, secondes)
             self.nb_outils += 1
+            if nom:
+                self.outils_detail.append((nom, time.monotonic() - secondes - self.t0, secondes, ok))
 
     def premier_son(self) -> None:
         if self.voix_debut is None:
@@ -55,6 +59,12 @@ class Chrono:
             if self.voix_fin is not None:
                 parts.append(f"voix {self.voix_fin - self.voix_debut:.1f} s")
         return "[chrono] " + " | ".join(parts)
+
+
+def outil_nomme(secondes: float, nom: str, ok: bool) -> None:
+    c = current
+    if c is not None:
+        c.outil(secondes, nom, ok)
 
 
 def begin(ecoute: dict | None = None) -> Chrono:
@@ -85,6 +95,11 @@ def finish(write=None) -> str:
         c.voix_fin = time.monotonic()
     line = c.ligne()
     (write or _write)(line)
+    try:
+        from . import journal_ordres
+        journal_ordres.noter(c)
+    except Exception:
+        pass
     return line
 
 

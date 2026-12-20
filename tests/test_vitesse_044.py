@@ -199,6 +199,43 @@ def test_choix_sans_attente_et_resident_garde():
         ressources._a_rendre["oui"] = False
 
 
+
+def test_actions_annoncees_sans_outil():
+    """20/12 (banc croisé) : « Volume à trente. Spotify est ouvert. » sans outil = actions inventées, repérées une à une."""
+    from jarvis import brain
+    assert brain.actions_manquantes("Volume à trente. Spotify est ouvert. Rappel dans vingt-cinq minutes.", set()) == \
+        ["volume", "ouvrir_application", "rappel"]
+    assert brain.actions_manquantes("Plan-maison.pdf est ouvert.", {"ouvrir_fichier"}) == []
+    assert brain.actions_manquantes("Tu veux que je l'envoie ?", set()) == []
+    assert brain.actions_manquantes("Il fait 12 degrés à Caen.", set()) == []
+    assert brain.ordre_complexe("Mets le volume à 30 %, lance Spotify, et rappelle-moi dans 25 minutes")
+    assert not brain.ordre_complexe("ouvre mes téléchargements")
+
+
+def test_journal_des_ordres(tmp=None):
+    """20/12 : chaque ordre laisse une ligne (modèle, temps, outils, RAM/VRAM) dans data/journal-ordres.jsonl."""
+    import json, tempfile, time
+    from pathlib import Path
+    from jarvis import chrono, journal_ordres, config as cfgmod
+    d = Path(tempfile.mkdtemp())
+    saved = cfgmod.DATA
+    try:
+        cfgmod.DATA = d
+        c = chrono.begin({"transcription": 0.4})
+        c.texte, c.modele, c.reponse = "ouvre le bloc-notes", "qwen3:4b", "Bloc-notes ouvert."
+        chrono.outil_nomme(0.2, "ouvrir_application", True)
+        chrono.finish(write=lambda line: None)
+        for _ in range(50):
+            if (d / journal_ordres.FICHIER).exists():
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        x = json.loads((d / journal_ordres.FICHIER).read_text(encoding="utf-8").splitlines()[-1])
+        assert x["ordre"] == "ouvre le bloc-notes" and x["modele"] == "qwen3:4b" and x["outils"][0]["nom"] == "ouvrir_application"
+        assert x["transcription_s"] == 0.4 and "ram_pct" in x["etat"]
+    finally:
+        cfgmod.DATA = saved
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

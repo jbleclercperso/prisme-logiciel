@@ -238,10 +238,10 @@ def execute(name: str, args: dict | None) -> Any:
         result = _execute(name, args)
     finally:
         _depth.n = depth
-    if not depth:                                   # un outil qui en appelle d'autres (refaire) compte une fois
-        chrono.outil(time.monotonic() - t0)
     text = result.get("text", "") if isinstance(result, dict) else str(result)
     ok = not text.startswith(("ERREUR", "Action annulée"))
+    if not depth:                                   # un outil qui en appelle d'autres (refaire) compte une fois
+        chrono.outil_nomme(time.monotonic() - t0, name, ok)
     if trace is not None:
         trace.append({"outil": name, "arguments": dict(args or {}), "ok": ok})
     if runtime.apres is not None and not depth:

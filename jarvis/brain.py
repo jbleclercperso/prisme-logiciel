@@ -94,6 +94,49 @@ _ANNONCE = re.compile(r"^\W*(?:(?:c'est |voila,? )?(?:fait|ouvert|ouverte|lance|
                       r"j'(?:ouvre|ai ouvert|affiche|ai affiche|ai lance|ai ferme)\b|je (?:lance|ferme|t'ouvre|t'affiche)\b)")
 
 
+# 20/12 (banc croisé) : « Volume à trente. Spotify est ouvert. Rappel programmé. » sans AUCUN outil appelé (14b, 100 %
+# sur la carte). Chaque action annoncée est comparée aux outils vraiment appelés pendant la demande.
+ACTIONS = [
+    ("volume", r"\bvolume\b[^.]{0,25}(?:\d|trente|vingt|quarante|cinquante|regle|monte|baisse|coupe)", {"volume"}),
+    ("ouvrir_application", r"\b(?:est|sont) (?:bien )?(?:ouverte?s?|lancee?s?)\b|\b(?:ouverte?|lancee?)s?\s*[.!]?$|"
+                           r"j'ai (?:ouvert|lance)|\bje (?:lance|t'ouvre|ouvre)\b",
+     {"ouvrir_application", "ouvrir_fichier", "ouvrir_url", "piloter_appli", "media", "executer_powershell",
+      "recherche_navigateur", "interface", "lancer_jeu"}),
+    ("rappel", r"\b(?:rappel|minuteur)\b[^.]{0,20}(?:programme|lance|regle|dans \d|dans (?:une|vingt|trente|dix|cinq)|a \d|pour \d)|"
+               r"\bje te rappelle(?:rai)?\b", {"rappel", "minuteur", "agenda"}),
+    ("ecrire_fichier", r"\b(?:ecrite?|enregistree?|sauvegardee?|mise? a jour)\b[^.]{0,30}|\.txt\b[^.]{0,20}(?:ecrit|cree|enregistre|mis a jour)",
+     {"ecrire_fichier", "piloter_appli", "presse_papiers", "memoriser", "agenda", "taches", "reglages", "regle"}),
+    ("presse_papiers", r"presse.papiers?\b[^.]{0,20}(?:mis|copie|rempli|a jour|contient)|\bcopiee? dans le presse", {"presse_papiers"}),
+    ("deplacer", r"\b(?:deplacee?s?|rangee?s?|archivee?s?)\b", {"deplacer", "copier", "executer_powershell"}),
+    ("repondre_email", r"\b(?:mail|e-mail|reponse|message) (?:est |a ete )?(?:bien )?envoyee?\b|\bj'ai (?:repondu|envoye)\b|"
+                       r"\b(?:repondu|envoyee?) a\b", {"envoyer_email", "repondre_email", "telephone", "envoyer_message"}),
+    ("agenda", r"(?:ajoutee?|notee?|inscrite?)\b[^.]{0,30}\bagenda\b|\bagenda\b[^.]{0,30}(?:ajoute|note)", {"agenda"}),
+]
+
+
+def actions_manquantes(content: str, appels: set) -> list[str]:
+    """Les actions que la réponse affirme faites alors qu'aucun outil capable de les faire n'a été appelé."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(content or "")).encode("ascii", "ignore").decode().lower()
+    if not t.strip() or "?" in t[-3:]:              # une question (« Tu veux que je l'envoie ? ») n'affirme rien
+        return []
+    return [nom for nom, motif, outils in ACTIONS
+            if re.search(motif, t, re.M) and not (set(appels or ()) & outils)]
+
+
+VERBES = re.compile(r"\b(?:ouvre|lance|trouve|cherche|recupere|reponds|envoie|ecris|deplace|copie|trie|range|mets|ajoute|"
+                    r"programme|rappelle|lis|resume|calcule|corrige|affiche|enregistre|telecharge|supprime|regarde|"
+                    r"compare|prepare|redige|transfere|renomme|installe|joue|monte|baisse)\b")
+
+
+def ordre_complexe(text: str) -> bool:
+    """Ordre en plusieurs étapes (deux actions au moins) : le modèle local y gagne à réfléchir (banc croisé 20/12 :
+    48 % sans réflexion, 66 % avec, 4b comme 14b)."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().lower()
+    return len(VERBES.findall(t)) >= 2
+
+
 def _annonce_sans_outil(content: str) -> bool:
     """« Dossier Images ouvert. », « C'est fait. », « J'ouvre… » sans aucun appel d'outil : action inventée."""
     import unicodedata
@@ -666,6 +709,9 @@ class OllamaBrain(Brain):
         out = {"keep_alive": c.get("ollama_garde", "30m"),
                "think": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
                "options": {"num_ctx": self._window()}}
+        if not out["think"] and getattr(self, "_complexe", False) and c.get("reflexion_auto", True):
+            out["think"] = True                     # ordre en plusieurs étapes : il réfléchit avant d'agir
+            out["options"]["num_predict"] = int(c.get("reflexion_max_jetons", 1500))   # jamais 8 min en boucle
         if getattr(self, "model", "") in NO_THINK:      # modèle sans « réflexion » réglable : ne pas l'envoyer
             del out["think"]
         return out
@@ -863,6 +909,8 @@ class OllamaBrain(Brain):
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": stamp(text)})
         self._stop = False
+        self._appels, self._controle = set(), 0     # outils vraiment appelés ; contrôles déjà faits
+        self._complexe = ordre_complexe(text)
         sent = self._pick(text)
         cap = max(3000, int(self._window() * self.ratio * 0.3))     # un résultat d'outil ne remplit pas la fenêtre
         try:
@@ -897,6 +945,16 @@ class OllamaBrain(Brain):
                     if calls:                       # action écrite en texte (« chercher_index "mails" ») : faite, pas lue
                         print(f"[local] action écrite en texte, exécutée : {calls[0]['function']}")
                         msg["tool_calls"], msg["content"] = calls, ""
+                manque = [] if calls else actions_manquantes(msg.get("content") or "", self._appels)
+                if manque and self._controle < 1:
+                    # 20/12 : action affirmée sans l'outil qui la fait (« Spotify est ouvert » sans rien lancer)
+                    self._controle += 1
+                    print(f"[local] action annoncée sans outil ({', '.join(manque)}) : relance")
+                    self.messages.append({"role": "user", "content": "(Contrôle de Jarvis : ta réponse affirme une action "
+                                          "que tu n'as PAS faite — aucun appel à " + ", ".join(manque) + ". Rien n'est fait. "
+                                          "Appelle maintenant les outils qui manquent, l'un après l'autre, puis réponds en "
+                                          "une phrase. Si aucun outil ne le peut, dis-le.)"})
+                    continue
                 if not calls and not getattr(self, "_relance", False) and _annonce_sans_outil(msg.get("content") or ""):
                     # 0.44 (banc) : le 4b dit « Dossier Images ouvert. » sans rien faire : une relance, une seule
                     self._relance = True
@@ -917,6 +975,7 @@ class OllamaBrain(Brain):
                     fn = call["function"]
                     args = fn.get("arguments") or {}
                     self.on_tool(fn["name"], args)
+                    self._appels.add(fn["name"])
                     result = tools.execute(fn["name"], args)
                     if isinstance(result, dict):     # les images ne sont pas transmises au modèle local
                         result = result.get("text", "")
