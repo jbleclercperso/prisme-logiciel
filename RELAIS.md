@@ -53,6 +53,10 @@ Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
   sous charge 4b 50 % / 1 s, 4b+réflexion 63 % / 16 s, 14b 43 % / 2 s, 14b+réflexion 66 % / 15 s, 30b 64 % / 88 s,
   Claude (comparaison) 88 % / 7 s. Arrêter Jarvis pendant le banc (il décharge le 14b), le relancer après.
   À faire : passage PC LIBRE (mêmes commandes, étiquette libre-croise) ; 27B dense à proposer au téléchargement.
+- 20/12 soir : banc à 3 passages (4b = 14b ≈ 48 %, entiers sur la carte : la charge ralentit, ne rend pas bête) ;
+  correction (journal des ordres data/journal-ordres.jsonl, contrôle action par action, réflexion auto bornée) :
+  4b 62 %, 14b 58 %, ~10 s par ordre complexe. Prochain : outils composés (trier_fichiers, ouvrir_avec VLC
+  --start-time/--zoom, mail brouillon affiché puis « envoie »), puis banc PC LIBRE (JB doit fermer ComfyUI).
 - Ouvert : Claude reste à 3,5-4,5 s par question (pas « immédiat ») ; recette 18 s à cause de la photo (signalé à
   la session rendu) ; Whisper a entendu « 17 fois 3 » une fois ; premier mot d'edge-tts 1,5-3 s.
 - Deux chantiers lancés en parallèle le 20/12 (sessions à part) : rendu premium noir des réponses et artefacts
