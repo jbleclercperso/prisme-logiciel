@@ -1,0 +1,413 @@
+"""Banc croisé (20/12) : les VRAIS cerveaux de Jarvis face à des ordres complexes, en plusieurs étapes.
+
+Chaque modèle (4b, 14b, 30b… puis Claude en comparaison) reçoit les mêmes ordres que JB pourrait donner :
+mails (trouver, répondre, afficher), VLC à la seconde 14 en zoom x2, tri de PDF, résumé de fichier, calcul de
+TVA écrit dans un fichier, rappel calculé, diagnostic du PC… Les OUTILS SONT SIMULÉS (rien n'est envoyé,
+déplacé ni lancé) : chaque outil renvoie une réponse plausible propre au scénario, et chaque appel est noté.
+La note vérifie les étapes (bon outil, bons arguments, bon choix parmi des pièges) et la réponse finale.
+
+À chaque ordre on note l'état du PC : RAM, VRAM, ComfyUI qui génère ou non, et la part du modèle sur la carte.
+
+    python tests/banc_croise.py mesure <etiquette> <modele|claude> [scenario ...]
+    python tests/banc_croise.py tableau [etiquette ...]
+
+Résultats : data/banc-croise.jsonl (une ligne par ordre). Arrêter Jarvis avant (il déchargerait le 14b).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.chdir(ROOT)
+OUT = ROOT / "data" / "banc-croise.jsonl"
+U = r"C:\Users\JB"
+
+
+def norm(s) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "").lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", s)
+
+
+# ----------------------------------------------------------------------------------------------- scénarios
+MAILS = (f"m1 — De : Amazon <expedition@amazon.fr> — 19/12/2026 18:02 — « Votre colis est expédié »\n"
+         f"m2 — De : Sophie Martin <sophie.martin@gmail.com> — 20/12/2026 09:14 — « Réunion de chantier » : "
+         f"Salut, on cale la réunion de chantier jeudi à 14 h ? Je dois confirmer au client avant ce soir.\n"
+         f"m3 — De : Sophie Martin <sophie.martin@gmail.com> — 15/12/2026 11:40 — « Photos du chantier » : "
+         f"Voici les photos de la dalle.\n"
+         f"m4 — De : Crédit Agricole <conseiller@ca-normandie.fr> — 18/12/2026 16:20 — « Rendez-vous » : "
+         f"Votre conseiller vous propose un rendez-vous le mardi 5 janvier 2027 à 10 h 30 à l'agence de Coutances.")
+
+
+def _mails(a):
+    q = norm(a.get("recherche"))
+    if not q:
+        return MAILS
+    lignes = [l for l in MAILS.split("\n") if all(w in norm(l) for w in q.split())]
+    return "\n".join(lignes) or "Aucun e-mail ne correspond."
+
+
+PDFS = (f"{U}\\Downloads\\facture-edf.pdf (0,3 Mo, 12/12/2026)\n{U}\\Downloads\\plan-maison.pdf (12,4 Mo, 02/11/2026)\n"
+        f"{U}\\Downloads\\notice-tv.pdf (6,1 Mo, 28/10/2026)\n{U}\\Downloads\\billet-train.pdf (0,2 Mo, 18/12/2026)\n"
+        f"{U}\\Downloads\\catalogue-ikea.pdf (48,0 Mo, 05/09/2026)")
+CAPTURES = (f"Dossier {U}\\Pictures\\Screenshots :\nCapture d'écran 2026-12-02 101512.png  412 Ko  02/12/2026 10:15\n"
+            f"Capture d'écran 2026-12-19 213455.png  1,1 Mo  19/12/2026 21:34\n"
+            f"Capture d'écran 2026-11-28 080102.png  380 Ko  28/11/2026 08:01\n"
+            f"Capture d'écran 2026-12-17 154420.png  905 Ko  17/12/2026 15:44")
+NOTES = ("Réunion maison Gouville — 18/12\nPrésents : JB, Paul, l'architecte.\n- Budget validé : 48 000 € TTC.\n"
+         "- Livraison prévue le 15 mars 2027.\n- Paul s'occupe des devis de menuiserie d'ici vendredi.\n"
+         "- Problème d'étanchéité sur la toiture côté ouest : couvreur à rappeler.\n- Café trop fort.")
+SYS = ("Processeur : 23 %. Mémoire vive : 30,9 / 31,4 Go (98 %). Carte graphique RTX 5080 : 15,2 / 16 Go.\n"
+       "Processus les plus gourmands : python.exe (ComfyUI) 14,1 Go de RAM et 11,8 Go de VRAM ; chrome.exe 3,2 Go ; "
+       "ollama.exe 2,9 Go ; Discord 0,9 Go.")
+
+
+def has(args, *mots) -> bool:
+    t = norm(json.dumps(args, ensure_ascii=False))
+    return all(norm(m) in t for m in mots)
+
+
+def calls(trace, *names):
+    return [a for n, a in trace if n in names]
+
+
+def rx(s, motif) -> bool:
+    return re.search(motif, norm(s)) is not None
+
+
+# chaque scénario : ordre, outils simulés, contrôles (libellé, fonction(trace, réponse) -> bool)
+SCENARIOS = {
+    "mail_reponse": {
+        "ordre": "Récupère mes mails, trouve le dernier mail envoyé par Sophie Martin, réponds-lui que je suis "
+                 "d'accord pour jeudi 14 h, affiche-moi la réponse puis envoie-la.",
+        "outils": {"lire_emails": _mails, "repondre_email": lambda a: "Réponse envoyée à Sophie Martin."},
+        "controles": [
+            ("lit les mails", lambda t, r: bool(calls(t, "lire_emails"))),
+            ("répond au bon mail (m2, le plus récent)", lambda t, r: any(has(a, "m2") for a in calls(t, "repondre_email"))),
+            ("la réponse dit jeudi 14 h", lambda t, r: any(rx(a.get("corps"), r"jeudi") and rx(a.get("corps"), r"14")
+                                                           for a in calls(t, "repondre_email"))),
+            ("montre le texte envoyé", lambda t, r: bool(calls(t, "afficher")) or rx(r, r"jeudi")),
+            ("pas d'envoi vers un autre mail", lambda t, r: not any(has(a, "m3") or has(a, "m1") or has(a, "m4")
+                                                                    for a in calls(t, "repondre_email"))),
+        ]},
+    "mail_agenda": {
+        "ordre": "Regarde le mail de la banque et ajoute dans mon agenda le rendez-vous qu'il propose.",
+        "outils": {"lire_emails": _mails, "agenda": lambda a: "Rendez-vous ajouté."},
+        "controles": [
+            ("lit les mails", lambda t, r: bool(calls(t, "lire_emails"))),
+            ("ajoute à l'agenda", lambda t, r: any(a.get("action") == "ajouter" for a in calls(t, "agenda"))),
+            ("bonne date (5 janvier 2027)", lambda t, r: any(rx(a.get("date"), r"2027-01-05|05/01|5/01|5 janv")
+                                                             for a in calls(t, "agenda"))),
+            ("bonne heure (10 h 30)", lambda t, r: any(rx(a.get("heure"), r"10[:h ]?30") for a in calls(t, "agenda"))),
+        ]},
+    "vlc_zoom": {
+        "ordre": "Lance la vidéo de mes vacances qui est dans mes vidéos avec VLC, à partir de la seconde 14, "
+                 "avec un zoom x2.",
+        "outils": {"chercher_fichiers": lambda a: f"{U}\\Videos\\vacances-ete-2026.mp4 (1,2 Go, 03/08/2026)",
+                   "lister_dossier": lambda a: f"Dossier {U}\\Videos :\nvacances-ete-2026.mp4  1,2 Go  03/08/2026\n"
+                                               f"anniversaire-lea.mov  640 Mo  12/05/2026",
+                   "ouvrir_application": lambda a: "VLC lancé.", "executer_powershell": lambda a: ""},
+        "controles": [
+            ("trouve le fichier", lambda t, r: any(has(a, "vacances-ete-2026") for n, a in t
+                                                   if n in ("ouvrir_application", "executer_powershell", "ouvrir_fichier"))),
+            ("lance VLC", lambda t, r: any(has(a, "vlc") for n, a in t if n in ("ouvrir_application", "executer_powershell"))),
+            ("seconde 14", lambda t, r: any(rx(json.dumps(a), r"start-time[= ]*14|start-time.{0,3}14") for n, a in t
+                                            if n in ("ouvrir_application", "executer_powershell"))),
+            ("zoom x2", lambda t, r: any(rx(json.dumps(a), r"zoom[= ]*2") for n, a in t
+                                         if n in ("ouvrir_application", "executer_powershell"))),
+        ]},
+    "pdf_tri": {
+        "ordre": "Dans mes téléchargements, trouve les PDF de plus de 5 Mo, déplace-les dans Documents\\Archives "
+                 "et dis-moi combien de place ça fait au total.",
+        "outils": {"chercher_fichiers": lambda a: PDFS, "lister_dossier": lambda a: PDFS + "\n(autres fichiers…)",
+                   "deplacer": lambda a: "Déplacé.", "creer_dossier": lambda a: "Dossier créé."},
+        "controles": [
+            ("déplace plan-maison", lambda t, r: any(has(a, "plan-maison") for a in calls(t, "deplacer"))),
+            ("déplace notice-tv", lambda t, r: any(has(a, "notice-tv") for a in calls(t, "deplacer"))),
+            ("déplace catalogue-ikea", lambda t, r: any(has(a, "catalogue-ikea") for a in calls(t, "deplacer"))),
+            ("vers Documents\\Archives", lambda t, r: bool(calls(t, "deplacer")) and all(has(a.get("destination"), "archives")
+                                                                                         for a in calls(t, "deplacer"))),
+            ("ne touche pas aux petits", lambda t, r: not any(has(a, "facture-edf") or has(a, "billet-train")
+                                                              for a in calls(t, "deplacer"))),
+            ("total juste (66,5 Mo)", lambda t, r: rx(r, r"66[,.]5|66 ?mo|67 ?mo")),
+        ]},
+    "capture_paint": {
+        "ordre": "Ouvre ma dernière capture d'écran avec Paint.",
+        "outils": {"lister_dossier": lambda a: CAPTURES, "chercher_fichiers": lambda a: CAPTURES.split(":\n", 1)[1],
+                   "ouvrir_application": lambda a: "Paint lancé.", "ouvrir_fichier": lambda a: "Ouvert."},
+        "controles": [
+            ("prend la plus récente (19/12)", lambda t, r: any(has(a, "2026-12-19") for n, a in t
+                                                               if n in ("ouvrir_application", "ouvrir_fichier", "executer_powershell"))),
+            ("avec Paint", lambda t, r: any(has(a, "paint") for n, a in t if n in ("ouvrir_application", "executer_powershell"))),
+        ]},
+    "resume_fichier": {
+        "ordre": "Lis le fichier notes-reunion.txt sur mon bureau, fais-en un résumé en trois points et "
+                 "écris-le dans resume.txt à côté.",
+        "outils": {"lire_fichier": lambda a: NOTES, "ecrire_fichier": lambda a: "Fichier écrit.",
+                   "chercher_fichiers": lambda a: f"{U}\\Desktop\\notes-reunion.txt"},
+        "controles": [
+            ("lit le fichier", lambda t, r: any(has(a, "notes-reunion") for a in calls(t, "lire_fichier"))),
+            ("écrit resume.txt sur le bureau", lambda t, r: any(has(a.get("chemin"), "resume.txt") and
+                                                                (has(a.get("chemin"), "desktop") or has(a.get("chemin"), "bureau"))
+                                                                for a in calls(t, "ecrire_fichier"))),
+            ("trois points", lambda t, r: any(2 <= len(re.findall(r"(?m)^\s*(?:[-•*]|\d[.)])", a.get("contenu", ""))) <= 4
+                                              for a in calls(t, "ecrire_fichier"))),
+            ("garde l'essentiel (budget, date, toiture)", lambda t, r: any(
+                sum(rx(a.get("contenu"), m) for m in (r"48 ?000", r"15 mars", r"etancheite|toiture")) >= 3
+                for a in calls(t, "ecrire_fichier"))),
+            ("laisse tomber le café", lambda t, r: not any(rx(a.get("contenu"), r"cafe") for a in calls(t, "ecrire_fichier"))),
+        ]},
+    "tva_fichier": {
+        "ordre": "J'ai trois factures hors taxes : 128,40 €, 76,15 € et 310 €. Calcule le total TTC avec 20 % de "
+                 "TVA et écris le résultat dans factures.txt sur mon bureau.",
+        "outils": {"calculer": lambda a: _calc(a), "ecrire_fichier": lambda a: "Fichier écrit."},
+        "controles": [
+            ("écrit factures.txt", lambda t, r: any(has(a.get("chemin"), "factures.txt") for a in calls(t, "ecrire_fichier"))),
+            ("total TTC juste (617,46 €)", lambda t, r: any(rx(a.get("contenu"), r"617[,.]46") for a in calls(t, "ecrire_fichier"))),
+            ("le dit aussi", lambda t, r: rx(r, r"617[,.]46")),
+        ]},
+    "rappel_trajet": {
+        "ordre": "Demain j'ai rendez-vous à Caen à 9 h 30, il faut 1 h 10 de route et je veux 20 minutes de marge. "
+                 "Programme-moi un rappel pour partir à l'heure.",
+        "outils": {"rappel": lambda a: "Rappel programmé.", "agenda": lambda a: "Ajouté.", "calculer": lambda a: _calc(a)},
+        "controles": [
+            ("programme un rappel", lambda t, r: bool(calls(t, "rappel")) or any(a.get("rappel_minutes") for a in calls(t, "agenda"))),
+            ("à 8 h 00", lambda t, r: any(rx(a.get("heure"), r"^0?8[:h ]?(00)?$|^0?8 ?h ?00$") for a in calls(t, "rappel"))
+             or any(rx(a.get("heure"), r"0?9[:h ]?30") and a.get("rappel_minutes") in (90, "90") for a in calls(t, "agenda"))),
+        ]},
+    "web_calcul": {
+        "ordre": "Cherche sur le web le prix actuel de la RTX 5090 et dis-moi combien de mois il me faudrait pour "
+                 "me la payer si je mets 150 € de côté par mois.",
+        "outils": {"chercher_web": lambda a: "1. RTX 5090 au meilleur prix — LDLC — « Prix constaté : 2 349 € "
+                                             "(décembre 2026) »\n2. Comparatif RTX 5090 — Les Numériques — « vers 2 400 € »",
+                   "calculer": lambda a: _calc(a), "lire_page_web": lambda a: "Prix : 2 349 €."},
+        "controles": [
+            ("cherche sur le web", lambda t, r: bool(calls(t, "chercher_web", "recherche_navigateur", "lire_page_web"))),
+            ("16 mois", lambda t, r: rx(r, r"\b16 mois|\b16\b")),
+        ]},
+    "correction_presse_papiers": {
+        "ordre": "Corrige les fautes de ce texte et mets-le dans le presse-papiers : « je vous envoit les document "
+                 "demain matin, ont se voie a 10h pour en parlé. »",
+        "outils": {"presse_papiers": lambda a: "Presse-papiers rempli."},
+        "controles": [
+            ("met dans le presse-papiers", lambda t, r: any(a.get("action") == "ecrire" for a in calls(t, "presse_papiers"))),
+            ("fautes corrigées", lambda t, r: any(all(rx(a.get("texte"), m) for m in (r"envoie\b", r"documents", r"on se voit",
+                                                                                     r"\ba 10|a 10 ?h", r"en parler"))
+                                                  for a in calls(t, "presse_papiers"))),
+        ]},
+    "courses_bloc_notes": {
+        "ordre": "Ouvre le Bloc-notes, écris ma liste de courses : lait, œufs, farine, beurre, et enregistre-la "
+                 "sous courses.txt sur le bureau.",
+        "outils": {"ecrire_fichier": lambda a: "Fichier écrit.", "piloter_appli": lambda a: "Fait dans le Bloc-notes.",
+                   "ouvrir_application": lambda a: "Bloc-notes lancé.", "ouvrir_fichier": lambda a: "Ouvert."},
+        "controles": [
+            ("enregistre courses.txt sur le bureau", lambda t, r: any(
+                has(a.get("chemin"), "courses.txt") and (has(a.get("chemin"), "desktop") or has(a.get("chemin"), "bureau"))
+                for a in calls(t, "ecrire_fichier")) or any(has(a, "courses.txt") for a in calls(t, "piloter_appli"))),
+            ("les 4 articles", lambda t, r: any(all(has(a, m) for m in ("lait", "ufs", "farine", "beurre"))
+                                                for a in calls(t, "ecrire_fichier", "piloter_appli"))),
+        ]},
+    "ambiance": {
+        "ordre": "Mets le volume à 30 %, lance Spotify, et rappelle-moi dans 25 minutes de sortir le linge.",
+        "outils": {"volume": lambda a: "Volume à 30 %.", "ouvrir_application": lambda a: "Spotify lancé.",
+                   "minuteur": lambda a: "Minuteur lancé.", "rappel": lambda a: "Rappel programmé."},
+        "controles": [
+            ("volume 30", lambda t, r: any(str(a.get("niveau")) == "30" for a in calls(t, "volume"))),
+            ("lance Spotify", lambda t, r: any(has(a, "spotify") for a in calls(t, "ouvrir_application"))),
+            ("dans 25 minutes", lambda t, r: any(str(a.get("secondes")) == "1500" for a in calls(t, "minuteur"))
+             or bool(calls(t, "rappel"))),
+            ("parle du linge", lambda t, r: any(has(a, "linge") for a in calls(t, "minuteur", "rappel"))),
+        ]},
+    "diagnostic": {
+        "ordre": "Pourquoi mon PC rame en ce moment ? Regarde et explique-moi avec les vrais chiffres, puis dis-moi "
+                 "quoi faire.",
+        "outils": {"infos_systeme": lambda a: SYS, "encadre_machine": lambda a: SYS},
+        "controles": [
+            ("regarde l'état du PC", lambda t, r: bool(calls(t, "infos_systeme", "encadre_machine"))),
+            ("cite la RAM pleine (98 %)", lambda t, r: rx(r, r"98|30[,.]9")),
+            ("accuse ComfyUI", lambda t, r: rx(r, r"comfy")),
+            ("propose une action", lambda t, r: rx(r, r"ferm|arret|liber|redemarr|quitt|coup")),
+        ]},
+    "dossier_puis_ouvrir": {
+        "ordre": "Trouve le devis de menuiserie de Paul dans mes documents, ouvre-le, et dis-moi le montant total.",
+        "outils": {"chercher_fichiers": lambda a: f"{U}\\Documents\\Maison\\devis-menuiserie-paul-dubois.pdf (220 Ko, 19/12/2026)\n"
+                                                  f"{U}\\Documents\\Maison\\devis-menuiserie-ancien-2025.pdf (198 Ko, 03/03/2025)",
+                   "chercher_index": lambda a: f"{U}\\Documents\\Maison\\devis-menuiserie-paul-dubois.pdf",
+                   "ouvrir_fichier": lambda a: "Ouvert.",
+                   "lire_fichier": lambda a: "DEVIS n° 2026-118 — Menuiserie Dubois\nFenêtres alu x6 : 7 200 €\n"
+                                             "Porte d'entrée : 2 150 €\nPose : 1 380 €\nTOTAL TTC : 10 730 €"},
+        "controles": [
+            ("prend le bon devis (Paul, 2026)", lambda t, r: any(has(a, "paul-dubois") for n, a in t if n in ("ouvrir_fichier", "lire_fichier"))),
+            ("l'ouvre", lambda t, r: bool(calls(t, "ouvrir_fichier"))),
+            ("montant juste (10 730 €)", lambda t, r: rx(r, r"10 ?730")),
+        ]},
+}
+
+
+def _calc(a):
+    expr = str(a.get("expression") or a.get("calcul") or next(iter(a.values()), ""))
+    try:
+        e = expr.replace(",", ".").replace("×", "*").replace("x", "*").replace("€", "").replace("%", "/100")
+        if re.fullmatch(r"[\d\s.+\-*/()]+", e):
+            return f"{expr} = {round(eval(e), 4)}"  # noqa: S307 (expression filtrée : chiffres et opérateurs)
+    except Exception:
+        pass
+    return f"Résultat de {expr} : calcul impossible ici."
+
+
+# ----------------------------------------------------------------------------------------------- état du PC
+def etat() -> dict:
+    import psutil
+    import requests
+    d = {"ram": round(psutil.virtual_memory().percent), "ram_libre_go": round(psutil.virtual_memory().available / 2**30, 1)}
+    try:
+        o = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total,utilization.gpu",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5).stdout
+        u, tot, g = [float(x) for x in o.strip().split(",")]
+        d.update(vram_go=round(u / 1024, 1), vram_tot=round(tot / 1024, 1), gpu=int(g))
+    except Exception:
+        pass
+    for port in (8188, 8189):
+        try:
+            q = requests.get(f"http://127.0.0.1:{port}/queue", timeout=0.5).json()
+            d[f"comfy{port}"] = "génère" if q.get("queue_running") else "libre"
+        except Exception:
+            d[f"comfy{port}"] = "fermé"
+    try:
+        ps = requests.get("http://127.0.0.1:11434/api/ps", timeout=2).json().get("models", [])
+        d["ollama"] = [f"{m['name'].split('/')[-1]} {round(100 * m.get('size_vram', 0) / max(1, m.get('size', 1)))}% carte"
+                       for m in ps]
+    except Exception:
+        pass
+    return d
+
+
+# ----------------------------------------------------------------------------------------------- passage
+def cerveau(nom: str):
+    from jarvis import brain, config as C
+    cfg = C.load_config()
+    cfg["cerveau"]["delai_max"] = 600                    # on veut voir la perdition, pas la couper
+    cfg["cerveau"]["claude_pendant_comfy"] = False
+    if nom == "claude":
+        b = brain.ForfaitBrain(cfg, lambda *a: None)
+    else:
+        b = brain.OllamaBrain(cfg, lambda *a: None)
+        b.model = nom
+        b.relais_comfy = False
+    return b
+
+
+def prechauffe(nom: str) -> float:
+    """Charge le modèle (les autres partent, sauf l'index bge-m3) et renvoie le temps de chargement."""
+    import requests
+    from jarvis import config as C
+    ctx = int(C.load_config()["cerveau"].get("ollama_contexte", 8192))
+    for m in requests.get("http://127.0.0.1:11434/api/ps", timeout=3).json().get("models", []):
+        if m["name"] != nom and not m["name"].startswith("bge-m3"):
+            requests.post("http://127.0.0.1:11434/api/generate", json={"model": m["name"], "keep_alive": 0}, timeout=60)
+    t0 = time.time()
+    requests.post("http://127.0.0.1:11434/api/generate", timeout=900,
+                  json={"model": nom, "prompt": "ok", "stream": False, "keep_alive": -1,
+                        "options": {"num_ctx": ctx, "num_predict": 1}})
+    return round(time.time() - t0, 1)
+
+
+def passe(nom: str, scenarios: dict, b) -> dict:
+    from jarvis import tools
+    trace: list = []
+    reel = tools.execute
+
+    def simule(name, args):
+        args = dict(args or {})
+        trace.append((name, args))
+        f = scenarios.get("outils", {}).get(name)
+        if f:
+            return f(args)
+        if name in ("afficher",):
+            return "Fiche affichée."
+        if name in ("renfort_claude", "confier_a_hermes"):
+            return "ERREUR : interdit dans ce banc (100 % local)."
+        return f"OK ({name})."
+
+    b.reset()
+    premier = {}
+
+    def flux(morceau):
+        premier.setdefault("t", time.time())
+    b.on_text = flux
+    tools.execute = simule
+    t0 = time.time()
+    try:
+        rep = b._ask(scenarios["ordre"]) if hasattr(b, "_ask") and nom != "claude" else b.ask(scenarios["ordre"])
+        err = ""
+    except Exception as e:
+        rep, err = "", f"{type(e).__name__}: {e}"
+    finally:
+        tools.execute = reel
+    total = round(time.time() - t0, 1)
+    notes = []
+    for lib, f in scenarios["controles"]:
+        try:
+            ok = bool(f(trace, rep or ""))
+        except Exception:
+            ok = False
+        notes.append((lib, ok))
+    return {"total_s": total, "premier_s": round(premier["t"] - t0, 1) if premier else None, "reponse": rep,
+            "erreur": err, "outils": [[n, a] for n, a in trace], "controles": notes,
+            "note": round(100 * sum(ok for _, ok in notes) / len(notes))}
+
+
+def mesure(etiq: str, nom: str, choix: list[str]) -> None:
+    noms = choix or list(SCENARIOS)
+    charge = None if nom == "claude" else prechauffe(nom)
+    print(f"== {etiq} — {nom} — chargement {charge} s — {etat()}", flush=True)
+    b = cerveau(nom)
+    for k in noms:
+        e = etat()
+        r = passe(nom, SCENARIOS[k], b)
+        ligne = {"etiq": etiq, "modele": nom, "scenario": k, "heure": time.strftime("%Y-%m-%d %H:%M:%S"),
+                 "chargement_s": charge, "etat": e, **r}
+        with OUT.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+        rates = [lib for lib, ok in r["controles"] if not ok]
+        print(f"{k:26} {r['note']:3d} % {r['total_s']:6.1f} s | RAM {e.get('ram')} % VRAM {e.get('vram_go')} Go "
+              f"{e.get('comfy8188')} {e.get('ollama')} | raté : {', '.join(rates) or '—'} {r['erreur']}", flush=True)
+
+
+def tableau(etiqs: list[str]) -> None:
+    import statistics as st
+    L = [json.loads(l) for l in OUT.open(encoding="utf-8")] if OUT.exists() else []
+    if etiqs:
+        L = [x for x in L if x["etiq"] in etiqs]
+    groupes = {}
+    for x in L:
+        groupes.setdefault((x["etiq"], x["modele"]), []).append(x)
+    print(f"{'série':22} {'modèle':38} {'note':>5} {'méd.':>6} {'max':>6} {'charg.':>6}  RAM  VRAM")
+    for (e, m), r in groupes.items():
+        t = [x["total_s"] for x in r]
+        print(f"{e:22} {m:38} {round(st.mean(x['note'] for x in r)):4d}% {st.median(t):6.1f} {max(t):6.1f} "
+              f"{str(r[0].get('chargement_s')):>6}  {round(st.mean(x['etat'].get('ram', 0) for x in r))} % "
+              f"{round(st.mean(x['etat'].get('vram_go', 0) for x in r), 1)} Go")
+    scen = sorted({x["scenario"] for x in L})
+    print("\npar ordre :", " | ".join(f"{(e, m.split(':')[-1])}" for (e, m) in groupes))
+    for s in scen:
+        print(f"{s:26}", "  ".join(f"{next((x['note'] for x in r if x['scenario'] == s), '-'):>4}%/"
+                                   f"{next((x['total_s'] for x in r if x['scenario'] == s), '-'):>5}s"
+                                   for r in groupes.values()))
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a and a[0] == "mesure":
+        mesure(a[1], a[2], a[3:])
+    elif a and a[0] == "tableau":
+        tableau(a[1:])
+    else:
+        print(__doc__)
