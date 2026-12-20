@@ -227,15 +227,16 @@ def donnees(plat: str, ingredients, etapes, portions=2, preparation_min=0, cuiss
       "Montre une FICHE RECETTE dans l'encadré au-dessus de Jarvis : photo du plat, temps de préparation et de "
       "cuisson, portions, ingrédients avec quantités, étapes numérotées. À utiliser pour TOUTE recette ou idée de "
       "repas, de plat ou de dessert (« une idée de repas rapide », « qu'est-ce que je mange ce soir », « comment "
-      "faire une quiche »). Remplis tous les champs toi-même ; ensuite dis UNE phrase seulement (le plat et le "
-      "temps total), ne récite jamais la recette.",
+      "faire une quiche »). ORDRE IMPÉRATIF : écris D'ABORD ta phrase pour lui (le plat et le temps total, ex. « Pâtes "
+      "au citron, prêtes en 15 minutes, la fiche arrive. »), PUIS appelle cet outil ; après, dis seulement « Bon appétit ! ». Fiche "
+      "courte : 8 ingrédients et 6 étapes au plus, quelques mots chacune. Ne récite jamais la recette.",
       {"plat": {"type": "string", "description": "Nom du plat, en français (« Pâtes au citron et parmesan »)."},
        "portions": {"type": "integer", "description": "Nombre de personnes (défaut 2)."},
        "preparation_min": {"type": "integer", "description": "Temps de préparation, en minutes."},
        "cuisson_min": {"type": "integer", "description": "Temps de cuisson, en minutes (0 si aucune)."},
        "ingredients": {"type": "array", "items": {"type": "string"},
                        "description": "Un ingrédient par élément, quantité d'abord : « 200 g de spaghettis »."},
-       "etapes": {"type": "array", "items": {"type": "string"}, "description": "Les étapes, une phrase courte chacune."},
+       "etapes": {"type": "array", "items": {"type": "string"}, "description": "6 étapes au plus, quelques mots chacune."},
        "astuce": {"type": "string", "description": "Une astuce ou variante (facultatif)."},
        "photo_en": {"type": "string", "description": "Le plat décrit en anglais pour sa photo (« lemon parmesan "
                                                      "spaghetti in a white bowl »)."}},
@@ -260,7 +261,7 @@ def fiche_recette(plat: str, ingredients=None, etapes=None, portions: int = 2, p
         artefacts.montrer("recette", plat, d, sous_titre=sous, ident=ident)
     threading.Thread(target=photo, daemon=True, name="recette-photo").start()
     return (f"Fiche « {plat} » {shown} : {len(d['ingredients'])} ingrédients, {len(d['etapes'])} étapes, "
-            f"prête en {_total(preparation_min, cuisson_min)}. Dis-le en une phrase.")
+            f"prête en {_total(preparation_min, cuisson_min)}. Réponds seulement : Bon appétit !")
 
 
 def _total(prep, cuis) -> str:
