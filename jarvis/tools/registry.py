@@ -157,6 +157,8 @@ FAMILLES = [
      ("planifier", "planning", "lister_rappels", "regle", "apprendre_procedure", "refaire", "procedures",
       "historique", "oublier", "lire_memoire", "faire_le_bilan", "rapport_du_matin", "dernieres_actions", "annuler",
       "attendre", "proposition_procedure")),
+    (r"recette|repas|cuisin|diner|dejeuner|\bplats?\b|manger|\bmenu|dessert|ingredient|gouter|petit.dej",
+     ("fiche_recette",)),                                                     # rendu premium : fiche recette
     (r"\btele\b|television|chaine|netflix", ("tele",)),
     (r"lumiere|lampe|chauffage|maison|prise|volet|thermostat", ("maison",)),
     (r"maree|\bport\b|coefficient", ("marees",)),

@@ -3,5 +3,6 @@ from . import affichage, agent, annulation, apis, bilan, blender, browser, calcu
 from . import encadres, index_carte  # noqa: F401  (0.40 : encadrés, carte du PC, second cerveau)
 from . import applis  # noqa: F401  (0.40 : mini-applications sur mesure, « crée-moi un outil »)
 from . import seuils, telephone  # noqa: F401  (0.40 : alertes à seuils, fichiers vers le téléphone)
+from . import recette  # noqa: F401  (0.44 rendu premium : fiche recette avec photo)
 from . import applis_apprises  # noqa: F401  (chantier applis : logiciels appris en fond, ordres en plusieurs étapes)
 from .registry import TOOLS, anthropic_tools, execute, ollama_tools, runtime  # noqa: F401

@@ -211,11 +211,14 @@ def plus_gros_dossiers(nombre: int = 5) -> str:
     if not top:
         return "ERREUR : aucun dossier lisible."
     d = donnees({**r, "fichiers": top, "systeme": []})
+    tot = sum(x["octets"] for x in d["items"]) or 1
     for x in d["items"]:
         x["categorie"] = "dossier"
         x["nom"] = os.path.basename(x["chemin"]) or x["chemin"]
+        x["part"] = round(100 * x["octets"] / tot, 1)                 # part du total de ces dossiers (barres)
+        x["part_txt"] = artefacts.pct(x["part"])
     sous = f"{r['vus']:,} fichiers parcourus en {r['duree']:.0f} s".replace(",", " ")
-    shown = artefacts.montrer("fichiers", f"Les {len(d['items'])} plus gros dossiers", d, sous_titre=sous, ident=ident)
+    shown = artefacts.montrer("dossiers", f"Les {len(d['items'])} plus gros dossiers", d, sous_titre=sous, ident=ident)
     a = d["items"][0]
     lignes = [f"Le plus gros : {a['nom']}, {a['taille_txt']}. Le détail est dans la fenêtre.", "[détail]", f"Fiche {shown}."]
     lignes += [f"- {x['nom']} : {x['taille_txt']} ({x['pct_txt']} du disque) — {x['dossier']}" for x in d["items"]]

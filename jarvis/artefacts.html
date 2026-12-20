@@ -393,7 +393,7 @@ const RENDUS = {
   }
 };
 
-let items = window.ARTEFACTS || [], pos = items.length - 1, seq = 0;
+let items = window.ARTEFACTS || [], pos = items.length - 1, seq = 0, pl = -1;
 function afficher() {
   const vue = document.getElementById("vue");
   document.getElementById("prec").disabled = pos <= 0;
@@ -441,8 +441,9 @@ document.getElementById("fermer").onclick = () => api() && api().fermer();
 async function suivre() {
   while (true) {
     try {
-      const r = await fetch(`/etat?t=${encodeURIComponent(T)}&apres=${seq}`, { cache:"no-store" });
+      const r = await fetch(`/etat?t=${encodeURIComponent(T)}&apres=${seq}&pl=${pl}`, { cache:"no-store" });
       const d = await r.json();
+      if (d.pl !== undefined && d.pl !== pl) { const avant = pl; pl = d.pl; if (avant >= 0) { derniere = 0; signaler(); } }
       if (d.seq !== seq) {
         const dernier = items[pos] && items[pos].ident, auBout = pos >= items.length - 1;
         seq = d.seq; items = d.items;

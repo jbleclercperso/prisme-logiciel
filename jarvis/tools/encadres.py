@@ -370,16 +370,214 @@ def machine_donnees(snap: dict | None = None) -> dict:
             "mode": {"forfait": "Claude (forfait)", "ollama": "Local", "mixte": "Mixte"}.get(mode, mode or "—")}
 
 
-@tool("encadre_machine", "État de la machine AFFICHÉ dans la fenêtre d'aperçu : mémoire vive, carte graphique, processeur, "
-      "disque, modèle en mémoire, ComfyUI, mode du cerveau. Dit en une phrase.")
+# 0.44 rendu premium : processus regroupés par programme, avec leurs numéros, pour l'arrêt depuis l'encadré
+PROTEGES = {"system", "system idle process", "registry", "memcompression", "memory compression", "smss.exe", "csrss.exe",
+            "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "dwm.exe",
+            "explorer.exe", "fontdrvhost.exe", "sihost.exe", "ctfmon.exe", "audiodg.exe", "spoolsv.exe",
+            "searchindexer.exe", "msmpeng.exe", "nissrv.exe", "securityhealthservice.exe", "taskhostw.exe",
+            "runtimebroker.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "searchhost.exe",
+            "textinputhost.exe", "applicationframehost.exe", "conhost.exe", "dllhost.exe", "wudfhost.exe",
+            "lockapp.exe", "smartscreen.exe", "secure system", "vmmem", "vmmemwsl", "nvcontainer.exe",
+            "nvdisplay.container.exe", "igfxem.exe", "wmiprvse.exe"}
+WEBVIEW = "Fenêtres web des applis"            # msedgewebview2 : partagé par Claude, l'encadré de Jarvis, les widgets
+
+
+def _qui2(nom: str, cmd: str) -> str:
+    return WEBVIEW if nom.lower().startswith("msedgewebview2") else _qui(nom, cmd)
+
+
+def _jarvis_pids() -> set[int]:
+    """Jarvis lui-même : ce processus, ses parents Python et tous ses enfants (encadré, voix, ComfyUI de Jarvis non)."""
+    try:
+        import psutil
+        moi = psutil.Process()
+        out = {moi.pid} | {c.pid for c in moi.children(recursive=True)}
+        for par in moi.parents():
+            if par.name().lower().startswith(("python", "pythonw")):
+                out.add(par.pid)
+        return out
+    except Exception:
+        import os as _os
+        return {_os.getpid()}
+
+
+def _protege(nom: str, qui: str, pid: int, user: str, jarvis: set[int]) -> str:
+    """Raison de refuser l'arrêt (vide : arrêt permis)."""
+    n = nom.lower()
+    if pid in jarvis or qui.startswith("Jarvis"):
+        return "Jarvis lui-même"
+    if qui == WEBVIEW:
+        return "Partagé par plusieurs applis (Claude, l'encadré de Jarvis…)"
+    if pid <= 4 or n in PROTEGES or qui == "Windows":
+        return "Processus de Windows"
+    if user and any(k in user.upper() for k in ("SYSTEM", "SERVICE LOCAL", "LOCAL SERVICE", "NETWORK SERVICE",
+                                                 "SERVICE RÉSEAU", "AUTORITE NT", "AUTORITÉ NT", "NT AUTHORITY")):
+        return "Processus système"
+    return ""
+
+
+def processus_detail(nb: int = 7, ram: bool = True) -> dict:
+    """Comme processus_memoire, mais chaque groupe porte ses numéros de processus et s'il est protégé.
+    {"ram": [{cle, nom, taille, txt, nb, pids, protege, raison}], "vram": [...]} triés du plus gros au plus petit."""
+    try:
+        import psutil
+    except ImportError:
+        return {"ram": [], "vram": []}
+    vram = _vram_par_pid()
+    jarvis = _jarvis_pids()
+    groupes: dict[str, dict] = {}
+    if ram:
+        procs = psutil.process_iter(["pid", "name", "memory_info", "username"])
+    else:
+        procs = []
+        for pid, v in vram.items():
+            if v >= 64 * 2**20:
+                try:
+                    pr = psutil.Process(pid)
+                    pr.info = {"pid": pid, "name": pr.name(), "memory_info": None, "username": ""}
+                    procs.append(pr)
+                except Exception:
+                    pass
+    for p in procs:
+        try:
+            pid, nom = p.info["pid"], p.info["name"] or "?"
+            rss = p.info["memory_info"].rss if p.info["memory_info"] else 0
+            v = vram.get(pid, 0)
+            if rss < 40 * 2**20 and v < 64 * 2**20:
+                continue
+            cmd = ""
+            if nom.lower().startswith("python"):
+                try:
+                    cmd = " ".join(p.cmdline())
+                except Exception:
+                    pass
+            qui = _qui2(nom, cmd)
+            g = groupes.setdefault(qui, {"nom": qui, "ram": 0, "vram": 0, "pids": [], "raison": "", "exe": set()})
+            g["ram"] += rss
+            g["vram"] += v if v >= 64 * 2**20 else 0
+            g["pids"].append(pid)
+            g["exe"].add(nom)
+            r = _protege(nom, qui, pid, str(p.info.get("username") or ""), jarvis)
+            if r and not g["raison"]:
+                g["raison"] = r
+        except Exception:
+            continue
+    fmt = lambda b: f"{b / 2**30:.1f} Go".replace(".", ",") if b >= 2**30 else f"{b / 2**20:.0f} Mo"   # noqa: E731
+
+    def top(cle: str, seuil: int) -> list[dict]:
+        rows = sorted((g for g in groupes.values() if g[cle] >= seuil), key=lambda g: -g[cle])[:nb]
+        return [{"cle": g["nom"], "nom": g["nom"], "taille": g[cle], "txt": fmt(g[cle]), "nb": len(g["pids"]),
+                 "pids": g["pids"][:200], "protege": bool(g["raison"]), "raison": g["raison"],
+                 "detail": ", ".join(sorted(g["exe"]))[:120]} for g in rows]
+    return {"ram": top("ram", 150 * 2**20) if ram else [], "vram": top("vram", 100 * 2**20)}
+
+
+def memoire_donnees(complet: bool = False, snap: dict | None = None) -> dict:
+    """Données de l'encadré « memoire » : jauges RAM et carte graphique, processus triés (avec l'arrêt)."""
+    d = machine_donnees(snap)
+    procs = processus_detail(ram=complet)
+    ram_tot = None
+    try:
+        import psutil
+        ram_tot = psutil.virtual_memory().total
+    except Exception:
+        pass
+    vram_tot = None
+    if d["gpu"]:
+        try:
+            vram_tot = float(d["gpu"]["total_txt"].split()[0].replace(",", ".")) * 2**30
+        except ValueError:
+            pass
+    for x in procs["ram"]:
+        x["pct"] = round(100 * x["taille"] / ram_tot, 1) if ram_tot else None
+    for x in procs["vram"]:
+        x["pct"] = round(100 * x["taille"] / vram_tot, 1) if vram_tot else None
+    return {"ram": d["ram"], "gpu": d["gpu"], "cpu": d["cpu"], "disque": d["disque"], "mode": d["mode"],
+            "modele": d["modeles"][0]["nom"] if d["modeles"] else "", "comfy": d["comfy"],
+            "procs_ram": procs["ram"] if complet else None, "procs_vram": procs["vram"], "complet": complet}
+
+
+def _montrer_memoire(d: dict) -> None:
+    artefacts.montrer("memoire", "Mémoire de la machine", d, sous_titre=f"Cerveau : {d['mode']}", ident="machine")
+
+
+def arreter_processus(donnees: dict) -> dict:
+    """Clic sur ✕ puis « Arrêter » dans l'encadré : arrête le programme (tous ses processus), jamais Windows ni
+    Jarvis. Les numéros sont relus maintenant (rien n'est pris tel quel de la page)."""
+    import psutil
+    cle = str((donnees or {}).get("cle") or "")
+    if not cle:
+        return {"ok": False, "message": "Quel programme ?"}
+    jarvis = _jarvis_pids()
+    cibles, refus = [], ""
+    for p in psutil.process_iter(["pid", "name", "username"]):
+        try:
+            nom = p.info["name"] or "?"
+            cmd = ""
+            if nom.lower().startswith("python"):
+                try:
+                    cmd = " ".join(p.cmdline())
+                except Exception:
+                    pass
+            if _qui2(nom, cmd) != cle:
+                continue
+            r = _protege(nom, cle, p.info["pid"], str(p.info.get("username") or ""), jarvis)
+            if r:
+                refus = r
+                continue
+            cibles.append(p)
+        except Exception:
+            continue
+    if refus and not cibles:
+        return {"ok": False, "message": f"Refusé : {cle} est protégé ({refus.lower()})."}
+    if not cibles:
+        return {"ok": False, "message": f"{cle} ne tourne plus."}
+    libere = 0
+    for p in cibles:
+        try:
+            libere += p.memory_info().rss
+            p.terminate()
+        except Exception:
+            pass
+    _, vivants = psutil.wait_procs(cibles, timeout=3)
+    for p in vivants:
+        try:
+            p.kill()
+        except Exception:
+            pass
+    _, vivants = psutil.wait_procs(vivants, timeout=2)
+    try:
+        from ..core import journal as _journal
+        _journal("arrêt", f"{cle} arrêté depuis l'encadré ({len(cibles)} processus)")
+    except Exception:
+        pass
+
+    def rafraichir() -> None:
+        time.sleep(1.2)
+        try:
+            _montrer_memoire(memoire_donnees(complet=True))
+        except Exception as e:
+            print(f"[machine] {type(e).__name__}: {e}")
+    import threading
+    threading.Thread(target=rafraichir, daemon=True).start()
+    if vivants:
+        return {"ok": False, "message": f"{cle} résiste ({len(vivants)} processus encore là)."}
+    return {"ok": True, "message": f"{cle} arrêté · {artefacts.taille(libere)} rendus."}
+
+
+artefacts.actions["machine_arreter"] = arreter_processus
+
+
+@tool("encadre_machine", "État de la machine AFFICHÉ dans la fenêtre d'aperçu : mémoire vive et carte graphique en "
+      "barres, programmes qui consomment le plus (on peut en arrêter un d'un clic), processeur, disque, modèle en "
+      "mémoire, ComfyUI, mode du cerveau. Dit en une phrase.")
 def encadre_machine() -> str:
-    d = machine_donnees()
-    artefacts.montrer("machine", "État de la machine", d, sous_titre=f"Cerveau : {d['mode']}", ident="machine")
+    d = memoire_donnees(complet=False)
+    _montrer_memoire(d)
 
     def completer() -> None:                            # la mémoire vive par programme arrive une seconde après
         try:
-            d["qui"] = processus_memoire()
-            artefacts.montrer("machine", "État de la machine", d, sous_titre=f"Cerveau : {d['mode']}", ident="machine")
+            _montrer_memoire(memoire_donnees(complet=True))
         except Exception as e:
             print(f"[machine] {type(e).__name__}: {e}")
     import threading
@@ -387,11 +585,10 @@ def encadre_machine() -> str:
     s = f"Mémoire vive à {d['ram']['pct']:.0f} %" if d["ram"]["pct"] is not None else "Mémoire vive inconnue"
     if d["gpu"]:
         s += f", carte graphique à {d['gpu']['pct']:.0f} %"
-    if d["modeles"]:
-        s += f", {d['modeles'][0]['nom']} chargé"
-    qui = d.get("qui") or {}
-    if qui.get("vram"):
-        s += ". Sur la carte : " + ", ".join(f"{x['nom']} {x['txt']}" for x in qui["vram"][:3])
+    if d["modele"]:
+        s += f", {d['modele']} chargé"
+    if d.get("procs_vram"):
+        s += ". Sur la carte : " + ", ".join(f"{x['nom']} {x['txt']}" for x in d["procs_vram"][:3])
     else:
         s += ", ComfyUI " + ("fermé" if d["comfy"] is None else "ouvert")
     return s + "."

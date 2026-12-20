@@ -443,6 +443,11 @@ class Core:
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
                 if note:
                     answer = self._honnete(answer, trace)
+                    try:                            # rendu premium : réponse structurée → encadré « liste »
+                        from . import rendu
+                        rendu.auto(text, answer, time.time() - (time.monotonic() - t0) - 1)
+                    except Exception as e:
+                        print(f"[rendu] {type(e).__name__}: {e}")
                 self.emit("jarvis", answer)
                 try:                                # mis de côté : les faits durables seront retenus au calme
                     if not note:

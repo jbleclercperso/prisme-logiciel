@@ -22,6 +22,7 @@ from . import config as _config
 
 PAGE = Path(__file__).with_name("artefacts.html")
 PLUS = Path(__file__).with_name("artefacts_plus.js")     # rendus et actions ajoutés par d'autres modules (facultatif)
+RENDU = Path(__file__).with_name("artefacts_rendu.js")   # rendus « premium » : recette, mémoire, dossiers, listes
 GARDER = 20                                 # artefacts gardés (flèches ‹ › dans la fenêtre)
 
 # Actions déclenchées depuis l'encadré (POST /action {nom, donnees}) : nom → fonction(donnees) → réponse JSON.
@@ -30,7 +31,8 @@ actions: dict = {}
 studio = None               # suivi du Studio (studio_suivi.etat) : bandeau des générations en haut de l'encadré
 
 _lock = threading.Condition()
-_etat = {"items": [], "seq": 0, "server": None, "port": 0, "token": "", "vu": 0.0, "ouverte_a": 0.0}
+_etat = {"items": [], "seq": 0, "server": None, "port": 0, "token": "", "vu": 0.0, "ouverte_a": 0.0, "pl": 0,
+         "montre_a": 0.0}
 
 
 # --------------------------------------------------------------------------- formats
@@ -66,10 +68,23 @@ def montrer(genre: str, titre: str, donnees: dict, sous_titre: str = "", ident: 
             items.append(item)
             del items[:-GARDER]
         _etat["seq"] += 1
+        _etat["montre_a"] = time.time()
         item["seq"] = _etat["seq"]
         _lock.notify_all()
     _sauver(item)
     return _fenetre()
+
+
+def bouger() -> None:
+    """L'encadré doit se reposer (l'encadré de lecture de la voix coupée vient d'apparaître ou de partir)."""
+    with _lock:
+        _etat["pl"] += 1
+        _lock.notify_all()
+
+
+def montre_depuis(t: float) -> bool:
+    """Un artefact a-t-il été montré depuis l'instant t (time.time()) ?"""
+    return _etat["montre_a"] >= t
 
 
 def _sauver(item: dict) -> None:
@@ -89,10 +104,13 @@ def _sauver(item: dict) -> None:
 
 
 def _plus() -> str:
-    try:
-        return PLUS.read_text(encoding="utf-8")
-    except OSError:
-        return ""
+    out = []
+    for f in (PLUS, RENDU):
+        try:
+            out.append(f.read_text(encoding="utf-8"))
+        except OSError:
+            pass
+    return "\n;\n".join(out)
 
 
 def page_autonome(items: list) -> str:
@@ -134,16 +152,18 @@ def _serveur() -> str:
             if url.path == "/":
                 return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if url.path == "/etat":
+                q = parse_qs(url.query)
                 try:
-                    after = int(parse_qs(url.query).get("apres", ["0"])[0])
+                    after = int(q.get("apres", ["0"])[0])
+                    pl = int(q.get("pl", ["-1"])[0])
                 except ValueError:
-                    after = 0
+                    after, pl = 0, -1
                 with _lock:
                     _etat["vu"] = time.time()
-                    if _etat["seq"] <= after:
+                    if _etat["seq"] <= after and (pl < 0 or pl == _etat["pl"]):
                         _lock.wait(20)
                     _etat["vu"] = time.time()
-                    return self._send(200, {"seq": _etat["seq"], "items": list(_etat["items"])})
+                    return self._send(200, {"seq": _etat["seq"], "items": list(_etat["items"]), "pl": _etat["pl"]})
             if url.path == "/studio":                         # générations du Studio (état en cache)
                 return self._send(200, studio() if callable(studio) else {"seq": 0, "lignes": []})
             if url.path == "/place":
@@ -222,7 +242,9 @@ def place(hauteur_css: float) -> dict:
     if a:
         ax, ay, aw, ah = (v / sc for v in a)
         x, y = ax + aw - w - 12, ay - h - 8
-        if y < top:                                         # pas la place au-dessus : à gauche de la bulle
+        if y < top and ay - 8 - top >= 260:                 # contenu haut : l'encadré défile, il reste au-dessus
+            h, y = ay - 8 - top, top
+        elif y < top:                                       # pas la place au-dessus : à gauche de la bulle
             x, y = ax - w - 8, max(top, ay + ah - h)
     else:
         x, y = right - w - 16, bottom - h - 16

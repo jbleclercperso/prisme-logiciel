@@ -195,67 +195,129 @@ def court(text: str, limite: int = 280) -> str:
 
 
 class Lecture:
-    """Grand panneau de lecture, à gauche de la forme : quand la voix est coupée, la réponse s'y écrit en gros,
-    au fil de l'écriture, et y reste le temps d'être lue. Molette pour remonter, clic pour fermer."""
+    """Encadré de lecture (voix coupée), juste au-dessus de la forme : noir mat, texte blanc, compact (deux phrases,
+    `court`), coins arrondis de Windows 11, aligné sur l'encadré d'aperçu qui se pose, lui, au-dessus. La réponse s'y
+    écrit au fil de l'écriture et reste le temps d'être lue. Molette pour remonter, clic pour fermer."""
+
+    FOND, BORD, ENCRE, DOUX, PIED = "#0c0c0e", "#2b2b31", "#f3f3f6", "#8a8a96", "#5a5a66"
+    LARGEUR = 400                                   # comme l'encadré d'aperçu (artefacts.LARGEUR), écran à 100 %
 
     def __init__(self, tk, root, size: int = 17):
         self.tk, self.root = tk, root
         family = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
-        self.big = (family, -max(14, int(round(size * 1.35 * SCALE))))
-        self.small = (family, -max(11, int(round(size * 0.82 * SCALE))))
+        self.big = (family, -max(13, int(round(size * 0.92 * SCALE))))
+        self.small = (family, -max(10, int(round(size * 0.70 * SCALE))))
+        self.tiny = (family, -max(9, int(round(size * 0.62 * SCALE))))
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
-        self.win.configure(bg="#c9c5bc")
-        self.text = tk.Text(self.win, wrap="word", bd=0, relief="flat", bg="#fffdf9", fg="#26262e", font=self.big,
-                            padx=int(22 * SCALE), pady=int(16 * SCALE), spacing1=int(2 * SCALE),
-                            spacing3=int(5 * SCALE), cursor="arrow", highlightthickness=0, takefocus=0)
+        self.win.configure(bg=self.BORD)
+        self.pad = int(14 * SCALE)
+        self.text = tk.Text(self.win, wrap="word", bd=0, relief="flat", bg=self.FOND, fg=self.ENCRE, font=self.big,
+                            padx=int(16 * SCALE), pady=int(11 * SCALE), spacing1=int(1 * SCALE),
+                            spacing2=int(2 * SCALE), spacing3=int(2 * SCALE), cursor="arrow",
+                            highlightthickness=0, takefocus=0, insertwidth=0, selectbackground=self.FOND,
+                            inactiveselectbackground=self.FOND)
         self.text.pack(fill="both", expand=True, padx=1, pady=1)
-        self.text.tag_configure("dit", font=self.small, foreground="#80808c", spacing3=int(10 * SCALE))
-        self.text.tag_configure("pied", font=self.small, foreground="#a0a0aa", spacing1=int(12 * SCALE))
+        self.text.tag_configure("dit", font=self.small, foreground=self.DOUX, spacing3=int(6 * SCALE))
+        self.text.tag_configure("pied", font=self.tiny, foreground=self.PIED, spacing1=int(8 * SCALE))
         self.text.configure(state="disabled")
         for w in (self.win, self.text):
             w.bind("<Button-1>", lambda e: self.hide())
             w.bind("<MouseWheel>", lambda e: self.text.yview_scroll(-1 if e.delta > 0 else 1, "units"))
-        self.shown, self.content = False, None
+        self.shown, self.content, self.rect, self._arrondi = False, None, None, False
         self.win.withdraw()
 
+    def _hauteur(self, said: str, reply: str, width: int) -> int:
+        """Hauteur du contenu, calculée avec les polices (Tk ne sait pas mesurer une fenêtre encore cachée :
+        il renvoyait une hauteur énorme et l'encadré restait à moitié vide)."""
+        import tkinter.font as tkfont
+        place = width - 2 - 2 * int(16 * SCALE) - int(6 * SCALE)
+
+        def lignes(texte: str, police) -> int:
+            f = tkfont.Font(root=self.root, font=police)
+            n, cur = 0, ""
+            for para in texte.split("\n"):
+                n += 1
+                cur = ""
+                for mot in para.split():
+                    essai = (cur + " " + mot).strip()
+                    if cur and f.measure(essai) > place:
+                        n, cur = n + 1, mot
+                    else:
+                        cur = essai
+            return n * (f.metrics("linespace") + int(2 * SCALE)), f
+        h = 2 * int(11 * SCALE) + 2
+        if said:
+            hh, _ = lignes("« " + " ".join(said.split()) + " »", self.small)
+            h += hh + int(6 * SCALE)
+        hh, _ = lignes(reply, self.big)
+        h += hh + int(3 * SCALE)
+        hh, _ = lignes("Voix coupée · Ctrl+Alt+M pour la remettre · clic pour fermer", self.tiny)
+        return h + hh + int(14 * SCALE)
+
+    def _arrondir(self) -> None:
+        """Coins arrondis et ombre légère de Windows 11 (comme l'encadré d'aperçu). Sans effet ailleurs."""
+        if self._arrondi or sys.platform != "win32":
+            return
+        self._arrondi = True
+        try:
+            import ctypes
+            hwnd = int(self.win.wm_frame(), 16) or self.win.winfo_id()
+            pref = ctypes.c_int(2)                  # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+            couleur = ctypes.c_uint(0x00312b2b)     # DWMWA_BORDER_COLOR = 34 (COLORREF 0x00BBGGRR)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(couleur), ctypes.sizeof(couleur))
+        except Exception:
+            pass
+
     def show(self, said: str, reply: str, right: int, bottom: int, writing: bool = False) -> None:
-        """right, bottom : le coin bas-droit où poser le panneau (juste à gauche de la forme)."""
+        """right, bottom : le coin bas-droit où poser l'encadré (juste au-dessus de la forme)."""
         content = (said, reply, writing)
-        if content != self.content:
+        if content != self.content or not self.shown:
             self.content = content
             t = self.text
             t.configure(state="normal")
             t.delete("1.0", "end")
             if said:
-                t.insert("end", "« " + said.strip() + " »\n", "dit")
+                t.insert("end", "« " + " ".join(said.split()) + " »\n", "dit")
             t.insert("end", reply.strip() + (" …" if writing else ""))
-            t.insert("end", "\nVoix coupée  ·  « reparle » ou Ctrl+Alt+M pour la remettre  ·  clic pour fermer", "pied")
+            t.insert("end", "\nVoix coupée · Ctrl+Alt+M pour la remettre · clic pour fermer", "pied")
             t.configure(state="disabled")
             sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-            width = max(320, min(int(680 * SCALE), right - 12, int(sw * 0.6)))
-            self.win.geometry(f"{width}x{int(sh * 0.3)}+{max(8, right - width)}+{max(8, bottom - int(sh * 0.3))}")
-            self.win.update_idletasks()
-            try:
-                got = t.count("1.0", "end", "update", "ypixels")      # « update » : Tk mesure tout, tout de suite
-                got = got[-1] if isinstance(got, (tuple, list)) else got
-                wanted = int(got) + 2 * int(16 * SCALE) + int(10 * SCALE)
-            except Exception:
-                wanted = int(sh * 0.3)
-            height = max(int(90 * SCALE), min(wanted, int(sh * 0.7)))
-            self.win.geometry(f"{width}x{height}+{max(8, right - width)}+{max(8, bottom - height)}")
+            width = max(int(260 * SCALE), min(int(self.LARGEUR * SCALE), right - 8, int(sw * 0.5)))
+            x = max(8, right - width)
+            wanted = self._hauteur(said, reply.strip() + (" …" if writing else ""), width)
+            height = max(int(56 * SCALE), min(wanted, int(sh * 0.4)))
+            y = max(8, bottom - height)
+            self.win.geometry(f"{width}x{height}+{x}+{y}")
             if writing or wanted > height:
                 t.see("end" if writing else "1.0")
+            rect = (x, y, width, height)
+            if rect != self.rect:
+                self.rect = rect
+                self._bouger()
         if not self.shown:
             self.shown = True
             self.win.deiconify()
             self.win.lift()
+            self._arrondir()
+            self._bouger()
 
     def hide(self) -> None:
         if self.shown:
             self.shown = False
             self.win.withdraw()
+            self._bouger()
+
+    @staticmethod
+    def _bouger() -> None:
+        """L'encadré d'aperçu se repose au-dessus (ou se rabaisse quand celui-ci part)."""
+        try:
+            from . import artefacts
+            artefacts.bouger()
+        except Exception:
+            pass
 
     @staticmethod
     def linger(reply: str) -> float:
@@ -309,7 +371,7 @@ class Widget:
         self._ecran = (root.winfo_screenwidth(), root.winfo_screenheight())
         try:                    # 0.39 : l'encadré d'aperçu se pose juste au-dessus de la bulle, où qu'elle soit
             from . import artefacts
-            artefacts.ancre = lambda: (self._ecran[0] - W - self.margin[0], self._ecran[1] - H - self.margin[1], W, H)
+            artefacts.ancre = self._ancre
         except Exception:
             pass
         self.layer, self.label, self.photo = None, None, None
@@ -327,9 +389,10 @@ class Widget:
         self.entry_win = tk.Toplevel(root)
         self.entry_win.overrideredirect(True)
         self.entry_win.attributes("-topmost", True)
-        self.entry_win.configure(bg="#d9d6cf")
-        self.entry = tk.Entry(self.entry_win, bg="#fffdf9", fg="#26262e", insertbackground="#26262e",
-                              relief="flat", font=("Segoe UI" if sys.platform == "win32" else "DejaVu Sans", 11))
+        self.entry_win.configure(bg=Lecture.BORD)        # saisie : même noir mat que l'encadré de lecture
+        self.entry = tk.Entry(self.entry_win, bg=Lecture.FOND, fg=Lecture.ENCRE, insertbackground=Lecture.ENCRE,
+                              relief="flat", font=("Segoe UI" if sys.platform == "win32" else "DejaVu Sans", 11),
+                              selectbackground="#3a3550", selectforeground=Lecture.ENCRE, highlightthickness=0)
         self.entry.pack(fill="both", expand=True, padx=1, pady=1, ipady=6, ipadx=8)
         self.entry.bind("<Return>", self._send)
         self.entry.bind("<Escape>", lambda e: self.hide_entry())
@@ -396,6 +459,14 @@ class Widget:
         except OSError:
             pass
 
+    def _ancre(self) -> tuple[int, int, int, int]:
+        """Où poser l'encadré d'aperçu : au-dessus de la forme, et au-dessus de l'encadré de lecture s'il est là."""
+        x, y = self._ecran[0] - W - self.margin[0], self._ecran[1] - H - self.margin[1]
+        lec = self.lecture
+        if lec is not None and lec.shown and lec.rect and lec.rect[1] < y:
+            return (x, lec.rect[1], W, y + H - lec.rect[1])
+        return (x, y, W, H)
+
     def origin(self) -> tuple[int, int]:
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         return sw - W - self.margin[0], sh - H - self.margin[1]
@@ -457,7 +528,8 @@ class Widget:
         if not self.stream and not self.lecture.shown and self.lecture.content == (self.said, text, False):
             return                                      # fermé d'un clic : il ne revient pas pour le même texte
         ox, oy = self.origin()
-        self.lecture.show(self.said, text, ox + W - B + int(8 * SCALE), oy + H - int(6 * SCALE), writing=bool(self.stream))
+        self.lecture.show(self.said, text, ox + W - int(12 * SCALE), oy + H // 2 - int(B * 0.36),
+                          writing=bool(self.stream))
 
     def _generations(self, now: float) -> None:
         """Barre « Générations du Studio » au-dessus de la forme : montrée seulement s'il y a des créations."""
