@@ -5,6 +5,28 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 
 Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
 
+## Chantier « rendu premium » (20/12, 2 h 25)
+- **Encadré de lecture** (voix coupée, `widget.Lecture`) : fini la boîte claire en bas ; noir mat (#0c0c0e), texte blanc,
+  coins arrondis Windows 11, 400 px comme l'aperçu, posé **juste au-dessus de la forme** ; l'encadré d'aperçu se pose
+  au-dessus de lui (`artefacts.bouger()`, `/etat?pl=`) et, s'il est trop haut, reste au-dessus en défilant au lieu de
+  partir à gauche. Hauteur calculée aux polices (Tk mesurait mal une fenêtre cachée). Saisie clavier en noir aussi.
+- **Nouveaux rendus** dans `jarvis/artefacts_rendu.js` (servi après plus.js, la météo n'est pas touchée) :
+  `recette` (outil **`fiche_recette`**, `tools/recette.py`, famille « repas/recette/manger… ») : photo, préparation,
+  cuisson, personnes, ingrédients cochables, étapes, astuce. Photo : ComfyUI de Jarvis (8189, recette creer_image)
+  **seulement s'il tourne et n'a rien en file**, sinon Openverse puis Wikimedia Commons (sans clé ; DuckDuckGo Images
+  exige maintenant une preuve « pas un robot » : abandonné), gardée dans data/recettes.
+  `memoire` (outil `encadre_machine`) : barres RAM et VRAM, programmes triés par RAM et par VRAM, **✕ → « Arrêter ? »
+  dans l'encadré** (action `machine_arreter`, numéros relus côté Jarvis) ; refusés (cadenas) : Windows, services
+  système, processus de Jarvis et ses enfants, WebView2 partagé. `dossiers` (outil `plus_gros_dossiers`) : barre de
+  répartition, barres et « % du total ». `liste` (`jarvis/rendu.py`, appelé par core.py) : toute réponse en étapes,
+  puces ou tableau s'affiche en encadré si aucun outil n'en a ouvert un.
+- **Vérifié** : séries de tests vertes (+ `tests/test_rendu_premium.py`, 9) ; à l'écran de JB (captures) : forme →
+  encadré noir → fiche recette, encadré mémoire (✕ puis Annuler), dossiers réels (390 Go), lecture seule.
+  Démo faite par script posé au-dessus de la forme (JB absent : pas de demande tapée dans Jarvis).
+- **Non vérifié** : le 14b appelle-t-il bien `fiche_recette` pour « une idée de repas rapide » (surtout en voix
+  coupée, où on lui demande « une ou deux phrases ») ; photo ComfyUI 8189 (il était éteint) ; arrêt réel d'un programme
+  de JB depuis l'encadré (testé sur un processus d'essai seulement).
+
 ## 0.44 — vitesse (20/12, 1 h 55) — détail et mesures dans `docs/AUDIT-VITESSE.md`
 - Poussé jusqu'à 4671656 (branche ccr-4ebd9c8f-428bf3), installé dans C:\Jarvis. STABLE PAS avancé : banc
   Windows du 7c68139 en attente, lire les suivants avec `gh api` et avancer STABLE (« <sha> 0.44.0 », [skip ci]) au vert.
