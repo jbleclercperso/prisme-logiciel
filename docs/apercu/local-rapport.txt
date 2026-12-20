@@ -1,10 +1,10 @@
-Rapport du moteur local de Jarvis — 20/12/2026 01:44 — ESSAI COURT
+Rapport du moteur local de Jarvis — 20/12/2026 10:10 — ESSAI COURT
 
 == Machine ==
 Système : Windows-2025Server-10.0.26100-SP0
-Processeur : AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
-Mémoire : 16.0 Go, dont 13.0 Go libres
-Disque (dossier personnel) : 27 Go libres
+Processeur : AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
+Mémoire : 16.0 Go, dont 12.8 Go libres
+Disque (dossier personnel) : 23 Go libres
 Carte graphique NVIDIA : aucune vue par nvidia-smi (les modèles tourneront sur le processeur)
 
 == Ollama ==
@@ -21,17 +21,17 @@ Modèles déjà présents : aucun
 
 == Mesures ==
 -- qwen3:1.7b (profil essai court) --
-  Fenêtre de Jarvis (16384) : chargement 2.6 s ; premier mot à froid 3.1 s, à chaud 0.42 s ; débit 26 jetons/s
+  Fenêtre de Jarvis (16384) : chargement 1.8 s ; premier mot à froid 2.0 s, à chaud 0.17 s ; débit 32 jetons/s
   Occupation : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Français : "Le ciel est bleu parce que la lumière du Soleil, qui est blanche, se diffracte dans la atmosphère terrestre. Cette lumière se disperse en plusieurs couleurs, et seule la lumière bleue et violette est rentrée dans l'espace, créant l'effet de bleu. Le violet est plus faible, donc le ciel apparaît bleu"
+  Français : "Le ciel est bleu parce que la lumière du Soleil est composée de toutes les couleurs, et lorsqu'elle traverse l'atmosphère, elle se diffracte (se disperse) dans les petits espaces entre les molécules d'air. Ce phénomène s'appelle la diffraction. La lumière bleue, étant plus petite que d'autres couleu"
   Appel d'outil : OUI
-  En vrai (consigne et outils de Jarvis) : 35 outils, 6584 jetons lus en 125.2 s ; réponse de 129 jetons à 8 jetons/s, 141 s en tout : "Tu te poses une question, je vais t'expliquer. Je suis dans le registre des questions, et je cherche une réponse. Je dois consulter ma mémoire pour savoir ce que je sais sur Bretagne et les Alpes. Je vais me souvenir des informations que je connais sur ces régions. Je vais aussi vérifier si il y a des informations récentes ou des échanges passés qui pourraient être pertinents. Je ne sais pas encor"
+  En vrai (consigne et outils de Jarvis) : 35 outils, 6584 jetons lus en 49.2 s ; réponse de 103 jetons à 9 jetons/s, 61 s en tout : 'Je ne sais pas exactement ce que tu penses, mais je peux te proposer quelques idées. La Bretagne est une région de montagne et de paysages naturels, idéal pour un séjour ensoleillé et calme. Les Alpes, en revanche, sont connues pour leur beauté et leur ambiance montagnarde, avec des pistes de ski et des activités de plein air. Tu préfères une expérience plus calme ou une activité plus sportive ?'
   Occupation en vrai : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Variante qwen3:1.7b-8k : chargement 2.1 s, premier mot 2.6 s, débit 23 jetons/s
+  Variante qwen3:1.7b-8k : chargement 1.6 s, premier mot 1.7 s, débit 33 jetons/s
   Occupation à 8192 : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
 
 == Résumé ==
 profil | modèle | premier mot | débit | outil | à 8192
-essai court | qwen3:1.7b | 0.42 s | 26 jetons/s | oui | processeur seul
+essai court | qwen3:1.7b | 0.17 s | 32 jetons/s | oui | processeur seul
 
 Le choix des modèles se fait d'après ce rapport (qualité du français à lire dans les réponses ci-dessus) ; rien n'a été changé dans config.yaml.
