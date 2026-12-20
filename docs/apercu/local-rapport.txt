@@ -1,19 +1,19 @@
-Rapport du moteur local de Jarvis — 19/12/2026 17:14 — ESSAI COURT
+Rapport du moteur local de Jarvis — 20/12/2026 01:44 — ESSAI COURT
 
 == Machine ==
 Système : Windows-2025Server-10.0.26100-SP0
-Processeur : AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
-Mémoire : 16.0 Go, dont 13.1 Go libres
-Disque (dossier personnel) : 24 Go libres
+Processeur : AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
+Mémoire : 16.0 Go, dont 13.0 Go libres
+Disque (dossier personnel) : 27 Go libres
 Carte graphique NVIDIA : aucune vue par nvidia-smi (les modèles tourneront sur le processeur)
 
 == Ollama ==
 Ollama absent : téléchargement de l'installateur officiel (ollama.com/download/OllamaSetup.exe, environ 2 Go)…
-  téléchargé : 1985 Mo
+  téléchargé : 2011 Mo
   installateur terminé (code 0)
 Programme : C:\Users\runneradmin\AppData\Local\Programs\Ollama\ollama.exe
-Version du programme : ollama version is 0.40.24
-Service : répond à http://127.0.0.1:11434, version 0.40.24
+Version du programme : Warning: client version is 0.40.25
+Service : répond à http://127.0.0.1:11434, version 0.40.25
 Modèles déjà présents : aucun
 
 == Téléchargements : 1 modèles ==
@@ -21,17 +21,17 @@ Modèles déjà présents : aucun
 
 == Mesures ==
 -- qwen3:1.7b (profil essai court) --
-  Fenêtre de Jarvis (16384) : chargement 2.7 s ; premier mot à froid 3.7 s, à chaud 0.35 s ; débit 24 jetons/s
+  Fenêtre de Jarvis (16384) : chargement 2.6 s ; premier mot à froid 3.1 s, à chaud 0.42 s ; débit 26 jetons/s
   Occupation : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Français : "Le ciel est bleu parce que la lumière du Soleil est composée de toutes les couleurs, et elle se réfléchit et se diffuse dans l'atmosphère terrestre. Cette diffusion est influencée par les molécules d'oxygène et d'azote, qui répartissent la lumière de manière spécifique. Enfin, notre œil humain perço"
+  Français : "Le ciel est bleu parce que la lumière du Soleil, qui est blanche, se diffracte dans la atmosphère terrestre. Cette lumière se disperse en plusieurs couleurs, et seule la lumière bleue et violette est rentrée dans l'espace, créant l'effet de bleu. Le violet est plus faible, donc le ciel apparaît bleu"
   Appel d'outil : OUI
-  En vrai (consigne et outils de Jarvis) : 35 outils, 6556 jetons lus en 92.9 s ; réponse de 40 jetons à 9 jetons/s, 97 s en tout : "Tu veux que j'encadre la météo pour voir ce qu'il fait en Bretagne et en Alpes cet été. \n\nJe vais chercher la météo pour toi."
+  En vrai (consigne et outils de Jarvis) : 35 outils, 6584 jetons lus en 125.2 s ; réponse de 129 jetons à 8 jetons/s, 141 s en tout : "Tu te poses une question, je vais t'expliquer. Je suis dans le registre des questions, et je cherche une réponse. Je dois consulter ma mémoire pour savoir ce que je sais sur Bretagne et les Alpes. Je vais me souvenir des informations que je connais sur ces régions. Je vais aussi vérifier si il y a des informations récentes ou des échanges passés qui pourraient être pertinents. Je ne sais pas encor"
   Occupation en vrai : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Variante qwen3:1.7b-8k : chargement 1.9 s, premier mot 2.2 s, débit 27 jetons/s
+  Variante qwen3:1.7b-8k : chargement 2.1 s, premier mot 2.6 s, débit 23 jetons/s
   Occupation à 8192 : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
 
 == Résumé ==
 profil | modèle | premier mot | débit | outil | à 8192
-essai court | qwen3:1.7b | 0.35 s | 24 jetons/s | oui | processeur seul
+essai court | qwen3:1.7b | 0.42 s | 26 jetons/s | oui | processeur seul
 
 Le choix des modèles se fait d'après ce rapport (qualité du français à lire dans les réponses ci-dessus) ; rien n'a été changé dans config.yaml.
