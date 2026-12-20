@@ -431,6 +431,31 @@ def processeur_possible() -> bool:
         return False
 
 
+def priorite_carte(config: dict | None = None) -> str:
+    """Jarvis passe devant ComfyUI sur la carte graphique (planificateur GPU de Windows, sans droits admin)
+    et un cran au-dessus pour le processeur. Mesuré le 20/12, ComfyUI qui génère, RAM 94 %, VRAM 14,8/16 Go :
+    transcription 0,35-1,1 s au lieu de 2,3-16 s. ComfyUI garde toute la carte quand Jarvis ne fait rien."""
+    if (config or {}).get("priorite_carte", True) is False or os.name != "nt":
+        return "priorité laissée à Windows"
+    out = []
+    try:
+        import ctypes
+        f = ctypes.WinDLL("gdi32").D3DKMTSetProcessSchedulingPriorityClass
+        f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        f.restype = ctypes.c_long
+        if f(ctypes.c_void_p(-1), 4) == 0:               # 4 = HIGH (5 = temps réel demande l'admin)
+            out.append("carte graphique haute")
+    except Exception:
+        pass
+    try:
+        import psutil
+        psutil.Process().nice(psutil.ABOVE_NORMAL_PRIORITY_CLASS)
+        out.append("processeur au-dessus de la normale")
+    except Exception:
+        pass
+    return "priorité " + (", ".join(out) or "inchangée")
+
+
 def comfy_garde_la_main(config: dict, snap: dict) -> bool:
     """ComfyUI génère : il garde toute la carte dont il a besoin (prioritaire). Règle du 19/12 (JB : « fais
     l'optimum ») : un modèle local qui TIENT à côté de ComfyUI reste (aucun rechargement, réponse immédiate) ;

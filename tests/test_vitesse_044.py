@@ -29,6 +29,13 @@ def test_ordres_directs_elargis():
     assert direct.match("combien fait 7 moins 10", cfg, shortcuts={}).reply == "Ça fait moins 3."
 
 
+def test_priorite_carte():
+    """20/12 : Jarvis passe devant ComfyUI sur la carte ; désactivable par priorite_carte: false."""
+    from jarvis import ressources
+    assert ressources.priorite_carte({"priorite_carte": False}) == "priorité laissée à Windows"
+    assert ressources.priorite_carte({}).startswith("priorité")
+
+
 def test_ordre_en_tete_de_phrase():
     """20/12 : le bavardage de la pièce collé derrière l'ordre ne l'empêche plus."""
     cfg = C.load_config()

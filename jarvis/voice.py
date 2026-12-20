@@ -1482,7 +1482,7 @@ def load_whisper(cfg: dict, factory=None, cards: int | None = None):
 
 VOCABULAIRE = ["Jarvis", "ComfyUI", "Claude", "Ollama", "Qwen", "Hermes", "Civitai", "passe en local",
                "mode local", "mode mixte", "reviens sur Claude", "tu es en local", "forfait", "monte le volume",
-               "baisse le volume", "ouvre", "anime cette photo", "recette"]
+               "baisse le volume", "ouvre", "anime cette photo", "recette", "la RAM", "la VRAM"]
 
 
 def vocabulary(cfg: dict, extra: str | None = None) -> str:

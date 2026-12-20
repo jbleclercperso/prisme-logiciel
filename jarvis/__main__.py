@@ -165,6 +165,11 @@ def boot(config: dict) -> Core:
     from .tools import extensions, planning
     for err in extensions.load_all():
         print(f"[!] {err}")
+    try:
+        from . import ressources
+        print(f"[ressources] {ressources.priorite_carte(config)}")
+    except Exception as e:
+        print(f"[ressources] priorité non posée : {e}")
     core = Core(config)
     planning.start(core)
     try:                                    # catalogue des logiciels dressé tout de suite, en arrière-plan
