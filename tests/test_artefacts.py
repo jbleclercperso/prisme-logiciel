@@ -111,6 +111,8 @@ def test_choix_processeur_pendant_comfy():
     cfg["cerveau"]["choix_auto"] = True
     big, small = "huihui_ai/qwen3-abliterated:14b", "huihui_ai/qwen3-abliterated:4b"
     saved = (ressources.local.loaded, ressources._installes, ressources.cartes, dict(ressources.dernier))
+    vrai_genere = ressources.comfy_genere   # 20/12 : l'état réel de ComfyUI ne doit pas fausser l'essai
+    ressources.comfy_genere = lambda config: bool((ressources.dernier.get("comfyui") or {}).get("en_cours"))
     try:
         ressources._installes = lambda config: {big: 9000, small: 2500}
         ressources.local.loaded = lambda config: [{"nom": small, "taille": 3900 * 2**20, "carte": 3900 * 2**20}]
@@ -125,6 +127,7 @@ def test_choix_processeur_pendant_comfy():
         ressources.local.loaded = lambda config: [{"nom": big, "taille": 10 * 2**30, "carte": 10 * 2**30}]
         assert ressources.choix_modele(cfg, big, 8192)["modele"] == big
     finally:
+        ressources.comfy_genere = vrai_genere
         (ressources.local.loaded, ressources._installes, ressources.cartes, d) = saved
         ressources.dernier.clear(); ressources.dernier.update(d)
 

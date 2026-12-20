@@ -820,7 +820,39 @@ class OllamaBrain(Brain):
                 journal("modele", note.strip("()"))
             except Exception:
                 pass
+        if getattr(self, "relais_comfy", True) and self._comfy_relais():
+            return self._par_claude(text)
         return self._ask(text)
+
+    def _comfy_relais(self) -> bool:
+        """20/12 : ComfyUI génère, seul le petit résident tient sur la carte. Mesures : 4b 2 à 4 justes sur 7
+        (« Sydney », « l'Avram » inventée) et 1,6-3 s sous charge ; Claude par le forfait 5/5 en 0,7-1,1 s, sans
+        mémoire graphique. Alors la question part à Claude, le temps de la génération seulement (le reste du
+        temps tout reste local). cerveau.claude_pendant_comfy: false pour l'interdire."""
+        cfg = self.config.get("cerveau") or {}
+        if cfg.get("claude_pendant_comfy", True) is False or not cfg.get("renfort_claude") or getattr(self, "_direct", False):
+            return False
+        try:
+            from . import local, ressources
+            return (not local.same(self.model, self.profile["modele"])) and ressources.comfy_genere(self.config)
+        except Exception:
+            return False
+
+    def _par_claude(self, text: str) -> str:
+        try:
+            if getattr(self, "_claude_relais", None) is None:
+                self._claude_relais = ForfaitBrain(self.config, self.on_tool)
+            print("[local] ComfyUI génère : Claude (forfait) répond à la place du petit modèle.")
+            signal_route("claude")
+            self._claude_relais.on_text = self.on_text
+            try:
+                return self._claude_relais.ask(text)
+            finally:
+                self._claude_relais.on_text = None
+                signal_route("fin")
+        except Exception as e:                      # pas d'internet, forfait indisponible : le résident répond
+            print(f"[local] Claude injoignable ({type(e).__name__}) : le petit modèle répond.")
+            return self._ask(text)
 
     def _ask(self, text: str) -> str:
         import requests
@@ -1314,6 +1346,7 @@ class MixteBrain(Brain):
     def __init__(self, config: dict, on_tool=None, local=None, strong_factory=None):
         super().__init__(config, on_tool)
         self.local = local or OllamaBrain(config, on_tool)
+        self.local.relais_comfy = False             # le mixte fait lui-même le relais (_resident_seul)
         self.local.suffix = LOCAL_RULE
         self.local.system += LOCAL_RULE
         self.local.reset()
@@ -1385,7 +1418,7 @@ class MixteBrain(Brain):
         try:
             from . import ressources
             pick = ressources.choix_modele(self.config, self.local.profile["modele"], self.local._window())
-            return pick.get("raison") == "resident"
+            return pick.get("raison") in ("resident", "comfyui")
         except Exception:
             return False
 

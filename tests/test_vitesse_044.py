@@ -52,6 +52,31 @@ def test_pas_de_14b_pendant_une_generation():
         ressources.dernier.clear(); ressources.dernier.update(saved[3])
 
 
+def test_claude_pendant_une_generation():
+    """20/12 : ComfyUI génère et seul le résident tient → la question part à Claude (forfait) ; sinon local."""
+    from jarvis import brain, ressources
+    cfg = C.load_config(); cfg["cerveau"]["renfort_claude"] = True
+    b = brain.OllamaBrain(cfg, lambda *a: None)
+    vus = []
+    class Faux:
+        def __init__(self, *a): self.on_text = None
+        def ask(self, t): vus.append(t); return "Canberra."
+    saved = (brain.ForfaitBrain, ressources.comfy_genere, b._choose, b._ask)
+    try:
+        brain.ForfaitBrain = Faux
+        b._choose = lambda: ""
+        b._ask = lambda t: "Sydney."
+        b.model = "huihui_ai/qwen3-abliterated:4b"; b.profile = dict(b.profile, modele="huihui_ai/qwen3-abliterated:14b")
+        ressources.comfy_genere = lambda config: True
+        assert b.ask("capitale de l'Australie ?") == "Canberra." and vus
+        ressources.comfy_genere = lambda config: False
+        assert b.ask("capitale de l'Australie ?") == "Sydney."
+        cfg["cerveau"]["claude_pendant_comfy"] = False; ressources.comfy_genere = lambda config: True
+        assert b.ask("capitale de l'Australie ?") == "Sydney."
+    finally:
+        brain.ForfaitBrain, ressources.comfy_genere = saved[0], saved[1]
+
+
 def test_priorite_carte():
     """20/12 : Jarvis passe devant ComfyUI sur la carte ; désactivable par priorite_carte: false."""
     from jarvis import ressources
@@ -151,6 +176,8 @@ def test_choix_sans_attente_et_resident_garde():
     big, small = "huihui_ai/qwen3-abliterated:14b", "huihui_ai/qwen3-abliterated:4b"
     saved = (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.local.unload, dict(ressources.dernier))
     calls = []
+    vrai_genere = ressources.comfy_genere   # 20/12 : l'état réel de ComfyUI ne doit pas fausser l'essai
+    ressources.comfy_genere = lambda config: bool((ressources.dernier.get("comfyui") or {}).get("en_cours"))
     try:
         ressources._installes = lambda config: {big: 9000, small: 2500}
         ressources.local.loaded = lambda config: []
@@ -164,6 +191,7 @@ def test_choix_sans_attente_et_resident_garde():
                             {"nom": small, "carte": 3 * 2**30, "taille": 3 * 2**30}]}
         assert ressources.comfy_garde_la_main(cfg, snap) and calls == [big]   # le résident reste
     finally:
+        ressources.comfy_genere = vrai_genere
         (ressources.local.loaded, ressources._installes, ressources.cartes, ressources.local.unload, d) = saved
         ressources.dernier.clear(); ressources.dernier.update(d)
         ressources._a_rendre["oui"] = False
