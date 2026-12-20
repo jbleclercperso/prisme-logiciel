@@ -954,7 +954,7 @@ def t_ressources():
             import requests
             requests.post(local.base(config) + "/api/generate", timeout=600,
                           json={"model": state["modele"], "prompt": "ok", "stream": False, "keep_alive": "10m",
-                                "options": {"num_predict": 1}})
+                                "options": {"num_predict": 1, "num_ctx": int(config["cerveau"].get("ollama_contexte", 8192))}})
             before = [m["nom"] for m in local.loaded(config)]
             if not before:
                 raise RuntimeError("le modèle local ne s'est pas chargé")

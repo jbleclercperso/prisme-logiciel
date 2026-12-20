@@ -84,8 +84,9 @@ def discuter(config: dict, modele: str, demande: str, consigne: str = "", contex
             "keep_alive": config["cerveau"].get("ollama_garde", "30m"),
             "messages": ([{"role": "system", "content": consigne}] if consigne else [])
             + [{"role": "user", "content": demande}]}
-    if contexte:
-        body["options"] = {"num_ctx": int(contexte)}
+    # 20/12 : toujours une fenêtre explicite. Sans num_ctx, Ollama prend 4096 et RECHARGE le modèle que Jarvis
+    # tient à 8192 (vu au journal : 4b rechargé toutes les 18 s pendant que les tests tournaient, 25 s par question).
+    body["options"] = {"num_ctx": int(contexte or (config.get("cerveau") or {}).get("ollama_contexte", 8192))}
     t0 = time.time()
     r = requests.post(local.base(config) + "/api/chat", json=body, stream=True, timeout=delai)
     if r.status_code >= 400 and "think" in r.text:
