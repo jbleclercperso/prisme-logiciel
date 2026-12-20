@@ -142,3 +142,17 @@ devis à trouver/ouvrir/lire). Outils simulés (rien de réel), chaque étape no
 - Temps par tâche (premier outil lancé → réponse affichée) dans `tableau` et data/banc-croise.jsonl.
 - Le 30b (série 1) : 64 %, mais 76 % seulement sur la carte (ComfyUI prend le reste) → 1 min 30 par ordre.
   À mesurer carte libre avant toute décision de modèle (27B/32B abliterated compris).
+
+### Après correction (série `charge-apres`, même banc, 3 passages, sous charge)
+
+| Modèle | Avant | Après | Temps médian par ordre | Pire |
+|---|---|---|---|---|
+| 4b | 48 % (45-55) | **62 % (61-63)** | 0,9 s → 9,6 s | 33 s |
+| 14b | 49 % (46-52) | **58 % (57-59)** | 1,9 s → 10,9 s | 29 s |
+
+- Réflexion automatique seulement pour les ordres à 2 actions ou plus (`ordre_complexe`), bornée à 1 500 jetons
+  (`cerveau.reflexion_max_jetons`) : plus de boucle de 8 min. Les ordres simples restent à 1-2 s.
+- Contrôle action par action (`actions_manquantes`) : « Spotify est ouvert » sans outil → une relance.
+- Journal permanent : data/journal-ordres.jsonl (une ligne par ordre ; `python -m jarvis.journal_ordres` = bilan).
+- Reste faux pour TOUS les modèles : VLC avec options, tri de plusieurs fichiers, mail montré avant envoi,
+  total TVA écrit. Prochaine étape : des outils qui font l'enchaînement eux-mêmes (le modèle n'a qu'à choisir).
