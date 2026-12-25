@@ -605,7 +605,8 @@ def _carte_order(e: dict, action: str = "ouvrir", learn: str = "") -> Order | No
             carte_pc.vider_choix()
     verb = "J'ouvre" if action == "ouvrir" else "Je ferme"
     return Order("ouvrir" if action == "ouvrir" else "fermer", tool, args, f"{verb} {e['nom']}.",
-                 background=e["genre"] == "app" and action == "ouvrir", apres=after)
+                 background=e["genre"] == "app" and action == "ouvrir", apres=after,
+                 verbatim=action == "fermer")               # 0.45 : l'outil dit s'il est fermé, ou s'il demande d'enregistrer
 
 
 def _carte_resolve(said: str, action: str, lancer: bool = False, indefini: bool = False) -> Order | None:
@@ -952,6 +953,8 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
     else:
         result = execute(order.tool, order.args)
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
+    if order.verbatim and text.startswith("Action annulée"):
+        return "D'accord, je ne le fais pas."
     if order.verbatim:                                      # sans la sortie brute des commandes, gardée dans le projet
         said = re.split(r"\n(?:Commande|Sortie) :|\n\[détail\]", text, maxsplit=1)[0].strip()
         if not text.startswith("ERREUR"):
