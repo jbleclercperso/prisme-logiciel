@@ -34,7 +34,7 @@ GARDER = 20                                 # artefacts gardés (flèches ‹ �
 GARDER_DISQUE = 200                         # artefacts gardés dans data/artefacts
 RETENUS = ("document", "reponse", "recette", "liste", "html", "liens")     # ceux qu'on peut redemander plus tard
 RICHES = ("recette", "meteo", "agenda", "taches", "memoire", "machine", "dossiers", "fichiers", "classement", "choix", "appli",
-          "mails_suivis", "html")           # fiches d'outils : une réponse du cerveau ne les remplace pas
+          "mails_suivis", "html", "studio_demande")           # fiches d'outils : une réponse du cerveau ne les remplace pas
 
 # Actions déclenchées depuis l'encadré (POST /action {nom, donnees}) : nom → fonction(donnees) → réponse JSON.
 # Les modules s'y inscrivent (ex. carte_pc : « ouvrir_choix »). Seul l'encadré, avec le jeton, peut les appeler.

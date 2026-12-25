@@ -883,18 +883,20 @@ def test_page_rien_ne_s_injecte():
                                   {"genre": "reponse", "titre": "x", "ident": "b", "donnees": {"question": "<script>window.PIRATE=12</script>", "texte": "<img src=x onerror=window.PIRATE=13>", "cle": "<b>"}},
                                   {"genre": "document", "titre": "Dates", "ident": "c", "donnees": {"md": chrono}}]), encoding="utf-8")
     js = TMP / "page.js"
-    js.write_text("""const {chromium}=require('playwright');(async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:360,height:600}});
+    js.write_text("""const {chromium}=require('playwright');(async()=>{let b;try{b=await chromium.launch()}catch(e){console.log(JSON.stringify({absent:String(e)}));return}
+const p=await b.newPage({viewport:{width:360,height:600}});
 const err=[];p.on('pageerror',e=>err.push(e.message));await p.goto(process.argv[2]);const out={err};
 for(const i of ['a','b','c']){await p.evaluate(x=>aller(x),i);await p.waitForTimeout(150);
  out[i]=await p.evaluate(()=>({pirate:window.PIRATE||0,liens:[...document.querySelectorAll('#vue a[href]')].map(a=>a.getAttribute('href')),mal:document.querySelectorAll('#vue script,#vue iframe,#vue img,#vue [onmouseover],#vue svg').length,
  temps:document.querySelectorAll('.d-temps time').length,gens:document.querySelectorAll('.d-gens > div').length,etapes:document.querySelectorAll('.d-ol > li').length,large:document.getElementById('defile').scrollWidth-document.getElementById('defile').clientWidth}));}
 await p.evaluate(()=>document.querySelector('.d-ol .n').click());out.coche=await p.evaluate(()=>document.querySelectorAll('.d-ol li.fait').length);
 out.typo=await p.evaluate(()=>["Vers 1789, l'abbé vit au XVIIIe siècle.","Le 1er mars, `l'an 2e`"].map(x=>window.marquer(x)));
-console.log(JSON.stringify(out));await b.close()})().catch(e=>{console.log(JSON.stringify({plante:String(e)}));process.exit(0)})""", encoding="utf-8")
+console.log(JSON.stringify(out));await b.close()})().catch(e=>{console.log(JSON.stringify({plante:String(e).slice(0,400)}));process.exit(0)})""", encoding="utf-8")
     r = subprocess.run([outil[0], str(js), f.as_uri()], env=outil[1], capture_output=True, text=True, timeout=90)
     d = json.loads(r.stdout.strip().splitlines()[-1])
-    if "plante" in d:
-        return print("   (navigateur absent : page non essayée ici)", d["plante"][:80])
+    if "absent" in d:
+        return print("   (navigateur absent : page non essayée ici)", d["absent"][:80])
+    assert "plante" not in d, d
     assert not d["err"], d["err"]
     for i in "abc":
         assert d[i]["pirate"] == 0 and d[i]["mal"] == 0 and d[i]["large"] <= 0, (i, d[i])
