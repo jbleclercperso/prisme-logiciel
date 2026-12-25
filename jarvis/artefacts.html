@@ -474,7 +474,7 @@ let affiche = "", epingle = false, visible = !!window.ARTEFACTS, minuteur = 0, p
 const CADRE = !window.ARTEFACTS && !!T;
 const api = () => window.pywebview && window.pywebview.api && window.pywebview.api.taille ? window.pywebview.api : null;
 if (CADRE) HTML.classList.add("cadre");
-const PAGE = g => g === "document";                                       // genre lu comme une page : grande fenêtre
+const PAGE = a => !!a && (a.genre === "document" || !!(a.donnees || {}).page);      // lu comme une page : grande fenêtre (un rendu ajouté peut le demander avec donnees.page)
 const COPIABLES = ["document", "reponse", "liste", "recette", "liens", "html"];
 
 function afficher() {
@@ -487,12 +487,12 @@ function afficher() {
   if (!a) return;
   const copiable = COPIABLES.includes(a.genre);
   $("copier").hidden = !copiable; $("garder").hidden = !copiable || !T;
-  HTML.classList.toggle("en-page", PAGE(a.genre) || a.genre === "reponse");
+  HTML.classList.toggle("en-page", a.genre === "document" || a.genre === "reponse");
   HTML.classList.toggle("ecrit", !!(a.donnees && a.donnees.vivant));
   $("marque").innerHTML = "Jarvis";
   const meme = affiche === a.ident && vue.dataset.genre === a.genre;
   affiche = a.ident;
-  if (PAGE(a.genre) && window.majDocument) {
+  if (a.genre === "document" && window.majDocument) {
     vue.dataset.genre = a.genre;
     window.majDocument(a, vue, meme);
   } else {
@@ -527,7 +527,7 @@ function afficher() {
 /* --- taille : une carte prend la hauteur de son contenu ; un document, une page à lire --- */
 let derniere = "";
 function signaler() {
-  const a = items[pos], doc = !!a && PAGE(a.genre);
+  const a = items[pos], doc = PAGE(a);
   const deborde = DEF.scrollHeight > DEF.clientHeight + 4;
   if (deborde !== signaler.deborde) { signaler.deborde = deborde; dire(); }
   if (!CADRE || !api()) return;
@@ -577,11 +577,11 @@ function recevoir(liste) {
   const ici = () => Math.max(0, items.findIndex(x => avant && x.ident === avant.ident));
   if (nouveau && !premier && avant && visible) {
     if (epingle) { pos = ici(); proposer(dernier); return afficherSi(change, avant); }
-    if (dernier.genre === "reponse" && PAGE(avant.genre)) { pos = ici(); glisser(dernier); return afficherSi(change, avant); }
+    if (dernier.genre === "reponse" && PAGE(avant)) { pos = ici(); glisser(dernier); return afficherSi(change, avant); }
   }
   const montre = dernier && change.has(dernier.ident) && (nouveau || premier || auBout) && !(connus[dernier.ident] && (dernier.donnees || {}).vivant !== undefined);
   if (nouveau || premier || (auBout && avant && !items.some(x => x.ident === avant.ident))) pos = items.length - 1;
-  else pos = dernier && avant && dernier.ident !== avant.ident && change.has(dernier.ident) && !PAGE(dernier.genre) && auBout ? items.length - 1 : ici();
+  else pos = dernier && avant && dernier.ident !== avant.ident && change.has(dernier.ident) && !PAGE(dernier) && auBout ? items.length - 1 : ici();
   if (!$("visio").hidden && nouveau) fermerVisio();
   if (nouveau) $("passage").hidden = true;
   afficherSi(change, items[pos]);

@@ -54,7 +54,9 @@ Combien d'habitants à Lyon ?|Explique-moi ce que tu as fait|Pourquoi tu ne rép
 Descends|Traduis bonjour en espagnol|Explique-moi l'inflation en une phrase|Résume|Quels sont mes rendez-vous demain ?|Donne-moi l'heure
 Montre-moi mes photos de vacances|Fais-moi un tableau Excel avec mes dépenses|Où est la facture du garage ?|Lis mon dernier mail
 Range mon bureau|Je suis fatigué|Quel est le programme télé ce soir ?|Affiche les cinq plus gros dossiers|Parle moins fort
-Qui est le président de la République ?|Note que le code du portail est 1234|Ajoute une partie de tennis à mon agenda|Compare ça"""
+Qui est le président de la République ?|Note que le code du portail est 1234|Le mode d'emploi du four est sur le PC ?|Pourquoi le PC redémarre tout seul ?
+Pourquoi le volume est si bas ?|Programme de TF1 ce soir ?|Trouve-moi un tuto soudure sur YouTube|Trouve une idée de cadeau pour ma femme
+Fais les jeux avec les enfants|Ajoute une partie de tennis à mon agenda|Compare ça"""
 DOC = ("# Dune\n*Frank Herbert, 1965*\n## En bref\nUne famille noble arrive sur une planète de sable. Tout le monde veut l'épice.\n"
        "## Personnages\n- **Paul** : l'héritier.\n- **Jessica** : sa mère.\n> À retenir : le pouvoir a un prix.")
 DIT = "Dune, c'est l'histoire de Paul Atréides, un héritier qui devient un messie. C'est grand et politique."
@@ -261,7 +263,10 @@ def test_modifier_le_document():
     assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000
     for p, g in (("refais-le en tableau", "tableau"), ("traduis-le en anglais", "traduire"), ("fais plus court", "raccourcir"),
                  ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
-                 ("agrandis la photo", ""), ("corrige le bug du site", "")):
+                 ("agrandis la photo", ""), ("corrige le bug du site", ""),
+                 ("mets la musique en pause", ""), ("mets le PC en veille", ""), ("corrige la dictée de ma fille", ""), ("fais les jeux avec les enfants", ""),
+                 ("réécris-le pour un enfant", "forme"), ("mets-le en liste", "forme"), ("corrige-le", "corriger"), ("rends-le plus simple", "forme"),
+                 ("refais-le plus joli", "forme"), ("simplifie-le", "raccourcir"), ("développe-le", "allonger")):
         assert D.modification(p)[0] == g, (p, D.modification(p))
 
 
@@ -413,7 +418,9 @@ def test_historique_sur_disque():
                    "donnees": {"md": "# x", "question": q, "type": "resume" if "résume" in q else "comparaison"}})
     assert retrouver("remontre-moi le résumé du livre d'hier")["titre"] == "Dune"
     assert retrouver("la comparaison du café")["titre"] == "Café ou thé" and retrouver("le résumé")["titre"] == "1984"
-    assert retrouver("la facture du garage") is None
+    assert retrouver("la facture du garage") is None and retrouver("le dossier Dune") is None
+    A.retenir({"genre": "document", "titre": "Arrakis", "ident": "h9", "t": now - 5, "donnees": {"md": "Les vers des sables dorment.", "question": "?"}})
+    assert retrouver("le document qui parlait des vers des sables")["titre"] == "Arrakis"
     assert _dire("remontre-moi le résumé du livre d'hier")[0] == "retrouver" and _dire("rouvre la facture du garage") is None
     A._etat["items"].clear()
     assert A.remontrer(retrouver("le livre d'hier")["cle"])["titre"] == "Dune" and A._etat["items"][-1]["titre"] == "Dune"

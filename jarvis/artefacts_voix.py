@@ -96,15 +96,23 @@ def _quand(f: str) -> tuple[float, float] | None:
 
 _VIDES = set("le la les l un une des du de d en au aux ce cette ces que tu j ai as m avais avait fait faite fais montre moi me sur et a mon ma mes ton ta "
              "dernier derniere hier avant matin midi heure tout semaine cette aujourd hui jour lundi mardi mercredi jeudi vendredi samedi dimanche encadre artefact "
-             "document fiche doc truc chose livre film plus dont parle affiche affichee".split())
+             "document fiche doc truc chose livre film plus dont parle parlait parlais parlaient affiche affichee qui ou il elle on y te se ne pas avec dans pour est etait "
+             "quand ca cela propos sujet disait racontait expliquait dit tres bien aussi voir revoir question reponse".split())
 _GENRES = {"resume": "resume", "comparaison": "comparaison", "comparatif": "comparaison", "tuto": "tutoriel", "tutoriel": "tutoriel", "plan": "plan", "programme": "programme",
            "chronologie": "chronologie", "biographie": "biographie", "lettre": "texte", "recette": "recette", "liste": "liste", "tableau": "", "explication": "explication", "poeme": "texte"}
 
 
+_AILLEURS = re.compile(r"\b(?:dossiers?|fichiers?|applis?|applications?|logiciels?|sites?|onglets?|fenetres?|mails?|messages?|photos?|images?|videos?|musiques?|"
+                       r"chansons?|telechargements|factures?|projets?|studio|bureau|corbeille|playlists?)\b")
+
+
 def retrouver(phrase: str, items: list | None = None) -> dict | None:
-    """L'artefact gardé dont parle « le résumé du livre d'hier », ou None."""
+    """L'artefact gardé dont parle « le résumé du livre d'hier », ou None. Le titre et la demande d'abord ; à défaut, le
+    texte lui-même (« le document qui parlait des vers des sables »)."""
     f = document._nettoyer(phrase)
-    items = artefacts.historique(artefacts.GARDER_DISQUE) if items is None else items
+    if _AILLEURS.search(f) and not re.search(r"\b(?:artefact|encadre|document|resume|fiche)\b", f):
+        return None                                         # « rouvre le dossier Dune » : le PC, pas l'encadré
+    items = artefacts.historique(artefacts.GARDER_DISQUE, complet=True) if items is None else items
     quand = _quand(f)
     mots = [m for m in re.findall(r"[a-z0-9]{2,}", f) if m not in _VIDES and m not in ("remontre", "retrouve", "rouvre", "reaffiche", "ressors", "nouveau", "encore", "reouvre")]
     sujets, genres = [m for m in mots if m not in _GENRES], [m for m in mots if m in _GENRES]
@@ -115,10 +123,16 @@ def retrouver(phrase: str, items: list | None = None) -> dict | None:
             continue
         s = 0.0
         if sujets:
-            vus = sum(1 for m in sujets if re.search(rf"\b{re.escape(m[:max(4, len(m) - 1)])}", t))
-            if not vus:
+            cherche = lambda ou: sum(1 for m in sujets if re.search(rf"\b{re.escape(m[:max(4, len(m) - 1)])}", ou))
+            vus = cherche(t)
+            poids = 4.0
+            if vus < len(sujets):                           # pas dans le titre : dans le texte, qui compte moins
+                dedans = cherche(t + " " + document.fold(it.get("texte", "")))
+                if dedans == len(sujets) and dedans > vus:
+                    vus, poids = dedans, 2.0
+            if vus < max(1, len(sujets) * 0.6):
                 continue
-            s += 4 * vus / len(sujets)
+            s += poids * vus / len(sujets)
         if genres:
             g = sum(1 for m in genres if m in t or (m == "recette" and it.get("genre") == "recette"))
             if not g and not sujets:

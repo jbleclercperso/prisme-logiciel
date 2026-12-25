@@ -32,7 +32,9 @@ _PC = re.compile(
     r"\b(?:fichiers?|dossiers?|programmes?|processus|applis?|applications?|logiciels?|onglets?|fenetres?) "
     r"(?:du|de la|de mon|sur le|ouverts?|ouvertes?|installes?|installees?|en cours|qui)\b|"
     r"\btableau de bord\b|\b(?:excel|powerpoint|word|google (?:doc|sheet)s?|bloc notes|notepad)\b|"
-    r"\b(?:programme|chaine|soiree)s? tele\b|\ba la tele\b|\bmeteo\b|\bquel temps\b|"
+    r"\b(?:programme|chaine|soiree)s? tele\b|\ba la tele\b|\bprogrammes? (?:de |du )?(?:tf1|france \d|m6|canal|arte|w9|ce soir|cinema|la chaine)\b|"
+    r"\bsur (?:youtube|google|amazon|leboncoin|le bon coin|netflix|spotify|deezer|facebook|instagram|tiktok|twitch)\b|"
+    r"\bmeteo\b|\bquel temps\b|"
     r"\b(?:script|programme|code|fonction|macro|bot|appli|application|site|logiciel|jeu|outil|extension|page web|page html)s? "
     r"(?:en|qui|pour|python|javascript|web|html|powershell|vba|arduino)\b|"
     r"\b(?:un|une|le|la|mon|petite?|nouvelle?|nouveau) (?:appli|application|site|jeu video|logiciel|script|convertisseur|calculateur)\b")
@@ -62,7 +64,7 @@ _NOMS = (
     ("plan", r"plans? (?:de|d'|pour|detaille|marketing|sur|en|complet|du|des|en)|strategies?|feuille de route|business ?plan"),
     ("texte", r"lettres?|discours|poemes?|dissertations?|redactions?|essais?|articles?|textes?|courriers?|nouvelles? (?:de|sur|policiere)|contes?|histoires?|"
               r"exposes?|argumentaires?|toasts?|eloges?|scenarios?|slogans?|communiques?|description (?:de|pour)|lettres? de motivation|cv\b|annonces?|posts?|legendes?"),
-    ("idees", r"idees?|suggestions?|propositions?|activites|cadeaux|prenoms|noms? (?:de|pour)"),
+    ("idees", r"idees|suggestions|propositions|activites|cadeaux|prenoms|noms? (?:de|pour)"),
     ("methode", r"methodes?|conseils?|astuces?|techniques?|exercices?|etapes|facons? de|strategies"),
     ("liste", r"listes? (?:des?|d'|complete)|check ?lists?|tableaux? (?:des?|d'|avec|recapitulatif|qui)|top \d+|classements? (?:des?|d')|fiches? (?:de revision|revision|sur|technique|recap\w*)"),
     ("explication", r"explications?|explication detaillee|analyses?|presentations? (?:de|du|des|sur)|introduction (?:a|au|aux)|"
@@ -72,6 +74,12 @@ _CREE = (r"(?:fais|fait|faire|ecris|ecrire|redige|rediger|prepare|preparer|donne
          r"construis|elabore|me faire|m'ecrire|m'ecrives|me fasses|me donnes|me donner|me rediger|me prepares|me trouver|compose|composer|invente|inventer|montre|sors|organise|organiser|imagine|affiche|concocte|bricole|pond|ponds|planifie|suggere|"
          r"conseille|avoir)")
 _AMORCE = re.compile(rf"^(?:{_CREE}(?: moi| nous)? )?(?:{_LECON})?{_QUALIF}")
+_VERBE_CREE = re.compile(rf"^{_CREE}\b")
+_CONSTAT = re.compile(r"\b(?:est|sont|etait|etaient|c'est|sera|seront|se trouve|marche|manque|existe|vient|arrive|plait|commence|a ete|ont ete|ou)\b")
+_PANNE = re.compile(r"^pourquoi .*\b(?:pc|ordi(?:nateur)?|windows|wi ?fi|volume|son|micro|ecran|imprimante|clavier|souris|telephone|tele|disque|batterie|"
+                    r"bluetooth|reseau|connexion|chrome|spotify|appli(?:cation)?|logiciel|mise a jour|ventilateur|jarvis)\b")
+_PROGRAMME_VIE = re.compile(r"\b(?:entrainement|muscu\w*|sport\w*|course|courir|revisions?|regime|repas|menage|formation|vacances|sejour|voyage|semaine|journee|"
+                            r"jardin\w*|yoga|fitness|forme|lecture|poids|minceur|etirements?|natation|velo|soiree|activites|week end|remise|abdos?|gainage|marche|sommeil|detox)\b")
 _VERBES = (
     ("resume", re.compile(r"^(?:resume|resumer|synthetise|me resumer|me resumes|fais le resume)\b")),
     ("comparaison", re.compile(r"^(?:compare|comparer|me compare[rs]?)\b|\b(?:difference|differences) entre\b.+\bet\b|\bavantages (?:et|ou) (?:les |des )?inconvenients\b|"
@@ -142,10 +150,14 @@ def type_demande(phrase: str) -> str:
             if regle.search(f):
                 trouve = nom
                 break
+    if trouve == "explication" and _PANNE.match(f):
+        return ""                                                        # « pourquoi le PC redémarre ? » : on en parle
     m = _AMORCE.match(f)
     m = m if m and m.group(0) else None                                  # « fais-moi un », « des »… ; sinon rien devant
     if m or not trouve:
         reste = f[m.end():] if m else f
+        if not _VERBE_CREE.match(f) and _CONSTAT.search(f):              # « le mode d'emploi du four est sur le PC ? »
+            return trouve
         for nom, noms in _NOMS:
             n = re.match(rf"(?:{_QUALIF})(?:{noms})", reste)
             if n and (m or len(mots) >= 3):
@@ -169,16 +181,18 @@ def veut_document(phrase: str) -> bool:
 
 # --------------------------------------------------------------------------- modifier le document affiché
 _LE = r"(?:(?:le |la |les |moi )*(?:document|doc|texte|resume|artefact|encadre|lettre|article|plan|programme|tableau|tutoriel|guide|liste|fiche|comparatif|tout)|le|la|les|ca|cela|le moi|la moi)"
+_ADV = r"(?: (?:plutot|tout|aussi|maintenant|moi|encore|entierement|un peu))?"
 _MODIFS = (
     ("ajouter", re.compile(r"^(?:ajoute|rajoute|insere|mets|developpe|complete)(?: y| lui)? (?:une? |des |le |la |les |aussi |encore |en plus )*"
                            r"(?:parties?|sections?|paragraphes?|chapitres?|colonnes?|lignes?|points?|exemples?|etapes?|conclusion|introduction|intro|anecdotes?|chiffres?|dates?|citations?|sources?|personnages?|details)\b(?P<x>.*)$")),
     ("raccourcir", re.compile(rf"^(?:raccourcis|resume|condense|abrege|simplifie|allege|fais)(?: {_LE})?(?: (?:en )?(?:plus (?:court|simple|concis)|de moitie|un peu|encore|beaucoup|en (?:deux|trois|quatre|cinq|\d+) (?:lignes|phrases|points|paragraphes)))*$")),
     ("allonger", re.compile(rf"^(?:rallonge|allonge|developpe|detaille|approfondis|enrichis|etoffe|complete|fais)(?: {_LE})(?: (?:plus|un peu|encore|davantage|beaucoup|plus long|plus detaille|plus complet))*$")),
-    ("tableau", re.compile(rf"^(?:refais|fais|mets|transforme|passe|presente|remets|convertis)(?: {_LE})(?: \w+)? (?:en|sous forme de|sous forme d'un|dans un) tableau$")),
-    ("forme", re.compile(rf"^(?:refais|fais|mets|transforme|presente|remets|convertis|reecris|reformule)(?: {_LE})(?: \w+)? (?:en|sous forme de|sous forme d'une?|dans un|comme|avec|plus|pour|a la|au|sans|moins|de facon|d'une facon|dans le style) .+$")),
+    ("tableau", re.compile(rf"^(?:refais|fais|mets|transforme|passe|presente|remets|convertis)(?: {_LE}){_ADV} (?:en|sous forme de|sous forme d'un|dans un) tableau$")),
+    ("forme", re.compile(rf"^(?:refais|transforme|presente|convertis|reecris|reformule|adapte|redige)(?: {_LE}){_ADV} (?:en|sous forme de|sous forme d'une?|dans un|comme|avec|plus|pour|a la|au|sans|moins|de facon|d'une facon|dans le style) .+$|"
+                          rf"^(?:fais|mets|remets|rends)(?: {_LE}){_ADV} (?:en (?:liste|puces|points|etapes|paragraphes|poeme|vers|chronologie|resume|lettre|deux colonnes|une page)|plus \w+|moins \w+|sous forme d.+|pour (?:un|des|mon|ma|mes|les) .+)$")),
     ("traduire", re.compile(rf"^(?:traduis|traduire|mets|passe)(?: {_LE}) (?:en|vers l'|vers le) ?(?P<x>anglais|espagnol|italien|allemand|portugais|neerlandais|arabe|chinois|japonais|russe|creole|catalan|basque|breton|corse|francais|polonais|turc|grec|latin)\b.*$")),
     ("retirer", re.compile(r"^(?:enleve|retire|supprime|vire) (?:la partie|le paragraphe|la section|le chapitre|la conclusion|l'introduction|l'intro|la colonne|le tableau|le passage)\b(?P<x>.*)$")),
-    ("corriger", re.compile(rf"^(?:corrige|reecris|reformule|ameliore|refais|recommence|relis et corrige)(?: {_LE})(?: .*)?$")),
+    ("corriger", re.compile(rf"^(?:corrige|reecris|reformule|ameliore|refais|recommence|relis et corrige)(?: {_LE}){_ADV}(?: (?:en|pour|avec|sans|plus|moins|de facon|d'une|dans|stp|completement|entierement|autrement|mieux|a partir) ?.*)?$")),
     ("suite", re.compile(rf"^(?:continue|termine|finis|poursuis)(?: (?:le document|le texte|le resume|la lettre|d'ecrire|la redaction|l'article|le guide|le tableau)).*$")),
 )
 FRAIS = 1800.0                      # secondes : au-delà, « raccourcis-le » ne parle plus du document resté affiché
@@ -728,13 +742,10 @@ def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | No
     modif = modification(phrase)
     if modif[0]:
         base = artefacts.document_courant(FRAIS)
-        if base is not None:
+        if base is not None and (artefacts.au_premier_plan(900) or not _autre_travail(phrase, config)):   # un projet ouvert garde ses « corrige… »
             return Seance(phrase, str(base["donnees"].get("type") or ""), modif, base)
-        if modif[0] not in ("corriger",) or not veut_document(phrase):
-            if not veut_document(phrase):
-                return None
     genre = type_demande(phrase)
-    if not genre or (genre != "programme" and _autre_travail(phrase, config)):
+    if not genre or (not (genre == "programme" and _PROGRAMME_VIE.search(fold(phrase))) and _autre_travail(phrase, config)):
         return None
     return Seance(phrase, genre)
 

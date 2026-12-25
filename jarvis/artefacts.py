@@ -198,8 +198,8 @@ def retenir(item: dict) -> None:
         print(f"[artefacts] non gardé : {type(e).__name__}: {e}")
 
 
-def historique(limite: int = 60) -> list[dict]:
-    """Les artefacts gardés, du plus récent au plus ancien, sans leur contenu : {cle, titre, genre, t, question}."""
+def historique(limite: int = 60, complet: bool = False) -> list[dict]:
+    """Les artefacts gardés, du plus récent au plus ancien : {cle, titre, genre, t, question}, et leur texte si `complet`."""
     out = []
     try:
         fichiers = sorted(_dossier().glob("*_*_*.json"), reverse=True)
@@ -212,7 +212,9 @@ def historique(limite: int = 60) -> list[dict]:
             it = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        d = it.get("donnees") or {}
         out.append({"cle": f.name, "titre": it.get("titre", ""), "genre": it.get("genre", ""), "t": it.get("t", 0),
+                    "texte": str(d.get("md") or d.get("texte") or "")[:6000] if complet else "",
                     "ident": it.get("ident", ""), "sous_titre": it.get("sous_titre", ""),
                     "question": str((it.get("donnees") or {}).get("question") or "")})
     return out
