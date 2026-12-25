@@ -240,7 +240,7 @@ LECTURE = {     # ces outils renseignent, ils ne font rien : « c'est fait » ap
     "chercher_web", "lire_page_web", "repondre_web", "chercher_index", "chercher_fichiers", "lister_dossier", "lire_fichier",
     "lire_emails", "emails_a_traiter", "se_souvenir", "chercher_memoire", "lire_memoire", "historique", "infos_systeme",
     "calculer", "meteo", "marees", "taille_dossiers", "voir_ecran", "attendre", "dernieres_actions",
-    "lister_rappels", "lire_resultat", "titres_du_jour", "preparer_journee", "reseau", "tache_longue", "planning", "procedures", "ressources", "extensions", "hermes"}
+    "lister_rappels", "habitudes", "lire_resultat", "titres_du_jour", "preparer_journee", "reseau", "tache_longue", "planning", "procedures", "ressources", "extensions", "hermes"}
 
 # (nom dit au modèle, motif affirmé, outils qui le font vraiment)
 ACTIONS = [
@@ -283,7 +283,7 @@ ACTIONS = [
 _CONNUS = {o for _, _, outils in ACTIONS for o in outils}
 LU = "(lecture)"                # tenu à la place du nom d'un outil qui sait agir, mais n'a fait que lire cette fois
 LECTURE.add(LU)
-_LIRE = {"lister", "lire", "etat", "chercher", "liste", "carte", "detail", "versions", "version", "onglets"}
+_LIRE = {"lister", "profil", "lire", "etat", "chercher", "liste", "carte", "detail", "versions", "version", "onglets"}
 _MODIFIE = re.compile(r"\b(?:ajout|rajout|not[ea]|inscri|met[sz]?\b|mettre|programm|supprim|enlev|retir|effac|cree|deplac|chang|regl|annul|ferm|coup|"
                       r"activ|desactiv|envo|repon|ecri|install|desinstall|cliqu|copi|coll|rempli|arret|lanc|cale|bloque|reserv|oubli|vid|reprog)")
 

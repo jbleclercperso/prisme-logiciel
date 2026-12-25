@@ -28,8 +28,8 @@ from . import config as _config
 PAGE = Path(__file__).with_name("artefacts.html")
 PLUS = Path(__file__).with_name("artefacts_plus.js")     # rendus et actions ajoutés par d'autres modules (facultatif)
 RENDU = Path(__file__).with_name("artefacts_rendu.js")   # rendus « premium » : recette, mémoire, dossiers, listes
-DOCUMENT = Path(__file__).with_name("artefacts_document.js")    # 0.45 : documents, petites cartes, mise en page
 STUDIO_JS = Path(__file__).with_name("artefacts_studio.js")   # panneau « Nouvelle création » du Studio
+DOCUMENT = Path(__file__).with_name("artefacts_document.js")    # 0.45 : documents, petites cartes, mise en page
 GARDER = 20                                 # artefacts gardés (flèches ‹ › dans la fenêtre)
 GARDER_DISQUE = 200                         # artefacts gardés dans data/artefacts
 RETENUS = ("document", "reponse", "recette", "liste", "html", "liens")     # ceux qu'on peut redemander plus tard
@@ -264,6 +264,16 @@ def remontrer(cle: str = "") -> dict | None:
 _memo_cache: dict = {"f": None, "d": None}
 
 
+def _ancienne_place() -> dict:
+    """La place choisie par JB avec l'encadré d'avant (data/apercu_place.json, pixels logiques) : elle est reprise."""
+    try:
+        from . import fenetre
+        p, sc = json.loads((_config.DATA / "apercu_place.json").read_text(encoding="utf-8")), fenetre.scale() or 1.0
+        return {"petit": [max(260, int(p["w"]))], "pos": [int(p["x"] * sc), int(p["y"] * sc)]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def memo() -> dict:
     """{"pos": [x, y] (pixels de l'écran) si JB a déplacé la fenêtre, "doc": [l, h], "petit": [l] (pixels logiques) s'il
     l'a redimensionnée, "theme": sombre | clair, "zoom": 1.0}."""
@@ -272,19 +282,9 @@ def memo() -> dict:
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            d = {} if f.exists() else _place_d_avant()
+            d = _ancienne_place()
         _memo_cache.update(f=f, d=d if isinstance(d, dict) else {})
     return _memo_cache["d"]
-
-
-def _place_d_avant() -> dict:
-    """La place choisie avec la version du 22/12 (data/apercu_place.json, pixels logiques) : reprise une fois."""
-    try:
-        from . import fenetre
-        p, k = json.loads((_config.DATA / "apercu_place.json").read_text(encoding="utf-8")), fenetre.scale() or 1.0
-        return {"pos": [int(p["x"] * k), int(p["y"] * k)], "petit": [max(300, int(p["w"]))]}
-    except (OSError, ValueError, KeyError, TypeError):
-        return {}
 
 
 def noter(**valeurs) -> dict:
@@ -494,7 +494,7 @@ def _sauver(item: dict) -> None:
 
 def _plus() -> str:
     out = []
-    for f in (PLUS, RENDU, DOCUMENT, STUDIO_JS):
+    for f in (PLUS, RENDU, STUDIO_JS, DOCUMENT):
         try:
             out.append(f.read_text(encoding="utf-8"))
         except OSError:
@@ -629,6 +629,15 @@ ancre = None                 # bulle de Jarvis : fonction () -> (x, y, largeur, 
 _proc = {"p": None, "sans": False, "fin": False}      # sans : l'encadré ne peut pas s'ouvrir ici (repli : Edge)
 
 
+def _part_max() -> float:
+    """Part de l'écran que prend au plus une petite carte ; réglable (« fais l'artefact plus petit »)."""
+    try:
+        from .tools.registry import runtime
+        return max(0.2, min(0.9, float(((runtime.config or {}).get("artefacts") or {}).get("hauteur_max") or 0.66)))
+    except (TypeError, ValueError):
+        return 0.66
+
+
 def place(hauteur_css: float, profil: str = "petit") -> dict:
     """Où poser l'encadré, en pixels logiques : juste au-dessus de la bulle, aligné sur son bord droit, à la
     hauteur du contenu (au plus les deux tiers de l'écran). Sans bulle (fenêtre de conversation seule) : en bas à
@@ -645,12 +654,7 @@ def place(hauteur_css: float, profil: str = "petit") -> dict:
             w, h = m["doc"]
     else:
         w = (m.get("petit") or [LARGEUR])[0]
-        try:                                                # 21/12 : réglable (« fais l'artefact plus petit »)
-            from .tools.registry import runtime
-            part = float(((runtime.config or {}).get("artefacts") or {}).get("hauteur_max") or 0.66)
-        except Exception:
-            part = 0.66
-        h = max(120, min(float(hauteur_css or 300), (bottom - top) * max(0.2, min(0.9, part))))
+        h = max(120, min(float(hauteur_css or 300), (bottom - top) * _part_max()))
     w, h = min(w, right - left), min(h, bottom - top)
     a = None
     try:

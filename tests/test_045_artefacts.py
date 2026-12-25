@@ -455,16 +455,15 @@ def test_modifier_le_document():
         assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
     A._etat["page"] = {}
     s = D.Seance("continue le document", "", ("suite", ""), {"ident": "x", "titre": "T", "donnees": {"md": "# T\ndébut\n" + "a\n" * 4000 + "la fin"}})
-    assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000
+    assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000 * D._ampleur()
     s = D.Seance("traduis-le en anglais", "", ("traduire", "anglais"), {"ident": "x", "titre": "T", "donnees": {"md": "# T\n" + "mot " * 5000}})
     s.demande("traduis-le en anglais")
-    assert s.partiel and s.joint < 9100
-    s.fenetre = 16384
-    s.demande("traduis-le en anglais")
-    assert 14000 < s.joint < 15100 and D.jetons(16384) == 2800
+    assert s.partiel and s.joint < 9100 * D._ampleur()
     D._encours["seance"] = s
+    s.joint = 15000
     assert 6000 < D.jetons(16384) < 7000 and D.jetons(8192) == 3276, "un long document réécrit peut ressortir en entier"
     D._encours["seance"] = None
+    assert D.jetons(16384) == 2800
     for p, g in (("refais-le en tableau", "tableau"), ("traduis-le en anglais", "traduire"), ("fais plus court", "raccourcir"),
                  ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
                  ("agrandis la photo", ""), ("corrige le bug du site", ""),

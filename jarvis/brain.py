@@ -1594,16 +1594,16 @@ class OllamaBrain(Brain):
         mots = gardes.sans_citation(self._demande)
         if self._ecran:                             # le texte de l'écran est joint : ni souris, ni clavier, ni fichiers
             mots = "mail" if re.search(r"\br[ée]pon", mots, re.I) else ""
-        if document.sans_outils_de_plus(self._demande):
-            mots = ""
         permis = getattr(self, "_permis", None)
         if permis:                                  # tâche automatique : seulement ses outils (voir _tache_auto)
             sent = [t for t in self.tools if t["function"]["name"] in permis]
             self.picked = {t["function"]["name"] for t in sent}
         else:
+            if document.sans_outils_de_plus(self._demande):
+                mots = ""
             sent = self._pick(mots + joints)
-        if document.trop_long(self._limite() - self._fixe(sent)):
-            sent = []
+            if document.trop_long(self._limite() - self._fixe(sent)):
+                sent = []
         try:
             return self._boucle(text, sent)
         finally:

@@ -767,6 +767,16 @@ def sans_outils_de_plus(phrase: str) -> bool:
     return en_cours() and not _OUTILS.search(fold(phrase))
 
 
+def _ampleur() -> float:
+    """Combien de fois la fenêtre du modèle local contient celle de 8 192 jetons pour laquelle ces tailles sont faites."""
+    from . import config as _config
+    from .tools.registry import runtime
+    try:
+        return max(1.0, min(3.0, _config.profile(runtime.config)["contexte"] / 8192))
+    except Exception:
+        return 1.0
+
+
 def trop_long(place: float) -> bool:
     """Le document à réécrire ne tient pas à côté des outils (la moitié de la fenêtre du modèle local) : on s'en passe,
     plutôt que d'en couper le milieu."""
@@ -780,14 +790,6 @@ def jetons(fenetre: int, base: int = 2800) -> int:
     s = _encours["seance"]
     joint = s.joint if s is not None and s.modif[0] not in ("ajouter", "suite") else 0
     return int(max(base, min(joint / 2.4 + 500, fenetre * 0.4)))
-
-
-def _fenetre(cerveau) -> int:
-    """La fenêtre du modèle local, en jetons."""
-    try:
-        return int(getattr(cerveau, "local", cerveau)._window())
-    except Exception:
-        return 8192
 
 
 def tronquer() -> None:
@@ -874,7 +876,6 @@ class Seance:
         self.relais = None                  # fonction(morceau) : la voix et la fenêtre
         self.coupe = Decoupeur(self._dire, self._ecrire)
         self.fini = False
-        self.fenetre = 8192                         # celle du modèle local, en jetons : voir preparer()
         self.joint, self.partiel = 0, False         # longueur du document joint ; trop long, seul son début l'a été
         self.contenu, self._avant = False, True     # quelque chose y est écrit ; l'encadré était-il déjà ouvert ?
         self.tronque, self._garde = False, ""       # le modèle s'est arrêté avant la fin ; début de réponse en JSON
@@ -887,7 +888,7 @@ class Seance:
             return texte
         joint = ""
         if self.base is not None:
-            md, place = str(self.base["donnees"].get("md") or ""), 6500 if self.modif[0] == "ajouter" else 9000 if self.fenetre < 12000 else 15000
+            md, place = str(self.base["donnees"].get("md") or ""), int((6500 if self.modif[0] == "ajouter" else 9000) * _ampleur())
             if self.modif[0] == "suite" and len(md) > 5000:     # pour continuer, c'est la fin qui compte
                 md = md.split("\n", 1)[0] + "\n…\n" + md[-4500:].split("\n", 1)[-1]
             elif len(md) > place:
@@ -1022,9 +1023,7 @@ def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | No
     if mode == "jamais" or getattr(canal, "sans_ecran", False):
         return None
     s = _choisir(phrase, config, cerveau)
-    if s is not None:
-        s.fenetre = _fenetre(cerveau)
-    else:
+    if s is None:
         _encours["fil"] = False                         # on parle d'autre chose : « en anglais » ne vise plus le document
     if s is None and mode == "auto":
         from . import artefacts, rendu

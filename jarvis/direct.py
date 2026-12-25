@@ -672,7 +672,8 @@ def mode_order(text: str) -> str | None:
 
 
 # chacun : match(phrase, phrase repliée, config) -> Order | None ; un module absent est ignoré
-MODULES_VOIX = ("dictee_voix", "artefacts_voix", "gestes_voix", "composes_voix", "web_voix", "memoire_voix", "modeles_voix")
+MODULES_VOIX = ("habitudes_voix", "dictee_voix", "artefacts_voix", "gestes_voix", "composes_voix", "web_voix", "memoire_voix",
+                "modeles_voix")
 _voix_charges: list | None = None
 
 
@@ -709,6 +710,9 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
         propre = nettoyer(orig)
         if key(propre) != key(orig) and len(propre) > 2:
             order = _match(propre, fold(propre), config, shortcuts, now, use_carte)
+    if order is None and use_carte:                         # 0.45 : une demande que le modèle a déjà réussie
+        from . import habitudes
+        order = habitudes.rejouer(orig, f, config)
     return order
 
 
@@ -1091,6 +1095,10 @@ def _carte_resolve(said: str, action: str, lancer: bool = False, indefini: bool 
         return _carte_order(items[0], action)
     if action == "fermer":
         return None
+    from . import habitudes
+    e = habitudes.departager(items)                         # 0.45 : celui qu'il ouvre toujours, sans poser la question
+    if e is not None:
+        return _carte_order(e, action)
     return Order("choix", reply=carte_pc.question(items),
                  apres=lambda: carte_pc.proposer(items, carte_pc.normaliser(said), action))
 
