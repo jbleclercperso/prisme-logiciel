@@ -1453,6 +1453,9 @@ def follow_up(text: str, said: str = "", extra=()) -> str:
         if found:
             i += found[1]
             last = i
+            if i + 1 < len(words) and words[i - 1] in _VERBES_COUPE and words[i] in _DETERMINANTS and words[i + 1] in _SA_PAROLE \
+                    and not re.search(r"[,.;:!?…]", text[toks[i - 1][1]:toks[i + 1][1]]):
+                i += 2                                      # « arrête ta réponse » : il la fait taire, rien de plus
         elif words[i] in CUT_FILLER:
             i += 1
         else:

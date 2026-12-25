@@ -111,7 +111,9 @@ def join(first: str, more: str) -> str:
     first = re.sub(r"(?:\.\.\.|…|[,;:—-])$", "", first).strip()
     if first.endswith((".", "!", "?")):
         return f"{first} {more}"
-    return f"{first} {more[0].lower() + more[1:] if more[:1].isupper() and not more[:2].isupper() else more}"
+    if more[:1].isupper() and (more[1:2] in (" ", "'", "’") or not more[:2].isupper()):     # « À Lyon », pas « PDF »
+        more = more[0].lower() + more[1:]
+    return f"{first} {more}"
 
 
 # --------------------------------------------------------------------------- transcription en direct

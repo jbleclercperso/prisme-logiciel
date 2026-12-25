@@ -96,6 +96,36 @@ PIECE = [       # ce que disent les gens autour (prénoms des enfants dans TIERS
     "un arc en ciel, on éteint, attends tu vas voir ce qu'on va faire, regarde cet enfant là, il joue le plus pressé,",
     "il faut que je le règle encore le jeu de dos",
 ]
+PIECE += [      # deuxième série, écrite après une première version des règles
+    "Qui veut des pâtes ?", "Attends, je finis ça et j'arrive.", "T'es où ?", "C'est quoi ce bruit ?", "Arrête de crier !",
+    "Baisse la télé s'il te plaît.", "Je peux avoir de l'eau ?", "Regarde ce que j'ai fait.", "Lâche ça.",
+    "Il est tard, il faut dormir.", "On a plus de lait.", "Tu viens manger ?", "Tu fais quoi ?", "Donne-moi la main.",
+    "Pose ça sur la table.", "J'ai gagné, j'ai gagné !", "Le facteur est passé.", "Tu m'aides à mettre la table ?",
+    "Va chercher ton frère.", "Les volcans sont des montagnes qui crachent de la lave.", "Et si on allait à la plage demain ?",
+    "Il fait froid ce matin.", "Non mais tu rigoles.", "C'est à qui le tour ?", "Descends de là tout de suite.", "À table !",
+    "À demain !", "En voiture !", "La prochaine fois, tu demandes.", "Maman elle a dit non.", "Encore !",
+    "Plus vite, plus vite !", "Moi aussi je veux.", "Bon, on y va ?", "Oui oui, j'arrive.", "Merci mon chéri.",
+    "Joue avec ton frère.", "Coupe ta viande.", "Prends ton temps.", "Écris ton prénom.",
+]
+NEUF_PIECE = [  # écrites une fois les règles de la pièce figées : le chiffre le plus honnête
+    "Chut, le bébé dort.", "Attrape la balle !", "Où est maman ?", "Laisse ton frère tranquille.",
+    "Elle est bonne cette soupe.", "Tu peux aller ouvrir ?", "Ça sonne à la porte.", "J'ai mal au ventre.",
+    "Raconte-moi ta journée.", "Il reste du fromage ?", "Souffle sur les bougies.", "Demain c'est mercredi, y a pas école.",
+    "T'as mis où la télécommande ?", "Fais attention.", "Allez, au lit.", "C'est lui qui a commencé.",
+    "Je vais faire les courses.", "Montre-moi ton dessin.", "Le chat est sur la terrasse.", "Bouge pas.",
+    "On a rendez-vous à quelle heure chez le médecin ?", "Appuie fort.", "Coucou mamie !", "C'était comment l'école ?",
+    "Deux partout, balle au centre.", "Super ton château !", "Je sais pas, demande à papa.", "Vas-y, saute !",
+    "Tu me passes la sauce ?", "Mais arrête !",
+]
+NEUF_ORDRES = [ # idem ; deux règles (« quelle est… ? », « appuie sur ») en sont sorties
+    "Ouvre YouTube et cherche des vidéos de voile.", "Un peu plus fort.", "Lis-moi le premier mail.",
+    "Et pour deux personnes ?", "Celle de gauche.", "Note qu'il faut appeler le garage.", "Ferme tout.",
+    "Crée un dossier Vacances sur le bureau.", "C'est quoi la capitale de la Mongolie ?", "Il pleut demain ?",
+    "Tu peux répéter ?", "Imprime-le.", "Change de chanson.", "Combien de place il reste sur le disque ?",
+    "Fais une capture d'écran.", "Dans dix minutes.", "Mets un minuteur de cinq minutes.", "Envoie-lui un mail pour confirmer.",
+    "Non, le deuxième.", "Et en anglais ?", "Affiche l'agenda de demain.", "Quelle est la marée à Granville ?",
+    "Mets la vidéo en plein écran.", "Plus détaillé.", "Supprime ce fichier.",
+]
 TIERS = ["Léa", "Hugo"]
 
 
@@ -120,6 +150,7 @@ def _ecouteur(**cfg):
         fort = [i for i in range(n) if np.sqrt(np.mean((audio[i * FRAME:(i + 1) * FRAME] * 32768) ** 2)) > 1000]
         return [(fort[0] * FRAME, (fort[-1] + 1) * FRAME)] if fort else []
     l.vad = EndDetector(0.55, detecte)
+    l.vad.parole = lambda chunks: bool(detecte(np.concatenate(chunks).astype("float32") / 32768.0))    # sans remise à niveau
     return l
 
 
@@ -151,9 +182,11 @@ def filtre() -> dict:
         try:
             rates = [p for p, d in ORDRES if not pris(l, p, d or "C'est fait.", depuis)]
             bavards = [p for p in PIECE if pris(l, p, METEO, depuis)]
+            neuf_rates = [p for p in NEUF_ORDRES if not pris(l, p, "C'est fait.", depuis)]
+            neuf_bavards = [p for p in NEUF_PIECE if pris(l, p, METEO, depuis)]
         finally:
             sys.stdout = vrai
-        sortie[f"{depuis:.0f}"] = {"rates": rates, "bavards": bavards}
+        sortie[f"{depuis:.0f}"] = {"rates": rates, "bavards": bavards, "neuf_rates": neuf_rates, "neuf_bavards": neuf_bavards}
     return sortie
 
 
@@ -280,10 +313,12 @@ def main() -> None:
     for nom, m in versions:
         for depuis, f in m["filtre"].items():
             print(f"  {nom} | {depuis:>2} s après sa réponse | ordres acceptés {len(ORDRES) - len(f['rates'])}/{len(ORDRES)}"
-                  f" | pièce rejetée {len(PIECE) - len(f['bavards'])}/{len(PIECE)}")
+                  f" | pièce rejetée {len(PIECE) - len(f['bavards'])}/{len(PIECE)}"
+                  f" || phrases neuves : {len(NEUF_ORDRES) - len(f['neuf_rates'])}/{len(NEUF_ORDRES)}"
+                  f" et {len(NEUF_PIECE) - len(f['neuf_bavards'])}/{len(NEUF_PIECE)}")
             if a.detail:
-                print("      ordres refusés :", " / ".join(f["rates"]) or "aucun")
-                print("      pièce acceptée :", " / ".join(f["bavards"]) or "aucune")
+                print("      ordres refusés :", " / ".join(f["rates"] + f["neuf_rates"]) or "aucun")
+                print("      pièce acceptée :", " / ".join(f["bavards"] + f["neuf_bavards"]) or "aucune")
     print("Délais simulés (fin de parole → demande rendue, nombre de transcriptions)")
     for cas in versions[-1][1]["delais"]:
         print(f"  {cas:52} " + " | ".join(f"{nom} {m['delais'][cas]['s']:.2f} s ({m['delais'][cas]['transcriptions']})" for nom, m in versions))

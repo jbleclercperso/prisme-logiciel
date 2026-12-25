@@ -21,7 +21,7 @@ def _p(text: str) -> str:
 # vie de la maison : un ordre donné à un enfant, une question entre adultes
 _MAISON = re.compile(
     r"\b(?:manteau|blouson|chaussures?|chaussettes?|chaussons?|pyjama|doudou|tetine|biberon|cartable|trottinette|gouter|"
-    r"assiette|fourchette|cuillere|bisous?|pipi|caca|canape|devoirs|les cles|mes cles|tes cles|les dents|les mains|"
+    r"assiette|fourchette|cuillere|bisous?|pipi|caca|canape|devoirs|les cles|mes cles|tes cles|les dents|les mains|la main|ma main|la viande|la table|"
     r"le sel|le poivre|le pain|l'eau|a table|a manger|le bain|la douche|le pot|au lit|dans le lit|la vaisselle|le linge|"
     r"la porte|le frigo|le robinet|la poubelle|la balle|le ballon|mon frere|ma soeur|ton frere|ta soeur|te coucher|"
     r"te laver|t'habiller)\b")
@@ -32,12 +32,18 @@ _NUMERIQUE = re.compile(
     r"image|dessine|cree|genere|retiens|lumiere)\b")
 # « mets ton manteau », « range ta chambre » : ton / ta / tes = une personne, sauf ce qui est à elle
 _A_ELLE = (r"voix|reponses?|volume|memoire|modele|mode|avis|travail|liste|idees?|recherches?|outils?|parametres?|reglages?|"
-           r"vitesse|studio|plan|debit|style|phrases?|explications?|bulle|fenetre|version|taches?|historique|sources?")
+           r"vitesse|studio|plan|nom|age|reglage|opinion|conseils?|proposition|debit|style|phrases?|explications?|bulle|fenetre|version|taches?|historique|sources?")
 _TON = re.compile(rf"\b(?:ton|ta|tes) (?!(?:{_A_ELLE})\b)[a-z]")
 _REFLECHI = re.compile(r"^(?:\w+ ){0,2}?(?!souviens|tais|occupe|rappelle|mets|connecte|arrete)([a-z]{4,}) toi\b")
-# téléphone, plans à plusieurs : « allô ? oui », « je te rappelle », « on part à quelle heure ? »
-_ENTRE_NOUS = re.compile(r"^(?:oui |ouais |bon |ok )?(?:allo\b|je (?:te|vous) rappelle\b|on (?:mange|part|rentre|sort|joue|y va|va (?:au|a|chez|dehors)|"
-                         r"regarde un (?:dessin|film))\b)")
+# téléphone, plans à plusieurs, vie du corps : « allô ? oui », « je te rappelle », « on y va ? », « tu viens manger ? »
+_ENTRE_NOUS = re.compile(
+    r"^(?:(?:oui|ouais|non|bon|ok|mais|et|ah|allez|hein)\b[ ,]*)*(?:allo\b|je (?:te|vous) rappelle\b|j'arrive[ .!]*$|qui (?:veut|vient|a (?:pris|mange|fini))\b|"
+    r"a (?:demain|table|toute|lundi|plus)[ .!]*$|c'est a (?:qui|moi|toi|lui|nous) (?:le |de |!|$)|"
+    r"(?:si )?on (?:mange|part|rentre|sort|joue|y va|y allait|allait|va (?:au|a|chez|dehors|manger)|regarde un (?:dessin|film))\b|"
+    r"(?:tu|vous) (?:viens|venez|rentres|manges|dors|pleures|cries|boudes|rigoles|joues|descends|montes|grandis|tombes|m'aides a (?:mettre|porter|ranger))\b(?! (?:la|le) (?:son|volume))|"
+    r"(?:t'es|tu es|tu vas|t'etais|tu etais) (?:ou|pret|prete|malade|fatiguee?|en retard)\b|"
+    r"arretez? de (?:crier|pleurer|courir|taper|sauter|bouger|hurler|pousser|gigoter|te battre|vous battre|faire (?:le|la|des))\b)|"
+    r"\b(?:mon|ma) (?:cheri|cherie|coeur|puce|amour|grand|grande|belle|bebe|poussin|loulou)\b")
 _POUR_QUI = re.compile(r"\b(?:pour|à|a|de|d'|du|chez|avec|par|au nom de) ?(?:(?:[Mm]onsieur|[Mm]adame|[Mm]ademoiselle)\s+[A-ZÀ-Ý][\w'-]+|"
                        r"les enfants)")
 _REDIGER = set("envoie ecris redige prepare reponds rappelle ajoute note cree cherche trouve appelle programme planifie mets "
@@ -47,16 +53,17 @@ _APPEL = re.compile(r",\s*(?!Jarvis\b)[A-ZÀ-Ý][a-zà-ÿ]{2,}\s*[.!?]*$")      
 # --------------------------------------------------------------------------- demandes que le comptage ignore
 _DEBUT = re.compile(r"^(?:(?:bon|alors|et|ok|euh|ah|eh|ben|bah|oui|non|mais|allez|puis|ensuite|maintenant|stp|s'il te plait|"
                     r"du coup|en fait|attends|tiens|merci|d'accord)\b[ ,.!]*)+")
-VERBES = set("appuie valide consulte retiens memorise detaille developpe precise reformule synthetise redige prepare reserve "
+VERBES = set("valide consulte retiens memorise detaille developpe precise reformule synthetise redige prepare reserve "
              "commande organise trie classe mute verrouille defile dicte planifie agrandis reduis minimise maximise "
              "deverrouille simplifie raccourcis rallonge resume epelle convertis visite".split())
 _DEMANDES = re.compile(
-    r"^(?:va (?:sur|dans (?:mes|mon|ma|le dossier|les parametres|les reglages)) .+"
+    r"^(?:appuie sur .+|va (?:sur|dans (?:mes|mon|ma|le dossier|les parametres|les reglages)) .+"
     r"|(?:regarde|vois|verifie|consulte|lis|ecoute) (?:mes|mon|ma|la meteo|l'agenda|le calendrier|sur (?:internet|google|youtube|le web)|"
     r"dans (?:mes|mon)|de la musique|la musique|la radio|du |les (?:mails|messages|infos)).*"
     r"|je cherche (?:un|une|des|le|la|les|l'|comment|quel|quelle) ?.+"
     r"|je (?:veux|voudrais) (?:aller sur|ecouter|ouvrir|savoir|envoyer|ecrire|lancer|trouver|acheter|reserver|chercher|creer|"
-    r"generer|installer|imprimer|une? (?:video|image|photo|pdf|rapport|resume|recette)) ?.+"
+    r"generer|installer|imprimer) .+"
+    r"|(?:je (?:veux|voudrais)|il me faut|il me faudrait) (?:une? |le |la |des )(?:video|images?|photos?|pdf|rapport|resume|recettes?|tableau|liste).*"
     r"|(?:n'oublie pas|souviens toi|retiens|memorise|note) (?:que |qu'|ca\b|bien ).*"
     r"|(?:descends|remonte|defile|reviens|monte)(?: (?:un peu|encore|plus|plus bas|plus haut|en haut|en bas|en arriere|au debut|"
     r"a la fin|tout en (?:haut|bas)|vers le (?:haut|bas)|la page|de la page))+"
@@ -66,8 +73,12 @@ _DEMANDES = re.compile(
     r"actualites?(?: du jour)?|infos? du jour)"
     r"|(?:page|chanson|piste|video|onglet) (?:suivante?|precedente?)|tu (?:me )?l'?(?:les )?(?:envoies|ouvres|ecris|ajoutes|notes|imprimes|copies|enregistres|ranges) .+"
     r"|luminosite (?:a|au) .+|retour(?: en arriere| a l'accueil)?|nouvel onglet|clic droit|double clic|plein ecran"
-    r"|on en etait ou|(?:c'etait|c'est) quoi (?:deja )?.+"
+    r"|on en etait ou|c'etait quoi .+|c'est quoi (?:deja |le |la |l'|les |un |une |des ).+"
     r")[ .!?]*$")
+
+# vraie question de connaissance ou de machine, assez longue et sans personne dedans : « quelle est la marée à Granville ? »
+_SAVOIR = re.compile(r"^(?:combien|quel|quelle|quels|quelles|qui est|c'est quoi|ou se trouve|quand (?:est|a|commence|finit))\b(?!.*\b(?:on|nous|"
+                     r"vous|tu|ton|ta|tes|votre|vos|il est ou|papa|maman)\b).*\?")
 
 # --------------------------------------------------------------------------- suite elliptique de l'échange
 _JOUR = (r"(?:demain|apres demain|hier|aujourd'hui|ce (?:soir|matin|week end|midi)|cet apres midi|cette (?:semaine|nuit)|"
@@ -88,7 +99,7 @@ _LIEU = re.compile(r"^(?:(?:[Ee]t|[Oo]u|[Nn]on|[Mm]ais|[Pp]lut[oô]t|[Oo]ui)\b[ 
 _FAIBLE = re.compile(                       # réactions courtes : seulement dans la foulée
     r"^(?:(?:et|mais|ah|bon|ok) ?,? ?)*(?:trop (?:cher|long|court|tard|tot|loin|petit|grand|complique|vague)|interessant|pas mal|"
     r"pourquoi(?: pas)?|comment(?: ca)?|combien|quand|lequel|laquelle|lesquels|c'est a dire|et apres|et ensuite|quoi d'autre|"
-    r"autre chose|rien d'autre|une? autre|encore(?: une?(?: fois)?)?|continue|la suite|"
+    r"autre chose|rien d'autre|une? autre|encore une?|continue|la suite|"
     r"(?:le|la|les) (?:dossier|fichier|photo|image|video|page|lien)s? \w+(?: \w+)?)[ .!?]*$")
 MOTS_SEULS = set("developpe detaille precise reformule copie colle valide enregistre annule traduis resume meteo retour "
                  "descends remonte coupe recommence repete relis imprime sauvegarde demain samedi dimanche lundi mardi "
@@ -124,14 +135,14 @@ def pour_quelqu_un(text: str, tiers=()) -> str:
             return "prénom de la maison"
     if _ENTRE_NOUS.search(p):
         return "téléphone ou projet à plusieurs"
+    if _TON.search(p) and len(p.split()) <= 9:
+        from .voice import _ACTIONS
+        tete = _tete(p).split()
+        if tete and (tete[0] in _ACTIONS or tete[0] in VERBES or tete[0] in ("finis", "va", "viens", "pose", "laisse", "tiens")):
+            return "« ton / ta » : à une personne"
     if not _NUMERIQUE.search(p):
         if _MAISON.search(p):
             return "vie de la maison"
-        if _TON.search(p) and len(p.split()) <= 9:
-            from .voice import _ACTIONS
-            tete = _tete(p).split()
-            if tete and (tete[0] in _ACTIONS or tete[0] in VERBES or tete[0] in ("finis", "va", "viens", "pose", "laisse", "tiens")):
-                return "« ton / ta » : à une personne"
         if _REFLECHI.search(p):
             return "« … toi » : à une personne"
     return ""
@@ -176,6 +187,8 @@ def pour_elle(text: str, derniere: str = "", depuis: float | None = None, tiers=
         return True, f"verbe « {premier} »"
     if _DEMANDES.match(tete):
         return True, "demande"
+    if ouvert and "?" in raw and len(p.split()) >= 5 and _SAVOIR.match(_DEBUT.sub("", p)):
+        return True, "question"
     if ouvert and (_FORT.match(p) or _LIEU.match(raw)):
         return True, "suite de l'échange"
     if recent and (_FAIBLE.match(p) or p.strip(" .!?") in MOTS_SEULS):
@@ -259,10 +272,10 @@ _OUI_COURT = re.compile(
     r"nickel|super|impeccable|pas de (?:souci|probleme)|"
     r"(?:envoie|supprime|efface|lance|valide|fais|ferme|eteins|execute|installe|publie|imprime|continue|reserve|commande|remplace|"
     r"ecrase|redemarre|demarre|ouvre|cree|enregistre|deplace|range|vide)(?: (?:le|la|les|lui|leur|ca|tout|tout ca))?)"
-    r"(?:[ ,.!]*(?:jarvis|maintenant|s'il te plait|stp|tout de suite|vas y|oui|merci))*[ .!]*$")
+    r"(?:[ ,.!]*(?:jarvis|maintenant|s'il te plait|stp|tout de suite|vas y|oui))*[ .!]*$")
 _NON = re.compile(r"\b(?:non|nan|nope|no|annule|annuler|stop|arrete|surtout pas|negatif|laisse(?: tomber)?|jamais|hors de question|"
                   r"certainement pas|absolument pas|pas du tout|pas question|pas maintenant|pas la peine|pas encore|pas ca|pas tout de suite|"
-                  r"plus tard|oublie|aucun|rien)\b|\b(?:ne |n')\w+ (?:pas|rien)\b|"
+                  r"plus tard|oublie|aucun|rien)\b|\b(?:ne |n')[\w' ]{1,24}? (?:pas|rien)\b|"
                   r"^(?:envoie|supprime|efface|fais|lance|touche|ferme|eteins)(?: (?:le|la|les|ca))? pas\b")
 _RESERVE = re.compile(r"\b(?:mais|sauf|plutot|sans|avant|d'abord|change|enleve|ajoute|modifie|attends|attend|seulement|euh non|sauf que)\b")
 
