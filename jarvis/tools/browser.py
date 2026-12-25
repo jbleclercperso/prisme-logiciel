@@ -135,7 +135,8 @@ def _target(page, numero, texte):
 
 # ce que ce clic, ou cette touche Entrée, déclenche : le nom du bouton visé, ou de celui qui valide le formulaire
 CIBLE = """(el) => {
-  const nom = e => e ? (e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.alt || '').trim() : '';
+  const nom = e => e ? [e.innerText || '', e.matches('input[type=text],input[type=search],textarea') ? '' : e.value || '',
+    e.getAttribute('aria-label') || '', e.title || '', e.alt || ''].join(' ').trim() : '';
   if (el && el !== document.body && ENTREE) {
     if (el.matches('button,a,[role=button],input[type=submit],input[type=button],input[type=image]')) return nom(el);
     if (el.isContentEditable) return '(message)';

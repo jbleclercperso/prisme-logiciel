@@ -141,6 +141,9 @@ SENSIBLES = {
     "envoyer_fichier_telephone": (r"telephone|portable|mobile|smartphone|envoi|envoy|transf", "j'envoie des fichiers sur ton téléphone", None),
     "confier_a_hermes": (r"hermes|cree|programm|cod|recherche|enquete|site|appli|script|projet|corrig|develop", "je confie un travail à Hermes", None),
     "lancer_mission": (r"mission|recherche|programm|fond|enquete|travail", "je lance une mission de fond", None),
+    "lancer_travail": (r"travail|etape|fond|long|occupe", "je lance un long travail", None),
+    "projet": (r"projet|appli|site|programm|cod|script|jeu|lanc|corrig|ajout|test|modifi", "je touche au projet « {nom} »",
+               lambda a: a.get("action") not in ("etat", "liste", "ouvrir", "fermer")),
     "maison": (r"allum|etein|ouvr|ferm|mets|met\b|regl|baiss|mont|lanc|activ|coup|arret|lumiere|volet|chauff|porte|scene|maison", "je commande « {appareil} »",
                lambda a: a.get("action") not in ("lister", "etat")),
     "refaire": (r"refai|procedure|fais|lanc|recommenc|comme", "je rejoue la procédure « {nom} »", None),
@@ -208,10 +211,10 @@ _CE_TEXTE = re.compile(r"\b(?:internet|web|google|en ligne|le net|erreurs?|bugs?
 def _valeurs(texte: str) -> list[str]:
     """Les morceaux du texte qui SONT un secret (la valeur du code, pas le mot « mot de passe »)."""
     from .tools import souvenirs
-    texte = str(texte or "")
+    texte = re.sub(r"\b20\d\d-?\d\d-?\d\d[ _-]\d{6}\b", " ", str(texte or ""))      # « Capture d'écran 2026-12-19 213455 »
     out = [m.group(0) for m in souvenirs._FORME.finditer(texte)]
     if souvenirs.secret(texte):
-        out += [v.rstrip(".!?:") for v in _FORTE.findall(texte)]
+        out += [v for v in (x.rstrip(".!?:") for x in _FORTE.findall(texte)) if not any(v in long for long in out)]
     return [v for v in out if len(v) >= 4]
 
 

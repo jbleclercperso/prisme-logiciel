@@ -396,7 +396,7 @@ class Core:
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
             self.erreurs = []
             self.voie = ""                                      # « direct » si un ordre simple a suffi (écoute après)
-            self.interrupted = False
+            self.interrupted = self.late = False
             try:
                 if not self._en_suite:              # la fin d'une phrase déjà affichée : pas une deuxième fois
                     self.emit("vous", text + ("\n📎 " + ", ".join(Path(str(p)).name for p in pieces) if attached else ""))
@@ -1038,7 +1038,13 @@ class Core:
     def confirm(self, question: str, detail: str = "") -> bool:
         """La question courte est dite ou affichée par le canal ; le détail n'est qu'affiché."""
         self.emit("question", question + ("\n" + detail if detail else ""))
-        return (self.channel or self.default).confirm(question)
+        self.outil_long += 1                        # le délai de la demande ne court pas pendant qu'il réfléchit
+        try:
+            oui = bool((self.channel or self.default).confirm(question))
+        finally:
+            self.outil_long = max(0, self.outil_long - 1)
+        # « stop » dit entre-temps : un oui tardif ne compte plus (hors d'une demande, ces drapeaux sont ceux d'avant)
+        return oui and (self.channel is None or not (self.interrupted or self.late))
 
     def question(self, text: str, choices: list | None = None, default: str = "", wait: float = 180.0) -> str:
         """Question ouverte (posée par Hermes en cours de travail) : dite par le canal de la demande et affichée
