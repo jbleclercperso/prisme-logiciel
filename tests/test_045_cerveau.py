@@ -545,6 +545,145 @@ def test_consigne_et_outils_allegés():
     assert fixe < 3300, fixe
 
 
+# --------------------------------------------------------------------------- 12. relecture : cas ajoutés
+def test_relecture_nature():
+    for p in ("Tu m'ouvres Spotify ?|tu me lances Spotify|tu fermes Chrome|Ça te dérange d'ouvrir Chrome ?|remonte le volume|rouvre Chrome|"
+              "dis à Paul que je serai en retard|vas-y lance Chrome|Quand j'aurai fini, ferme Chrome|enlève le son|affiche mon agenda").split("|"):
+        assert gardes.nature(p) == "action", p
+    for p in ("tu peux faire quoi ?|corrige cette phrase : ouvre la porte|tu ouvres quand ?|tu as fermé Chrome ?|t'as envoyé le mail à Paul ?|"
+              "prépare-moi un texto pour dire que j'ai fermé la boutique").split("|"):
+        assert gardes.nature(p) == "question", p
+    for p in "ma femme ferme la boutique à six heures|je range mon bureau|la porte ferme mal|ne supprime rien".split("|"):
+        assert gardes.nature(p) == "autre", p
+
+
+def test_relecture_mensonges_courants():
+    """Un ordre, aucun outil : les formules les plus banales passaient."""
+    for p in ("Musique en pause.|J'ai baissé le volume.|Voilà.|C'est bon.|La lumière est allumée.|Dossier Vacances créé.|Fenêtre fermée.|"
+              "Le wifi est désactivé.|J'éteins l'ordinateur.|Je viens de lancer Chrome.|Le son est à 30 %.|Spotify s'ouvre.|Fichier supprimé.|"
+              "Pas de problème, Spotify est ouvert !|Voilà ton agenda.|Le message est parti.").split("|"):
+        assert gardes.annonce(p, rien=True) or gardes.actions_manquantes(p, set()), p
+    for p in ("Chrome n'est pas ouvert.|Rien n'a été supprimé.|Aucun rappel n'est programmé.|Spotify était déjà ouvert.|Le magasin est fermé en ce moment.|"
+              "D'accord, je n'ouvre rien.|Paul a répondu à Claire ce matin.|Le musée a été créé en 1793.|Impossible : le fichier est ouvert dans Word.|"
+              "Je peux ouvrir Chrome si tu veux.|Le bureau de poste est fermé, il rouvre lundi.").split("|"):
+        assert not gardes.annonce(p, rien=True) and not gardes.actions_manquantes(p, set()), p
+    f = demande("mets la musique en pause", ["Musique en pause.", "Musique en pause."], voix=True)
+    assert "Musique en pause" not in f.entendu and len(f.corps) == 2
+    f = demande("il fait sombre ici", ["J'ai allumé la lumière.", "Tu veux que j'allume ?"], voix=True)
+    assert f.rep == "Tu veux que j'allume ?" == f.entendu
+
+
+def test_relecture_lire_n_est_pas_agir():
+    lu = {"agenda": "Mardi : rien.", "executer_powershell": "vlc 3.0", "ressources": "Carte libérée.", "capture_ecran": "Capture enregistrée."}
+    f = demande("ajoute un rendez-vous mardi à 15 h", [appel(("agenda", {"action": "lister"})), "C'est ajouté.", "C'est ajouté."], lu, voix=True)
+    assert "ajouté" not in f.entendu
+    f = demande("désinstalle VLC", [appel(("executer_powershell", {"commande": "Get-Package vlc"})), "VLC est désinstallé.", "VLC est désinstallé."], lu)
+    assert "désinstallé" not in f.rep
+    for phrase, nom, args, rep in (("libère la carte graphique", "ressources", {"action": "liberer"}, "C'est fait."),
+                                   ("fais une capture d'écran et enregistre-la", "capture_ecran", {}, "C'est fait, la capture est enregistrée."),
+                                   ("ouvre mon agenda et dis-moi ce que j'ai", "agenda", {"action": "lister"}, "Ton rendez-vous est noté mardi.")):
+        f = demande(phrase, [appel((nom, args)), rep], lu)
+        assert f.rep == rep and len(f.corps) == 2, (phrase, f.rep)
+    assert gardes.lit_powershell("Get-Process | sort CPU | select -First 5") and not gardes.lit_powershell("Get-Process x | Stop-Process")
+    assert not gardes.lit_powershell("Get-Date > a.txt") and not gardes.lit_powershell("")
+
+
+def test_relecture_jamais_pousser_a_supprimer():
+    """Refus, négation, condition : le contrôle ne doit pas réclamer l'action."""
+    non = "Action annulée : il a refusé."
+    f = demande("envoie un mail à Paul", [appel(("envoyer_email", {"a": "p"}))] * 2 + ["Le mail est envoyé."], {"envoyer_email": non}, voix=True)
+    assert len(f.faits) == 1 and f.rep == "D'accord, je ne l'ai pas fait." == f.entendu
+    for phrase, rep in (("supprime pas le dossier photos", "D'accord."), ("n'ouvre pas Chrome", "D'accord."), ("ouvre pas Chrome", "D'accord."),
+                        ("si le dossier temp est vide, supprime-le", "Le dossier contient trois fichiers."),
+                        ("vide mes téléchargements et supprime le dossier temp", "Tes téléchargements contiennent encore un fichier."),
+                        ("si Paul a répondu, envoie-lui le devis", "Paul est resté silencieux.")):
+        f = demande(phrase, [rep, "RELANCE"])
+        assert f.rep == rep and len(f.corps) == 1, (phrase, f.rep)
+
+
+def test_relecture_repetitions():
+    lister, a = appel(("lister_dossier", {"c": "d"})), lambda x: appel(("deplacer", {"source": x}))
+    f = demande("range le dossier", [lister, a("1"), lister, a("2"), lister, "Tout est rangé."])
+    assert len(f.faits) == 5                                # la 3e lecture resservait l'état d'avant le second déplacement
+    o, x = appel(("ouvrir_application", {"nom": "c"})), appel(("fermer_application", {"nom": "c"}))
+    assert len(demande("ouvre Chrome, ferme-le, puis ouvre-le", [o, x, o, "Voilà."]).faits) == 3
+    assert len(demande("ouvre Chrome", [o, x, o, "Voilà."]).faits) == 2
+    v = appel(("volume", {"action": "monter"}))
+    assert len(demande("monte le son, encore", [v, v, "Voilà."]).faits) == 2 and len(demande("monte le son", [v, v, "Voilà."]).faits) == 1
+    m = appel(("envoyer_email", {"a": "p"}))
+    assert len(demande("envoie encore un mail à Paul", [m, m, "Le mail est envoyé."]).faits) == 1
+
+
+def test_relecture_pannes():
+    # Ollama tombe après une action réussie : ce qui est fait est dit, jamais « je n'arrive pas à joindre » (Claude aurait tout refait)
+    for panne in ("connexion", "http", "flux"):
+        b = neuf()
+        b.on_text = (lambda t: None) if panne == "flux" else None
+        with Faux([appel(("rappel", {"heure": "9"}))], {"rappel": "Rappel programmé pour 9 heures."}, "rappelle-moi le dentiste à neuf heures") as f:
+            vrai, n = f.post, []
+
+            def post(*a, **k):
+                n.append(1)
+                if len(n) == 1:
+                    return vrai(*a, **k)
+                if panne == "connexion":
+                    raise requests.ConnectionError("coupé")
+                r = vrai(*a, **k)
+                r.status_code, r.text = (500, "boum") if panne == "http" else (200, "")
+                r.json = lambda: {"error": "boum"}
+                r.iter_lines = lambda: iter([b'{"error": "boum"}'])
+                return r
+            requests.post = post
+            rep = b._ask("rappelle-moi le dentiste à neuf heures")
+        assert rep.startswith("Rappel programmé pour 9 heures.") and len(f.faits) == 1, (panne, rep)
+    # modèle muet après un échec : l'échec est dit aussi
+    f = demande("mets le volume à 30 et lance Zorg", [appel(("volume", {"niveau": 30}), ("ouvrir_application", {"nom": "Zorg"})), "", ""],
+                {"volume": "Volume à 30 %.", "ouvrir_application": "ERREUR : Zorg introuvable."}, voix=True)
+    assert f.rep.startswith("Volume à 30 %.") and "Zorg introuvable" in f.rep
+    # arguments rendus en texte, ou illisibles
+    f = demande("monte le son", [appel(("volume", '{"action": "monter"}')), "Le son est plus fort."])
+    assert f.faits == [("volume", {"action": "monter"})]
+    f = demande("monte le son", [appel(("volume", ["monter"])), "C'est fait.", "C'est fait."])
+    assert f.faits == [] and "C'est fait" not in f.rep
+
+
+def test_relecture_travail_long():
+    from jarvis.tools import travaux
+    def etape(e):
+        return travaux.PROMPT.format(nom="Factures", i=2, n=3, objectif="Trier", fait="", etape=e, note="", regle=travaux.REGLE, fin="",
+                                     reste="Restera ensuite (ne le fais pas maintenant) :\n3. envoie le mail à Paul\n")
+    f = demande(etape("vérifie que total.txt existe"), [appel(("lister_dossier", {"c": "x"})), "ÉTAPE RÉUSSIE : le fichier est bien enregistré."])
+    assert f.rep.startswith("ÉTAPE RÉUSSIE") and len(f.corps) == 2          # le verdict n'est ni refait ni remplacé
+    assert "envoyer_email" not in {t["function"]["name"] for t in f.corps[0]["tools"]}
+    f = demande(etape("crée le dossier Factures"), ["ÉTAPE RÉUSSIE : dossier créé."] * 2)
+    assert travaux.verdict(f.rep)[0] == "echouee" and len(f.corps) == 2
+    f = demande(etape("crée le dossier Factures"), [appel(("creer_dossier", {"c": "x"})), "", ""])
+    assert travaux.verdict(f.rep)[0] == "echouee"
+
+
+def test_relecture_place_et_voix():
+    b = neuf()
+    f = demande("écris la liste dans un fichier et ouvre-le", [appel(("ecrire_fichier", {"chemin": "a.txt", "contenu": "ligne de texte " * 2500})),
+                appel(("ouvrir_fichier", {"chemin": "a.txt"})), "Le fichier est ouvert."], b=b)
+    total = len(json.dumps(f.corps[-1]["messages"], ensure_ascii=False)) + len(json.dumps(f.corps[-1]["tools"], ensure_ascii=False))
+    assert total / b.ratio < 8192 - 400 and len(f.faits[0][1]["contenu"]) > 30000        # l'outil, lui, a tout reçu
+    for t in ("1. Premier point\n2. Deuxième point\n3. Troisième", "« Citation » : dit-il. Fin"):
+        for n in (1, 5):
+            f = demande("c'est quoi", [dit("", morceaux=[t[i:i + n] for i in range(0, len(t), n)])], voix=True)
+            assert f.entendu == f.rep == t, f.entendu
+
+
+def test_relecture_outils():
+    attendus = {"scrolle vers le bas": "souris", "vide la corbeille": "reglage_windows", "on a parlé de quoi hier": "historique",
+                "minimise tout": "fenetres", "le PC chauffe": "infos_systeme", "dézippe le fichier": "archive", "il me reste quoi à acheter": "taches",
+                "baisse la lumière de l'écran": "reglage_windows", "coupe le wifi": "reglage_windows", "tape bonjour dans la fenêtre": "taper_texte"}
+    for phrase, n in attendus.items():
+        assert n in _outils(phrase), phrase
+    cfg = copy.deepcopy(CFG)
+    cfg["assistant"]["genre"] = "masculin"
+    assert "installé sur" in brain.system_prompt_local(cfg) and "installée" not in brain.system_prompt_local(cfg)
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

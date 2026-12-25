@@ -266,7 +266,8 @@ def system_prompt_local(config: dict) -> str:
     conversation et citait une douzaine d'outils que le modèle n'avait pas. Ici, seuls des outils du socle sont nommés."""
     from .tools import registry
     a = config["assistant"]
-    who = "une assistante : parle de toi au féminin" if a.get("genre", "feminin") == "feminin" else "un assistant"
+    elle = a.get("genre", "feminin") == "feminin"
+    who = "une assistante : parle de toi au féminin" if elle else "un assistant"
     tu = a.get("tutoiement", True)
     talk = style_of(config) == "conversation"
     la = set(registry.socle_local())
@@ -277,7 +278,7 @@ def system_prompt_local(config: dict) -> str:
              "Pour un bruit")
     jobs = ("\n- Un message « [Travail long… » est une étape d'un travail : suis exactement sa consigne."
             if (config.get("travaux") or {}).get("actif", False) else "")
-    return f"""Tu es {a['nom']}, {who}. Tu es installée sur le PC Windows de {a['appellation']} et tu agis pour lui. Tu \
+    return f"""Tu es {a['nom']}, {who}. Tu es {"installée" if elle else "installé"} sur le PC Windows de {a['appellation']} et tu agis pour lui. Tu \
 l'appelles « {a['appellation']} » (rarement), {"tu le tutoies" if tu else "tu le vouvoies"}, toujours en français. Chaque message \
 commence par la date et l'heure du moment.
 
@@ -289,7 +290,7 @@ Jamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fic
 1. Il demande une ACTION : appelle l'outil tout de suite, sans l'annoncer. S'il y en a plusieurs, fais-les toutes, une par \
 une, avant de parler. Puis confirme en une courte phrase qui nomme ce qui est fait (« Chrome est ouvert. »).
 2. Il pose une QUESTION ou il discute : réponds pour de bon, la réponse d'abord, {long}. Suis le fil de la conversation.
-3. La réponse change avec le temps (actualité, prix, horaires, résultats) ou tu n'en es pas sûre : {web}, puis réponds \
+3. La réponse change avec le temps (actualité, prix, horaires, résultats) ou tu n'en es pas {"sûre" if elle else "sûr"} : {web}, puis réponds \
 avec ce que tu as lu.
 4. Cela touche sa vie, ses proches, ses projets ou un échange passé : se_souvenir. Il te confie une information durable : \
 memoriser.
@@ -482,10 +483,14 @@ NO_THINK: set[str] = set()         # modèles qui refusent le réglage « think 
 CONTROLE = "(Contrôle de Jarvis"    # messages glissés par Jarvis lui-même : ni une demande, ni gardés ensuite
 IMAGE = "(Image rendue par l'outil"
 RESUME = "[Plus tôt dans la conversation, pour mémoire : "
+REFUSE = "il a refusé cette action"
 COUPE = " … (suite coupée : trop long pour être lu d'un coup)"
 # Outils qu'une même demande peut légitimement rappeler avec les mêmes arguments (« descends encore », « suivant »)
 REPETABLES = {"raccourci_clavier", "souris", "geste", "taper_texte", "interface", "navigateur", "cliquer", "numeros",
               "attendre", "capture_ecran", "voir_ecran"}
+# Jamais deux fois à l'identique dans une demande, même s'il dit « encore » : un second envoi ou un doublon ne se rattrape pas
+UNE_FOIS = {"envoyer_email", "repondre_email", "ecrire_mail", "telephone", "envoyer_sur_telephone", "envoyer_fichier_telephone",
+            "rappel", "agenda", "taches", "memoriser", "creer", "telecharger", "supprimer", "planifier"}
 JETONS_IMAGE = 1500                 # place comptée pour une image donnée à un modèle qui voit
 # Réglages de tirage conseillés par famille, SANS réflexion ; rien pour les autres (gemma4 : ne rien forcer). Un bloc
 # « options: » dans le profil du modèle passe devant.
@@ -587,7 +592,7 @@ class _Porte:
         tete = texte.lstrip(" `\n")
         mot = re.match(r"[a-z][a-z0-9_]*", tete)
         if tete[:1] in ("{", "<", "[") or (mot and ("_" in mot.group(0) or mot.group(0) in tools.TOOLS)) \
-                or gardes.defaut(texte, b._demande) == "balises":
+                or gardes.balise(texte):
             self.ferme = True                       # appel écrit en texte, balise : décidé à la fin
             return
         if mot and len(tete) < 20:                  # « calcu… » : peut-être un nom d'outil
@@ -756,6 +761,14 @@ class OllamaBrain(Brain):
                 if len(texte) > mini + len(COUPE):
                     garde = max(mini, len(texte) - trop - len(COUPE) - 5)
                     self.messages[i] = {**self.messages[i], "content": texte.removesuffix(COUPE)[:garde] + COUPE}
+        for i in range(debut, len(self.messages)):      # appels déjà exécutés au contenu long (fichier, mail) : résumés
+            if size() <= limit:
+                break
+            if self.messages[i].get("tool_calls"):
+                court = lambda v: v[:300] + " … (contenu déjà écrit)" if isinstance(v, str) and len(v) > 400 else v
+                self.messages[i] = {**self.messages[i], "tool_calls": [
+                    {**c, "function": {**c["function"], "arguments": {k: court(v) for k, v in c["function"]["arguments"].items()}}}
+                    if isinstance(c["function"].get("arguments"), dict) else c for c in self.messages[i]["tool_calls"]]}
         if size() > limit:                              # demande énorme (documents joints) : son milieu est coupé
             for i in range(debut, len(self.messages)):
                 texte = str(self.messages[i].get("content") or "")
@@ -1139,6 +1152,9 @@ class OllamaBrain(Brain):
         m = re.search(r"Sa demande était : « (.+?) »\. Il vient", text, re.S)
         if m:
             return m.group(1)
+        m = re.match(r"\[Travail long .*?^Étape à faire maintenant : (.+?)$", text, re.S | re.M)
+        if m:                                       # étape d'un travail : elle seule, pas celles qui suivront
+            return m.group(1)
         dite = str(getattr(tools.runtime, "phrase", "") or "").strip()
         if vraie and dite and text.endswith(dite):
             return dite
@@ -1148,12 +1164,19 @@ class OllamaBrain(Brain):
     def _preparer(self, text: str) -> None:
         """Remise à zéro au début d'une demande : ce qu'elle a fait, réussi, raté et dit."""
         controle = text.startswith("[Contrôle de Jarvis")       # seconde chance donnée par le coeur : la relance, c'est elle
-        self._demande = self._phrase(text)
+        self._demande = (str(tools.runtime.phrase or "").strip() if controle else "") or self._phrase(text)
         self._sorte = "action" if controle else gardes.nature(self._demande)
-        self._complexe = bool(getattr(self, "reflexion_forcee", False)) or (not controle and ordre_complexe(self._demande))
+        self._travail = text.startswith("[Travail long")        # il attend une ligne « ÉTAPE RÉUSSIE… » : ne pas y toucher
+        self._etape_agit = self._travail and self._sorte == "action"
+        if self._travail:
+            self._sorte = "question"
+        self._complexe = bool(getattr(self, "reflexion_forcee", False)) or self._travail or (not controle and ordre_complexe(self._demande))
         self._appels: set = set()                   # outils appelés
         self._reussis: set = set()                  # outils qui ont RÉUSSI : seuls eux prouvent une action
-        self._faits: dict = {}                      # (outil, arguments) déjà réussis -> résultat
+        self._faits: dict = {}                      # (outil, arguments) déjà réussis -> (moment, a agi ?, résultat)
+        self._actes = 0                             # actions réussies : une lecture faite avant n'est plus à jour
+        self._fois: dict = {}                       # (outil, arguments) -> nombre de réussites
+        self._refus: set = set()                    # ce que JB vient de refuser
         self._rates: dict = {}                      # (outil, arguments) -> nombre d'échecs
         self._resultats: list = []                  # (outil, réussi, texte), dans l'ordre
         self._relances = 1 if controle else 0       # une seule relance du garde-fou par demande
@@ -1182,19 +1205,28 @@ class OllamaBrain(Brain):
         self.messages = out
         self._complexe = self._sans_reflexion = self._think_omis = self._abime = False
 
+    def _affirme(self, content: str) -> bool:
+        """La réponse annonce un résultat. Aucun outil n'a rien rapporté : la moindre formule de résultat compte."""
+        return gardes.annonce(content, self._sorte, rien=not self._reussis - {gardes.LU})
+
     def _controler(self, content: str) -> str:
         """Ce que le modèle doit corriger avant qu'on dise sa réponse, ou « » si elle tient debout."""
+        if self._etape_agit and not self._appels and "etape reussie" in gardes.plat(content):
+            return ("tu dis l'étape réussie sans avoir utilisé aucun outil : rien n'est fait. Fais-la maintenant avec tes "
+                    "outils, puis termine par ta ligne « ÉTAPE… ».")
         if self._sorte == "question":
             return ""
         agi = self._reussis - LECTURE
         rate = next((t for _, ok, t in reversed(self._resultats) if not ok), "")
         erreur = f" Dernière erreur : {rate[:160]}" if rate else ""
         manque = actions_manquantes(content, self._reussis, self._sorte)
+        if self._refus and (manque or not agi):     # il a dit non : ni relance, ni « c'est fait »
+            return REFUSE if manque or self._affirme(content) else ""
         if manque:
             return ("ta réponse affirme une action que tu n'as PAS faite — aucun appel réussi à " + ", ".join(manque)
                     + f". Rien n'est fait.{erreur} Appelle maintenant les outils qui manquent, l'un après l'autre, puis réponds "
                     "en une phrase. Si aucun outil ne le peut, dis-le.")
-        if gardes.annonce(content, self._sorte) and not agi and not (self._reussis and self._sorte != "action"):
+        if not agi and self._affirme(content) and not (self._reussis and self._sorte != "action"):
             return ("aucun outil n'a fait cette action : rien n'a été fait." + erreur + " Appelle l'outil nécessaire maintenant, "
                     "sans rien affirmer. Si aucun outil ne le peut, dis-le.")
         if self._sorte == "action" and not self._reussis and gardes.promesse(content):
@@ -1208,9 +1240,13 @@ class OllamaBrain(Brain):
     def _rectifier(self, content: str) -> str:
         """Le modèle maintient une action inventée : on garde ce qui est vrai, et on dit que le reste n'est pas fait."""
         agi = self._reussis - LECTURE
+        if self._travail:
+            return "ÉTAPE ÉCHOUÉE : annoncée réussie sans qu'aucun outil n'ait été utilisé."
+        if self._refus and not agi:
+            return "D'accord, je ne l'ai pas fait."
         garde = "".join(p for p in gardes.phrases(content)
                         if not actions_manquantes(p, self._reussis, self._sorte) and not gardes.promesse(p)
-                        and (agi or not gardes.annonce(p, self._sorte))).strip()
+                        and (agi or not self._affirme(p))).strip()
         rate = next((gardes.a_dire(t.removeprefix("ERREUR").lstrip(" :"), 160) for _, ok, t in reversed(self._resultats)
                      if not ok), "")
         cause = " : " + rate.rstrip(" .") if rate else ""
@@ -1222,17 +1258,26 @@ class OllamaBrain(Brain):
         return f"Je n'ai pas réussi{cause}." if rate else "Je n'ai pas réussi à le faire. Redis-le-moi autrement."
 
     def _lire_resultat(self) -> str:
-        """Le modèle reste muet : le résultat du dernier outil réussi est dit tel quel."""
+        """Le modèle reste muet : le résultat du dernier outil réussi est dit tel quel, et ce qui a raté après lui aussi."""
+        if self._travail:                           # sans verdict du modèle, l'étape n'est pas réputée faite
+            return "ÉTAPE ÉCHOUÉE : le modèle n'a pas rendu de compte rendu de l'étape."
+        rate = next((t for _, ok, t in self._resultats[-1:] if not ok), "")
+        rate = gardes.a_dire(rate.removeprefix("ERREUR").lstrip(" :"), 160).rstrip(" .")
+        suite = f" Par contre, le reste n'a pas marché : {rate}." if rate else ""
         for agit in (True, False):
             for nom, ok, texte in reversed(self._resultats):
                 if ok and (nom not in LECTURE) == agit:
                     dit = gardes.a_dire(texte)
                     if dit or agit:
-                        return dit or "C'est fait."
+                        return (dit or ("Une partie est faite." if rate else "C'est fait.")) + suite
         for _, ok, texte in reversed(self._resultats):
             if not ok:
                 return "Ça n'a pas marché : " + gardes.a_dire(texte.removeprefix("ERREUR").lstrip(" :"))
         return "Je n'ai pas compris. Redis-le-moi autrement."
+
+    def _arret(self) -> str:
+        """Panne du modèle alors qu'une partie est déjà faite : on le dit, sans rien recommencer (ni ici, ni ailleurs)."""
+        return self._finir(self._lire_resultat() + " J'ai dû m'arrêter là : dis-moi s'il manque quelque chose.")
 
     def _finir(self, content: str) -> str:
         """La réponse retenue : écrite dans la conversation, et dite (seulement ce qui ne l'a pas déjà été)."""
@@ -1251,7 +1296,8 @@ class OllamaBrain(Brain):
             n, i = 0, 0
             while i < len(content) and n < len(vu):
                 n, i = n + len(_lettres(content[i])), i + 1
-            reste = content[i:]
+            brut = porte.vu.lstrip()
+            reste = content[len(brut):] if content.startswith(brut) else content[i:]
             reste = reste if re.search(r"\w", reste) else ""
         else:
             deja = {_lettres(p) for p in gardes.phrases(self._dit)}
@@ -1266,19 +1312,32 @@ class OllamaBrain(Brain):
         """Appelle l'outil, sauf si la même action a déjà réussi pendant cette demande : son résultat est rendu tel quel
         (avant, une relance refaisait l'action : 13 rappels, volume monté trois fois). Rend (texte, image ou None)."""
         import json
-        cle = (nom, json.dumps(args, ensure_ascii=False, sort_keys=True, default=str).lower())
+        if isinstance(args, str):                   # certains modèles rendent leurs arguments en texte JSON
+            try:
+                args = json.loads(args)
+            except ValueError:
+                pass
+        if not isinstance(args, dict):
+            self._resultats.append((nom, False, "ERREUR : arguments illisibles."))
+            return f"ERREUR : arguments illisibles pour {nom}. Donne un objet JSON.", None
+        cle = (nom, json.dumps(args, ensure_ascii=False, sort_keys=True, default=str))
         repetable = nom in REPETABLES or (nom == "media" and str(args.get("action", "")).startswith(("suiv", "prec")))
         if cle in self._faits and not repetable:
-            vu, texte = self._faits[cle]
-            if nom not in LECTURE or vu == len(self._reussis - LECTURE):    # une lecture se refait si quelque chose a changé
+            vu, agi, texte = self._faits[cle]
+            change = vu != self._actes              # quelque chose a changé depuis : une lecture n'est plus à jour
+            voulu = self._fois.get(cle, 0) < 3 and nom not in UNE_FOIS and (gardes.encore(self._demande) or change and (
+                gardes.redit(self._demande) or (nom == "volume" and args.get("niveau") is not None)))
+            if not (voulu or change and not agi):
                 self._doublons += 1
                 print(f"[local] {nom} déjà fait avec les mêmes arguments : pas refait")
                 return texte[:cap] + " (Déjà fait juste avant, pas refait : réponds à JB.)", None
         if self._rates.get(cle, 0) >= 2:
             self._doublons += 1
-            return "ERREUR : déjà essayé deux fois de la même façon. Change de méthode, ou dis ce qui bloque.", None
+            return ("Action annulée : il a déjà dit non. N'insiste pas, réponds-lui." if cle in self._refus else
+                    "ERREUR : déjà essayé deux fois de la même façon. Change de méthode, ou dis ce qui bloque."), None
         self.on_tool(nom, args)
         self._appels.add(nom)
+        agit = gardes.a_agi(nom, args, self._demande)
         result, image = tools.execute(nom, args), None
         if isinstance(result, dict):
             image, result = result.get("image_b64"), result.get("text", "")
@@ -1287,12 +1346,19 @@ class OllamaBrain(Brain):
                 result = f"{result} (Tu ne vois pas cette image : ne la décris pas.)"
         result = str(result)
         ok = not result.startswith(("ERREUR", "Action annulée"))
-        self._resultats.append((nom, ok, result))
+        # le nom retenu dit si l'outil a AGI : « agenda lister » ne prouve aucun ajout, « ressources liberer » si
+        preuve = (nom if nom not in LECTURE else nom + "!") if agit else (nom if nom in LECTURE else gardes.LU)
+        self._resultats.append((preuve, ok, result))
         if ok:
-            self._reussis.add(nom)
-            self._faits[cle] = (len(self._reussis - LECTURE), result)
+            self._actes += agit
+            self._reussis.add(preuve)
+            self._fois[cle] = self._fois.get(cle, 0) + 1
+            self._faits[cle] = (self._actes, agit, result)
         else:
             self._rates[cle] = self._rates.get(cle, 0) + 1
+            if result.startswith("Action annulée"):         # il a dit non : la question ne lui est pas reposée
+                self._rates[cle] = 2
+                self._refus.add(cle)
         if len(result) > cap:
             result = result[:cap] + COUPE
         return result, image
@@ -1330,6 +1396,9 @@ class OllamaBrain(Brain):
                         NO_THINK.add(self.model)
                         continue
                     if getattr(r, "status_code", 200) >= 400:
+                        if self._reussis - LECTURE:
+                            self._refusal(r)
+                            return self._arret()
                         del self.messages[self._debut:]
                         return self._refusal(r)
                     r.raise_for_status()
@@ -1339,6 +1408,8 @@ class OllamaBrain(Brain):
                     print(f"[local] Ollama : {out['erreur'][:200]}")
                     if re.search(r"tool call|parse|json|EOF", out["erreur"], re.I) and not self._vides:
                         data, msg = {}, {"content": ""}     # appel d'outil mal écrit ou coupé : comme une réponse vide
+                    elif self._reussis - LECTURE:
+                        return self._arret()
                     else:
                         del self.messages[self._debut:]
                         return ("Je n'arrive pas à joindre l'IA locale : Ollama a répondu une erreur "
@@ -1386,7 +1457,7 @@ class OllamaBrain(Brain):
                         return self._finir(self._lire_resultat())
                     self.messages.append({"role": "assistant", "content": content})
                     corriger = self._controler(content)
-                    if corriger and not self._relances:
+                    if corriger and not self._relances and corriger != REFUSE:
                         self._relances = 1
                         print(f"[local] contrôle : {corriger[:110]}…")
                         self.messages.append({"role": "user", "content": f"{CONTROLE} : {corriger})"})
@@ -1427,7 +1498,7 @@ class OllamaBrain(Brain):
                 return "(interrompu)"
             print(f"[local] {type(e).__name__}: {e}")
             if self._reussis - LECTURE:             # une partie est faite : surtout ne pas tout recommencer
-                return self._finir(self._lire_resultat() + " Le modèle s'est arrêté là : dis-moi s'il manque quelque chose.")
+                return self._arret()
             del self.messages[self._debut:]
             if not getattr(self, "_retried", False) and not self._stop:     # la place a changé : un essai de plus
                 self._retried = True
@@ -1442,6 +1513,9 @@ class OllamaBrain(Brain):
         except requests.RequestException as e:
             if self._stop:
                 return "(interrompu)"               # « annuler » : connexion coupée, Ollama a arrêté
+            if self._reussis - LECTURE:
+                print(f"[local] {type(e).__name__}: {e}")
+                return self._arret()
             del self.messages[self._debut:]
             print(f"[local] {type(e).__name__}: {e}")
             return ("Je n'arrive pas à joindre l'IA locale : Ollama ne répond pas. Lance Ollama depuis le menu "

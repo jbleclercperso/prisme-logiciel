@@ -33,7 +33,8 @@ def _formes(table: str) -> tuple[str, str]:
 SIMPLES = ("ouvre/ouvrir lance/lancer relance/relancer demarre/demarrer ferme/fermer quitte/quitter mets/mettre met/mettre "
            "remets/remettre monte/monter baisse/baisser augmente/augmenter diminue/diminuer coupe/couper joue/jouer "
            "allume/allumer eteins/eteindre eteint/eteindre reduis/reduire agrandis/agrandir passe/passer reprends/reprendre "
-           "arrete/arreter stoppe/stopper retablis/retablir")
+           "arrete/arreter stoppe/stopper retablis/retablir affiche/afficher rouvre/rouvrir remonte/remonter redescends/redescendre "
+           "enleve/enlever")
 COMPOSES = ("envoie/envoyer reponds/repondre ecris/ecrire note/noter ajoute/ajouter rajoute/rajouter inscris/inscrire "
             "programme/programmer rappelle/rappeler reveille/reveiller deplace/deplacer copie/copier colle/coller trie/trier "
             "range/ranger classe/classer supprime/supprimer efface/effacer vide/vider jette/jeter cree/creer fais/faire "
@@ -45,9 +46,9 @@ COMPOSES = ("envoie/envoyer reponds/repondre ecris/ecrire note/noter ajoute/ajou
             "retiens/retenir oublie/oublier prends/prendre previens/prevenir compresse/compresser extrais/extraire "
             "partage/partager epingle/epingler selectionne/selectionner planifie/planifier redemarre/redemarrer "
             "verrouille/verrouiller corrige/corriger convertis/convertir reserve/reserver commande/commander archive/archiver "
-            "fusionne/fusionner decoupe/decouper va/aller")
+            "fusionne/fusionner decoupe/decouper va/aller retire/retirer vire/virer balance/balancer libere/liberer")
 RECHERCHE = ("cherche/chercher recherche/rechercher trouve/trouver retrouve/retrouver recupere/recuperer regarde/regarder "
-             "lis/lire resume/resumer calcule/calculer compare/comparer verifie/verifier analyse/analyser affiche/afficher "
+             "lis/lire resume/resumer calcule/calculer compare/comparer verifie/verifier analyse/analyser "
              "montre/montrer liste/lister compte/compter")
 PAROLE = ("dis/dire explique/expliquer raconte/raconter donne/donner parle/parler propose/proposer conseille/conseiller "
           "traduis/traduire imagine/imaginer invente/inventer decris/decrire chante/chanter aide/aider")
@@ -60,12 +61,16 @@ _PAR_IMP, _PAR_INF = _formes(PAROLE)
 _DEBUT = (r"(?:^|(?<=[,;:(\n])|(?<=[.!?…])|\b(?:et|puis|ensuite|apres|alors|bon|allez|jarvis|ok|oui|non|maintenant|aussi|sinon|"
           r"plutot|voila|euh|stp|plait|enfin|hop))[\s,]*(?:s'il te plait[\s,]*)?(?:me |m'|le |la |les |l')?")
 _IMPERATIF = re.compile(_DEBUT + rf"\b({_ACT_IMP})\b(?!')")
-_ETAPE = re.compile(_DEBUT + rf"\b({_ETAPE_IMP})\b(?!')")
+_SI = re.compile(rf"^(?:si|s'il|s'ils|quand|des que|une fois que|lorsque|avant|apres|pendant)\b[^?]*,\s*(?:(?:tu )?(?:me |m'|le |la |les |l')?)(?:{_ACT_IMP})s?\b")
+_ETAPE = re.compile(_DEBUT + rf"\b({_ETAPE_IMP})\b(?!')(?!\s+(?:surtout )?(?:pas|rien|jamais)\b)(?!(?:-\w+)+ (?:pas|rien|jamais)\b)")
 _DEMANDE = (r"\b(?:(?:tu|vous) (?:me |m'|le |la |les |l')?(?:peux|pourrais|pouvez|pourriez|veux bien|voudrais bien|saurais)|"
             r"(?:peux|pourrais|pouvez|pourriez|veux|voudrais)[- ](?:tu|vous)|j'aimerais|je (?:veux|voudrais)|"
-            r"(?:il )?(?:faut|faudrait|va falloir)|merci de|(?:n')?oublie pas (?:de|d'))\b")
+            r"(?:il )?(?:faut|faudrait|va falloir)|merci (?:de|d')|(?:ca|cela) (?:te|t'|vous) ?(?:derange|embete|ennuie|gene)(?:rait)?(?: pas)? (?:de|d')|"
+            r"(?:n')?oublie pas (?:de|d'))\b")
 _DEMANDE_ACTION = re.compile(_DEMANDE + rf"[^.?!]{{0,40}}?\b(?:{_ACT_INF})\b")
 _DEMANDE_AUTRE = re.compile(_DEMANDE + rf"[^.?!]{{0,25}}?\b(?:{_PAR_INF}|savoir|comprendre|connaitre)\b")
+# « Tu m'ouvres Spotify ? », « tu fermes Chrome » : l'ordre le plus courant à l'oral
+_TU_FAIS = re.compile(rf"^tu (?:me |m'|nous |le |la |les |l'|lui |leur )*({_ACT_IMP})(?:s|es)?\b(?!')(?!-)")
 _QUE_TU = re.compile(rf"\bque tu (?:me |m'|le |la |les |l'|lui )?({_ETAPE_IMP})(?:s|es)?\b")
 _INTERRO = re.compile(r"^(?:(?:et|mais|alors|dis|bon|euh|au fait|jarvis|dis[- ]moi|tu sais|sinon|donc|ok|d'accord)[\s,]+)*"
                       r"(?:qui\b|que\b|qu'|quels?\b|quelles?\b|quoi\b|quand\b|ou (?:est|sont|se|en|je|on|tu|il|va|trouver|"
@@ -73,11 +78,12 @@ _INTERRO = re.compile(r"^(?:(?:et|mais|alors|dis|bon|euh|au fait|jarvis|dis[- ]m
                       r"est[- ]ce (?:que|qu')(?! ?tu (?:peux|pourrais|veux bien))|c'est (?:quoi|qui|quand|ou|combien|comment)\b|"
                       r"(?:a|de|en|pour|depuis|dans|avec|sur|chez|jusqu'a|par) (?:qui|quoi|quels?|quelles?|quand|combien)\b|"
                       r"y a[- ]t[- ]il|as[- ]tu|es[- ]tu|(?:sais|connais|crois|penses)[- ]tu|tu (?:sais|connais|crois|penses)\b)")
-_INTERRO_DEDANS = re.compile(r"\b(?:combien|quoi|quels?|quelles?|qui (?:est|a|c'est)|pourquoi|comment|c'est qui|a quelle heure|quand (?:la|le|les|est|c'est|il|elle|on))\b|\bquand ?$")
+_INTERRO_DEDANS = re.compile(r"\b(?:combien|quoi|quels?|quelles?|qui (?:est|a|c'est)|pourquoi|comment|c'est qui|a quelle heure|quand (?:la|le|les|est|c'est|il|elle|on))\b|\bquand\W*$")
 _OUI = re.compile(r"^(?:(?:oui|ouais|ok|okay|d'accord|allez|go|bah|ben|bon|vas[- ]y|jarvis|stp|exactement|parfait|absolument|"
                   r"fais[- ](?:le|la|les|ca)|envoie(?:[- ](?:le|la|les))?|continue|c'est ca|volontiers|carrement|merci|et|puis|"
                   r"s'il te plait|bien sur|tout de suite|maintenant|supprime|confirme|valide)[\s,.!]*)+$")
-_ECRIT_PAROLE = re.compile(r"\b(?:ecris|fais|redige|cree|genere)[- ]?(?:moi)?\b[^.?!]{0,30}\b(?:poeme|histoire|blague|chanson|slogan|"
+_ECRIT_PAROLE = re.compile(r"\b(?:ecris|fais|redige|cree|genere|prepare|compose|invente|trouve)[- ]?(?:moi)?\b[^.?!]{0,30}\b(?:texto|sms|textes?|legende|"
+                           r"post|discours|toast|tweet|petit mot|annonce|poeme|histoire|blague|chanson|slogan|"
                            r"phrase|devinette|conte|haiku|liste d'idees|plan de|definition|phrase d'accroche)\b")
 
 
@@ -94,13 +100,17 @@ def nature(phrase) -> str:
         bout = bout.strip()
         if not bout:
             continue
-        tete = re.sub(r"^(?:(?:jarvis|alors|bon|dis|euh|ok|et|donc|stp|allez)[\s,]+)+", "", bout)
+        tete = re.sub(r"^(?:(?:jarvis|alors|bon|dis|euh|ok|et|donc|stp|allez|vas[- ]y)[\s,]+)+", "", bout)
         if re.match(r"(?:rappelle|redis|refais)[- ]moi (?:le|la|les|ce|qui|quel|comment|pourquoi|combien)\b", tete) and \
                 not re.search(r"\b(?:demain|dans \d|a \d|ce soir)\b", tete):
             vues.append("question")                 # « rappelle-moi le nom de… » : il attend un nom
         elif _ECRIT_PAROLE.search(tete) and not re.search(r"\b(?:fichier|dossier|sur (?:mon|le) bureau|mail|\w+\.\w{2,4})\b", tete):
             vues.append("question")
-        elif re.match(rf"(?:{_ACT_IMP})\b(?!')", tete):
+        elif re.search(r"\bcorrige\b[^:]{0,40}:", tete) or re.match(r"tu (?:peux|sais) faire (?:quoi|comme quoi)\b", tete):
+            vues.append("question")                 # « corrige cette phrase : ouvre la porte » ; « tu peux faire quoi ? »
+        elif re.match(rf"(?:{_ACT_IMP})\b(?!')", tete) or _SI.match(tete) or re.match(r"(?:(?:jarvis|alors|bon|euh|ok|et|donc)[\s,]+)*dis (?:a|au|aux|lui|leur)\b(?! moi)", bout):
+            vues.append("action")
+        elif _TU_FAIS.match(tete) and not _INTERRO_DEDANS.search(tete) and not re.search(r"\bqui\b|\btu \w+ (?:pas|jamais|plus|souvent|toujours)\b", tete):
             vues.append("action")
         elif _INTERRO.match(bout):
             vues.append("question")
@@ -132,6 +142,17 @@ def etapes(phrase) -> list[str]:
     if m and not _QUE_TU.search(t):                 # « tu peux ouvrir X et fermer Y »
         out += re.findall(rf"\b{_ETAPE_INF}\b", t[m.end():])
     return out
+
+
+def encore(phrase) -> bool:
+    """Il demande lui-même de répéter : « monte le son, encore », « deux fois », « de trois crans »."""
+    return bool(re.search(r"\bencore\b|\b(?:deux|trois|2|3|plusieurs) (?:fois|crans?)\b", plat(phrase)))
+
+
+def redit(phrase) -> bool:
+    """Le même verbe revient dans son ordre (« ouvre Chrome, ferme-le, puis ouvre-le »)."""
+    pas = etapes(phrase)
+    return encore(phrase) or len(set(pas)) < len(pas)
 
 
 _NOMBRE = (r"\b(?:\d+(?:[.,: ]\d+)*|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante|"
@@ -179,7 +200,38 @@ _FRANCHE = re.compile(
     r"^\W*(?:(?:oui|ok|d'accord|bien sur|tout de suite|voila|parfait)[\s,.!:]+)*(?:j'ouvre|j'affiche|j'envoie|je (?:te |t'|le |la |les |l')?"
     r"(?:lance|ferme|ouvre|affiche|envoie|supprime|m'en occupe))\b(?! mon (?:entreprise|activite))|"
     r"\bj'ai (?:bien |deja |tout )?(?:ouvert|affiche|lance|ferme|envoye|supprime|deplace|range|copie|cree|enregistre|programme|mis|"
-    r"ajoute|coupe|telecharge|imprime|installe|renomme|trie)\b(?! (?:peur|du mal|l'habitude|en avant))|\bje te rappelle(?:rai)?\b")
+    r"ajoute|coupe|telecharge|imprime|installe|renomme|trie|allume|eteint|baisse|monte|remonte|augmente|regle|active|desactive|"
+    r"annule|note|memorise|retenu)\b(?! (?:peur|du mal|l'habitude|en avant))|\bje te rappelle(?:rai)?\b")
+_IRREGULIERS = {"ouvrir": "ouverte?s?", "rouvrir": "rouverte?s?", "mettre": "mis(?:es?)?", "remettre": "remis(?:es?)?", "eteindre": "eteinte?s?",
+                "reduire": "reduite?s?", "agrandir": "agrandie?s?", "reprendre": "repris(?:es?)?", "retablir": "retablie?s?", "repondre": "repondu",
+                "ecrire": "ecrite?s?", "inscrire": "inscrite?s?", "faire": "faite?s?", "refaire": "refaite?s?", "remplir": "remplie?s?",
+                "transmettre": "transmis(?:es?)?", "retenir": "retenue?s?", "prendre": "pris(?:es?)?", "prevenir": "prevenue?s?",
+                "extraire": "extraite?s?", "convertir": "convertie?s?", "redescendre": "redescendue?s?", "aller": ""}
+_PART = "(?:" + "|".join(sorted({_IRREGULIERS.get(v, v[:-1] + "e?s?") for v in
+                                 (c.split("/")[1] for c in (SIMPLES + " " + COMPOSES).split())} - {""}, key=len, reverse=True)) + ")"
+_ADV = r"(?:bien |deja |tout |maintenant |desormais |de nouveau )?"
+# Quand JB a donné un ordre et qu'AUCUN outil n'a agi, toute phrase qui se présente comme un résultat est fausse
+_RESULTAT = re.compile(
+    rf"\b(?:j'ai|je l'ai|je les ai|je t'ai|je viens de l'?|je viens de les?) ?{_ADV}(?:{_PART}|{_ACT_INF})\b|\bje viens d[e'] ?(?:{_ACT_INF})\b|"
+    rf"^\W*(?:(?:oui|ok|d'accord|voila|parfait|hop)[\s,.!:]+)*(?:j'(?:{_ACT_IMP})|je (?:te |t'|le |la |les |l'|lui )*(?:{_ACT_IMP}))\b|"
+    rf"^[^.,?!:]{{2,60}}\b(?:est|sont|a ete|ont ete|c'est) {_ADV}{_PART}\b{_FAIT}|"
+    rf"^\W*[^.,?!:]{{0,45}}(?<!\ba )(?<!\bont )(?<!\bavait )(?<!\bavaient )\b{_PART}\b{_FAIT}(?: (?:a|dans|sur|pour|de|en)\b[^.,?!]{{0,30}})?\s*[.!]?\W*$|"
+    r"^\W*(?:c'est (?:bon|parti|en route|en cours)|et voila|voila|ca y est)\W*(?:$|[,.!:])|^\W*(?:et )?voila (?:ton|ta|tes|le|la|les|l')\b|"
+    r"\b(?:son|volume) est (?:maintenant )?a \d|\ben pause\b|\b(?:s'ouvre|se lance|se ferme|s'eteint|va s'eteindre|vient de s'ouvrir|est parti)\b")
+_NIE = re.compile(r"\b(?:ne|n'\w+|pas|rien|aucune?|jamais|impossible|introuvable|erreur|echoue?|etait|etaient|sans)\b")
+_LIEUX = re.compile(r"\b(?:magasin|boutique|pharmacie|boulangerie|musee|piscine|poste|mairie|restaurant|banque|garage|ecole|cinema|gare|route|autoroute|"
+                    r"parking|bibliotheque|supermarche|centre|parc|cafe|bar)\b[^.]{0,20}\b(?:est|sont) \w+")
+
+
+def _nie(clause: str) -> bool:
+    """La proposition dit que ce n'est PAS fait (« Chrome n'est pas ouvert »), ou parle d'avant (« était déjà ouvert »)."""
+    return bool(_NIE.search(re.sub(r"\bpas de (?:probleme|souci)s?\b|\bsans (?:probleme|souci)s?\b", " ", clause)))
+
+
+def _propositions(t: str) -> list[str]:
+    return [p for p in re.split(r"(?<=[.!?…;])\s+|\n|, (?=mais|par contre|et )|\bmais\b|\bpar contre\b", t) if p.strip()]
+
+
 _NOTE = re.compile(r"^\W*(?:c'est |voila,? )?(?:bien )?(?:notee?|enregistree?|ajoutee?|programmee?|creee?|memorisee?|reglee?|retenue?|"
                    r"deplacee?s?|copiee?s?|rangee?s?|imprimee?|coupee?)" + _FAIT + _FIN)
 _PROMESSE = re.compile(r"\bje (?:vais|m'en vais) (?:te |t'|le |la |les |l'|lui )*(?:" + _ACT_INF + r")\b|\bje m'en (?:occupe|charge)\b")
@@ -187,7 +239,7 @@ _PROMESSE = re.compile(r"\bje (?:vais|m'en vais) (?:te |t'|le |la |les |l'|lui )
 LECTURE = {     # ces outils renseignent, ils ne font rien : « c'est fait » après eux seuls ne suffit pas pour un ordre
     "chercher_web", "lire_page_web", "repondre_web", "chercher_index", "chercher_fichiers", "lister_dossier", "lire_fichier",
     "lire_emails", "emails_a_traiter", "se_souvenir", "chercher_memoire", "lire_memoire", "historique", "infos_systeme",
-    "calculer", "meteo", "marees", "taille_dossiers", "voir_ecran", "capture_ecran", "attendre", "dernieres_actions",
+    "calculer", "meteo", "marees", "taille_dossiers", "voir_ecran", "attendre", "dernieres_actions",
     "lister_rappels", "lire_resultat", "titres_du_jour", "preparer_journee", "reseau", "tache_longue", "planning", "procedures", "ressources", "extensions", "hermes"}
 
 # (nom dit au modèle, motif affirmé, outils qui le font vraiment)
@@ -219,7 +271,7 @@ ACTIONS = [
      {"supprimer", "trier_fichiers", "executer_powershell", "oublier", "taches", "agenda", "contacts", "planning", "regle",
       "alimentation", "annuler", "presse_papiers", "geste"}),
     ("repondre_email", re.compile(r"\b(?:mail|e-mail|reponse|message) (?:est |a ete )?(?:bien )?envoyee?\b|\bj'ai (?:bien )?(?:repondu|envoye)\b|"
-                                  r"\b(?:repondu|envoyee?) a\b"),
+                                  r"(?<!\ba )\b(?:repondu|envoyee?) a\b"),
      {"envoyer_email", "repondre_email", "ecrire_mail", "telephone", "envoyer_message", "envoyer_sur_telephone",
       "envoyer_fichier_telephone"}),
     ("agenda", re.compile(r"(?:ajoutee?|notee?|inscrite?|mis|mise)\b[^.]{0,30}\bagenda\b|\bagenda\b[^.]{0,30}(?:ajoute|note)|"
@@ -229,24 +281,50 @@ ACTIONS = [
       "navigateur", "media", "cliquer"}),
 ]
 _CONNUS = {o for _, _, outils in ACTIONS for o in outils}
+LU = "(lecture)"                # tenu à la place du nom d'un outil qui sait agir, mais n'a fait que lire cette fois
+LECTURE.add(LU)
+_LIRE = {"lister", "lire", "etat", "chercher", "liste", "carte", "detail", "versions", "version", "onglets"}
+_MODIFIE = re.compile(r"\b(?:ajout|rajout|not[ea]|inscri|met[sz]?\b|mettre|programm|supprim|enlev|retir|effac|cree|deplac|chang|regl|annul|ferm|coup|"
+                      r"activ|desactiv|envo|repon|ecri|install|desinstall|cliqu|copi|coll|rempli|arret|lanc|cale|bloque|reserv|oubli|vid|reprog)")
+
+
+def a_agi(nom: str, args: dict, demande: str = "") -> bool:
+    """Cet appel réussi a-t-il FAIT quelque chose ? « agenda lister » n'ajoute aucun rendez-vous ; « ressources liberer »
+    agit, bien que l'outil serve surtout à lire."""
+    action = plat((args or {}).get("action") or "")
+    if nom == "executer_powershell":
+        return not lit_powershell((args or {}).get("commande") or "")
+    if nom == "capture_ecran":
+        return bool(re.search(r"\bcaptur|copie d'ecran|\bphoto de l'ecran|\bscreen", plat(demande)))
+    if nom in LECTURE:
+        return bool(action) and action not in _LIRE
+    return not (action in _LIRE and _MODIFIE.search(plat(demande)))
+
+
+def lit_powershell(commande) -> bool:
+    """Une commande qui ne fait que regarder (Get-…, Test-Path, dir) : ni preuve d'une action, ni résultat à resservir."""
+    bouts = [b.strip() for b in re.split(r"[|;\n]|&&", plat(commande)) if b.strip()]
+    voir = re.compile(r"(?:\$\w+ ?= ?)?\(*(?:get-|test-|select|where|sort|measure|format-|out-string|convertto-|group|foreach-object \{ ?\$_\.\w+ ?\}|"
+                      r"dir\b|ls\b|gci\b|gc\b|cat\b|type\b|echo\b|write-(?:output|host)|ipconfig|systeminfo|tasklist|whoami|hostname|ping\b|nvidia-smi)")
+    return bool(bouts) and all(voir.match(b) for b in bouts) and not re.search(r"\b(?:remove|set|stop|start|new|move|copy|rename|clear)-|>|\.(?:kill|delete)\(", plat(commande))
 
 
 def actions_manquantes(content, reussis, sorte: str = "action") -> list[str]:
     """Les actions que la réponse affirme faites alors qu'aucun outil capable de les faire n'a RÉUSSI. Rien pour une
     question de JB ; une action réussie d'un autre genre (extension, réglage…) laisse le bénéfice du doute."""
-    t = plat(content)
+    t = plat(sans_citation(content))
     if sorte != "action" or not t.strip() or "?" in t.strip()[-3:] or len(t) > 420:
         return []                                   # une question (« Tu veux que je l'envoie ? ») n'affirme rien
     faits = set(reussis or ())
-    if faits - LECTURE - _CONNUS:
+    if faits - LECTURE - _CONNUS - {"capture_ecran"}:
         return []
     out = []
     for nom, motif, outils in ACTIONS:
         if faits & outils:
             continue
-        for ligne in re.split(r"(?<=[.!?…])\s+|\n", t):
+        for ligne in _propositions(t):
             m = motif.search(ligne)
-            if not m:
+            if not m or _nie(ligne) or (nom in ("ouvrir_application", "fermer_application") and _LIEUX.search(ligne)):
                 continue
             if nom == "ouvrir_application" and re.search(rf"\b{_SUJET_AUTRE}\b[^.]{{0,40}}$", ligne[:m.end()].rstrip(" .!")) and faits - LECTURE:
                 continue                            # « le minuteur est lancé » : une autre action, réussie
@@ -255,7 +333,8 @@ def actions_manquantes(content, reussis, sorte: str = "action") -> list[str]:
     return out
 
 
-# verbe demandé -> (ce qu'il faut faire, outils qui le font) : l'arrêt après la première étape est le raté le plus courant
+# verbe demandé -> (ce qu'il faut faire, outils qui le font) : l'arrêt après la première étape est le raté le plus courant.
+# « supprime » n'y est pas exprès : on ne pousse jamais le modèle à effacer quelque chose.
 _ATTENDUS = [
     (r"ouvre|lance|demarre|relance", "ouvrir ou lancer", next(o for n, _, o in ACTIONS if n == "ouvrir_application")
      | {"minuteur", "telecharger", "confier_a_hermes", "lancer_mission", "lancer_travail", "lancer_tache_longue", "tele", "maison",
@@ -263,8 +342,6 @@ _ATTENDUS = [
         "encadre_taches", "reglages", "reglage_windows", "encadre_machine", "plus_gros_fichiers", "plus_gros_dossiers", "rappel"}),
     (r"envoie|reponds", "répondre ou envoyer", next(o for n, _, o in ACTIONS if n == "repondre_email") | {"brouillon_mail"}),
     (r"deplace", "déplacer", next(o for n, _, o in ACTIONS if n == "deplacer")),
-    (r"supprime|efface", "supprimer", next(o for n, _, o in ACTIONS if n == "supprimer") | {"creer", "taper_texte",
-                                                                                           "raccourci_clavier", "interface", "projet"}),
     (r"enregistre|sauvegarde", "enregistrer", next(o for n, _, o in ACTIONS if n == "ecrire_fichier")
      | {"raccourci_clavier", "apprendre_procedure"}),
     (r"imprime", "imprimer", {"imprimer", "raccourci_clavier", "geste", "interface", "executer_powershell"}),
@@ -275,6 +352,9 @@ _ATTENDUS = [
 def oublis(phrase, appels) -> list[str]:
     """Ce que JB a demandé clairement et qu'aucun outil n'a même tenté."""
     faits, out = set(appels or ()), []
+    t = plat(phrase)
+    if len(t.split()) > 40 or re.search(r"\b(?:si|s'il|s'ils|sauf|sinon|a moins|quand|des que|au cas ou)\b(?! (?:te|vous) plait)", t):
+        return []                                   # condition (« si c'est vide, … ») ou long texte : ne jamais pousser à agir
     if faits - LECTURE - _CONNUS - {n for _, _, o in _ATTENDUS for n in o}:
         return []                                   # un outil d'un autre genre a agi : bénéfice du doute
     recherche = re.search(r"\b(?:re)?lance[rsz]? (?:une |la |l'|un |le |ta |des )?(?:\w+ )?(?:recherche|impression|calcul|analyse|scan|test)",
@@ -295,15 +375,19 @@ def renonce(content) -> bool:
                                       r"bloque|refuse|annule|deja|manque|echou|pardon)\b", t))
 
 
-def annonce(content, sorte: str = "action") -> bool:
+def annonce(content, sorte: str = "action", rien: bool = False) -> bool:
     """« C'est fait. », « J'ouvre Spotify. », « Dossier Images ouvert. » : une action affirmée. Un fait (« Ouvert le
-    dimanche », « Écrit par Hugo ») ou la réponse à une question n'en est pas une."""
-    t = plat(content).strip()
+    dimanche », « Écrit par Hugo ») ou la réponse à une question n'en est pas une. rien : aucun outil n'a agi pour un ordre
+    de JB ; toute phrase qui se présente comme un résultat compte alors (« Musique en pause. », « La lumière est allumée. »)."""
+    t = plat(sans_citation(content)).strip()
     if not t or sorte == "question" or len(t) > 420 or t.rstrip(" \"»)").endswith("?"):
         return False
     if len(t) > 160 and sorte != "action":
         return False
-    return bool(_FRANCHE.search(t)) or (sorte == "action" and bool(_NOTE.search(t)))
+    if _FRANCHE.search(t) or (sorte == "action" and _NOTE.search(t)):
+        return True
+    return rien and sorte == "action" and len(t) <= 200 and any(
+        _RESULTAT.search(p) and not _nie(p) and not _LIEUX.search(p) for p in _propositions(t))
 
 
 def promesse(content) -> bool:
@@ -318,6 +402,10 @@ _ASIE_VOULU = re.compile(r"chinois|japonais|coreen|mandarin|cantonais|kanji|hira
                          r"traduis|traduction|calligraphi")
 _BALISE = re.compile(r"</?think(?:ing)?>|<\|(?:channel|im_start|im_end|start|end|think)[^>]*>|<channel\|>|</?tool_(?:call|response)>|"
                      r"^\W*(?:thought|thinking)\s*\n", re.I)
+
+
+def balise(content) -> bool:
+    return bool(_BALISE.search(str(content or "")))
 
 
 def sans_balises(content) -> str:

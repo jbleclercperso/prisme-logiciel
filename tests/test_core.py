@@ -4102,7 +4102,7 @@ def test_conversation_gros_0_38():
         def json(self): return self.data
     replies = [{"message": {"role": "assistant", "content": "", "tool_calls": [
                    {"function": {"name": "tele", "arguments": {"action": "inconnue"}}}]}, "prompt_eval_count": 9000},
-               {"message": {"role": "assistant", "content": "Voilà."}}]
+               {"message": {"role": "assistant", "content": "Je ne le trouve pas."}}]
     orig = requests.post
     from jarvis import ressources as _res                   # pas de choix de modèle d'après la vraie carte du PC
     real_choice = _res.choix_modele
@@ -4120,7 +4120,7 @@ def test_conversation_gros_0_38():
         huge = "x" * 30000
         ob.messages += [{"role": "user", "content": huge}, {"role": "assistant", "content": "vieux"},
                         {"role": "user", "content": "récent"}, {"role": "assistant", "content": "oui"}]
-        assert ob.ask("télécharge le manuel") == "Voilà."
+        assert ob.ask("télécharge le manuel") == "Je ne le trouve pas."
         names = [t["function"]["name"] for t in sent[0]["tools"]]
         assert "telecharger" in names and "tele" not in names and len(names) < len(tools.TOOLS)
         assert len(json.dumps(sent[0]["tools"], ensure_ascii=False)) < 16384 * 3 * 0.6
