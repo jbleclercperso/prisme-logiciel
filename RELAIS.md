@@ -25,12 +25,16 @@ Mis à jour : 25/12/2026.
   ComfyUI seulement (`tests/test_045_partage_carte.py`). Lecture d'écran des champs classiques et des notes courtes, fichier local jamais pris
   pour une recherche Internet. Banc rapide : délais dus aux ports locaux fermés de Windows, contournés dans `outils/essais/`.
 
+- « Cette photo-là, mets-lui… » (`regarde.py`) : fichier de la sélection de l'Explorateur, de l'adresse du navigateur, ou du titre de la
+  fenêtre (récents, dossiers ouverts, dossiers habituels) ; page web : image copiée telle qu'affichée ; départ direct au Studio en fond, original
+  intact, garde-fou avant tout ; « anime-la » garde le panneau à valider. PDF, Word, Excel ouverts : lus en entier (`voir_ecran._en_entier`).
+- « Ouvre le studio » : la page du Studio local en entier dans la fenêtre (`studio_complet`), bascule Rapide / Complet, travail gardé, taille
+  retenue ; `studio_app.page: navigateur` pour revenir au navigateur. Essayé avec un faux Studio dans Chromium, pas avec le vrai ni dans WebView2.
+
 À faire, dans cet ordre :
-1. Lire le banc rapide Windows du dernier envoi, corriger ce qui casse.
-3. Livrer : au vert, créer `VERSION-VALIDEE` (« <sha> 0.45.0 »), laisser `STABLE` à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
-4. « Ce que je regarde » = l'objet de la phrase (photo, PDF, document, page) : retrouver le vrai fichier affiché ; retouche d'une photo →
-   directement au Studio, suivi dans l'artefact, original intact ; PDF → lu en entier. Base : `tools/voir_ecran.py`, `core._route_studio`.
-5. Studio complet dans l'artefact : la page du Studio local en entier dans la fenêtre, bascule Rapide / Complet, clavier utilisable.
+1. Lire le banc rapide Windows du dernier envoi (nouvelle étape « Ce que je regarde : la vraie photo »), corriger ce qui casse.
+2. Livrer : au vert, créer `VERSION-VALIDEE` (« <sha> 0.45.0 »), laisser `STABLE` à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
+3. Sur le vrai poste : clavier dans le Studio complet, photo ouverte dans Photos, carte rendue par ComfyUI au repos.
 
 ## Chantier « rendu premium » (20/12, 2 h 25)
 - **Encadré de lecture** (voix coupée, `widget.Lecture`) : fini la boîte claire en bas ; noir mat (#0c0c0e), texte blanc,
