@@ -102,12 +102,13 @@ _SYMPTOME = (r"(?:(?:ne |n')?(?:marche|fonctionne|demarre|allume|s'allume|s'ouvr
              r"\becran (?:bleu|noir)|\ben panne\b|\bfait (?:un|du) (?:\w+ )?bruit|\bs'eteint (?:tout|toute|au bout|toutes|sans|des|en plein)|\bs'arrete (?:tout|toute|au bout|toutes|sans|en plein)|\bmoisi|\bmoisissures?|\bhumidite|"
              r"\binfiltration|\bbouchee?s?\b|\bfissure|\brouille|\bjauni|\bse decolle|\bcloque|\bperd (?:de la pression|de l'eau|de l'huile|la connexion)|\brame\b|\btombe en panne|\bne sort (?:plus|pas)|\breste(?:nt)? (?:froide?|bloquee?|allumee?|ouverte?|fermee?)s?\b|\bredemarre (?:tout|toute|sans|toutes|en boucle)|\bcale\b)")
 _APPEL = re.compile(r"\bque faire\b|\bquoi faire\b|\b(?:je|on) (?:dois |peux )?fai(?:s|t|re) (?:quoi|comment)\b|\bcomment (?:je |on |tu )?(?:fai(?:s|t|re)|regler|reparer|resoudre|repare|regle|m'y prendre|m'en sortir|"
-                    r"eviter|enlever|virer|debloquer|deboucher|arreter|savoir|m'en debarrasser)|\bd'ou (?:ca|cela) (?:vient|peut venir|pourrait venir)|\bca vient d'ou|\bpourquoi\b|\bune idee\b|\baide moi\b|\bm'aider\b|"
+                    r"eviter|enlever|virer|debloquer|deboucher|arreter|savoir|m'en debarrasse)|\bd'ou (?:ca|cela) (?:vient|peut venir|pourrait venir)|\bca vient d'ou|\bpourquoi\b|\bune idee\b|\baide moi\b|\bm'aider\b|"
                     r"\bqu'est ce (?:que c'est|qui se passe|que ca (?:peut|pourrait) etre|que je (?:peux|dois|devrais|fais|pourrais))|\bc'est quoi (?:le probleme|la cause|a ton avis)|\bc'est quoi$|\bsolutions?\b|"
                     r"\btu ferais quoi\b|\ba ton avis\b|\bc'est grave\b|\bca peut etre quoi\b|\btu (?:sais|saurais) (?:pourquoi|comment|ce que|d'ou|si)|\bce que c'est\b|\bj'ai un (?:gros |petit |serieux |vrai )?(?:souci|probleme) (?:avec|de|sur|d')|"
                     r"\bon a un (?:souci|probleme) (?:avec|de|sur|d')")
 _PANNE = re.compile(rf"\b{_OBJET}\b.{{0,60}}{_SYMPTOME}|{_SYMPTOME}.{{0,40}}\b{_OBJET}\b|\becran bleu\b|\bcodes? (?:d'|d )?(?:erreurs?|defauts?)\b|\b(?:erreur|code) (?:0x|[a-z]{{1,3}} ?\d)|"
                     rf"\b{_JARDIN}\b.{{0,50}}\b(?:jaunissent|jaunit|meurt|meurent|crevent?|seche(?:nt)?|malades?|taches|pucerons?|pourri\w*|ne (?:pousse|donne|fleurit)\w* (?:plus|pas))")
+_FLEAU = re.compile(r"\b(?:moisissures?|humidite|salpetre|merule|infiltrations?|fourmis|cafards|punaises de lit|termites|rats|souris|taupes|frelons|guepes|mites)\b")
 _SOUCI = re.compile(r"\bj'ai un (?:gros |petit |serieux |vrai )?(?:souci|probleme) (?:avec|de|sur) (?:mon|ma|mes|le|la|les|l'|un|une|notre|nos)? ?\w{3,}")
 _REPARER = re.compile(rf"\bcomment (?:(?:je |on )?(?:peux |peut |pourrais )?|faire pour )(?:regler|reparer|resoudre|deboucher|debloquer|depanner|demonter|purger|etancher|reboucher|remettre en route)\b.{{0,40}}\b{_OBJET}\b|"
                       r"\bcomment (?:se )?(?:debarrasser|enlever|eliminer|traiter)\b.{0,30}\b(?:moisissures?|humidite|salpetre|mousse|fourmis|cafards|rats|souris|taupes|punaises|mites|guepes|frelons|termites|rouille)")
@@ -115,26 +116,30 @@ _REPARER = re.compile(rf"\bcomment (?:(?:je |on )?(?:peux |peut |pourrais )?|fai
 _CHOIX = (r"(?:acheter|choisir|prendre|investir|me conseilles?|conseilles? tu|tu conseilles?|recommandes?|me recommandes?|vaut mieux|vaut il mieux|il me faut|il me faudrait|me faudrait il)")
 _ACHAT = re.compile(
     rf"\b(?:quel(?:le)?s?|quoi comme)\b.{{0,70}}\b{_CHOIX}\b|\b{_CHOIX}\b.{{0,15}}\b(?:quoi comme|quel(?:le)?s?|comme)\b \w+|"
-    r"\bje (?:cherche|veux|voudrais|vais|pense|dois|compte)(?: a| m')? ?(?:acheter|m'acheter|racheter|changer de|remplacer|investir dans)\b|"
     r"\b(?:le|la|les|quel est le|quelle est la) meilleure?s? .{3,60}\b(?:pour|a moins de|sous les|autour de|rapport qualite|du moment|en ce moment|cette annee)\b|"
     r"\b(?:avec un |mon |j'ai un )?budget (?:de |d'environ |max(?:imum)? (?:de )?|c'est )?\d|\b(?:a|pour|en dessous de|sous) (?:moins de )?\d[\d ]* ?(?:euros?|€|balles)\b.{0,40}\b(?:quoi|quel|conseil)|"
     r"\brapport qualite ?/? ?prix\b|\b(?:ca |est ce que ca |il |elle )?(?:vaut|valent|vaut il|vaut elle) (?:le coup|la peine|vraiment le coup)\b.{0,50}\b(?:d'acheter|de prendre|d'investir|de changer|de payer|d'installer|de passer)")
+# « je veux remplacer ma chaudière » ouvre une discussion ; avec « tu me conseilles quoi » ou un budget, il attend une réponse
+_PROJET = re.compile(r"\bje (?:cherche|veux|voudrais|vais|pense|dois|compte)(?: a| m')? ?(?:acheter|m'acheter|racheter|changer de|remplacer|investir dans)\b")
+_QUOI = re.compile(r"\bquoi\b|\bquel(?:le)?s?\b|\blequel|\blaquelle|\bconseil|\bbudget\b|\bune idee\b|\baide|\bmieux\b|\bvaut\b")
 _BIENS = re.compile(rf"\b(?:{_OBJET}|voitures?|maison|appartement|portable|pc portable|ordinateur portable|cartes? graphiques?|processeur|ram|perceuse|visseuse|scie|ponceuse|poncer|perforateur|compresseur|groupe electrogene|"
                     r"generateur|panneaux? solaires?|isolant|isolation|laine de (?:verre|roche|bois)|granules|pellets|bois de chauffage|matelas|sommier|canape|poussette|siege auto|electrique|hybride|diesel|essence|gps|forfait|abonnement|"
                     r"box|operateur|assurance|mutuelle|banque|credit|pret|placement|livret|assurance vie|per\b|bourse|robot|tondeuse robot|cuisine equipee|chaussures? de (?:securite|marche|randonnee|course)|sac a dos|tente|camera|"
                     r"cameras? de surveillance|alarme|nas|onduleur|imprimante 3d|micro|chaise de bureau|bureau assis|trottinette|casque|montre connectee|friteuse|robot cuisine|climatiseur|deshumidificateur|purificateur|adoucisseur|"
                     r"fournisseur d'(?:electricite|energie|acces)|fenetres|double vitrage|store|pergola|carport|abri de jardin|piscine|peinture|parquet|carrelage|revetement|enduit|logiciel|antivirus|vpn|hebergeur)s?\b")
 _DEMARCHE = re.compile(
+    r"\bcomment (?:je |on )(?:conteste|resilie|declare|renouvelle|me fais rembourser|recupere (?:ma|mon) (?:caution|argent|depot))\b|\b(?:contester|resilier)\b.{0,40}\bcomment\b|"
     r"\b(?:comment|quoi faire pour|que faire pour|je dois faire quoi pour|on fait comment pour)\b.{0,25}\b(?:contester|resilier|declarer|obtenir|renouveler|refaire (?:ma|mon|mes|une)|immatriculer|porter plainte|reclamer|"
     r"se faire rembourser|me faire rembourser|annuler (?:un|une|mon|ma)|transferer|creer (?:une|mon|ma) (?:entreprise|micro|auto|societe|association|sci)|beneficier|toucher|percevoir|divorcer|heriter|"
     r"faire (?:une|ma) (?:reclamation|demande|declaration)|demander (?:une|un|mon|ma|la|le|des)|donner (?:mon|ma) (?:preavis|demission)|recuperer (?:ma|mon) (?:caution|depot|argent))\b|"
     r"\b(?:quelles?|quels?)(?: sont| est)?(?: les| la| le| mes| l')? ?(?:demarches?|papiers?|justificatifs?|aides?|droits|recours|obligations?|delais? (?:legal|de)|pieces? a fournir|formulaires?|subventions?)\b|"
     r"\b(?:ai je|j'ai|est ce que j'ai|a t on|on a|il a|elle a|avons nous) (?:bien )?(?:le )?droit (?:de|a|au|aux|d').{0,40}\b(?:refus\w+|heures? sup\w*|conges?|absence|arret|salaire|primes?|licenci\w+|travailler|repos|rembours\w+|garantie|retract\w+|aides?|chomage|retraite|construire|louer|sous louer|filmer|enregistrer|jours? feries?|pause|indemnites?|allocations?|rsa|apl|cloture|arbres?|percer|bruler|expuls\w+|augmenter|garder (?:la|ma) caution|avocat|formation|teletravail|dedommag\w+|resili\w+|entrer|couper)|\bil a le droit$|\b(?:est ce que je peux|puis je|je peux) (?:refuser|exiger|contester|resilier|retenir|deduire|me retracter|demander un remboursement|rompre)\b|"
     r"\b(?:faut il|il faut|est ce qu'il faut|est ce que j'ai besoin d'|j'ai besoin d'|ai je besoin d')(?: avoir)? ?(?:un|une|des|faire une?|demander une?) (?:permis|declaration|autorisation|notaire|assurance|attestation|architecte|expert|avocat|huissier|diagnostic|etude)\b|"
-    r"\b(?:mon|ma|mes|notre|le|la|l') ?(?:employeur|patron|proprietaire|proprio|locataire|voisin|assurance|assureur|banque|syndic|bailleur|garagiste|artisan|operateur|vendeur)\b.{0,60}\b(?:refuse|veut pas|ne veut|m'oblige|me demande|me reclame|ne repond|a le droit|me doit|ne me rembourse|rend pas|facture)\b")
+    r"\b(?:mon|ma|mes|notre|le|la|l') ?(?:ancien(?:ne)?|nouvel(?:le)?|nouveau|futur\w*)? ?(?:employeur|patron|proprietaire|proprio|locataire|voisin|assurance|assureur|banque|syndic|bailleur|garagiste|artisan|operateur|vendeur)\b.{0,60}\b(?:refuse|veut pas|ne veut|m'oblige|me demande|me reclame|ne repond|a le droit|me doit|ne me rembourse|rend pas|facture)\b")
 _HESITE = re.compile(
-    r"\bje (?:ne )?sais (?:pas|plus) (?:si je (?:dois|devrais|fais bien|prends|garde|repare|change|vends|loue|achete|accepte)|quoi (?:choisir|decider|prendre)|lequel|laquelle)|\bj'hesite (?:entre|a |a\b|encore)|"
-    r"\b(?:est ce que |tu crois que |tu penses que )?(?:je (?:dois|devrais|ferais mieux de)|il (?:vaut|vaudrait) mieux|on (?:devrait|ferait mieux de)|c'est (?:rentable|interessant|une bonne idee|raisonnable) (?:de|d'))|"
+    r"\btu (?:ferais|choisirais) quoi\b(?=.*\ba ma place\b)|\bje (?:ne )?sais (?:pas|plus) (?:si je (?:dois|devrais|fais bien|prends|garde|repare|change|vends|loue|achete|accepte)|quoi (?:choisir|decider|prendre)|lequel|laquelle)|\bj'hesite (?:entre|a |a\b|encore)|\bje me demande si (?:je (?:dois|devrais|ferais|fais)|on (?:doit|devrait|ferait|fait)|ca vaut|il vaut|c'est)\b|"
+    r"\b(?:est ce que |tu crois que |tu penses que |faut il que )(?:je (?:dois|devrais|ferais mieux de)|on (?:doit|devrait|ferait mieux de))\b|\b(?:dois je|devrais je|je devrais|je ferais mieux de)\b|"
+    r"\bil (?:vaut|vaudrait) mieux\b|\bc'est (?:rentable|interessant|une bonne idee|raisonnable) (?:de|d')|"
     r"\bje (?:le |la |les )?(?:repare|garde|vends|loue|achete|change|prends|accepte|signe|refais|remplace)\b.{0,60}\bou (?:bien )?(?:je|j'|plutot|un|une|neuf|neuve|d'occasion)\b|"
     r"\b(?:faut il|vaut il mieux|est ce qu'il vaut mieux|il vaut mieux)\b.{3,70}\bou\b|\bque choisir entre\b|\b(?:choisir|decider|trancher) entre\b")
 _ENJEU = re.compile(rf"\b(?:{_OBJET}|voitures?|maison|appart(?:ement)?|chauffage|isolation|travaux|credit|pret|emprunt|banque|assurance|mutuelle|travail|boulot|emploi|poste|cdi|cdd|metier|formation|reconversion|entreprise|"
@@ -180,16 +185,16 @@ def _genre(f: str, demande: bool) -> str:
     if _ICI.search(f):
         return ""
     a_lui = demande and re.search(r"\b(?:mon|ma|mes|notre|nos|le|la|les|l'|j'ai|on a)(?=\b|\w)", f)     # « un PC bloqué » : question générale
-    if (_PANNE.search(f) and (a_lui or _APPEL.search(f))) or _REPARER.search(f) or (_SOUCI.search(f) and (demande or re.search(_SYMPTOME, f))):
+    if _HESITE.search(f) and _ENJEU.search(f) and len(f.split()) >= 6 and not leger:
+        return "decision"
+    if (_PANNE.search(f) and (a_lui or _APPEL.search(f))) or (_FLEAU.search(f) and _APPEL.search(f) and re.search(r"\bj'ai\b|\bon a\b|\by a\b|\bdes\b|\bcomment (?:je|on)\b", f)) or _REPARER.search(f) or (_SOUCI.search(f) and (demande or re.search(_SYMPTOME, f))):
         return "panne"
     if _DEMARCHE.search(f):
         return "demarche"
     if leger:
         return ""
-    if _ACHAT.search(f) and (_BIENS.search(f) or re.search(rf"\d ?(?:euros?|€|balles)\b.*\b{_CHOIX}\b|\b{_CHOIX}\b.*\d ?(?:euros?|€|balles)\b|\bqualite ?/? ?prix\b", f)):
+    if (_ACHAT.search(f) or _PROJET.search(f) and _QUOI.search(f)) and (_BIENS.search(f) or re.search(rf"\d ?(?:euros?|€|balles)\b.*\b{_CHOIX}\b|\b{_CHOIX}\b.*\d ?(?:euros?|€|balles)\b|\bqualite ?/? ?prix\b", f)):
         return "achat"
-    if _HESITE.search(f) and _ENJEU.search(f) and len(f.split()) >= 6:
-        return "decision"
     if _COMPARE.search(f) and _BIENS.search(f) and _POUR_CHOISIR.search(f):
         return "achat"
     if _AIDE.search(f):

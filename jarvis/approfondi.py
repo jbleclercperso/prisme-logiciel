@@ -380,7 +380,7 @@ class Coupe:
         self.brut += morceau
         if self.fin >= 0:
             return ""
-        m = self.SEP.search(self.brut)
+        m = self.SEP.search(self.brut, self.pos)    # un saut de ligne n'est jamais laissé passer avant de savoir ce qui le suit
         if m:
             self.fin = m.start()
         else:                                       # « \n-- » : peut-être le début des tirets, on attend la suite
