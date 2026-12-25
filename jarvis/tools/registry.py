@@ -81,105 +81,256 @@ def anthropic_tools() -> list[dict]:
 
 def ollama_tools(names=None) -> list[dict]:
     return [{"type": "function",
-             "function": {"name": t.name, "description": t.court or t.description, "parameters": schema(t)}}
+             "function": {"name": t.name, "description": description(t), "parameters": schema(t)}}
             for t in sorted(TOOLS.values(), key=lambda t: t.name) if names is None or t.name in names]
 
 
-# --- choix des outils pour un modèle local (0.38) --------------------------------------------------------------
-# Tous les outils décrits pèsent plus de 50 000 caractères, soit plus que la fenêtre de 16 000 jetons d'un modèle
-# local : Ollama tronquait sans prévenir, et le modèle, privé de sa consigne ou de ses outils, n'agissait pas.
-# Le modèle local reçoit donc un socle, plus les familles d'outils que la demande évoque.
-SOCLE = ("ouvrir_application", "fermer_application", "ouvrir_url", "recherche_navigateur", "chercher_web",
+# --- choix des outils pour un modèle local (0.38, refait en 0.45) ------------------------------------------------
+# Tous les outils décrits pèsent plus de 50 000 caractères : un modèle local n'en reçoit qu'un SOCLE FIXE (même liste,
+# même ordre : Ollama le reprend de son cache) et les PAQUETS que la demande évoque, entiers, les plus précis d'abord.
+SOCLE = ("ouvrir_application", "fermer_application", "ouvrir_url", "recherche_navigateur", "repondre_web", "chercher_web",
          "lire_page_web", "telecharger", "meteo", "volume", "media", "memoriser", "se_souvenir", "minuteur", "rappel",
          "lister_dossier", "lire_fichier", "ecrire_fichier", "chercher_fichiers", "ouvrir_fichier", "chercher_index",
          "executer_powershell", "afficher", "reglages", "profil_modele", "calculer", "taches", "agenda",
          "presse_papiers", "infos_systeme")
-# 0.44 : socle FIXE du modèle local, toujours le même et dans le même ordre, en tête de ce qu'Ollama relit : son
-# cache de préfixe sert à chaque demande (0,4 s au lieu de 3-5 s mesuré sur le 14b), et les outils des tâches de
-# base y sont toujours (le tri par budget écartait encadre_machine, taille_dossiers, lire_emails : 4/7 au banc).
-SOCLE_LOCAL = ("ouvrir_fichier", "ouvrir_application", "fermer_application", "encadre_machine", "plus_gros_dossiers",
-               "plus_gros_fichiers", "chercher_fichiers", "lister_dossier", "lire_emails", "chercher_web", "calculer",
-               "afficher", "se_souvenir", "memoriser", "rappel", "minuteur", "volume", "media", "encadre_meteo",
-               "chercher_index", "infos_systeme")
+SOCLE_LOCAL = ("ouvrir_application", "fermer_application", "ouvrir_fichier", "repondre_web", "chercher_index",
+               "se_souvenir", "memoriser", "calculer", "rappel", "volume", "lire_media", "trier_fichiers", "ecrire_mail",
+               "voir_ecran")
+REMPLACANTS = {"repondre_web": "chercher_web", "lire_media": "media", "trier_fichiers": "chercher_fichiers",
+               "ecrire_mail": "lire_emails"}   # outil composé absent : l'outil simple tient sa place, en fin de socle
+
+
+def socle_local() -> list[str]:
+    """Le socle présent, dans son ordre fixe, puis les remplaçants des outils composés qui manquent."""
+    out = [n for n in SOCLE_LOCAL if n in TOOLS]
+    return out + [r for n, r in REMPLACANTS.items() if n not in TOOLS and r in TOOLS and r not in out]
+
+
+# Descriptions courtes des outils les plus lourds, pour les modèles locaux (l'attribut court= de l'outil passe avant).
+# « refaire » n'y est pas : sa description liste les procédures apprises.
+COURTS = {
+    "creer": "Crée ou retouche une image ou une vidéo avec ComfyUI. Retouche, photo animée ou vidéo : recette « "
+        "studio » avec les fichiers dans image, image2. action lister = les autres recettes. texte = le résultat voulu.",
+    "fiche_recette": "Affiche une recette ou une idée de repas à l'écran. Dis d'abord le plat et le temps en une phrase, "
+        "puis appelle-le ; 8 ingrédients et 6 étapes au plus.",
+    "apprendre_procedure": "Enregistre une suite d'actions réussie pour la rejouer plus tard à la demande.",
+    "projet": "Crée, modifie, lance, teste ou corrige un programme dans son dossier de projet.",
+    "lancer_tache_longue": "Lance en fond une recherche longue avec document à produire (rapport, dossier, PDF, page).",
+    "interface": "Agit dans un logiciel ouvert : carte = ses boutons et champs (à faire d'abord), puis cliquer, "
+        "ecrire, choisir par leur nom.",
+    "studio_app": "Ouvre le Studio (images, vidéos), y remplit une demande, ou y cherche un résultat.",
+    "regle": "Règle « quand ceci arrive, fais cela ». valeur : le dossier surveillé, le programme ou le "
+        "pourcentage de batterie ; filtre : *.pdf, ou un mot du mail.",
+    "navigateur": "Agit sur un site : ouvrir (rend les éléments numérotés), puis cliquer ou remplir avec le numéro, puis lire.",
+    "outil_perso": "Crée, montre, installe, ouvre ou modifie une mini-application pour lui (convertisseur, suivi, "
+        "calculateur, tableau de bord).",
+    "afficher": "Montre une fiche visuelle à l'écran (tableau, classement, comparaison, chiffres), écrite en HTML simple.",
+    "lancer_travail": "Écrit le plan d'un long travail sur le PC, exécuté ensuite étape par étape.",
+    "chercher_index": "Retrouve un document, une photo ou un e-mail de JB par son nom, son contenu ou l'expéditeur.",
+    "piloter_appli": "Fait une action dans un logiciel appris (menus, boutons) à partir d'un ordre en français.",
+    "maison": "Commande la maison connectée : lumières, volets, chauffage, prises, scènes. regler : valeur en % ou en degrés.",
+    "reglages": "Lit ou change un réglage de Jarvis : voix, vitesse, style des réponses, micro, mode.",
+    "alertes": "Règle les alertes automatiques (disque plein, limites, mails suivis) et leurs seuils.",
+    "agenda": "Agenda de JB : ajouter, lister, chercher ou supprimer un rendez-vous.",
+    "services": "Montre, lance ou relance les services dont Jarvis a besoin (Ollama, ComfyUI, Hermes…).",
+    "souris": "Clique ou fait défiler à des coordonnées de la dernière capture_ecran (même fenetre).",
+    "envoyer_email": "Envoie un nouvel e-mail ; le texte est montré à JB, qui donne son accord.",
+    "tele": "Commande la télé. action : allumer, eteindre, volume (valeur 0-100), muet, chaine (valeur = "
+        "numéro), application (valeur = Netflix…), pause, lecture, accueil, retour, ok, haut, bas, gauche, droite.",
+    "envoyer_fichier_telephone": "Envoie un fichier du PC sur le téléphone de JB (« la photo que je viens de faire »…).",
+    "confier_a_hermes": "Confie une tâche complexe et longue à l'agent Hermes.",
+    "blender": "Ouvre Blender ou y exécute un script (objet 3D, rendu).",
+    "creer_extension": "Ajoute un nouvel outil à Jarvis en écrivant son code Python.",
+    "carte_pc": "Cherche où se trouve un logiciel, un dossier ou un jeu sur le PC, ou apprend un nouveau nom.",
+    "profil_modele": "Change de modèle local (généraliste, rapide, sans filtre, développement, gros) ou dit lequel sert.",
+    "api_externe": "Appelle un service web déjà déclaré, avec sa clé gardée dans le coffre.",
+    "lancer_mission": "Lance un agent de fond sur une mission de programmation dans un dossier.",
+    "travaux": "Suit un long travail : où ça en est, pause, reprise, annulation, accord.",
+    "se_souvenir": "Cherche dans toute la mémoire : JB, ses proches, ses projets, ses décisions, les échanges passés.",
+    "marees": "Donne les horaires et coefficients de marée d'un port.",
+    "taille_dossiers": "Mesure la place prise par les sous-dossiers d'un dossier.",
+    "reglage_windows": "Règle Windows : luminosite (0-100), mode_sombre, wifi (oui/non), vider_corbeille, ou "
+        "page_parametres (valeur = bluetooth, son, affichage…).",
+    "lire_fichier": "Lit le contenu d'un fichier (texte, PDF, Word, Excel).",
+    "planifier": "Programme une instruction répétée à heure fixe, certains jours.",
+    "verifier_workflow": "Vérifie qu'un workflow ComfyUI peut tourner sur ce PC, ou ce qui lui manque.",
+    "annuler": "Annule les dernières actions de Jarvis sur les fichiers.",
+    "plus_gros_fichiers": "Affiche les plus gros fichiers du PC ou d'un dossier.",
+    "proposition_procedure": "Enregistre ou refuse la procédure que Jarvis vient de proposer.",
+    "telecharger": "Télécharge un fichier depuis son adresse ; sur une page, donne les liens de ses fichiers.",
+    "ressources": "Dit qui occupe la carte graphique et la mémoire, ou libère de la place.",
+    "capture_ecran": "Prend une capture de l'écran ou d'une fenêtre, et l'enregistre si besoin.",
+    "mails_suivis": "Montre les mails suivis (étoile) restés sans réponse.",
+    "ouvrir_application": "Ouvre un logiciel ou un jeu par son nom, avec des arguments si besoin ; vérifie qu'il s'est ouvert.",
+    "emails_a_traiter": "Liste les mails qui attendent une réponse de JB.",
+    "tache_longue": "Suit une recherche longue : avancement, pause, reprise, annulation.",
+    "repondre_email": "Répond à un e-mail lu (son identifiant) ; le texte est montré à JB, qui donne son accord.",
+    "index_pc": "Dit où en est l'index du PC, le relance ou le met en pause.",
+    "chercher_memoire": "Cherche dans la mémoire par le sens.",
+    "calculer": "Calcule exactement (total, TVA, pourcentage, moyenne), jamais de tête. Point pour les décimales : "
+        "(180 + 65.5) * 1.2",
+    "liberer_carte_graphique": "Libère la carte graphique (décharge les modèles).",
+    "brouillon_mail": "Range un brouillon de réponse à un mail, sans l'envoyer.",
+    "infos_systeme": "Donne l'état du PC : processeur, mémoire, carte graphique, disques, programmes gourmands.",
+    "encadre_machine": "Affiche l'état du PC (RAM, VRAM, processus gourmands) et le résume.",
+    "encadre_meteo": "Affiche et donne la météo d'une ville, pour aujourd'hui ou un jour prochain.",
+    "plus_gros_dossiers": "Affiche les plus gros dossiers du PC.",
+    "minuteur": "Lance un minuteur en secondes, avec un message dit à la fin.",
+    "attendre": "Attend quelques secondes pendant un chargement.",
+    "hermes": "Dit où en est l'agent Hermes.",
+}
+
+
+def description(t: Tool) -> str:
+    """Ce qu'un modèle local lit de l'outil : court=, sinon la table ci-dessus, sinon la description d'origine."""
+    return t.court or COURTS.get(t.name) or t.description
+
+
+DYNAMIQUES: list = []                       # fonctions (demande repliée) -> noms d'outils
+
+# Un paquet = (motif, outils). Il est donné ENTIER ; son rang vient de PRECIS puis du nombre de mots qui l'évoquent.
+FAMILLES = [
+    (r"\bmails?\b|e-?mails?|courriels?|boite (?:mail|de reception|aux lettres)|\bcontacts?\b|newsletter|piece jointe|expediteur|"
+     r"\b(?:ecris|reponds|repondre|ecrire|envoie|transfere)[- ](?:a\b|lui|leur|un message)",
+     ("lire_emails", "repondre_email", "envoyer_email", "contacts")),
+    (r"brouillon|mails? (?:suivis?|a traiter|en attente|sans reponse|importants?)|a traiter|suivis|qui attend",
+     ("emails_a_traiter", "mails_suivis", "brouillon_mail")),
+    (r"\btelecharg", ("telecharger", "chercher_web", "lire_page_web")),
+    (r"\bsites?\b|\burl\b|\bliens?\b|\bpages?\b|navigat|internet|youtube|google|\bweb\b|en ligne|actualite|\bprix\b|horaires?|"
+     r"\bnews\b|infos? du jour|\bcours (?:du|de la|de l)|wikipedia|leboncoin|amazon",
+     ("chercher_web", "lire_page_web", "ouvrir_url", "recherche_navigateur")),
+    (r"\blis\b|\blire\b|contenu|\becris\b|\becrire\b|redige|note dans|\.(?:txt|pdf|docx?|xlsx?|csv|md|py|json)\b|\bfichiers?\b|"
+     r"\bdocuments?\b|bloc-?notes|enregistre|sauvegarde|sur (?:mon|le) bureau|\bresume|\bdevis\b|factures?\b|contrat|tableur",
+     ("lire_fichier", "ecrire_fichier", "chercher_fichiers")),
+    (r"copi|deplac|renomm|supprim|effac|corbeille|dossiers?\b|\brange|\btri(?:e|er|es)\b|\bvide|telechargements|captures? d'ecran|"
+     r"mes (?:images|photos|videos|documents|fichiers|pdf)|doublons|"
+     r"derni(?:er|ere|ers|eres) (?:captures?|fichiers?|photos?|images?|telechargements?|videos?|documents?)",
+     ("deplacer", "copier", "creer_dossier", "supprimer", "lister_dossier", "chercher_fichiers", "fichier_recent")),
+    (r"\bzip|compress|archiv|\bextrai", ("archive",)),
+    (r"imprim", ("imprimer", "chercher_fichiers")),
+    (r"\btaille|espace|\bgros(?:se|ses)?\b|volumineu|\bplace\b|disque|\bgo\b|gigas?\b|\blourds?\b",
+     ("plus_gros_fichiers", "plus_gros_dossiers", "taille_dossiers", "infos_systeme")),
+    (r"\brame|ralenti|\blente?\b|\bram\b|memoire vive|\bvram\b|processeur|\bcpu\b|\bgpu\b|carte graphique|ressources?\b|"
+     r"\b(?:mon|le|ce) pc\b|\bordi|machine\b|surchauff|\bplante|processus|temperature du",
+     ("encadre_machine", "infos_systeme", "ressources")),
+    (r"\bservices?\b|ollama|comfy|libere", ("services", "liberer_carte_graphique")),
+    (r"cliqu|fenetres?\b|boutons?\b|\btape|raccourci|touches?\b|\becran\b|interface|\bchamp|\bmenu\b|\bcoche|selectionn|onglet|"
+     r"formulaire|plein ecran|\bzoom|defil|\bdescends|\bremonte|\breduis|agrandi|maximis|\bcolle|numeros\b|\bvalide|appuie|echap",
+     ("geste", "cliquer", "numeros", "interface", "fenetres", "taper_texte", "raccourci_clavier")),
+    (r"\bcaptures?\b|souris|copie d'ecran|\bglisse", ("capture_ecran", "souris")),
+    (r"\bsites?\b|\bpages?\b|navigateur|onglet|formulaire|\bconnecte|\bcompte\b", ("navigateur",)),
+    (r"musique|chanson|morceau|\bpause\b|lecture|playlist|spotify|deezer|radio\b|album|\bjoue|piste|suivante?\b|precedente?\b|"
+     r"videos?\b|\bfilms?\b|\bvlc\b|episode|\bseries?\b|podcast|\bson\b", ("media", "lire_media")),
+    (r"minut|\bsecondes?\b|chrono|compte a rebours|alarme|reveil|\bdans (?:une|\d+|deux|trois) heures?|\brappels?\b",
+     ("minuteur", "lister_rappels")),
+    (r"meteo|quel temps|temps (?:fait|va|qu'il)|pluie|pleu[vt]|neige|temperature|\bvent\b|soleil|orage|\bdegres\b|parapluie",
+     ("encadre_meteo", "meteo")),
+    (r"agenda|rendez|calendrier|reunion|programme de|emploi du temps|\bprevu\b", ("agenda", "encadre_agenda")),
+    (r"\btaches?\b|a faire|\btodo\b|liste de|\bcourses\b", ("taches", "encadre_taches")),
+    (r"affich|\bmontre|tableau|classement|\bcompar|graphique\b|schema|encadre|\bliste", ("afficher",)),
+    (r"presse.papier|\bcopie|\bcolle|\bcorrige|orthographe", ("presse_papiers",)),
+    (r"powershell|\bcommande\b|\bscript|terminal|invite de|ligne de commande", ("executer_powershell",)),
+    (r"\breglages?\b|\bregle (?:ta|le|la|ton)|parametr|ta voix|plus vite|moins vite|\bstyle\b|sois bref|plus court|tes reponses",
+     ("reglages",)),
+    (r"\bprofil|\bmodeles?\b|mode (?:rapide|gros|generaliste|sans filtre|dev)", ("profil_modele",)),
+    (r"telephone|\btel\b|portable|smartphone|localsend|mobile|\bsms\b",
+     ("envoyer_fichier_telephone", "telephone", "envoyer_sur_telephone")),
+    (r"alerte|previens|\bseuil|\blimite|forfait|\busage\b", ("alertes",)),
+    (r"logiciel|\bapplis?\b|application|apprends|nouveau projet|dans le menu", ("piloter_appli", "interface")),
+    (r"\bgener|dessin|\banime|comfy|montage|civitai|\blora\b|retouch|illustr|portrait|\bstudio\b|en video|"
+     r"(?:cett?e|la|une|ma) (?:image|photo|video|affiche)\b|\b(?:image|photo|video|logo) (?:de|d'|avec)", ("creer", "studio_app")),
+    (r"workflow|civitai", ("verifier_workflow",)),
+    (r"wifi|wi-fi|bluetooth|reseau|connexion|\bip\b|luminosite|\bsombre\b|mode clair|notif|parametre|fond d'ecran",
+     ("reglage_windows", "reseau", "notification")),
+    (r"\betein|redemarr|\bveille\b|verrouill|batterie|ferme (?:la )?session", ("alimentation",)),
+    (r"install|mises? a jour|\ba jour\b|\bversion\b", ("logiciels",)),
+    (r"planifi|planning|tous les|toutes les|\bchaque\b|routine|\bregles?\b|habitude|automatique", ("planifier", "planning", "regle")),
+    (r"procedure|\brefai|apprend|comme (?:la derniere fois|d'habitude)", ("refaire", "procedures", "apprendre_procedure",
+                                                                      "proposition_procedure")),
+    (r"historique|\bbilan|rapport du matin|j'ai fait|tu as fait|on a (?:fait|dit)|(?:t'ai|m'as) (?:dit|demande)",
+     ("historique", "faire_le_bilan", "rapport_du_matin")),
+    (r"\bannul|\bdefai|derniere action|remets comme", ("annuler", "dernieres_actions")),
+    (r"\boublie|\bmemoire\b|souviens|\bretenu", ("oublier", "lire_memoire", "chercher_memoire")),
+    (r"\battend|patiente", ("attendre",)),
+    (r"recette|repas|cuisin|\bdiner|dejeuner|\bplats?\b|\bmanger|\bmenu\b|dessert|ingredient|gouter|petit.dej", ("fiche_recette",)),
+    (r"\btele\b|television|\bchaine\b|netflix", ("tele",)),
+    (r"lumieres?\b|\blampe|chauffage|\bprises? (?:connect|electr|du|de la)|volets?\b|thermostat|domotique|maison connectee|\ballume|"
+     r"\beteins (?:la|le|les)", ("maison",)),
+    (r"marees?\b|coefficient", ("marees",)),
+    (r"\bprojets?\b|programme (?:qui|pour|en)|\bcode[rz]?\b", ("projet",)),
+    (r"blender|\b3d\b", ("blender",)),
+    (r"hermes|\bmission|approfondi", ("confier_a_hermes", "hermes", "lancer_mission", "missions")),
+    (r"\btravail long|\btravaux\b|plusieurs (?:temps|etapes)|en fond\b", ("lancer_travail", "travaux")),
+    (r"extension|nouvel outil|\bapi\b|\bcles?\b", ("creer_extension", "extensions", "api_externe")),
+    (r"\brapport\b|dossier (?:complet|sur)|expose\b|\bguide\b|interacti|recherche (?:longue|complete|approfondie)|tache longue|"
+     r"document (?:sur|complet)|renseigne-toi|ou en est|\bpdf (?:sur|complet)", ("lancer_tache_longue", "tache_longue")),
+    (r"\bclaude\b|renfort", ("renfort_claude",)),
+    (r"\bindex", ("index_pc",)),
+    (r"\boutils? (?:pour|qui|de)|convertisseur|tableau de bord|pomodoro|suivi de|calculateur|tracker|mini-?appli", ("outil_perso",)),
+    (r"\bou (?:est|se trouve) (?:installe|le logiciel|le jeu|l'appli)|carte du pc|\bappelle (?:ca|ce|cette)", ("carte_pc",)),
+]
+_CONNUS = set(SOCLE) | set(SOCLE_LOCAL) | {n for _, names in FAMILLES for n in names}
+
+# Le verbe ou le nom exact qui désigne UN outil : il passe devant le reste de son paquet, et ne se perd pas.
+PRECIS = {
+    "deplacer": r"deplac|\brange|\bmets .{0,40}\bdans (?:le dossier|documents|images)|\btrie", "copier": r"\bcopi", "supprimer": r"supprim|effac|jette",
+    "creer_dossier": r"(?:cree|nouveau|creer|fais).{0,20}dossier", "archive": r"\bzip|compress|\bextrai", "imprimer": r"imprim",
+    "lister_dossier": r"contenu du dossier|qu'y a-t-il dans|telechargements|captures?", "lire_fichier": r"\blis\b|\blire\b|resume|contenu|montant",
+    "ecrire_fichier": r"\becris|\becrire|note dans|enregistre|\.txt", "chercher_fichiers": r"trouve|cherche|ou est|derniere?|\bmes videos",
+    "envoyer_email": r"\b(?:ecris|envoie|envoyer).{0,30}(?:mail|message|courriel)|ecris a", "repondre_email": r"repond",
+    "contacts": r"contact|numero de|adresse (?:de|mail)|(?:mail|message|ecris|reponds) a ", "lire_emails": r"\bmails?\b|courriel",
+    "fenetres": r"fenetre|\breduis|agrandi", "interface": r"cliqu|bouton|champ|menu|coche", "taper_texte": r"\btape|\becris .{0,40}dans la",
+    "raccourci_clavier": r"raccourci|touche|\bcolle|control|ctrl|echap", "capture_ecran": r"\bcapture", "souris": r"souris|defile",
+    "navigateur": r"formulaire|sur (?:le|ce) site", "geste": r"onglet|fenetre|defil|plein ecran|touche|\breduis|agrandi|\bcolle",
+    "cliquer": r"cliqu", "numeros": r"numeros", "minuteur": r"minut|compte a rebours", "media": r"musique|\bpause|morceau|chanson|\bjoue",
+    "encadre_machine": r"\brame|\bram\b|vram|lent", "encadre_meteo": r"meteo|temps|pleu|pluie", "agenda": r"agenda|rendez",
+    "taches": r"\btache|a faire|liste de|courses", "presse_papiers": r"presse.papier", "executer_powershell": r"powershell|commande",
+    "telecharger": r"telecharg", "reglage_windows": r"luminosite|wifi|bluetooth|sombre", "reseau": r"reseau|connexion|\bip\b",
+    "alimentation": r"etein|redemarr|veille|verrouill", "logiciels": r"install|mise a jour|a jour", "annuler": r"annul|defai",
+    "creer": r"\bgener|dessin|anime|retouch|image|photo", "afficher": r"affich|tableau|\bmontre", "ouvrir_url": r"\bouvre.{0,30}(?:site|page)|\bva sur",
+    "lire_page_web": r"(?:lis|resume).{0,30}page", "plus_gros_fichiers": r"gros fichier", "plus_gros_dossiers": r"gros dossier|place",
+    "planifier": r"tous les|toutes les|chaque", "historique": r"historique|j'ai fait|(?:t'ai|m'as) (?:dit|demande)",
+    "projet": r"projet", "fichier_recent": r"derniere?s?\b", "refaire": r"\brefai", "oublier": r"oublie", "tele": r"\btele\b",
+    "studio_app": r"\bstudio", "services": r"service", "chercher_web": r"cherche|prix|actualite",
+}
+
+
+def _replie(text) -> str:
+    import unicodedata
+    t = str(text or "").replace("’", "'").replace("œ", "oe").lower()
+    return unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
 
 
 def familles(text: str) -> list[str]:
-    """Les outils des familles que la demande évoque (sans limite de place), dans l'ordre des familles."""
-    import unicodedata
-    f = unicodedata.normalize("NFKD", str(text).lower()).encode("ascii", "ignore").decode()
+    """Les outils que la demande évoque (sans limite de place) : ceux que nomme un mot précis d'abord, puis le reste
+    de leurs paquets, puis les autres paquets, le plus évoqué en premier."""
+    f = _replie(text)
+    vus = []
+    for rang, (pattern, names) in enumerate(FAMILLES):
+        mots = {m.group(0) for m in re.finditer(pattern, f)}
+        if mots:
+            la = [n for n in names if n in TOOLS]
+            nets = [n for n in la if n in PRECIS and re.search(PRECIS[n], f)]
+            vus.append((-(len(nets) * 2 + len(mots)), rang, nets, la))
+    vus.sort(key=lambda v: v[:2])
     out: list[str] = []
-    for pattern, names in FAMILLES:
-        if re.search(pattern, f):
-            out += [n for n in names if n in TOOLS and n not in out]
     for fn in DYNAMIQUES:                   # chantier applis : le nom d'un logiciel appris appelle ses outils
         try:
             out += [n for n in fn(f) if n in TOOLS and n not in out]
         except Exception:
             pass
+    for n in TOOLS:                         # extensions ajoutées par lui : un mot de leur nom suffit
+        if n not in _CONNUS and n not in out and any(len(m) >= 4 and m[:5] in f for m in _replie(n).split("_")):
+            out.append(n)
+    for groupe in (2, 3):
+        for v in vus:
+            out += [n for n in v[groupe] if n not in out]
     return out
-
-
-DYNAMIQUES: list = []                       # fonctions (demande repliée) -> noms d'outils
-
-
-FAMILLES = [
-    # 0.44 : ce qui était dans l'ancien socle et n'est plus dans SOCLE_LOCAL vient quand la demande l'évoque
-    (r"telecharg", ("telecharger",)),
-    (r"site|url|lien|page web|navigat|internet|youtube|google|\bweb\b", ("ouvrir_url", "recherche_navigateur", "lire_page_web")),
-    (r"\blis\b|\blire\b|contenu|ecris|ecrire|redige|note dans|fichier texte|document", ("lire_fichier", "ecrire_fichier")),
-    (r"powershell|commande|script|terminal|invite", ("executer_powershell",)),
-    (r"regl|parametr|ta voix|plus vite|moins vite|style|sois bref|plus court", ("reglages",)),
-    (r"profil|modele", ("profil_modele",)),
-    (r"tache|a faire|todo|liste de", ("taches",)),
-    (r"agenda|rendez|calendrier|reunion|programme de", ("agenda",)),
-    (r"presse.papier|copie|colle", ("presse_papiers",)),
-    (r"meteo|quel temps|pluie|pleuv|temperature|vent", ("meteo",)),
-    (r"copi|deplac|renomm|supprim|effac|corbeille|dossier|fichier|zip|compress|archive|taille|espace|imprim|range|\btri|"
-     r"gros|volumineu|place|disque",
-     ("plus_gros_fichiers", "plus_gros_dossiers", "copier", "deplacer", "supprimer", "creer_dossier", "taille_dossiers", "archive", "imprimer")),
-    (r"mail|courriel|boite|ecris a|reponds a|envoie a|contact|numero|adresse",
-     ("lire_emails", "emails_a_traiter", "envoyer_email", "repondre_email", "contacts", "mails_suivis",
-      "brouillon_mail")),
-    (r"telephone|\btel\b|portable|smartphone|localsend|mobile",
-     ("envoyer_fichier_telephone", "telephone", "envoyer_sur_telephone")),
-    (r"alerte|previens|previens|seuil|limite|forfait|gigas?\b|\bgo\b|usage",
-     ("alertes",)),
-    (r"cliqu|souris|fenetre|bouton|\btape|raccourci|touche|capture|ecran|interface|champ|menu|coche|selectionn|"
-     r"site|page|navigateur|onglet|formulaire|connecte",
-     ("interface", "souris", "capture_ecran", "fenetres", "taper_texte", "raccourci_clavier", "navigateur")),
-    (r"logiciel|appli|apprends|nouveau projet|dans le menu", ("piloter_appli", "interface")),
-    (r"image|photo|video|dessin|gener|anime|comfy|visage|montage|workflow|civitai|lora|retouch|illustr|portrait|studio",
-     ("creer", "studio_app", "verifier_workflow", "liberer_carte_graphique")),
-    (r"wifi|bluetooth|reseau|luminosite|etein|redemarr|veille|verrouill|batterie|install|logiciel|mise a jour|"
-     r"a jour|parametre|sombre|notif|service|memoire vive|carte graphique|ressource|ollama",
-     ("reglage_windows", "reseau", "alimentation", "logiciels", "notification", "services", "ressources",
-      "liberer_carte_graphique")),
-    (r"planifi|planning|tous les|chaque|routine|regle|habitude|procedure|refai|apprend|bilan|historique|hier|"
-     r"oubli|annul|defai|derniere|rapport|souvien|memoire|attend",
-     ("planifier", "planning", "lister_rappels", "regle", "apprendre_procedure", "refaire", "procedures",
-      "historique", "oublier", "lire_memoire", "faire_le_bilan", "rapport_du_matin", "dernieres_actions", "annuler",
-      "attendre", "proposition_procedure")),
-    (r"recette|repas|cuisin|diner|dejeuner|\bplats?\b|manger|\bmenu|dessert|ingredient|gouter|petit.dej",
-     ("fiche_recette",)),                                                     # rendu premium : fiche recette
-    (r"\btele\b|television|chaine|netflix", ("tele",)),
-    (r"lumiere|lampe|chauffage|maison|prise|volet|thermostat", ("maison",)),
-    (r"maree|\bport\b|coefficient", ("marees",)),
-    (r"projet|programme|application|code|script|blender|3d|hermes|mission|approfondi|travail|extension|\bapi\b|\bcle\b",
-     ("projet", "blender", "confier_a_hermes", "hermes", "lancer_mission", "missions", "lancer_travail", "travaux",
-      "creer_extension", "extensions", "api_externe")),
-    (r"pdf|rapport|dossier|document|expose|guide|interacti|tache|recherche|renseigne|ou en est",   # 0.40 tâches longues
-     ("lancer_tache_longue", "tache_longue")),
-    (r"claude|renfort|forfait|en ligne", ("renfort_claude",)),
-    (r"index", ("index_pc",)),
-    (r"outil|appli|convertisseur|tableau de bord|pomodoro|suivi de|calculateur|tracker",   # 0.40 mini-applications
-     ("outil_perso",)),
-]
-_CONNUS = set(SOCLE) | {n for _, names in FAMILLES for n in names}
 
 
 def _weight(name: str) -> int:
     t = TOOLS.get(name)
-    return len(t.court or t.description) + len(str(t.params)) + 120 if t else 0
+    return len(description(t)) + len(str(t.params)) + 120 if t else 0
 
 
 def pick(text: str, budget: int, keep=()) -> set[str] | None:
@@ -188,12 +339,7 @@ def pick(text: str, budget: int, keep=()) -> set[str] | None:
     de la place (une liste stable évite au modèle de tout relire)."""
     if sum(_weight(n) for n in TOOLS) <= budget:
         return None
-    import unicodedata
-    f = unicodedata.normalize("NFKD", str(text).lower()).encode("ascii", "ignore").decode()
-    order = [n for n in SOCLE if n in TOOLS]
-    for pattern, names in FAMILLES:
-        if re.search(pattern, f):
-            order += [n for n in names if n in TOOLS]
+    order = [n for n in SOCLE if n in TOOLS] + familles(text)
     order += [n for n in TOOLS if n not in _CONNUS]   # extensions ajoutées par lui
     order += list(keep)
     out, used = set(), 0

@@ -166,14 +166,13 @@ def test_agacement():
     # sans demande précédente : excuse minimale
     b2 = mixte(Local(), Strong())
     assert b2.ask("ALORS ???").startswith("Pardon, je reprends.")
-    # renfort coupé : il demande avant de passer par Claude, et le oui relance la demande d'avant
-    s3 = Strong()
-    b3 = mixte(Local(["ok"]), s3, renfort=False)
+    # 0.45 : renfort coupé = 100 % local. La demande d'avant repart en local, Claude n'est jamais proposé
+    s3, l3 = Strong(), Local(["ok", "Trouvé."])
+    b3 = mixte(l3, s3, renfort=False)
     b3.ask("cherche le fichier du devis")
     out = b3.ask("tu comprends rien")
-    assert out.startswith("Pardon. J'avais compris : cherche le fichier du devis") and "Veux-tu" in out and s3.asked == []
-    b3.ask("oui vas-y")
-    assert "cherche le fichier du devis" in s3.asked[0]
+    assert out.startswith("Pardon. J'avais compris : cherche le fichier du devis") and "Claude" not in out and s3.asked == []
+    assert "cherche le fichier du devis" in l3.asked[-1] and len(l3.asked) == 2
     brainmod.on_route = None
 
 
