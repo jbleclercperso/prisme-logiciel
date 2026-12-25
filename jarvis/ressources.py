@@ -792,17 +792,41 @@ def comfy_garde_la_main(config: dict, snap: dict) -> bool:
     return gone
 
 
-_a_rendre = {"oui": False}      # le modèle local a quitté la carte pour ComfyUI : à remettre dès qu'il a fini
+_a_rendre = {"oui": False, "libre": 0.0}   # le modèle local a quitté la carte pour ComfyUI : à remettre quand il a fini ;
+#                                            « libre » : depuis quand ComfyUI ne génère plus
+CALME_S = 60                                # entre deux créations d'une série, on ne recharge rien
 
 
-def comfy_a_fini(snap: dict) -> bool:
-    """ComfyUI a fini de générer après avoir pris la place du modèle local : il faut le préparer TOUT DE SUITE
-    (le modèle qui tient dans la place restante, consigne et conversation relues d'avance). Sans cela la
-    demande suivante rechargeait tout : 8 s pour le 4b, 25 s + 1 min de relecture pour le 14b (mesuré le 19/12)."""
-    if not _a_rendre["oui"] or (snap.get("comfyui") or {}).get("en_cours"):
+def en_conversation(delai: float = 180.0) -> bool:
+    """JB et Jarvis viennent-ils de se parler ? Alors le modèle revient sans attendre le calme."""
+    try:
+        from . import core as _core
+        t = float(_core.DERNIERE.get("t") or 0)
+        return bool(t) and time.monotonic() - t < delai
+    except Exception:
         return False
-    _a_rendre["oui"] = False
+
+
+def comfy_a_fini(snap: dict, now: float | None = None) -> bool:
+    """ComfyUI a fini de générer après avoir pris la place du modèle local : il faut le préparer d'avance
+    (consigne et conversation relues). Sans cela la demande suivante rechargeait tout : 25 s pour le 14b (19/12).
+    0.45 : seulement quand il a VRAIMENT fini. Entre deux créations d'une série (quelques secondes), recharger 7 à
+    13 Go pour les rendre aussitôt saturait la mémoire du PC ; on attend une minute de calme, sauf si JB est en train
+    de parler avec Jarvis."""
+    now = time.monotonic() if now is None else now
+    c = snap.get("comfyui") or {}
+    if not _a_rendre["oui"]:
+        return False
+    if c.get("en_cours") or c.get("en_attente"):
+        _a_rendre["libre"] = 0.0
+        return False
+    if not _a_rendre["libre"]:
+        _a_rendre["libre"] = now
+    if now - _a_rendre["libre"] < CALME_S and not en_conversation():
+        return False
+    _a_rendre.update(oui=False, libre=0.0)
     return True
+
 
 def liberer(config: dict, cible: str = "tout", brain=None) -> str:
     """À la demande (« libère la carte ») : décharge le modèle local, ComfyUI, ou les deux. Dit ce qui a été fait."""
@@ -906,7 +930,10 @@ def start(core) -> bool:
         while True:
             try:
                 snap = mesure(config)
-                if comfy_garde_la_main(config, snap) and getattr(core, "warm", None):
+                # 25/12, relevé chez JB (`resident: non` depuis le 22/12) : sans résident, ce warm() rechargeait le gros
+                # modèle EN PLEINE génération ; déchargé 8 s après, rechargé, etc. : 16 chargements en 10 minutes, 15 à
+                # 138 s chacun, mémoire vive à 0,4 Go, gels et écrans bleus le 23/12.
+                if comfy_garde_la_main(config, snap) and resident(config) and getattr(core, "warm", None):
                     core.warm()                     # le gros modèle part ; le résident (re)prend place tout de suite
                 if comfy_a_fini(snap) and getattr(core, "warm", None):
                     core.warm()                     # ComfyUI a fini : le modèle local revient sans attendre la demande
