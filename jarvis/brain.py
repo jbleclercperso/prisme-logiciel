@@ -1450,11 +1450,13 @@ class MixteBrain(Brain):
             if len(said.split()) <= 8 and NO.match(said):
                 self.last_route = "local"
                 return "D'accord, je reste en local."
-        if agace(text):
+        dite = str(tools.runtime.phrase or "").strip()      # 0.45 : sans la recherche Internet ou les souvenirs glissés devant,
+        dite = dite if dite and text.endswith(dite) and "[Fichiers joints" not in text else text   # dont les mots ne doivent ni l'agacer ni l'envoyer chez Claude
+        if agace(dite):
             return self._agacement(text)
-        if len(_fold(text).split()) >= 3:
-            self.last_request = text
-        if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(text):
+        if len(_fold(dite).split()) >= 3:
+            self.last_request = dite
+        if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(dite):
             return self._remember(text, self._claude(text))     # renfort autorisé : le riche va droit à Claude
         if self.renfort() and self.config["cerveau"].get("claude_si_resident", True) and self._resident_seul():
             return self._remember(text, self._claude(text))     # 0.44 : gros modèle absent (ComfyUI) : Claude, 0,7 s

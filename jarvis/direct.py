@@ -771,7 +771,8 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         site = {"internet": "google", "le web": "google", "wiki": "wikipedia", "google maps": "maps"}.get(site, site)
         if not x or len(x) > 100:
             return None
-        if site == "google":                                # 0.45 : il veut la réponse, pas une page à lire (web_voix)
+        # 0.45 : il veut la réponse, pas une page à lire (web_voix) ; des images, elles, se regardent
+        if site == "google" and not re.match(r"(?:une? |des |les? )?(?:images?|photos?|logos?|fonds? d'ecran)\b", fold(x)):
             return None
         noms = {"google": "Google", "youtube": "YouTube", "wikipedia": "Wikipédia", "amazon": "Amazon", "maps": "Google Maps"}
         return Order(kind, "recherche_navigateur", {"requete": x, "site": site}, f"Je cherche « {x} » sur {noms.get(site, site)}.")

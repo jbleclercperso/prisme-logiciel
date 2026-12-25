@@ -27,7 +27,7 @@ LIRE = re.compile(rf"^{_DEBUT}(?:lis|lire|me lire)(?: moi)? {_CIBLE}{_FIN}")
 SUITE = re.compile(rf"^{_DEBUT}(?:(?:donne|dis|lis)(?: moi)? )?la suite(?: de (?:l'|cet )article)?{_FIN}|"
                    rf"^{_DEBUT}(?:continue|reprends) (?:la lecture|de lire|l'article){_FIN}")
 NAVIGATEUR = re.compile(rf"^{_DEBUT}(?:ouvre|montre|affiche)(?: moi)? (?:(?:la|cette|ma) recherche|les resultats)"
-                        rf"(?: (?:dans|sur) (?:le navigateur|google|chrome|internet))?(?: (?:sur|de|pour) (?P<x>.{{3,80}}?))?{_FIN}")
+                        rf"(?:(?: (?:sur|de|pour) (?P<y>.{{3,80}}?))? (?P<nav>(?:dans|sur) (?:le navigateur|google|chrome|internet))(?: (?:sur|de|pour) (?P<x>.{{3,80}}?))?)?{_FIN}")
 TITRES = re.compile(
     rf"^{_DEBUT}(?:(?:donne|lis|dis|montre|affiche|fais)(?: moi)? |quels sont |quelles sont |c'est quoi |quoi de neuf dans )?"
     r"(?:les (?:gros |grands )?titres(?: de l'actualite| de l'actu| des infos| de la presse)?|les infos|les informations(?= du jour)|"
@@ -49,6 +49,10 @@ def _choisi(m, items: list[dict], lu: dict | None) -> int:
     if g.get("x"):                                  # « l'article sur Mbappé » : le titre qui en parle
         from .web_texte import mots
         voulu = set(mots(g["x"]))
+        if re.search(r"\b(?:site|page web) (?:sur|de|d')", m.group(0)):    # « le site de la Fnac » : son adresse, pas un article qui en parle
+            colle = re.sub(r"\W", "", g["x"])
+            return next((k for k, i in enumerate(items, 1) if len(colle) > 2 and
+                         re.sub(r"^(?:la|le|les)(?=...)", "", colle) in re.sub(r"\W", "", i["url"].split("/")[2])), 0)
         notes = [len(voulu & set(mots(i["titre"]))) for i in items]
         return notes.index(max(notes)) + 1 if voulu and max(notes) * 2 >= len(voulu) else 0
     return lu["n"] if lu else 1
@@ -68,10 +72,13 @@ def match(orig: str, f: str, config: dict) -> Order | None:
     from .tools import repondre_web as rw
     items, lu = rw.derniers(), rw.DERNIERS["lu"]
     if SUITE.match(f):
-        return Order("web_suite", "lire_resultat", {"action": "suite"}, "", verbatim=True) if lu and items else None
+        # « la suite » nue : celle de l'article, seulement si le cerveau n'a pas répondu à autre chose entre-temps
+        a_lui = lu and items and (not lu.get("pause") or re.search(r"article|lecture|de lire", f))
+        return Order("web_suite", "lire_resultat", {"action": "suite"}, "", verbatim=True) if a_lui else None
     m = NAVIGATEUR.match(f)
     if m:
-        x = orig[m.start("x"):m.end("x")] if m.group("x") and len(orig) == len(f) else m.group("x") or ""
+        g = "x" if m.group("x") else "y"                # « les résultats de l'analyse » sans « navigateur » : pas pour lui
+        x = orig[m.start(g):m.end(g)] if m.group(g) and len(orig) == len(f) else m.group(g) or ""
         x = x.strip(" .!?") or (rw.DERNIERS["requete"] if items else "")
         return Order("recherche_web", "recherche_navigateur", {"requete": x, "site": "google"},
                      f"J'ouvre la recherche « {x} ».") if x else None
@@ -100,7 +107,7 @@ PERSO = re.compile(
     r"ordinateur|ordi|disque|ecran|fenetres?|onglets?|logiciels?|comfyui|studio|projets?|volume|processus|ram|memoire|"
     r"garage|portail|portes?|volets?|frigo|maison|poubelles?|chantier|clients?|images?|photos?|videos?|musique|playlist)\b|"
     r"\b(?:ajoute|mets|note que|ecris|envoie|enregistre|rappelle|telecharge|supprime|copie|cree|fais|lance|prepare|redige|"
-    r"calcule|traduis|imagine|raconte|resume|explique|compare|si j|suppose)\b|"
+    r"calcule|traduis|imagine|raconte|resume|explique|compare|si j|suppose|installee?s?)\b|"
     r"\bmeteo\b|quel temps|temperature|pleu|maree|coefficient|soleil|\bheure (?:est il|il est)\b|^(?:ils?|elles?|ca) (?:ouvre|ferme)|\bgagne entre\b|\bpartie\b|\bdegres\b|"
     r"\b(?:au|du) (?:bureau|travail|boulot)\b|\bcours de la (?:seine|loire|vie|semaine|journee|matinee)\b")
 CHEZ_MOI = re.compile(r"\b(?:pres |aa cote |autour )?de (?:chez (?:moi|nous)|la maison)\b|\bpres d'ici\b")
@@ -114,27 +121,33 @@ SPORT = (r"(?:match|finale?|coupe|ligue|championnat|tournoi|grand prix|formule 1
 MAGASIN = (r"(?:magasins?|pharmacies?|boulangeries?|mairie|la poste|bureau de poste|piscine|supermarches?|hypermarches?|leclerc|carrefour|super u|"
            r"hyper u|intermarche|auchan|lidl|aldi|leroy merlin|castorama|brico|bricomarche|decathlon|ikea|restaurants?|banque|"
            r"dechetterie|dechett?erie|musees?|bibliotheque|mediatheque|cinema|marche|prefecture|garagiste|coiffeur|tabac|bureau de tabac|"
-           r"station|zoo|parc|medecin|dentiste|veterinaire|hopital|impots)")
+           r"station service|zoo|parc d'attractions?|medecin|dentiste|veterinaire|hopital|impots)")
 COTE = (r"(?:bitcoin|ethereum|crypto\w*|or\b|argent|petrole|baril|essence|gazole|gasoil|diesel|fioul|sp ?9[58]|gaz|electricite|kilowatt\w*|dollar|euro|"
         r"livre sterling|yen|franc|action|cac|bourse|nasdaq|cuivre|acier|ble|granules|pellets|rtx|iphone|ps ?5|playstation|smic|livret a|inflation)")
-POSTE = (r"(?:premiere? ministre|president(?:e)?(?! de (?:la )?seance)|pape|chancelier|chanceliere|roi (?:d'|de |du )(?:angleterre|espagne|belgique|maroc|"
-         r"danemark|suede|norvege|pays bas|royaume uni)|reine d\w*|ministre d\w+|maire|p ?d ?g|patrone?|directeur general|directrice generale|"
-         r"entraineur|selectionneur|capitaine|secretaire general|gouverneur|champione? (?:du monde|d'europe|de france|olympique)|"
+POSTE = (r"(?:premiere? ministre|presidente?(?! (?:de (?:la )?(?:seance|copropriete|cour|classe)|du (?:jury|club|syndic\w*|bureau|conseil syndical)|de l'asso\w*))|pape|chancelier|chanceliere|roi (?:d'|de |du )(?:angleterre|espagne|belgique|maroc|"
+         r"danemark|suede|norvege|pays bas|royaume uni)|reine (?:d'|de |du )(?:angleterre|espagne|belgique|danemark|suede|norvege)|ministre d\w+|maire(?! du palais)|p ?d ?g|patrone?(?! (?:de la (?:boite|societe)|de l'(?:entreprise|atelier|agence)|du (?:bar|restaurant|magasin|cafe)))|directeur general|directrice generale|"
+         r"entraineur|selectionneur|capitaine (?:de l'equipe|des bleus|du (?:psg|xv|real)|de l'o[ml]\b)|secretaire general|gouverneur|champione? (?:du monde|d'europe|de france|olympique)|"
          r"numero un mondiale?|recordman|homme le plus riche)")
+OEUVRE = (r"(?:\b(?:prochaine?|nouveau|nouvelle|nouvel|film|saison|serie|episode|album|jeu|livre|tome|version|mise aa jour|iphone|galaxy|pixel|samsung|"
+          r"gta|playstation|xbox|switch|nintendo|rtx|radeon|windows|android|tesla|modele|console|manga|marvel|disney|pixar)\b|\b[a-z]+ ?\d{1,4}\b)")
 REGLES = [
-    # prix et cours
-    ("prix", re.compile(r"\b(?:quel(?:s)? (?:est|sont) (?:le |les )?|c'est quoi (?:le |les )|^(?:le |les )?)(?:meilleurs? )?(?:prix|tarifs?|cours|cotation) "
-                        r"(?:actuel |moyen )?(?:d'|de |du |des )(?!math|francais|anglais|langue|natation|conduite|musique|cuisine|yoga|la vie\b)\w")),
-    ("prix", re.compile(r"\bcombien (?:coute(?:nt)?|vaut|valent|vaudrait)\b(?! (?:ca|cela|un pour|il mieux|pi|x|y|z|\d+)\b) \w|\b(?:ca |il |elle )?(?:coute(?:nt)?|vaut|valent) combien (?:un|une|le|la|les|l')|"
+    # prix et cours (« cours de guitare », « cours d'eau » : non ; « le prix de la liberté » : non)
+    ("prix", re.compile(r"\b(?:quel(?:s)? (?:est|sont) (?:le |les )?|c'est quoi (?:le |les )|^(?:le |les )?)(?:meilleurs? )?(?:prix|tarifs?|cotation) "
+                        r"(?:actuel |moyen )?(?:d'|de |du |des )(?!(?:la |l'|un |une )?(?:liberte|sourire|gloire|succes|silence|amour|bonheur|vie\b|rome\b|nobel|revient))\w")),
+    ("prix", re.compile(rf"\bcours (?:actuel |moyen )?(?:de l'|de la |d'|du |de |des )(?:l'|la )?(?:{COTE}s?\b|once|actions?\b|metaux|matieres premieres|nvidia|apple|tesla|airbus|lvmh|total\w*|amd\b)")),
+    ("prix", re.compile(r"\bcombien (?:coute(?:nt)?|vaut|valent|vaudrait)\b(?! (?:ca|cela|un pour|il mieux|pi|x|y|z|\d+|deux des)\b)(?!.*\ben (?:(?:milli|centi|kilo)?(?:grammes?|metres?|litres?)|kilos?|"
+                        r"secondes?|minutes?|pouces?|octets?|celsius|degres|binaire|points?)\b)(?!.*\b(?:scrabble|poker|tarot|belote)\b) \w|"
+                        r"\b(?:ca |il |elle )?(?:coute(?:nt)?|vaut|valent) combien (?:un|une|le|la|les|l')|"
                         r"\b(?:un|une|le|la|les|l').{2,40} (?:coute(?:nt)?|vaut|valent) combien\b")),
-    ("prix", re.compile(rf"\best aa combien (?:le |la |l'){COTE}|\b{COTE}\b.{{0,25}} est aa combien\b")),
+    ("prix", re.compile(rf"\best aa combien (?:le |la |l'){COTE}|\b{COTE}\b.{{0,25}} est aa combien\b|\bcombien (?:le |la |l'|une? )(?:litre |kilo |once |baril )?(?:de |d')?{COTE}\b")),
     ("prix", re.compile(r"\b(?:montant du|combien est|quel est|aa combien est)(?: le| la)? ?(?:montant du |taux (?:du |de |d'))?(?:smic|rsa|livret a|inflation|usure|"
                         r"taux (?:immobilier|directeur|d'interet|d'emprunt)|plafond de la secu\w*)")),
     # sport, élections, tirages
-    ("score", re.compile(r"\b(?:quel (?:est|etait|a ete) le )?(?:score|resultats?|classement) (?:du |de |des |d'|de la |de l')(?!examen|bac\b|analyse|test|sondage)"
-                         rf".*(?:{SPORT}|loto|euromillions?|elections?|\bcontre\b|hier)|^(?:quel (?:est|etait) )?le score\b.{{0,40}}$")),
+    ("score", re.compile(r"\b(?:quel (?:est|etait|a ete) le )?(?:score|resultats?|classement) (?:du |de |des |d'|de la |de l'|au |en )(?!(?:la |l')?(?:examen|bac\b|analyse|test|sondage|division|multiplication|soustraction|addition|operation|calcul|equation))"
+                         rf".*(?:{SPORT}|loto|euromillions?|elections?|\bcontre\b|hier)|^(?:quel (?:est|etait) )?le score (?:entre |de |du |des |d')(?!test|jeu\b).{{3,40}}$|^(?:le )?score .*{SPORT}|"
+                         r"\bnumeros? (?:gagnants? |sortis )?(?:du |de l'|aa l'|au |des )(?:dernier )?(?:loto|euromillions?|tirage)\b")),
     ("score", re.compile(rf"\bqui (?:a |va |vient de )?(?:gagner?|remporter?|mene|perdu?)\b.*(?:{SPORT}|elections?|hier|ce soir|prix nobel|oscars?)|\bqui (?:joue|affronte|a battu)\b.*{SPORT}")),
-    ("score", re.compile(rf"\bfait combien\b.*(?:{SPORT}|hier|ce soir)|(?:{SPORT}).*\bfait combien\b|\b(?:ils ont|ont ils|ont) (?:gagne|perdu)\b.*(?:{SPORT}|hier)|"
+    ("score", re.compile(rf"\bfait combien\b.*(?:{SPORT}|hier|ce soir)|(?:{SPORT}).*\bfait combien\b|\b(?:ils ont|ont ils|ont) (?:gagne|perdu)\b.*(?:{SPORT}|hier)|^(?:les? |la |l')?{SPORT}\b.{{0,20}} (?:a|ont|a t il|ont ils) (?:gagne|perdu)\b|"
                          rf"\best ce que .*(?:{SPORT}).* (?:gagne|perdu)\b")),
     ("score", re.compile(rf"\b(?:quand|aa quelle heure|contre qui|sur quelle chaine|quel).*\b(?:prochain match|joue(?:nt)?|passe)\b.*(?:{SPORT})|"
                          rf"\b(?:quand|aa quelle heure|sur quelle chaine|contre qui)\b.*(?:{SPORT})")),
@@ -148,15 +161,16 @@ REGLES = [
                             r"\bseances? de cinema\b")),
     # actualité
     ("actualite", re.compile(r"\b(?:dernieres (?:nouvelles|infos|informations|actualites)|actualites?|actu|infos) (?:sur|de|du|des|d'|aa propos d\w+|concernant|locales?)\b|"
-                             r"\b(?:qu'est ce qu[i']|que) (?:se passe|s'est passe|il se passe|ce passe)(?: t il)? (?:en|au|aux|aa|dans le monde|avec)\b(?! l'ecran| cote| droite| gauche| l'interieur)|"
+                             r"\b(?:qu'est ce qu[i']|que) (?:se passe|s'est passe|s'est il passe|il se passe|ce passe)(?: t il)? (?:en|au|aux|aa|dans le monde)\b(?! l'ecran| cote| droite| gauche| l'interieur| cas\b| fait\b| general| niveau| fond| bout| milieu| juste| haut| bas\b| ligne| python| java| excel)|"
                              r"\bquoi de neuf (?:sur|en|dans l|cote|du cote de)\b(?! chez)|"
                              r"\b(?:il y a|y a t il|y aura t il|est ce qu'il y (?:a|aura)) (?:une |des |la )?greves?\b|\bou en est (?:la guerre|le conflit|la greve|l'enquete|le proces)")),
     # qui occupe un poste
     ("poste", re.compile(rf"\b(?:qui (?:est|sont)|c'est qui|qui c'est|quel est le nom d[eu]) (?:actuellement )?(?:le |la |l'|les )?(?:nouvel(?:le)? |nouveau |nouvelle |actuel(?:le)? )?{POSTE}\b|"
-                         rf"\best (?:toujours|encore) (?:le |la |l')?{POSTE}|\bqui (?:dirige|preside) \w")),
+                         rf"\best (?:toujours|encore) (?:le |la |l')?{POSTE}|\bqui (?:dirige|preside) (?!une? )\w")),
     # sorties récentes
-    ("sortie", re.compile(r"\bquand (?:est ce que |est ce qu')?(?:sort|sortira|va sortir|doit sortir) (?:le|la|les|l')|\bquand (?:est ce que |est ce qu')?(?:le|la|les|l').{2,50} (?:sort|sortent|sortira|va sortir)\b|"
-                          r"\bdate de sortie (?:de|du|des|d')|\b(?:quel(?:le)?s? (?:est|sont) |c'est quoi )(?:le |la |les |l')?(?:toutes? )?derni(?:er|ere|ers|eres) "
+    ("sortie", re.compile(rf"\bquand (?:est ce que |est ce qu')?(?:sort|sortent|sortira|sortiront|va sortir|doit sortir|(?:le|la|les|l').{{2,50}} (?:sort|sortent|sortira|va sortir))\b(?=.*{OEUVRE})|"
+                          rf"\bquand (?:est ce que |est ce qu')?(?=.*{OEUVRE})(?:le|la|les|l').{{2,50}} (?:sort|sortent|sortira|va sortir)\b|"
+                          rf"\b(?:date de|quand(?: est)? la) sortie (?:de|du|des|d')(?=.*{OEUVRE})|\b(?:quel(?:le)?s? (?:est|sont) |c'est quoi )(?:le |la |les |l')?(?:toutes? )?derni(?:er|ere|ers|eres) "
                           r"(?:iphone|version|modele|film|album|serie|saison|carte graphique|jeu|livre|console|tesla|mise a jour d\w+ \w|sortie)")),
     ("moment", re.compile(r"\b(?:en ce moment|actuellement|cette (?:semaine|annee)|ces jours ci)\b.*\b(?:films?|series?|cinema|cartes? graphiques?|telephones?|credit|immobilier|essence|"
                           r"gazole|gasoil|carburants?|elections?|sondages?|soldes|promos?|expositions?|guerre|spectacles?)\b|"
@@ -167,10 +181,15 @@ EXPLICITE = re.compile(r"^(?:cherche|recherche|regarde|verifie|trouve)(?: moi)? 
                        r"^(?:cherche|recherche|regarde|verifie|trouve)(?: moi)? (?P<b>.+) sur (?:internet|le web|le net|google)$|"
                        r"^(?:fais|lance)(?: moi)? une recherche (?:google |internet |web )?(?:sur |de |pour )(?:internet |le web |google )?(?P<c>.+?)(?: sur (?:internet|le web|google))?$")
 SUITE_ORDRE = re.compile(r"\b(?:et|puis|ensuite)(?: ensuite| puis)? (?:\w+ )?(?:ajoute|mets?|ecris|envoie|note|enregistre|cree|fais|ouvre|telecharge|affiche|copie|lance|"
-                         r"rappelle|redige|prepare|compare|resume|garde|dis|baisse|monte|coupe)\b|\btelecharge|\b(?:images?|photos?|videos?|fichiers?|pilotes?|rapport|dossier)\b")
-ANNEE = re.compile(r"\b(?:en|de|du|l'an) ?(\d{4})\b|\b(1[0-9]\d\d)\b")
+                         r"rappelle|redige|prepare|compare|resume|garde|dis|baisse|monte|coupe|installe|imprime|joue|"
+                         r"achete|commande|reserve|appelle|envoie|supprime)\b|\btelecharge|\b(?:images?|photos?|videos?|fichiers?|pilotes?|(?<!par )rapport|dossier)\b")
+PRIVE = re.compile(r"\b(?:mon|ma|mes|notre|nos) .*\b(?:mails?|messages?|sms|agenda|fichiers?|factures?|devis|dossiers?|documents?|contrats?)\b|"
+                   r"\b(?:les?|un|des) (?:derniers? )?(?:mails?|messages?|sms) d|^(?:mon|ma|mes) (?:mails?|agenda|fichiers?)\b|"
+                   r"^(?:drive|maps|agenda|photos|images|earth|play|docs|sheets|traduction|chrome)\b|^(?:et|puis|pour) ")
+ANNEE = re.compile(r"\b(?:en|de|du|l'an) ?(\d{4})\b|\b(1[0-9]\d\d)\b|\ben (\d\d)$")
 PASSE = re.compile(r"\bcout(?:ait|aient|erait)\b|\bvalait\b|\betait\b(?!.*hier)|\bhistoire\b|\bpremier (?:president|pape|roi|homme)|\bpourquoi\b|\bcomment (?:on|faire|fonctionne|ca)|"
-                   r"\bguerre (?:mondiale|de cent|froide|d'algerie|de 14)|\bbataille\b")
+                   r"\bguerre (?:mondiale|de cent|froide|d'algerie|de 14)|\bbataille\b|\bouverte? aa tous\b|"
+                   r"\bdans (?:le |la |les |une? |l')?(?:film|serie|jeu|livre|roman|tableau|histoire|organigramme|dessin|bd|manga|conte|chanson|sim city|star wars)\b")
 
 
 def web_doffice(phrase: str) -> str | None:
@@ -186,7 +205,8 @@ def web_doffice(phrase: str) -> str | None:
     m = EXPLICITE.match(nu)
     if m:                                           # il demande Internet en toutes lettres
         sujet = m.group("a") or m.group("b") or m.group("c")
-        if SUITE_ORDRE.search(nu) or re.search(r"\b(?:mon|ma|mes) (?:mails?|agenda|fichiers?)\b", sujet) or len(sujet) < 3:
+        sans_web = m.group("c") and not re.search(r"\b(?:internet|web|net|google)\b", nu)      # « fais une recherche sur le disque D »
+        if SUITE_ORDRE.search(nu) or PRIVE.search(sujet) or len(sujet) < 3 or (sans_web and PERSO.search(sujet)):
             return None
         from .tools.repondre_web import nettoyer
         return nettoyer(orig)
@@ -195,15 +215,18 @@ def web_doffice(phrase: str) -> str | None:
         demande = True                              # « donne-moi le prix du gazole »
     else:                                           # sujet seul (« le prix du bitcoin »), mais pas une affirmation
         demande = bool(QUESTION.search(f)) or (len(coeur.split()) <= 10 and bool(re.match(
-            r"(?:le |la |les |l')?(?:prix|tarifs?|cours|score|resultats?|classement|horaires?|dernieres|actualites?|programme|pharmacie de garde)\b", coeur))
+            r"(?:le |la |les |l')?(?:prix|tarifs?|cours|score|resultats?|classement|horaires?|dernieres|actualites?|programme|pharmacie de garde|date de sortie)\b", coeur))
             and not re.search(r"\b(?:a|ont|est|sont|va|vont|sera|avait|c'est|ca|me|te)\b", coeur))
     if not demande:
         return None
     sans_chez_moi = CHEZ_MOI.sub("", coeur)
     if PERSO.search(sans_chez_moi) or PASSE.search(coeur) or SUITE_ORDRE.search(coeur):
         return None
-    for a, b in ANNEE.findall(coeur):               # « qui a gagné la coupe du monde 1998 » : ne change plus
-        if int(a or b) < dt.date.today().year - 1:
+    cette_annee = dt.date.today().year
+    for a, b, c in ANNEE.findall(coeur):            # « qui a gagné la coupe du monde 1998 » (ou « en 98 ») : ne change plus
+        an = int(a or b or c)
+        an += (2000 if an <= cette_annee % 100 else 1900) if c else 0
+        if an < cette_annee - 1:
             return None
     if not any(r.search(coeur) for _, r in REGLES):
         return None
@@ -227,6 +250,9 @@ def preparer(core, texte: str, dire=None, delai: float = 1.5) -> str:
     import threading
 
     from . import tools
+    from .tools.repondre_web import DERNIERS
+    if DERNIERS["lu"]:                              # le cerveau prend la parole : « la suite » n'est plus celle de l'article
+        DERNIERS["lu"]["pause"] = True
     c = (getattr(core, "config", None) or {}).get("cerveau") or {}
     if c.get("fournisseur") not in ("ollama", "mixte") or not c.get("recherche_web", True) or not c.get("recherche_doffice", True):
         return ""                                   # Claude cherche déjà lui-même

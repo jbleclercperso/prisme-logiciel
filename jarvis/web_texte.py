@@ -10,6 +10,7 @@ import html
 import json
 import math
 import re
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -24,6 +25,7 @@ FAIT_META = {"price": "Prix", "lowprice": "Prix", "openinghours": "Horaires", "r
              "product:price:amount": "Prix", "og:price:amount": "Prix"}
 DATE_META = {"article:published_time", "article:modified_time", "datepublished", "datemodified", "date", "dc.date",
              "og:updated_time", "last-modified"}
+BUDGET = 2.0                    # secondes d'extraction au plus, par page
 MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 
 
@@ -273,19 +275,39 @@ def faits_publies(blocs: list[str]) -> tuple[list[str], str, list[str]]:
     return list(dict.fromkeys(faits))[:14], max(dates, default=""), textes[:12]
 
 
+def _ote(source: str, balises) -> str:
+    """La source sans les commentaires ni ces blocs, s'ils sont refermés. Sans expression régulière : sur une page faite de
+    balises jamais fermées, elle bloquait tout Jarvis près d'une minute."""
+    bas = source.lower() if len(source.lower()) == len(source) else source
+    for debut, fin in [("<!--", "-->")] + [(f"<{b}", f"</{b}") for b in balises]:
+        out, pos = [], 0
+        while (i := bas.find(debut, pos)) >= 0 and (j := bas.find(fin, i)) >= 0:
+            k = bas.find(">", j)
+            k = k + 1 if k >= 0 else len(bas)
+            out.append(source[pos:i])
+            pos = k
+        source = " ".join(out + [source[pos:]])
+        bas = source.lower() if len(source.lower()) == len(source) else source
+    return source
+
+
 def extraire(source: str) -> Page:
     """La page lue : titre, date, lignes de texte, faits publiés. Tolère les pages abîmées."""
-    p = _Lecteur()
+    p, fin = _Lecteur(), time.monotonic() + BUDGET
     try:
-        p.feed(source)
-        p.close()
+        for i in range(0, len(source), 32768):      # par morceaux : une page tordue (balise jamais fermée) coûterait une minute
+            p.feed(source[i:i + 32768])
+            if time.monotonic() > fin:
+                break
+        else:
+            p.close()
     except Exception:                               # HTMLParser peut lever sur une déclaration tordue : on garde le début
         pass
     p.ligne()
     page = p.page
     if sum(len(x.texte) for x in page.lignes) < 200 and len(source) > 1500:        # <script> ou <title> jamais refermé
-        brut = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1\s*>", " ", source)
-        brut = re.sub(r"(?s)<!--.*?-->|<[^>]+>", "\n", re.sub(r"(?is)<(script|style)[^>]*>(?=[^<]*<(?:div|p|h\d|body))", " ", brut))
+        brut = _ote(source[:600_000], ("script", "style", "noscript", "svg"))
+        brut = re.sub(r"<[^<>]{1,5000}>", "\n", re.sub(r"(?i)<(?:script|style)\b[^<>]{0,500}>(?=[^<]{0,5000}<(?:div|p|h\d|body))", " ", brut))
         secours = [Ligne(" ".join(html.unescape(x).split())) for x in brut.split("\n") if len(x.split()) > 2]
         if sum(len(x.texte) for x in secours) > sum(len(x.texte) for x in page.lignes):
             page.lignes = secours
