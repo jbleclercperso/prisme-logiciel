@@ -22,6 +22,9 @@ Mis à jour : 25/12/2026.
 - Accordé et fait le 25/12, rien d'autre : (1) ComfyUI au repos rend la carte tout de suite, modèle à cheval rechargé en entier, demande gardée
   s'il crée (`ressources.py`, `attente.py`) ; (2) « cette photo-là, mets-lui… » (`regarde.py`) ; (3) Studio complet dans la fenêtre ;
   (4) lenteurs : Ollama muet interrogé des milliers de fois, page web tordue sous Python 3.12.10, notes courtes à l'écran.
+- Accordé et fait ensuite le 25/12, cinq fichiers (`core.py`, `widget.py`, `hud.py`, `voice.py`, `__main__.py`) : une photo posée + retouche part
+  au Studio sans panneau et le résultat s'ouvre à l'écran (vidéo ou plusieurs fichiers : panneau, comme avant) ; un fichier posé sur la forme ou
+  dans la fenêtre fait écouter 20 s sans « Jarvis », même posé pendant qu'elle est occupée ou démarre (`tests/test_045_depot.py`).
 - NON accordé, ne pas le faire : lecture entière des PDF, Word et Excel ouverts à l'écran.
 - Vérifié sur un vrai Windows (banc) : photo retrouvée dans Edge et Paint. ComfyUI et Studio : faux serveurs seulement.
 - JB trouve Jarvis inutilisable sur son poste (lent à démarrer, 2-3 s avant le vert, pas de réponse). Cause probable, non prouvée : ComfyUI ouvert

@@ -422,6 +422,9 @@ class VoiceChannel(Channel):
         self.say(message)
 
 
+DEPOT_S = 20.0          # après un fichier posé, le temps qu'il a pour commencer à parler
+
+
 def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     core.emit("notification", "Je démarre… (au tout premier lancement, quelques minutes de téléchargement)")
     from . import chrono, grand
@@ -446,6 +449,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     for face in (ui, getattr(ui, "panel", None)):     # la forme et la fenêtre : micro, saisie, lecture à voix haute
         if face is not None:
             face.on_mic = listener._on_hotkey
+            face.on_depot = getattr(listener, "_on_depot", None)
             face.on_typed = listener.cancel.set
             if hasattr(face, "on_say"):
                 face.on_say = voice.say
@@ -465,13 +469,23 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
             beep(880)
     listener.on_wake = on_wake
 
-    def hear(timeout: float, strict: bool) -> str:
+    listener.depot_utile = lambda: bool(getattr(core, "attachments", None))
+    if getattr(core, "attachments", None) and hasattr(listener, "depot"):        # posé pendant qu'elle démarrait
+        listener.depot.set()
+
+    def hear(timeout: float, strict: bool, depot: bool = False) -> str:
         """Une phrase. Conversation ouverte (strict) : un bruit ou des mots incompris ne la referment pas,
-        on écoute jusqu'au bout du délai."""
+        on écoute jusqu'au bout du délai. depot : un fichier vient d'être posé, il a DEPOT_S secondes pour dire quoi en
+        faire, sans son nom, et un bruit n'y met pas fin."""
         end = time.monotonic() + timeout
         while not stop.is_set():
+            if getattr(listener, "depot_attend", bool)():       # posé en pleine conversation : pareil
+                listener.depot.clear()
+                end, strict, depot = time.monotonic() + DEPOT_S, False, True
             text = listener.listen(start_timeout=max(0.5, end - time.monotonic()), strict=strict)
-            if text or not strict or listener.cancel.is_set() or end - time.monotonic() < 0.5:
+            if getattr(listener, "depot_attend", bool)() and not text and not listener.cancel.is_set():
+                continue                                        # posé pendant cette écoute-là
+            if text or not (strict or depot) or listener.cancel.is_set() or end - time.monotonic() < 0.5:
                 return text
         return ""
 
@@ -492,7 +506,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     try:
         while not stop.is_set():
             core.emit("conversation", "veille")
-            listener.wait_for_wake()
+            pose = listener.wait_for_wake() == "depot"
             listener.cancel.clear()
             timeout = 6.0
             core.emit("conversation", "ouverte")
@@ -504,7 +518,8 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     text, carry = carry, ""
                 else:
                     core.emit("etat", "écoute")
-                    text = hear(timeout, strict=timeout != 6.0)
+                    text = hear(DEPOT_S if pose else timeout, strict=timeout != 6.0, depot=pose)
+                    pose = False
                     listener.suites_apres = 0.0
                     core.emit("etat", "repos")
                 if not text:

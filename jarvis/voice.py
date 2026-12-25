@@ -694,6 +694,8 @@ class Listener:
         self.q: queue.Queue = queue.Queue()
         self.noise = 30.0                   # niveau de bruit ambiant (RMS int16), ajusté en continu
         self.hotkey = threading.Event()
+        self.depot = threading.Event()      # un fichier vient d'être posé : elle écoute, sans « Jarvis »
+        self.depot_utile = lambda: True     # ce fichier attend-il encore sa consigne ? (branché par run_voice)
         self.pending = ""                   # demande déjà entendue avec le mot de réveil
         self.cancel = threading.Event()     # mis quand la demande arrive par le clavier : on arrête d'écouter
         self.on_level = None                # fonction(niveau 0..1) : anime l'interface
@@ -756,6 +758,22 @@ class Listener:
         if self.speaker.speaking.is_set():
             self.speaker.stop.set()         # pendant qu'il parle : le raccourci le fait taire
         self.hotkey.set()
+
+    def _on_depot(self) -> None:
+        """Un fichier posé sur la forme ou dans la fenêtre. Contrairement au clic, jamais perdu : posé pendant qu'elle parle,
+        réfléchit ou démarre, il la fait écouter dès qu'elle est libre."""
+        if self.speaker.speaking.is_set():
+            self.speaker.stop.set()
+        self.depot.set()
+
+    def depot_attend(self) -> bool:
+        """Un fichier posé attend-il qu'il dise quoi en faire ? (La demande a pu partir entre-temps.)"""
+        depot = getattr(self, "depot", None)
+        if depot is None or not depot.is_set():
+            return False
+        if not self.depot_utile():
+            depot.clear()
+        return depot.is_set()
 
     def hold(self, on: bool) -> None:
         """Appui-pour-parler : tenu = elle écoute sans mot de réveil ni fin de phrase ; relâché = c'est dit."""
@@ -1000,6 +1018,9 @@ class Listener:
             if self.hotkey.is_set():
                 self.hotkey.clear()
                 return self._woken("raccourci")
+            if self.depot_attend():
+                self.depot.clear()
+                return self._woken("depot")
             try:
                 frame = self.q.get(timeout=0.2)
             except queue.Empty:
@@ -1320,7 +1341,7 @@ class Listener:
         self.prefix = ""
         first.update(t_fin=self.last.get("t_fin", first.get("t_fin")), fin=self.last.get("fin", first.get("fin")), reprises=again)
         self.last = first
-        if text and strict and not held and not self.for_me(text):
+        if text and strict and not held and not self.depot_attend() and not self.for_me(text):
             text = ""                               # conversation de la pièce : elle se tait
         if not text:
             self._partial("")

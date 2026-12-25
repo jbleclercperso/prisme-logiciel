@@ -333,6 +333,8 @@ class Widget:
         import tkinter as tk
         self.tk, self.core, self.on_quit = tk, core, on_quit
         self.on_mic = lambda: None
+        self.on_depot = None                    # un fichier posé : elle écoute (branché par la voix)
+        self._pose = 0.0                        # heure du dernier dépôt
         self.on_typed = lambda: None                    # appelé quand la demande part par le clavier
         self.on_open = None                             # ouvre la fenêtre de Jarvis : fonction(niveau, page)
         self.click = str(core.config.get("interface_options", {}).get("clic", "carte"))
@@ -716,7 +718,8 @@ class Widget:
             return
         before = list(self.core.attachments)
         kept = list(dict.fromkeys(before + [f for f in files if os.path.isfile(f)]))[-10:]   # un même fichier une fois
-        if kept == before:
+        double, self._pose = kept == before and time.monotonic() - self._pose < 1.5, time.monotonic()
+        if double or not kept:
             return                                      # même dépôt reçu deux fois (forme et bulle) : rien de neuf
         self.core.attachments = kept
         names = ", ".join(os.path.basename(f) for f in kept)
@@ -725,7 +728,7 @@ class Widget:
             self.open_panel("conversation", None)       # la conversation s'ouvre : il peut parler ou écrire tout de suite
         if self.core.config.get("interface_options", {}).get("depot_ecoute", True):
             try:
-                self.on_mic()                           # elle écoute tout de suite, sans « Jarvis » (comme un clic)
+                (self.on_depot or self.on_mic)()        # elle écoute, sans « Jarvis » ; occupée : dès qu'elle est libre
             except Exception:
                 pass
 

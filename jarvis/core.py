@@ -448,7 +448,7 @@ class Core:
                         self.emit("etat", "📎 " + Path(vus[0]).name)
                 if note and pieces:                 # retouche ou vidéo d'un fichier déposé : droit au Studio
                     try:
-                        answer = self._route_studio(text, pieces, tout_de_suite=vue)
+                        answer = self._route_studio(text, pieces, tout_de_suite=vue or self._photo_a_retoucher(text, pieces))
                     except Exception as e:
                         print(f"[studio] {type(e).__name__}: {e}")
                         answer = "Le Studio a rencontré une erreur. Je reste à ton écoute."
@@ -720,6 +720,14 @@ class Core:
                     or re.search(r"\w[- ](?:la|le|les|lui)\b\s*(?:[,.!?]|$| en | avec | dans | sur | pour | plus )",
                                  text.lower().replace("’", "'")))
 
+    @staticmethod
+    def _photo_a_retoucher(text: str, pieces: list) -> bool:
+        """Une seule photo posée et une vraie retouche demandée : elle part sans panneau, le résultat s'ouvre à l'écran.
+        Plusieurs fichiers, une vidéo, une question ou un rangement : comme avant."""
+        from . import regarde
+        return (len(pieces) == 1 and str(pieces[0]).lower().endswith(regarde.PHOTOS) and
+                (regarde.retouche(text) or "?" not in text and bool(re.search(r"\bfais[- ]en (?:un|une|le|la)\b", text.lower()))))
+
     def _route_studio(self, text: str, pieces: list, tout_de_suite: bool = False) -> str | None:
         """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio (127.0.0.1:8190) choisit le
         workflow et garde le résultat dans sa galerie ; Jarvis l'ouvre à l'écran dès qu'il est prêt. Sans le Studio :
@@ -745,7 +753,7 @@ class Core:
         m = re.search(r"\blora\s+([\w.\- ]{2,40}?)(?=[,.;]|$| avec| sur| pour| et )", said)
         if m:
             lora = m.group(1).strip()
-        # une photo qu'il regarde : la retouche part sans panneau à valider (« directement ») ; une vidéo, longue, garde le panneau
+        # une photo qu'il regarde ou vient de poser : la retouche part sans panneau à valider (« directement ») ; une vidéo, longue, garde le panneau
         if not lora and not (tout_de_suite and not video) and (((getattr(self, "config", None) or {}).get("studio_app") or {}).get("panneau", True)):
             # le panneau « Nouvelle création », prérempli avec ces fichiers : JB voit, règle et valide
             answer = comfystudio.preparer(text, "video" if video else "", 0, media[:3])
