@@ -363,9 +363,10 @@ def test_consigne_suit_le_modele_et_ne_bouge_pas():
 
 # --------------------------------------------------------------------------- 3. la fenêtre
 @contextlib.contextmanager
-def carte(total=16303, utilise=600, charges=(), poids=None):
+def carte(total=16303, utilise=600, charges=(), poids=None, ram=20000):
     """Une carte graphique imitée ; charges=None : ce que dit le faux Ollama."""
-    avant = (ressources.cartes, ressources._installes, local.loaded)
+    avant = (ressources.cartes, ressources._installes, local.loaded, ressources.ram_libre_mo)
+    ressources.ram_libre_mo = lambda: ram
     ressources.cartes = lambda cache=5.0: [{"total": total, "utilise": utilise}] if total else []
     ressources._installes = lambda config: poids or {GRAND: 15000, "qwen3.8:27b": 16500, MOYEN: 6300, "qwen3:14b": 9000, PETIT: 2500}
     if charges is not None:
@@ -374,7 +375,7 @@ def carte(total=16303, utilise=600, charges=(), poids=None):
     try:
         yield
     finally:
-        ressources.cartes, ressources._installes, local.loaded = avant
+        ressources.cartes, ressources._installes, local.loaded, ressources.ram_libre_mo = avant
         contexte.oublier()
 
 
@@ -384,8 +385,10 @@ def test_fenetre_selon_la_place():
         assert contexte.pour(c, MOYEN) == 8192                       # tant que rien n'est décidé : celle des réglages
         assert contexte.decider(c, MOYEN) == 32768                   # 6,3 Go sur 16 : toute la place
         assert contexte.decider(c, "qwen3:14b") == 32768 and contexte.decider(c, "qwen3.8:27b") == 8192
-        assert contexte.decider(c, GRAND) in (8192, 16384)
+        assert contexte.decider(c, GRAND) == 16384                   # à experts : il supporte de déborder un peu
         assert contexte.decider(c, PETIT) == 8192                    # le résident laisse la place aux autres
+    with carte(ram=3000):
+        assert contexte.decider(c, GRAND) == 8192                    # … sauf si la mémoire vive ne peut pas recevoir ce qui dépasse
     with carte(utilise=5200):
         assert contexte.decider(c, "qwen3:14b") == 8192              # la carte est déjà prise : on ne force pas
     with carte(total=24564):
@@ -400,6 +403,25 @@ def test_fenetre_selon_la_place():
         impose["cerveau"]["profils"]["generaliste"]["contexte"] = 20000
         contexte.oublier()
         assert contexte.decider(impose, MOYEN) == 20000 == contexte.pour(impose, MOYEN)
+
+
+def test_fenetre_mesuree_ou_du_gros_modele():
+    """« installe le meilleur modèle » mesure la fenêtre qui laisse un modèle entier sur la carte : elle passe devant le calcul."""
+    import jarvis
+    faux = types.ModuleType("jarvis.grand")
+    faux.cible = lambda config, principal="": ("qwen3.8:27b", 24576)
+    avant = sys.modules.get("jarvis.grand"), getattr(jarvis, "grand", None), getattr(C, "fenetre_de", None)
+    sys.modules["jarvis.grand"] = jarvis.grand = faux
+    C.fenetre_de = lambda config, modele: (config["cerveau"].get("fenetres") or {}).get(modele, 0)
+    try:
+        c = cfg(MOYEN, fenetres={"qwen3:14b": 12288})
+        with carte():
+            assert contexte.decider(c, "qwen3.8:27b") == 24576 == contexte.pour(c, "qwen3.8:27b")
+            assert contexte.pour(c, "qwen3:14b") == 12288 == contexte.decider(c, "qwen3:14b") and contexte.decider(c, MOYEN) == 32768
+    finally:
+        sys.modules.pop("jarvis.grand", None) if avant[0] is None else sys.modules.__setitem__("jarvis.grand", avant[0])
+        delattr(jarvis, "grand") if avant[1] is None else setattr(jarvis, "grand", avant[1])
+        delattr(C, "fenetre_de") if avant[2] is None else setattr(C, "fenetre_de", avant[2])
 
 
 def test_fenetre_ne_change_pas_en_route():
@@ -1134,6 +1156,21 @@ def test_banc_de_conversation_coherent():
     """Les contrôles du banc (tests/banc_conversation.py) acceptent une bonne réponse et refusent les mauvaises."""
     import banc_conversation as banc
     assert len(banc.CAS) == 30 and banc.verifie() == 0
+
+
+def test_banc_par_le_vrai_chemin():
+    """Un dialogue suivi et une panne, joués comme avec un vrai modèle : effort, recherches, fil, contrôles."""
+    import banc_conversation as banc
+    b = brain.OllamaBrain(cfg())
+    for nom, appels in (("chauffage", 5), ("chaudiere", 2)):
+        bonnes = list(banc.CAS[nom]["bonnes"])
+        rep = lambda corps: PLAN if "prépare tes recherches" in corps["messages"][-1]["content"] else bonnes.pop(0)      # noqa: B023
+        OLLAMA.neuf(*[rep] * 12)
+        r = banc.passe(b, nom)
+        assert r["juste"] and r["note"] == 100 and len(OLLAMA.demandes) == appels, (nom, r["controles"], len(OLLAMA.demandes))
+    OLLAMA.neuf(*["Bonne question ! N'hésite pas à consulter un professionnel. Autre chose ?"] * 6)
+    r = banc.passe(b, "chauffage")
+    assert not r["juste"] and r["note"] < 80, r["note"]
 
 
 if __name__ == "__main__":

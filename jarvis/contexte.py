@@ -5,11 +5,13 @@ elle ne bouge plus tant que le modèle reste en mémoire. S'il y est déjà quan
 quelle. Le petit modèle résident garde toujours la fenêtre de base : il doit laisser la place aux autres.
 
 Réglages (config.yaml, cerveau) : fenetre_auto: false = toujours ollama_contexte ; contexte: 32768 dans un profil = imposée.
+Une fenêtre mesurée pour un modèle, ou celle du gros modèle qui a la carte pour lui seul (grand.py), passe devant le calcul.
 """
 from __future__ import annotations
 
 import threading
 
+from . import config as _config
 from . import local
 
 BASE = 8192
@@ -44,9 +46,27 @@ def _imposee(config: dict, modele: str) -> int:
     return 0
 
 
+def _mesuree(config: dict, modele: str) -> int:
+    """Celle que « installe le meilleur modèle » a mesurée pour lui (réglages) ; 0 : aucune."""
+    try:
+        return int(getattr(_config, "fenetre_de", lambda *a: 0)(config, modele) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _du_gros(config: dict, modele: str) -> int:
+    """Celle du gros modèle qui a la carte pour lui seul (grand.py) ; 0 : ce n'est pas lui."""
+    try:
+        from . import grand
+        gros, n = grand.cible(config)
+        return int(n or 0) if gros and local.same(gros, modele) else 0
+    except Exception:                                   # lot absent, ou configuration réduite d'un essai
+        return 0
+
+
 def pour(config: dict, modele: str, profil: dict | None = None) -> int:
     """La fenêtre de ce modèle, sans rien demander à personne : celle qui est tenue, sinon celle des réglages."""
-    tenue = _tenues.get(_cle(modele))
+    tenue = _mesuree(config, modele) or _tenues.get(_cle(modele))
     if tenue:
         return tenue
     p = profil or {}
@@ -83,7 +103,8 @@ def _choisir(config: dict, modele: str, loaded: list[dict]) -> int:
         if ressources.besoin_mo(mo, taille) + marge <= libre:
             return taille
     if ressources.est_moe(config, modele) and libre >= PART_EXPERTS * ressources.besoin_mo(mo, 16384):
-        return 16384
+        # il déborde un peu : ce qui dépasse doit tenir en mémoire vive, sinon la petite fenêtre, qui le laisse au moins répondre
+        return 16384 if ressources.chargeable(config, modele, 16384, loaded)[0] else base
     return base
 
 
@@ -91,6 +112,10 @@ def decider(config: dict, modele: str, profil: dict | None = None, neuf: bool = 
     """Choisit la fenêtre d'un modèle qu'on va charger, et la tient. neuf : il va être (re)chargé, la place a pu changer.
     Déjà en mémoire : sa fenêtre actuelle est gardée, quelle qu'elle soit (la changer le ferait recharger)."""
     cle = _cle(modele)
+    fixee = _mesuree(config, modele) or _du_gros(config, modele)
+    if fixee:
+        _tenues[cle] = fixee
+        return fixee
     if not neuf and cle in _tenues:
         return _tenues[cle]
     with _verrou:
