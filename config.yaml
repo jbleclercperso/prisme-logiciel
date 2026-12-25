@@ -181,6 +181,8 @@ bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et e
 memoire_automatique: true      # apres chaque discussion, Jarvis retient seule les faits durables et resume la journee
 rappels_proposes: true         # « je dois rappeler le couvreur jeudi » : propose une seule fois un rappel (se coupe a la voix)
 competences_automatiques: false # apres une manipulation reussie en plusieurs etapes, propose de la garder comme procedure
+habitudes: true                  # ce que l'IA a reussi une fois se refait ensuite sans elle, en quelques millisecondes ; ses mots a lui, ses habitudes (data/habitudes.json ; se coupe a la voix : « arrete d'apprendre »)
+routines_proposees: true         # « tous les matins tu ouvres X, Y et Z : je te le fais d'un mot ? », une seule fois par routine
 ordres_directs: true             # ordres simples (volume, pause, heure, minuteur, ouvrir un logiciel connu, procedure apprise) executes sur place, sans IA
 rappel_automatique: true         # avant chaque demande, Jarvis retrouve seule ce qu'elle sait deja du sujet (memoire, resumes, documents)
 index:                         # index du PC : retrouver un fichier ou un e-mail par son contenu (« ou est la facture du garage »)

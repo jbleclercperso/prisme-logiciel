@@ -90,6 +90,8 @@ DEFAULTS = {
     "bilan_automatique": True,
     "memoire_automatique": True,
     "rappels_proposes": True,           # 0.45 : « je dois rappeler le couvreur jeudi » → propose une fois un rappel
+    "habitudes": True,                  # 0.45 : ce que le modèle a réussi se refait ensuite sans lui ; ses mots, ses horaires
+    "routines_proposees": True,         # « tous les matins tu ouvres X, Y, Z : je te le fais d'un mot ? », une seule fois
     "competences_automatiques": False,
     "ordres_directs": True,
     "rappel_automatique": True,
@@ -105,6 +107,9 @@ DEFAULTS = {
                  "lancement": "",       # chemin du lanceur de ComfyUI (.bat) : Jarvis le lance quand il en a besoin
                  "demarrage": "demande"},   # demande = lancé à la première création | toujours = gardé en marche | false
     "artefacts": {                      # 0.39 : la fenêtre d'aperçu (gros fichiers, place prise, fiches)
+        "reponses": "auto",             # 0.45 : auto (documents et petites cartes) | documents | jamais (« arrête les encadrés »)
+        "duree_carte": 40,              # secondes avant qu'une petite carte s'efface toute seule (0 = jamais)
+        "theme": "sombre",              # sombre | clair (aussi dans le menu … de l'encadré)
         "recherche": True},             # les résultats d'une recherche web s'y affichent aussi, en cartes cliquables
     "ressources": {
         "actif": True,                  # surveillance de la mémoire vive et de la carte graphique

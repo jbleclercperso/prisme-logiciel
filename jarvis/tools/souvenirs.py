@@ -440,6 +440,8 @@ def tour(core) -> None:
     from . import competences
     if competences.due() and libre(core):
         competences.run(core)
+    from .. import habitudes
+    habitudes.tour(core)
 
 
 def start(core) -> None:

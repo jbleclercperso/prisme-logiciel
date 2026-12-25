@@ -11,7 +11,7 @@ import unicodedata
 from pathlib import Path
 
 from . import config as _cfgmod
-from . import accords, chrono, direct, tools
+from . import accords, chrono, direct, habitudes, tools
 from .brain import make_brain
 from .config import DATA
 from .tools import registry
@@ -87,6 +87,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "trier_fichiers": "Je m'occupe des fichiers", "fichier_recent": "Je prends le dernier", "lire_media": "Je lance {titre}",
     "ecrire_mail": "Je rédige le mail", "suite_mail": "Je m'occupe du brouillon", "calculer_et_noter": "Je calcule",
     "creer_document": "Je crée le document", "preparer_journee": "Je fais le point", "resumer_fichier": "Je lis le document",
+    "habitudes": "Je fais comme d'habitude",
 }
 
 
@@ -409,6 +410,8 @@ class Core:
             self.erreurs = []
             self.voie = ""                                      # « direct » si un ordre simple a suffi (écoute après)
             self.interrupted = self.late = False
+            doc = None
+            debut = time.time()                                 # ce qu'un outil (ou la recherche d'office) montre dès maintenant
             try:
                 if not self._en_suite:              # la fin d'une phrase déjà affichée : pas une deuxième fois
                     self.emit("vous", text + ("\n📎 " + ", ".join(Path(str(p)).name for p in pieces) if attached else ""))
@@ -437,8 +440,13 @@ class Core:
                         self.emit("jarvis", answer)
                         return answer
                 self.emit("etat", "réfléchit")
+                from . import document              # 0.45 : résumé, comparaison, plan… : dit en bref, écrit dans l'encadré
+                doc = document.preparer(text, self.config, self.channel, self.brain) if note else None
                 from .brain import agace
-                if note and hasattr(self.brain, "set_renfort") and agace(text):
+                if doc is not None:
+                    note_routes = False             # un texte à écrire : ni projet ni Hermes
+                    doc.ouvrir()                    # l'encadré est là tout de suite
+                elif note and hasattr(self.brain, "set_renfort") and agace(text):
                     note_routes = False             # il s'agace : droit au cerveau mixte (excuse, Claude reprend)
                 else:
                     note_routes = note
@@ -456,6 +464,11 @@ class Core:
                     registry.dirty = False
                     self.brain.reload_tools()
                 asked = attached + text
+                if note:
+                    try:                        # 0.45 : ses mots à lui, appris, si la phrase en contient
+                        asked = habitudes.bloc(text) + asked
+                    except Exception as e:
+                        print(f"[habitudes] {type(e).__name__}: {e}")
                 if note and self.config.get("rappel_automatique", True):
                     t1 = time.monotonic()
                     try:                        # ce qu'elle sait déjà sur le sujet, glissé devant la demande
@@ -474,7 +487,7 @@ class Core:
                     t1 = time.monotonic()
                     try:                        # … ou problème, achat, démarche : plusieurs recherches recoupées (approfondi.py)
                         from . import approfondi, web_voix
-                        web = approfondi.preparer(self, text, stream, asked)
+                        web = approfondi.preparer(self, text, stream, asked, doc is not None)
                         lu = approfondi.en_cours() is not None
                         if not lu:
                             trouve = web_voix.preparer(self, text, stream)
@@ -496,13 +509,15 @@ class Core:
                     self.aside = []
                 if self.preface and note:           # conversation reprise : le fil est rendu au cerveau
                     asked, self.preface = self.preface + asked, ""
-                if self.muted() and not (web and approfondi.en_cours()):    # 0.44 : voix coupée → réponse écrite très courte
+                if self.muted() and doc is None and not (web and approfondi.en_cours()):    # 0.44 : voix coupée → réponse écrite très courte
                     asked = "[Voix coupée : réponds par écrit, en une ou deux phrases courtes.]\n" + asked
                 if self.coupee:
                     self.coupee = False
                     asked = ("[Il vient de te couper la parole : ta réponse précédente n'a pas été entendue en "
                              "entier et ce que tu faisais est abandonné. Ne la reprends pas ; réponds à ceci, très "
                              "brièvement.]\n" + asked)
+                if doc is not None:                 # la forme attendue, en FIN de demande : le cache du modèle ne bouge pas
+                    asked = doc.demande(asked)
                 t0 = time.monotonic()
                 def relay(chunk: str) -> None:      # la réponse au fil de l'écriture : à la voix et à la fenêtre
                     chunk = approfondi.a_dire(chunk) if web else chunk      # réponse approfondie : le détail va à l'écran
@@ -510,15 +525,21 @@ class Core:
                     if stream is not None:
                         stream(chunk)
                 self.brain.on_text = relay
+                if doc is not None:                 # la voix ne reçoit que ce qui se dit ; le reste s'écrit à l'écran
+                    document.commencer(doc, relay)
+                    self.brain.on_text = doc.recoit
                 self.late = False
-                guard = self._deadline(text, note)
+                guard = self._deadline(text + (" prends ton temps" if doc is not None else ""), note)
+                avant, answer = len(trace), ""      # 0.45 : ce qui a été tenté en direct, sans succès, n'est pas de lui
                 try:
                     answer = self.brain.ask(asked)
                 finally:
                     self.brain.on_text = None
                     if guard is not None:
                         guard.set()
-                if self.late:                       # délai dépassé : elle s'arrête et le dit, au lieu de tourner
+                    if doc is not None:             # même coupé en route, ce qui est écrit reste affiché
+                        answer = document.conclure(doc, answer, self.late or self.interrupted, self.brain)
+                if self.late and not (doc is not None and doc.montre):     # délai dépassé : elle s'arrête et le dit, au lieu de tourner
                     journal("délai", f"demande arrêtée après {time.monotonic() - t0:.0f} s : {text}")
                     self.interrupted = False
                     answer = TROP_LONG
@@ -526,19 +547,22 @@ class Core:
                     return answer
                 if chrono.current is not None:
                     chrono.current.mesure("cerveau", time.monotonic() - t0)
-                if self.interrupted:                # arrêtée en route : ni dite, ni retenue
+                if self.interrupted and not (self.late and doc is not None and doc.montre):     # arrêtée en route : ni dite, ni retenue
                     journal("coupure", f"demande arrêtée : {text}")
                     self.emit("jarvis", INTERROMPU)
                     return INTERROMPU
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
-                if web:                             # IA locale injoignable : ce qu'Internet dit, plutôt que rien
-                    answer = web_voix.secours(approfondi.conclure(self, answer), web)
-                if note:
+                if web:                             # réponse approfondie : le détail et ses vraies sources vont à l'écran
+                    answer = approfondi.conclure(self, answer, doc)
+                if web and not (doc is not None and doc.montre):    # IA locale injoignable : ce qu'Internet dit, plutôt que rien
+                    answer = web_voix.secours(answer, web)
+                if note and doc is None:
                     answer = self._honnete(answer, trace)
-                    try:                            # rendu premium : réponse structurée → encadré « liste »
+                    try:                            # rendu premium : réponse structurée, longue ou précise → encadré
                         from . import rendu
-                        rendu.auto(text, answer, time.time() - (time.monotonic() - t0) - 1)
+                        rendu.auto(text, answer, debut, trace, self.config,
+                                   ecran=not (self.muted() or getattr(self.channel, "sans_ecran", False)))
                     except Exception as e:
                         print(f"[rendu] {type(e).__name__}: {e}")
                 self.emit("jarvis", answer)
@@ -547,10 +571,14 @@ class Core:
                         return answer
                     tools.souvenirs.note(text, answer)
                     tools.competences.note(text, answer, trace)     # manipulation réussie : à proposer en procédure
+                    if not attached:                    # 0.45 : la prochaine fois, sans le modèle
+                        habitudes.observer(text, answer, trace[avant:])
                 except Exception:
                     pass
                 return answer
             finally:
+                if doc is not None and not doc.fini:            # arrêtée avant le modèle : pas d'encadré « en cours » pour toujours
+                    document.conclure(doc, "", True)
                 tools.runtime.suivi = None
                 self.last = time.time()
                 self.work("repos")
@@ -716,6 +744,10 @@ class Core:
 
     def _direct(self, text: str) -> str | None:
         """Ordre simple reconnu sur place : exécuté sans le cerveau. None = au cerveau (doute ou échec)."""
+        try:                                        # 0.45 : « non, pas ça » retire ce qu'elle avait appris
+            habitudes.entendre(text)
+        except Exception as e:
+            print(f"[habitudes] {type(e).__name__}: {e}")
         try:                                        # « passe en local », « reviens sur Claude » : tout de suite
             kind = direct.mode_order(text)
         except Exception:
@@ -767,6 +799,10 @@ class Core:
                 reste = ""
                 break
         answer = direct.ensemble(dits)
+        try:
+            habitudes.fait(suite, dits)             # 0.45 : ce qu'il fait souvent, et quand
+        except Exception as e:
+            print(f"[habitudes] {type(e).__name__}: {e}")
         journal("direct", f"{'+'.join(o.kind for o in suite.ordres)} en {(time.monotonic() - t0) * 1000:.0f} ms"
                 + (f" ; suite au cerveau : {reste}" if reste else "") + (f" ; laissé de côté : {suite.ignore}" if suite.ignore else ""))
         if chrono.current is not None:
@@ -779,6 +815,13 @@ class Core:
         if chrono.current is not None:
             chrono.current.voie = "direct"
         self.voie = "direct"
+        if [o.kind for o in suite.ordres] == ["calcul"]:    # 0.45 : un résultat se lit aussi, dans une petite carte
+            try:
+                from . import rendu
+                rendu.auto(text, answer, time.time(), [], self.config,
+                           ecran=not (self.muted() or getattr(self.channel, "sans_ecran", False)))
+            except Exception as e:
+                print(f"[rendu] {type(e).__name__}: {e}")
         return answer
 
     def _suite_au_cerveau(self, channel, stream) -> str:

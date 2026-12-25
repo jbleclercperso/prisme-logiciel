@@ -256,6 +256,7 @@ FAMILLES = [
     (r"planifi|planning|tous les|toutes les|\bchaque\b|routine|\bregles?\b|habitude|automatique", ("planifier", "planning", "regle")),
     (r"procedure|\brefai|apprend|comme (?:la derniere fois|d'habitude)", ("refaire", "procedures", "apprendre_procedure",
                                                                       "proposition_procedure")),
+    (r"\bappris\b|raccourcis? (?!clavier)|mes habitudes|quand je (?:te )?dis|veut dire|veux dire", ("habitudes",)),
     (r"historique|\bbilan|rapport du matin|j'ai fait|tu as fait|on a (?:fait|dit|parle|discute)|(?:t'ai|m'as) (?:dit|demande)",
      ("historique", "faire_le_bilan", "rapport_du_matin")),
     (r"\bannul|\bdefai|derniere action|remets comme", ("annuler", "dernieres_actions")),
@@ -336,6 +337,8 @@ def familles(text: str) -> list[str]:
     """Les outils que la demande évoque, une question générale mise à part (voir _GENERALE)."""
     from ..gardes import nature
     out, f = _familles(text), _replie(text).strip()
+    if "://" in f and "lire_page_web" in TOOLS:     # une adresse donnée : c'est cette page-là qu'il faut lire
+        return ["lire_page_web"] + [n for n in out if n != "lire_page_web"]
     genre = nature(text) if out else "action"
     if genre == "action":
         return out
@@ -491,7 +494,7 @@ def execute(name: str, args: dict | None) -> Any:
     if not depth:                                   # un outil qui en appelle d'autres (refaire) compte une fois
         chrono.outil_nomme(time.monotonic() - t0, name, ok)
     if trace is not None:
-        trace.append({"outil": name, "arguments": dict(args or {}), "ok": ok})
+        trace.append({"outil": name, "arguments": dict(args or {}), "ok": ok, **({"dans": depth} if depth else {})})      # dans : appelé par un autre outil
     if runtime.apres is not None and not depth:
         try:
             runtime.apres(name, dict(args or {}), ok, text, time.monotonic() - t0)
