@@ -34,7 +34,7 @@ GARDER = 20                                 # artefacts gardés (flèches ‹ �
 GARDER_DISQUE = 200                         # artefacts gardés dans data/artefacts
 RETENUS = ("document", "reponse", "recette", "liste", "html", "liens")     # ceux qu'on peut redemander plus tard
 RICHES = ("recette", "meteo", "agenda", "taches", "memoire", "machine", "dossiers", "fichiers", "classement", "choix", "appli",
-          "mails_suivis", "html", "studio_demande")           # fiches d'outils : une réponse du cerveau ne les remplace pas
+          "mails_suivis", "html", "studio_demande", "studio_complet")           # fiches d'outils : une réponse du cerveau ne les remplace pas
 
 # Actions déclenchées depuis l'encadré (POST /action {nom, donnees}) : nom → fonction(donnees) → réponse JSON.
 # Les modules s'y inscrivent (ex. carte_pc : « ouvrir_choix »). Seul l'encadré, avec le jeton, peut les appeler.
@@ -330,7 +330,8 @@ def _noter_fenetre(d) -> dict:
         out["pos"] = None
     if d.get("l"):
         l, h = int(max(300, _nombre(d["l"]))), int(max(160, _nombre(d.get("h"), 400)))
-        out["doc" if d.get("profil") == "doc" else "petit"] = [l, h] if d.get("profil") == "doc" else [l]
+        profil = d.get("profil") if d.get("profil") in ("doc", "studio") else "petit"
+        out[profil] = [l] if profil == "petit" else [l, h]
     noter(**out)
     return {"memo": True}
 
@@ -660,8 +661,10 @@ def place(hauteur_css: float, profil: str = "petit") -> dict:
     from . import fenetre
     sc = fenetre.scale() or 1.0
     left, top, right, bottom = (v / sc for v in fenetre.work_area())
-    m, doc = memo(), profil == "doc"
-    if doc:
+    m, doc = memo(), profil in ("doc", "studio")
+    if profil == "studio":                              # le Studio entier : ses colonnes ont besoin de largeur
+        w, h = m.get("studio") or (max(900, (right - left) * 0.66), (bottom - top) * 0.88)
+    elif doc:
         w = max(520, min(720, (right - left) * 0.40))
         h = (bottom - top) * 0.80
         if m.get("doc"):

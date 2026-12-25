@@ -397,8 +397,8 @@ RULES = [
     ("orchestre_reprendre", full(rf"{v('reprends', 'relance')} (?:ma|la) (?:tache|recherche)(?: longue)?")),
     ("orchestre_annuler", full(r"(?:annule|annuler|arrete|arreter|laisse tomber) (?:ma|la) (?:tache|recherche)(?: longue)?")),
     # le Studio de création (http://127.0.0.1:8190, outil studio_app) : l'ouvrir, choisir un LoRA en cartes, suivre
-    ("studio_ouvrir", full(rf"{v('ouvre', 'lance', 'demarre', 'affiche', 'montre')}(?: moi)? (?:le |mon |ton )?studio"
-                           r"(?: de creation| video| d'images?| images?)?(?: (?:pour|en) (?:une |la )?(?P<w>video|image|photo))?")),
+    ("studio_ouvrir", full(rf"{v('ouvre', 'lance', 'demarre', 'affiche', 'montre')}(?: moi)? (?:le |mon |ton )?(?:comfy ?ui |comfy )?studio"
+                           r"(?: (?:de creation|video|d'images?|images?|complet|entier|en entier|avec toutes (?:les|ses) options|en mode complet))?(?: (?:pour|en) (?:une |la )?(?P<w>video|image|photo))?")),
     ("studio_faire", full(rf"(?:{v('fais', 'fait', 'cree', 'genere', 'realise')}(?: moi| nous)?|je veux|j'aimerais|on fait) "
                           r"(?:une |un )(?P<w>video|image|photo|clip)(?: (?:dans|avec|sur) (?:le |mon |ton )?studio)?|"
                           rf"{v('fais', 'fait', 'cree', 'genere')}(?: moi)? (?:une |un )(?P<w2>video|image|photo|clip) "
