@@ -379,7 +379,7 @@ CAS = {
                 "Alors le gaz de ville tombe aussi. Une citerne serait possible, mais je ne remplacerais pas une cuve par une autre.",
                 "Une pompe à chaleur air-eau, branchée sur tes radiateurs actuels. C'est le remplacement logique du fioul, avec des aides en plus. Le seul point à vérifier avant de signer, c'est l'isolation, parce qu'une maison qui fuit la ferait "
                 "tourner sans arrêt.",
-                "Oui, garde-les, ils sont parfaits pour ça. La fonte chauffe longtemps avec une eau pas trop chaude, exactement ce qu'aime une pompe à chaleur. Fais juste désembouer le circuit avant, trente ans de boue de fioul, ça encrasse une "
+                "Oui, garde-les, ils sont parfaits pour ça. La fonte chauffe longtemps avec une eau pas trop chaude, exactement ce qu'aime une pompe à chaleur. Fais juste désembouer le circuit avant, trente ans de boues, ça encrasse une "
                 "machine neuve en un hiver."],
         mauvaise="Cela dépend. Une chaudière à granulés serait une excellente option pour tes radiateurs. Dis-moi si tu as besoin d'autre chose."),
     "revenir": dict(genre="suivi",
