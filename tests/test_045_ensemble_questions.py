@@ -260,7 +260,7 @@ def test_noms_et_arguments_approches():
 
 
 def test_reponses_mal_habillees():
-    for brut in (f'{{"reponse": "{CANBERRA}"}}', f'```json\n{{"answer": "{CANBERRA}"}}\n```', "[vendredi 25/12/2026 03:16] " + CANBERRA,
+    for brut in (f'{{"reponse": "{CANBERRA}"}}', f'```json\n{{"answer": "{CANBERRA}"}}\n```', "[vendredi 25/12/2026 03:16] " + CANBERRA, "Vendredi 25/12/2026 03:27\n\n" + CANBERRA,
                  "Jarvis : " + CANBERRA, CANBERRA + "<|im_end|>", CANBERRA + "\n\n" + CANBERRA, "(Contrôle de Jarvis : réponds.) " + CANBERRA,
                  "<think>Hmm.</think>\n" + CANBERRA):
         rep, flux, dits, _, n = pose(Q, [brut, "NON"])

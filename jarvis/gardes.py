@@ -417,7 +417,11 @@ def sans_balises(content) -> str:
 
 
 _JETONS = re.compile(r"<\|?(?:im_start|im_end|im_sep|eot_id|end_of_turn|start_of_turn|endoftext|turn|end)\|?>(?:assistant|model)?|</s>")
-_TETE = re.compile(r"^\s*(?:\[\w+ \d\d/\d\d/\d{4} \d\d:\d\d\]|\((?:Contrôle|Image) [^)]*\)|(?:Jarvis|Assistante?|Réponse) ?:(?=\s))\s*", re.I)
+_JOUR = r"(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)"
+# 25/12, vrai modèle de 26 milliards : « Vendredi 25/12/2026 03:27 » en première ligne de CHAQUE réponse, sans crochets
+_TETE = re.compile(rf"^\s*(?:{_JOUR},? )?\d\d/\d\d/\d{{4}}(?:,| à| -)? ?\d\d[:h]\d\d\s*(?:\n|[-–—:]\s)\s*(?=\S)|"
+                   r"^\s*(?:\[\w+ \d\d/\d\d/\d{4} \d\d:\d\d\]|\((?:Contrôle|Image) [^)]*\)|(?:Jarvis|Assistante?|Réponse) ?:(?=\s))\s*", re.I)
+_TETE_DEBUT = re.compile(rf"(?:{_JOUR}(?:,? ?)|(?=\d))(?:\d{{0,2}}(?:/\d{{0,2}}(?:/\d{{0,4}}(?:,| à| -)? ?(?:\d{{0,2}}(?:[:h]\d{{0,2}}\s*)?)?)?)?)?", re.I)
 _CLES = {"reponse", "answer", "response", "text", "texte", "message", "content", "contenu", "result", "resultat", "reply", "output"}
 
 
@@ -427,7 +431,8 @@ def sans_tete(content) -> str | None:
     while _TETE.match(t):
         t = _TETE.sub("", t, count=1)
     debut = t.lstrip()
-    if debut[:1] in "[(" and len(debut) < 200 and not re.search(r"[\])]", debut) or re.fullmatch(r"(?:Jarvis|Assistante?|Réponse) ?:?", debut.strip(), re.I):
+    if debut[:1] in "[(" and len(debut) < 200 and not re.search(r"[\])]", debut) or re.fullmatch(r"(?:Jarvis|Assistante?|Réponse) ?:?", debut.strip(), re.I) \
+            or _TETE_DEBUT.fullmatch(debut):
         return None
     return t
 
