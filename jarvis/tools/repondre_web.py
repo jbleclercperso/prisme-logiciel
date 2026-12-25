@@ -343,6 +343,31 @@ def _montrer(question: str, bruts: list[str]) -> None:
     threading.Thread(target=extras._montrer_liens, args=(question, bruts), daemon=True, name="liens").start()
 
 
+def lisibles(items: list[dict]) -> list[str]:
+    """Les adresses dont la page se lit : ni PDF, ni image, ni réseau social. Dans l'ordre du moteur, sans doublon."""
+    return list(dict.fromkeys(i["url"] for i in items if not i["url"].lower().split("?")[0].endswith((".pdf", ".zip", ".jpg", ".png", ".mp4"))
+                              and not any(site(i["url"]) == d or site(i["url"]).endswith("." + d) for d in VIDEO)))
+
+
+def documents(items: list[dict], lues: dict) -> tuple[list[dict], dict, int]:
+    """Extraits des moteurs et pages lues, en passages à classer (web_texte.classer) ; la date de chaque résultat, par rang ;
+    le nombre de pages lues."""
+    docs, dates, n_lues = [], {}, 0
+    for rang, i in enumerate(items):
+        page = lues.get(i["url"])
+        jour = re.match(r"\((20\d\d-\d\d-\d\d)\)", i["extrait"])
+        dates[rang] = wt.date_dite(jour[1]) if jour else ""
+        if i["extrait"]:
+            docs.append({"texte": re.sub(r"^\(20\d\d-\d\d-\d\d\)\s*", "", i["extrait"])[:400], "titre": i["titre"], "rang": rang, "src": rang})
+        if not isinstance(page, wt.Page):
+            continue
+        n_lues += 1
+        dates[rang] = wt.date_dite(page.date) or dates[rang]
+        docs += [{"texte": t, "mou": m, "titre": f"{i['titre']} {page.titre}", "rang": rang, "src": rang, "fait": k < len(page.faits)}
+                 for k, (t, m) in enumerate(wt.passages(page))]
+    return docs, dates, n_lues
+
+
 # --------------------------------------------------------------------------- l'outil
 @tool("repondre_web",
       "Cherche sur Internet, lit les meilleures pages et renvoie les passages qui répondent, avec leur source et leur "
@@ -379,22 +404,7 @@ def repondre_web(question: str, pages: int = 4) -> str:
     items = [fiche(b) for b in bruts]
     retenir(q, items)
     _montrer(q, bruts)
-    lisibles = [i["url"] for i in items if not i["url"].lower().split("?")[0].endswith((".pdf", ".zip", ".jpg", ".png", ".mp4"))
-                and not any(site(i["url"]) == d or site(i["url"]).endswith("." + d) for d in VIDEO)]
-    lues = lire_plusieurs(list(dict.fromkeys(lisibles))[:pages + 2], pages)
-    docs, dates, n_lues = [], {}, 0
-    for rang, i in enumerate(items):
-        page = lues.get(i["url"])
-        jour = re.match(r"\((20\d\d-\d\d-\d\d)\)", i["extrait"])
-        dates[rang] = wt.date_dite(jour[1]) if jour else ""
-        if i["extrait"]:
-            docs.append({"texte": re.sub(r"^\(20\d\d-\d\d-\d\d\)\s*", "", i["extrait"])[:400], "titre": i["titre"], "rang": rang, "src": rang})
-        if not isinstance(page, wt.Page):
-            continue
-        n_lues += 1
-        dates[rang] = wt.date_dite(page.date) or dates[rang]
-        docs += [{"texte": t, "mou": m, "titre": f"{i['titre']} {page.titre}", "rang": rang, "src": rang, "fait": k < len(page.faits)}
-                 for k, (t, m) in enumerate(wt.passages(page))]
+    docs, dates, n_lues = documents(items, lire_plusieurs(lisibles(items)[:pages + 2], pages))
     tries = wt.classer(q, docs)
     if not tries:                                   # aucun mot commun : le moteur a rendu autre chose
         return (f"ERREUR : j'ai cherché « {q} », mais aucune page trouvée n'en parle vraiment. Dis-le franchement, n'invente "

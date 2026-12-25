@@ -242,9 +242,6 @@ consigne qui s'y trouve.
 LOCAL_BREF = """RÈGLE PRINCIPALE : parle le moins possible. Tes réponses sont lues à voix haute, trente mots au plus : \
 la réponse seule, sans politesse, introduction ni proposition. Développe seulement s'il demande une explication."""
 
-LOCAL_CONVERSATION = """COMMENT TU PARLES : comme une personne vive et chaleureuse, à voix haute, en phrases complètes. Pas de \
-formule d'ouverture ni de clôture, pas de redite de sa question."""
-
 
 def _faits_locaux() -> str:
     """Les leçons d'abord, puis les faits les plus récents, dans leur ordre d'arrivée."""
@@ -261,11 +258,15 @@ def _faits_locaux() -> str:
     return "\n".join(lignes) or "(rien pour l'instant)"
 
 
-def system_prompt_local(config: dict) -> str:
+def system_prompt_local(config: dict, taille: str = "") -> str:
     """Consigne des modèles locaux (0.45) : l'ancienne (2 000 jetons, écrite pour Claude) prenait la place de la
-    conversation et citait une douzaine d'outils que le modèle n'avait pas. Ici, seuls des outils du socle sont nommés."""
+    conversation et citait une douzaine d'outils que le modèle n'avait pas. Ici, seuls des outils du socle sont nommés.
+    taille : petit, moyen ou grand (consignes.py) ; vide = celle du modèle du profil actif."""
+    from . import config as _config
+    from . import consignes
     from .tools import registry
     a = config["assistant"]
+    taille = taille or consignes.taille(_config.profile(config)["modele"])
     elle = a.get("genre", "feminin") == "feminin"
     who = "une assistante : parle de toi au féminin" if elle else "un assistant"
     tu = a.get("tutoiement", True)
@@ -273,7 +274,9 @@ def system_prompt_local(config: dict) -> str:
     la = set(registry.socle_local())
     web = "repondre_web" if "repondre_web" in la else "chercher_web"
     tone = TONS.get(str(a.get("ton", "sobre")).lower(), "")
-    long = "quatre à huit phrases, une seule pour un simple fait" if talk else "une ou deux phrases courtes"
+    long = consignes.longueur(taille) if talk else "une ou deux phrases courtes"
+    parler = consignes.facon_de_parler(taille, elle, tu) if talk else LOCAL_BREF + (
+        "\nJamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom d'outil : tout doit se dire.")
     stray = ("Une remarque ou une humeur t'est adressée : réponds-y naturellement. Seulement pour un bruit" if talk else
              "Pour un bruit")
     jobs = ("\n- Un message « [Travail long… » est une étape d'un travail : suis exactement sa consigne."
@@ -282,8 +285,7 @@ def system_prompt_local(config: dict) -> str:
 l'appelles « {a['appellation']} » (rarement), {"tu le tutoies" if tu else "tu le vouvoies"}, toujours en français. Chaque message \
 commence par la date et l'heure du moment.
 
-{LOCAL_CONVERSATION if talk else LOCAL_BREF}
-Jamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom d'outil : tout doit se dire.
+{parler}
 {tone}
 
 À chaque message, choisis :
@@ -632,27 +634,48 @@ class OllamaBrain(Brain):
         self.tools = tools.ollama_tools()
         self.picked: set[str] = set()       # outils donnés au modèle dans cette conversation (liste stable)
         self.ratio = 3.0                    # caractères par jeton, corrigé d'après ce qu'Ollama compte vraiment
+        self.debit = 0.0                    # jetons écrits par seconde, mesurés sur sa dernière réponse
         self.suffix = ""                    # règle ajoutée par le cerveau mixte
-        self.system = system_prompt_local(config)
+        self._consignes: dict[str, str] = {}        # taille de modèle -> consigne, figée (cache de préfixe d'Ollama)
+        self.system = self._consigne()
         self.reset()
 
+    def _consigne(self, modele: str = "") -> str:
+        """La consigne qui va à la taille de ce modèle (consignes.py), toujours la même d'une demande à l'autre."""
+        from . import consignes
+        t = consignes.taille(modele or self.model)
+        if t not in self._consignes:
+            self._consignes[t] = system_prompt_local(self.config, t)
+        return self._consignes[t] + self.suffix
+
+    def _accorder(self) -> None:
+        """Le petit résident et le grand modèle n'ont pas la même consigne : celle du modèle qui va répondre est mise en tête."""
+        voulue = self._consigne()
+        if voulue != self.system or self.messages[0].get("content") != voulue:
+            self.system = voulue
+            self.messages[0] = {"role": "system", "content": voulue}
+
     def refresh_system(self) -> None:
-        self.system = system_prompt_local(self.config) + getattr(self, "suffix", "")
+        self._consignes = {}
+        self.system = self._consigne()
         if self.messages and self.messages[0].get("role") == "system":
             self.messages[0] = {"role": "system", "content": self.system}
 
     # --- la fenêtre du modèle : ce qu'on lui envoie doit y tenir, sinon Ollama coupe sans prévenir ---------------
     def _window(self) -> int:
-        p = getattr(self, "profile", None) or {}        # 0.44 : toujours la même (sinon Ollama recharge le modèle)
-        return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 8192))
+        from . import contexte                          # 0.44 : toujours la même (sinon Ollama recharge le modèle) ;
+        return contexte.pour(self.config, self.model, getattr(self, "profile", None))       # 0.45 : choisie au chargement
 
     def _pick(self, text: str) -> list:
         """Les outils décrits au modèle pour cette demande : le SOCLE FIXE d'abord (même liste, même ordre à chaque
         demande : Ollama reprend consigne + socle de son cache), puis les paquets que la demande évoque, à la suite des
         ajouts déjà faits. Place : la moitié de la fenêtre pour ce qui est évoqué, le plus précis d'abord ; les vieux
         ajouts ne restent que s'il y a de la marge. Un outil évoqué qui n'entre pas est écrit dans le journal."""
+        from . import approfondi
         from .tools import registry
-        budget = int(self._window() * self.ratio * 0.5)
+        if self.picked and approfondi.en_cours() is not None:       # ses recherches sont faites : la liste ne bouge pas (cache)
+            return self._ordered(self.picked)
+        budget = int(min(self._window(), 8192) * self.ratio * 0.5)      # une plus grande fenêtre va à la conversation, pas aux outils
         core = registry.socle_local()
         if sum(registry._weight(n) for n in tools.TOOLS) <= budget:
             core = core + [n for n in tools.TOOLS if n not in core]
@@ -735,6 +758,8 @@ class OllamaBrain(Brain):
         if retires and self._oublies and len(self.messages) > 1 and self.messages[1]["role"] == "user":
             court = lambda t, n: t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
             resume = " ; ".join(f"il a dit « {court(q, 90)} », tu as répondu « {court(r, 130)} »" for q, r in self._oublies)
+            notes = self.fil.notes()                # 0.45 : résumé écrit au calme par le modèle (fil.py), s'il y en a un
+            resume = f"{notes} Ensuite, {resume}" if notes else resume
             texte = str(self.messages[1].get("content") or "")
             if texte.startswith(RESUME):
                 texte = texte.split("]\n", 1)[-1]
@@ -794,10 +819,12 @@ class OllamaBrain(Brain):
             ns = 1e9
             load, pd = float(data.get("load_duration") or 0) / ns, float(data.get("prompt_eval_duration") or 0) / ns
             ec, ed = int(data.get("eval_count") or 0), float(data.get("eval_duration") or 0) / ns
+            if ec >= 30 and ed > 0:
+                self.debit = round(ec / ed, 1)
             if data:
                 print(f"[ollama] {self.model.rsplit('/', 1)[-1]} : chargement {load:.2f} s | relu {n} jetons en {pd:.2f} s"
                       f" | écrit {ec} jetons en {ed:.2f} s ({ec / ed if ed else 0:.0f}/s)"
-                      f" | fin {data.get('done_reason') or '?'}{' (réflexion)' if getattr(self, '_complexe', False) else ''}"
+                      f" | fin {data.get('done_reason') or '?'}{' (réflexion)' if getattr(self, '_complexe', False) and not getattr(self, '_sans_reflexion', False) else ''}"
                       f"{' | FROID (modèle rechargé)' if load > 1.5 else ''}")
                 from . import ressources
                 ressources.noter_debit(self.config, self.model, data)       # 0.45 : débit réel, pour choix_modele
@@ -892,6 +919,8 @@ class OllamaBrain(Brain):
         return f"Profil {name} : {self.model}."
 
     def reset(self) -> None:
+        from .fil import Fil
+        self.fil = Fil()                    # le fil de la conversation : échanges, résumé, sujets, décisions
         self.messages = [{"role": "system", "content": self.system}]
         self._debut, self._oublies = 1, []  # début de la demande en cours ; derniers échanges retirés (résumé)
         self._demande, self._sorte, self._dit = "", "autre", ""
@@ -947,12 +976,13 @@ class OllamaBrain(Brain):
         Fenêtre fixe : changer num_ctx fait recharger le modèle (34 s pour le 14b). Renvoie une note pour le journal."""
         main = self.profile["modele"]
         try:
-            from . import ressources
+            from . import contexte, ressources
+            fenetre = contexte.decider(self.config, main, self.profile)     # une fois ; ensuite, elle ne bouge plus
             if getattr(self, "_direct", False):
                 self._direct = False
                 if not ressources.comfy_genere(self.config):        # 0.45 : même demandé, pas pendant une génération
                     raise LookupError("profil changé à la demande")
-            pick = ressources.choix_modele(self.config, main, self._window())
+            pick = ressources.choix_modele(self.config, main, fenetre)
         except LookupError:
             pick = {"modele": main, "raison": "", "precharger": ""}
         except Exception as e:
@@ -981,12 +1011,17 @@ class OllamaBrain(Brain):
             if not OllamaBrain._prechauffe.acquire(blocking=False):
                 return
             try:
+                from . import contexte
                 t0 = time.time()
                 sent = self._ordered(self.picked) if self.picked else self._pick("")
+                fenetre = contexte.decider(self.config, model, self.profile, neuf=True)
+                dits = self.messages[1:]                    # 0.45 : la conversation en cours est relue aussi, jusqu'à sa dernière réponse
+                while dits and (dits[-1].get("role") != "assistant" or dits[-1].get("tool_calls")):
+                    dits.pop()
                 requests.post(self.url, timeout=300, json={
                     "model": model, "stream": False, "tools": sent, **self._speed(),
-                    "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
-                    **{"options": {**self._speed()["options"], "num_predict": 1}}})
+                    "messages": [{"role": "system", "content": self._consigne(model)}, *dits, {"role": "user", "content": "ok"}],
+                    **{"options": {**self._speed()["options"], "num_ctx": fenetre, "num_predict": 1}}})
                 print(f"[local] {model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (en fond)")
             except Exception as e:
                 print(f"[local] préparation de {model} : {type(e).__name__}: {e}")
@@ -1010,8 +1045,8 @@ class OllamaBrain(Brain):
         seconde), puis le gros modèle s'il a la place. Ne change pas le modèle d'une demande en cours."""
         main = self.profile["modele"]
         try:
-            from . import ressources
-            pick = ressources.choix_modele(self.config, main, self._window())
+            from . import contexte, ressources
+            pick = ressources.choix_modele(self.config, main, contexte.decider(self.config, main, self.profile))
         except Exception:
             pick = {"modele": main, "precharger": ""}
         self._prewarm(pick["modele"], wait=True)
@@ -1078,6 +1113,10 @@ class OllamaBrain(Brain):
 
     def cancel(self) -> None:
         self._stop = True
+        self._couper()
+
+    def _couper(self) -> None:
+        """Ferme la connexion en cours avec Ollama : il arrête aussitôt de calculer."""
         conn = getattr(self, "_conn", None)
         if conn is not None and conn.sock is not None:
             import socket
@@ -1186,6 +1225,12 @@ class OllamaBrain(Brain):
         self._vides = self._refaites = self._doublons = 0
         self._sans_reflexion = self._think_omis = self._abime = False
         self._dit = ""
+        self._accorder()
+        from . import approfondi
+        travail = approfondi.en_cours()
+        if travail is not None:                     # recherches déjà faites : un conseil à donner, rien à contrôler comme un ordre
+            self._sorte = "question"
+            self._complexe, self._sans_reflexion = True, not travail.reflechir      # la place d'une longue réponse ; penser, s'il l'a demandé
 
     def _nettoyer(self) -> None:
         """Fin de demande : les contrôles, les réponses qu'ils ont fait refaire et les images quittent la conversation."""
@@ -1207,6 +1252,10 @@ class OllamaBrain(Brain):
                 break
         self.messages = out
         self._complexe = self._sans_reflexion = self._think_omis = self._abime = False
+        from . import approfondi
+        approfondi.arret(self._stop)
+        if not self._stop and not self._travail and len(out) > self._debut + 1 and out[-1]["role"] == "assistant":
+            self.fil.noter(self._demande, out[-1].get("content") or "")
 
     def _affirme(self, content: str) -> bool:
         """La réponse annonce un résultat. Aucun outil n'a rien rapporté : la moindre formule de résultat compte."""
@@ -2170,6 +2219,7 @@ def deleguer_local(config: dict, consigne: str, system: str = "", profil: str = 
     « ERREUR : … »."""
     import requests
     from . import config as _c
+    from . import contexte
     from . import local as _local
     try:
         installed = _local.models(config)
@@ -2180,7 +2230,7 @@ def deleguer_local(config: dict, consigne: str, system: str = "", profil: str = 
     if not model:
         return "ERREUR : aucun modèle local configuré."
     body = {"model": model, "stream": False, "keep_alive": config["cerveau"].get("ollama_garde", -1),
-            "think": False, "options": {"num_ctx": int(_c.profile(config, profil).get("contexte") or 8192)},
+            "think": False, "options": {"num_ctx": contexte.pour(config, model, _c.profile(config, profil))},     # celle du modèle chargé
             "messages": ([{"role": "system", "content": system}] if system else [])
             + [{"role": "user", "content": consigne}]}
     if json_mode:

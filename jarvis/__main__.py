@@ -308,14 +308,24 @@ class VoiceChannel(Channel):
             n = max(n, 5) if n > 0 else 5
         return 0 if LONG.search(plain(request)) else n
 
+    def _jusque(self, pieces, limit: int, reste: list):
+        """Ce qui se dit d'une réponse : `limit` phrases ; en conversation, la fin est dite quand elle est proche (jamais un
+        arrêt une phrase trop tôt), sinon « le reste est à l'écran »."""
+        from . import oral
+        from .brain import style_of
+        if style_of(self.core.config) == "conversation":
+            return oral.jusque(pieces, limit, reste=reste, queue=3)
+        return oral.jusque(pieces, limit, caracteres=10 ** 6, reste=reste, queue=0, signaler=False)
+
     def _say_short(self, answer: str, limit: int) -> None:
         from .voice import clean_for_speech, split_sentences
-        parts = split_sentences(clean_for_speech(answer)) if limit else []
-        if limit and len(parts) > limit:
-            self.rest = " ".join(parts[limit:])
+        parts, reste = split_sentences(clean_for_speech(answer)) if limit else [], []
+        dites = list(self._jusque(parts, limit, reste)) if limit else []
+        if reste:
+            self.rest = " ".join(reste)
             print(f"{self.core.config['assistant']['nom']} > {answer}")
             self.core.emit("etat", "parle")
-            self.speaker.say(" ".join(parts[:limit]))
+            self.speaker.say(" ".join(dites))
             self.core.emit("etat", "repos")
         else:
             self.say(answer)
@@ -348,16 +358,16 @@ class VoiceChannel(Channel):
             if not self._cut():
                 self._say_short(answer, limit)
             return answer
-        import itertools
         import threading as _th
         from .voice import SentenceFeed, clean_for_speech
-        feed = SentenceFeed()
-        spoken = itertools.islice(feed, limit) if limit else feed       # les premières phrases seulement
+        feed, reste = SentenceFeed(), []
+        spoken = self._jusque(feed, limit, reste) if limit else feed    # les premières phrases seulement
         player = _th.Thread(target=self.speaker.say_stream, args=(spoken,),
                             kwargs={"on_start": lambda: self.core.emit("etat", "parle")}, daemon=True)
         player.start()
         try:
             answer = self._ask_core(text, stream=feed.feed)
+            feed.finir(answer)
         finally:
             feed.close()
         if player.is_alive():
@@ -371,10 +381,10 @@ class VoiceChannel(Channel):
             self._say_short(answer, limit)
         else:
             print(f"{self.core.config['assistant']['nom']} > {answer}")
-            if not deja_dit(answer, heard) and not self.speaker.stop.is_set():
+            if not deja_dit(clean_for_speech(answer), heard) and not self.speaker.stop.is_set():
                 self._say_short(answer, limit)  # la réponse finale n'est pas celle qui a été dite (erreur en route)
-            elif limit and len(feed.pieces) > limit:
-                self.rest = " ".join(clean_for_speech(p) for p in feed.pieces[limit:])
+            elif reste:
+                self.rest = " ".join(clean_for_speech(p) for p in reste)
         return answer
 
     def _cut(self) -> bool:

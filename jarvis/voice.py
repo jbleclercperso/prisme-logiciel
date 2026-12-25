@@ -160,6 +160,8 @@ def clean_for_speech(text: str) -> str:
     text = re.sub(r"(?im)^\s*sources?\s*:.*\Z", " ", text, flags=re.S)      # la liste des sources ne se lit pas
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)                    # [titre](lien) -> titre
     text = re.sub(r"https?://\S+", "le lien", text)
+    from . import oral                                                      # 0.45 : « 2 349 € », « 19h30 », listes : comme on le dit
+    text = oral.a_dire(text)
     text = re.sub(r"[*_#`>|]+", "", text)
     text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.M)
     return " ".join(text.split())
@@ -194,8 +196,14 @@ class SentenceFeed:
         self._lock = threading.Lock()
 
     def feed(self, chunk: str) -> None:
+        from .oral import Attente
         with self._lock:
             if self.muted or self.closed or not chunk:
+                return
+            if isinstance(chunk, Attente):                  # « Je regarde ça. » : dit entier, sans se mêler à la réponse
+                if clean_for_speech(chunk):
+                    self.pieces.append(chunk)
+                    self.q.put(chunk)
                 return
             self.buf += chunk
             cut = self.SOURCES.search(self.buf)
@@ -203,7 +211,7 @@ class SentenceFeed:
                 self.buf, self.muted = self.buf[:cut.start()], True
             while self.buf.count("```") % 2 == 0:          # pas de coupe au milieu d'un bloc de code
                 m = self.BOUND.search(self.buf, min(self.minimum, len(self.buf)))
-                if not self.pieces and (m.end() > self.PREMIER if m else len(self.buf) >= self.PREMIER):
+                if not any(not isinstance(p, Attente) for p in self.pieces) and (m.end() > self.PREMIER if m else len(self.buf) >= self.PREMIER):
                     m = self.CLAUSE.search(self.buf[:self.PREMIER], 20) or m
                     # premier morceau court (jusqu'à la première virgule) : la voix part en ≈ 1,5 s au lieu
                     # d'attendre la synthèse d'une longue phrase entière (4 s mesurées avec Edge le 19/12)
@@ -219,6 +227,15 @@ class SentenceFeed:
         if clean_for_speech(piece):
             self.pieces.append(piece)
             self.q.put(piece)
+
+    def finir(self, reponse: str) -> None:
+        """La réponse retenue est connue : le bout de phrase resté en l'air (écriture arrêtée net, réponse refaite) n'est
+        dit que s'il en fait partie. Elle ne s'arrête jamais au milieu d'une phrase."""
+        from . import oral
+        with self._lock:
+            bout = oral.lettres(clean_for_speech(self.buf))
+            if bout and bout not in oral.lettres(clean_for_speech(reponse)):
+                self.buf = ""
 
     def close(self) -> None:
         with self._lock:

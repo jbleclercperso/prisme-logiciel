@@ -441,9 +441,11 @@ class Core:
                 web = ""
                 if note and not attached:       # 0.45 : question dont la réponse périme, cherchée avant le modèle
                     t1 = time.monotonic()
-                    try:
-                        from . import web_voix
-                        web = web_voix.preparer(self, text, stream)
+                    try:                        # … ou problème, achat, démarche : plusieurs recherches recoupées (approfondi.py)
+                        from . import approfondi, web_voix
+                        web = approfondi.preparer(self, text, stream, asked)
+                        if approfondi.en_cours() is None:
+                            web = web_voix.preparer(self, text, stream) + web
                     except Exception as e:
                         print(f"[web] {type(e).__name__}: {e}")
                     if self.interrupted:
@@ -468,6 +470,7 @@ class Core:
                              "brièvement.]\n" + asked)
                 t0 = time.monotonic()
                 def relay(chunk: str) -> None:      # la réponse au fil de l'écriture : à la voix et à la fenêtre
+                    chunk = approfondi.a_dire(chunk) if web else chunk      # réponse approfondie : le détail va à l'écran
                     self.emit("flux", chunk)
                     if stream is not None:
                         stream(chunk)
@@ -495,7 +498,7 @@ class Core:
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
                 if web:                             # IA locale injoignable : ce qu'Internet dit, plutôt que rien
-                    answer = web_voix.secours(answer, web)
+                    answer = web_voix.secours(approfondi.conclure(self, answer), web)
                 if note:
                     answer = self._honnete(answer, trace)
                     try:                            # rendu premium : réponse structurée → encadré « liste »
@@ -909,6 +912,8 @@ class Core:
     def reset(self) -> None:
         with self.lock:
             self.brain.reset()
+            from . import fil                       # « nouvelle conversation » : son fil est effacé aussi sur le disque
+            fil.oublier(getattr(self.brain, "local", None) or self.brain)
 
     # --- mode et modèle, changés à chaud (menu du clic droit, zone de notification) ---
     MODES = {"ollama": "Tout local", "mixte": "Mixte (local, Claude au besoin)", "forfait": "Claude (forfait)"}

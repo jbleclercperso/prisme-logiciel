@@ -301,7 +301,7 @@ def warm(config: dict) -> None:
     """Au démarrage (0.44) : le résident (petit modèle toujours prêt) d'abord, puis le modèle du profil s'il a la
     place sur la carte ; les autres modèles (ancien profil, grand modèle) sont déchargés. Fenêtre fixe partout."""
     import requests
-    from . import ressources
+    from . import contexte, ressources
     p = _config.profile(config)
     res = ressources.resident(config)
     garde = config["cerveau"].get("ollama_garde", -1)
@@ -311,10 +311,11 @@ def warm(config: dict) -> None:
                 unload(config, m["nom"])
         for name in [res] if res and not same(res, p["modele"]) else []:
             requests.post(base(config) + "/api/generate", timeout=300, json={
-                "model": name, "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
+                "model": name, "keep_alive": garde, "options": {"num_ctx": contexte.pour(config, name)}})
+        fenetre = contexte.decider(config, p["modele"], p)      # 0.45 : la plus grande qui tient, gardée ensuite
         if not res or same(res, p["modele"]) or (not ressources.comfy_genere(config) and
-                                                 ressources.place_pour(config, p["modele"], p["contexte"])):
+                                                 ressources.place_pour(config, p["modele"], fenetre)):
             requests.post(base(config) + "/api/generate", timeout=300, json={
-                "model": p["modele"], "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
+                "model": p["modele"], "keep_alive": garde, "options": {"num_ctx": fenetre}})
     except Exception as e:
         print(f"[local] préchargement : {type(e).__name__}: {e}")
