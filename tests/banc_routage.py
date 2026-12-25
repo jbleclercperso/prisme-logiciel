@@ -630,6 +630,384 @@ Et toi, tu en penses quoi ?
 Non mais tu te rends compte, il a ouvert la porte et il est parti.
 Bon, je vais y aller, je ferme tout et j'arrive.
 Tu peux m'expliquer la différence entre un volume et une partition ?
+# deuxième série, écrite une fois le code fini (première mesure : 167 sur 181, pièges 70 sur 71)
+== direct:ouvrir
+Dis Jarvis, ouvre-moi donc Excel. => excel
+Tu pourrais me lancer Discord ? => Discord
+Vas-y, lance Steam. => Steam
+Ouvre-moi le dossier devis s'il te plaît. => Devis
+Je veux ouvrir Blender. => Blender
+Est-ce que tu peux démarrer Paint pour moi ? => Paint
+Ouvre WhatsApp. => WhatsApp
+Hop, ouvre la calculatrice vite.
+Voilà, maintenant tu ouvres Firefox. => firefox
+== direct:fermer
+Ferme-moi Discord. => Discord
+Tu veux bien fermer Firefox ? => firefox
+== direct:ouvrir+ouvrir
+Lance Discord et Steam. => Discord & Steam
+Ouvre-moi Chrome et mes téléchargements. => chrome & Downloads
+Ouvre Paint, puis lance la calculatrice. => Paint & calculatrice
+== direct:pause+ouvrir
+Mets la musique en pause et ouvre Word. => word
+== direct:volume_niveau+minuteur
+Mets le son à 15 et lance un minuteur de 20 minutes. => 15 & 1200
+== direct:fermer+fermer+ouvrir
+Ferme Word, ferme Excel et lance Spotify.
+== direct:site+volume_bas
+Va sur Netflix et baisse le son. => netflix
+== direct:site
+Ouvre-moi Google Maps s'il te plaît. => google.com/maps
+Tu peux me mettre sur YouTube ? => youtube
+Va voir sur Doctolib. => doctolib
+Ouvre la page Facebook. => facebook
+Va sur le site de la SNCF. => sncf
+Ouvre Booking. => booking
+Je veux aller sur Vinted. => vinted
+Ouvre mairie-brest.fr. => mairie
+== direct:recherche_web
+Trouve-moi une perceuse d'occasion sur Leboncoin. => leboncoin
+Cherche la bande-annonce de Dune sur YouTube. => Dune
+Va sur YouTube et cherche des vidéos de voile. => voile
+Cherche un restaurant italien sur Maps. => maps
+Ouvre une recherche Google pour les horaires de la déchetterie. => google
+== direct:volume_haut
+Tu peux mettre un peu plus fort ?
+Augmente un peu le son là.
+== direct:volume_bas
+Baisse le son s'il te plaît, c'est trop fort.
+C'est beaucoup trop fort.
+Baisse un petit peu le son.
+== direct:volume_niveau
+Mets le son à fond. => 100
+Volume à 80 pour cent. => 80
+Mets le volume à dix. => 10
+Son au minimum. => 10
+Tu peux mettre le son à 60 ? => 60
+== direct:son_remis
+Tu peux remettre le son ?
+== direct:lecture
+Relance la musique s'il te plaît.
+== direct:heure
+Il est quelle heure en ce moment ? => 14
+Quelle heure est-il à Los Angeles ? => 5 heures
+Tu sais quelle heure il est ? => 14 heures
+Il est quelle heure en Chine là maintenant ? => 21
+L'heure à Dubaï ? => 17
+== direct:date
+C'est quel jour demain ? => samedi 26
+On sera le combien samedi ? => 26
+La date d'aujourd'hui ? => 25
+== direct:meteo
+Il fait froid dehors ? => Lyon
+Tu peux me dire quel temps il fera demain à Strasbourg ? => Strasbourg & demain
+C'est quoi la météo cet après-midi ? => aujourd'hui
+Il va neiger ce week-end ? => week-end
+Est-ce qu'il pleut à Quimper ? => Quimper
+Météo de dimanche à Bordeaux. => Bordeaux & dimanche
+Il fera beau mardi ? => mardi
+Quel temps on aura vendredi ? => vendredi
+== direct:minuteur
+Lance-moi un chrono de 3 minutes. => 180
+Mets-moi un minuteur d'une heure et demie. => 5400
+Tu peux me prévenir dans 25 minutes ? => 1500
+== direct:reveil
+Réveille-moi demain matin à 6 h 30. => 06:30
+Mets un réveil demain à 9 heures. => 09:00
+Tu me réveilles à 7 h 15 ? => 07:15
+Mets-moi une alarme pour 19 heures. => 19:00
+== direct:rappel_heure
+Rappelle-moi de téléphoner au garage demain après-midi. => 15:00 & 2026-12-26
+Rappelle-moi vendredi prochain à 10 heures de payer le loyer. => 10:00 & 2027-01-01
+Pense à me rappeler de sortir le linge à 16 heures. => 16:00
+Rappelle-moi ce soir à 21 heures de fermer le garage. => 21:00
+Rappelle-moi qu'il faut acheter du lait à 18 heures. => 18:00
+== direct:rappel_annuler
+Coupe le réveil. => reveil
+Annule tous mes rappels. => tous
+Oublie le minuteur.
+== direct:rappel_reste
+Il reste combien sur le minuteur ?
+Combien de temps il reste au minuteur ?
+== direct:repete
+T'as dit quoi ?
+J'ai pas entendu.
+Tu peux me répéter ça ?
+== direct:eteindre
+Éteins mon PC.
+Arrête l'ordinateur.
+Tu peux éteindre l'ordinateur dans 30 minutes ? => 30
+== direct:mails
+Regarde mes mails.
+Est-ce que j'ai des nouveaux mails ?
+Donne-moi mes derniers mails.
+== direct:agenda_voir
+Qu'est-ce qu'il y a de prévu aujourd'hui ?
+Mon planning de demain. => demain
+J'ai un rendez-vous demain ? => demain
+== direct:tache
+Mets des piles sur la liste de courses. => piles
+Tu peux ajouter du café à ma liste ? => caf
+== direct:calcul
+Combien ça fait 25 fois 4 ? => 100
+150 divisé par 6. => 25
+20 % de 80, ça fait combien ? => 16
+Tu peux me calculer 45 plus 78 ? => 123
+== mode:ollama
+Remets-toi en local.
+Repasse en local s'il te plaît.
+== mode:etat
+Là tu tournes sur quoi ?
+T'es sur Claude là ?
+C'est quoi ton modèle ?
+Tu es en local ou pas ?
+== mode:forfait
+Tu peux repasser sur Claude ?
+== projet
+Fais-moi un petit site internet pour vendre des bateaux.
+J'aimerais que tu me développes une appli de suivi de budget.
+Écris-moi un script Python qui trie des photos.
+== direct:ouvrir>cerveau
+Ouvre Excel et fais-moi un tableau des dépenses du mois. => excel
+Lance Word et prépare un courrier pour EDF. => word
+== direct:heure>cerveau
+Il est quelle heure et est-ce que la boulangerie est encore ouverte ?
+== cerveau
+T'as vu le match hier ?
+C'est ouvert le dimanche, Leroy Merlin ?
+Google a sorti un nouveau truc ?
+J'ai mis le son trop fort hier.
+Il faut que je ferme les volets avant ce soir.
+Maman, ouvre la porte !
+Tu peux ouvrir la fenêtre, il fait chaud.
+Ouvre la bouche.
+Lance-moi la balle.
+Ferme ta gueule.
+Va te coucher.
+Va chercher le pain.
+Mets du sel dans l'eau.
+Mets tes chaussures, on y va.
+On part à quelle heure demain ?
+Il est quelle heure le film ce soir ?
+Quel temps de cuisson pour un rôti de 800 grammes ?
+Combien de temps il reste à la machine ?
+Combien il reste sur mon compte ?
+Il me reste combien de jours de congé ?
+Monte, on t'attend.
+Baisse les bras.
+Coupe les tomates.
+Le local de la mairie est ouvert ?
+Le modèle de la voiture c'est quoi ?
+On passe par Rennes ou par Nantes ?
+Claude a appelé ce matin.
+Passe-moi le sel.
+Mets Claude au courant.
+Tu es sur la photo ?
+Tu es en forme aujourd'hui ?
+On est sur la bonne route ?
+Tu fonctionnes comment ?
+Rappelle Claire demain.
+Rappelle-moi qui a écrit Germinal.
+Je te rappelle à 17 heures.
+Elle m'a rappelé à 9 heures.
+Réveille les enfants à 8 heures.
+Annule tout.
+Supprime le rappel que j'ai vu sur mon téléphone de vendredi dernier.
+Répète après moi : bonjour.
+Éteins la musique et la lumière.
+Éteins le four dans dix minutes.
+Redémarre la box.
+Calcule l'aire d'un cercle de rayon 5.
+Combien font deux verres d'eau en millilitres ?
+C'est quoi 5 G ?
+20 euros, ça fait combien en dollars ?
+Fais un programme pour ma semaine de vacances en Bretagne.
+Crée un compte sur Leboncoin.
+Écris un poème sur la mer.
+Code postal de Vannes.
+Fais une liste de jeux pour l'anniversaire de Tom.
+Programme de TF1 ce soir ?
+Corrige la dictée de ma fille.
+Recherche dans mes documents le contrat d'assurance.
+Trouve sur internet les horaires du Leclerc.
+Cherche qui a inventé le téléphone.
+Regarde la météo marine sur internet.
+Netflix c'est combien par mois ?
+YouTube ne marche plus.
+Lis ce mail.
+J'ai reçu un mail bizarre d'EDF.
+On a rendez-vous quand avec le notaire ?
+Le minuteur est cassé.
+Bon, moi je vais me coucher, éteins pas la lumière.
+Il a dit ouvre Chrome et rien ne s'est passé.
+Est-ce que je dois éteindre le PC la nuit ?
+Pourquoi tu as ouvert Chrome ?
+Arrête de dire n'importe quoi.
+La réunion est à 15 heures, rappelle-moi le code Zoom.
+Ouvre le budget.
+Bon, on va sur Leboncoin.
+Regarde si y'a des selles de vélo sur Vinted.
+# troisième série, même principe (première mesure : 121 sur 131, pièges 62 sur 64)
+== direct:ouvrir
+Jarvis ouvre Audacity. => Audacity
+Peux-tu ouvrir le dossier Projets ? => Projets
+Tu m'ouvres le gestionnaire des tâches ?
+Euh Jarvis, lance-moi Epic Games. => Epic
+Ouvre mes vidéos là. => Vid
+Ouvre voir le bloc-notes.
+== direct:ouvrir+ouvrir
+Ouvre Word et aussi Excel. => word & excel
+Lance Steam puis Discord. => Steam & Discord
+== direct:ouvrir+volume_haut
+Ouvre Spotify et monte un peu le son. => Spotify
+== direct:volume_niveau+lecture
+Mets le son à 40 et reprends la musique. => 40
+== direct:site+site
+Ouvre YouTube et Facebook. => youtube & facebook
+== direct:heure+date
+Quelle heure il est et on est quel jour ? => 14 & 25
+== direct:site
+Va sur Amazon là. => amazon
+Tu peux m'ouvrir Netflix ? => netflix
+Ouvre le site d'Ikea. => ikea
+Affiche-moi YouTube. => youtube
+Mets-moi sur Twitch. => twitch
+Ouvre Wikipédia. => wikipedia
+Va sur France Info. => francetvinfo
+== direct:recherche_web
+Tu peux me trouver un tuto pour changer un robinet sur YouTube ? => robinet
+Cherche une table basse sur Ikea. => ikea
+Ouvre Leboncoin et cherche une remorque à bateau. => leboncoin & remorque
+Trouve l'aéroport de Nantes sur Google Maps. => maps
+== direct:volume_bas
+Tu peux baisser le son ?
+Le son est trop fort.
+Baisse encore un peu.
+== direct:volume_niveau
+Mets-moi le volume à trente-cinq. => 35
+Le volume à cent. => 100
+Monte le volume au max. => 100
+== direct:heure
+Quelle heure il est à Montréal ? => 8 heures
+Dis-moi quelle heure il est. => 14 heures
+Il est quelle heure à la Réunion ? => 17 heures
+== direct:date
+On est quel jour après-demain ? => dimanche 27
+Quel jour sommes-nous ? => vendredi
+== direct:meteo
+Quel temps fait-il à Saint-Malo en ce moment ? => Saint-Malo
+La météo à Toulouse ce week-end. => Toulouse & week-end
+Va-t-il pleuvoir demain ? => demain
+Il fait combien à Madrid ? => Madrid
+Il fait chaud à Nice ? => Nice
+Jarvis, la météo. => Lyon
+== direct:minuteur
+Mets-moi un minuteur sur 12 minutes. => 720
+Rappelle-moi dans deux heures de rentrer le linge. => 7200 & rentrer
+== direct:reveil
+Tu peux me mettre un réveil pour 6 heures ? => 06:00
+Règle le réveil à 7 h 30 pour lundi. => 07:30 & 12-28
+== direct:rappel_heure
+Rappelle-moi d'appeler maman dimanche à 18 heures. => 2026-12-27 & 18:00
+Mets un rappel pour demain 10 heures : réunion avec Paul. => 10:00 & Paul
+Rappelle-moi le 5 janvier à 9 heures de déclarer la TVA. => 2027-01-05 & TVA
+Rappelle-moi de récupérer le colis à midi demain. => 12:00 & 2026-12-26
+== direct:rappel_annuler
+Supprime le minuteur.
+Annule l'alarme de demain.
+== direct:mails
+Tu peux regarder si j'ai des mails ?
+J'ai du courrier ?
+== direct:agenda_voir
+J'ai quoi à l'agenda demain ? => demain
+Qu'est-ce que j'ai au programme aujourd'hui ?
+== direct:calcul
+C'est combien 48 divisé par 4 ? => 12
+Combien font douze fois douze ? => 144
+Combien font 1 200 moins 15 % ? => 1020
+== direct:redemarrer
+Redémarre l'ordi s'il te plaît.
+== direct:alim_annuler
+N'éteins pas l'ordinateur.
+== mode:etat
+Tu tournes en local ou sur Claude ?
+On est sur quel modèle là ?
+== mode:ollama
+Allez, on repasse en local.
+== projet
+Tu peux me coder un petit jeu de Tetris ?
+Fais un site de la mairie.
+== direct:site>cerveau
+Ouvre Amazon et dis-moi si ma commande est arrivée. => amazon
+== direct:volume_bas>cerveau
+Baisse le son et dis-moi qui a gagné le Tour de France en 1998.
+== cerveau
+Ouvre les huîtres.
+Ouvre-toi un peu aux autres.
+Ouvre Photoshop.
+Lance le lave-vaisselle.
+Ferme le portail.
+On ferme à quelle heure ?
+Je lance une lessive et je reviens.
+Tu peux fermer la porte derrière toi ?
+Va voir ta grand-mère.
+Va te laver les mains.
+Mets la clim.
+Mets le couvert et appelle les enfants.
+Monte les valises dans la chambre.
+Baisse d'un ton.
+Coupe-moi une part de gâteau.
+Reste là.
+Reste avec Claude.
+On passe chez toi en local ou en visio ?
+Je passe sur Claude pour la suite du projet.
+Tu passes à quelle heure ?
+Tu es où ?
+Tu es là ?
+T'es sûr ?
+C'est quel modèle ton téléphone ?
+Quelle heure tu veux manger ?
+L'heure d'hiver c'est quand ?
+Il est quelle heure quand tu te lèves ?
+Quel jour férié on a en mai ?
+Il pleut des cordes.
+Il va pleuvoir, rentre le linge.
+Il fait trop chaud ici.
+Rappelle-moi à quelle heure ferme la banque.
+Je dois rappeler le garage demain à 9 heures.
+Ils ont annulé le réveil des enfants.
+Il reste combien de lait ?
+Combien de minutes pour cuire des pâtes ?
+Qu'est-ce que tu as mangé ?
+Répète ta leçon.
+Continue comme ça.
+La suite au prochain épisode.
+Éteins la lumière.
+Cherche les clés.
+Cherche mon téléphone.
+Trouve-moi une solution pour réparer ça.
+Cherche pas, c'est cassé.
+Fais une recherche sur mon grand-père.
+Écris le script de la vidéo de Noël.
+Mon site web est en panne.
+Tu as programmé la machine ?
+Regarde ce que je fais.
+Je veux acheter une perceuse sur Leboncoin.
+On regarde un film sur Netflix ?
+Il y a quoi ce soir sur Arte ?
+C'est quoi le meilleur film sur Netflix ?
+J'ai commandé sur Amazon et j'attends.
+Trois fois rien.
+Un plus un égale deux, non ?
+C'est quoi la moitié du chemin ?
+On était deux sur trois à venir.
+Merci Jarvis.
+Stop.
+D'accord.
+Oui.
+Non merci, ça ira.
+== direct:applis_creer
+Programme-moi un outil de sauvegarde automatique.
 """
 
 APPS = ("Word|Excel|PowerPoint|Outlook|Google Chrome|Firefox|Microsoft Edge|Spotify|VLC media player|Discord|Steam|Blender|"
@@ -648,7 +1026,7 @@ def lire() -> list[tuple[str, str, list[str]]]:
     for line in CAS.strip().splitlines():
         if line.startswith("== "):
             voie = line[3:].strip()
-        elif line.strip():
+        elif line.strip() and not line.startswith("#"):
             phrase, _, attendu = line.partition(" => ")
             out.append((phrase.strip(), voie, [x.strip() for x in attendu.split(" & ") if x.strip()]))
     return out

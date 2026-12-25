@@ -78,7 +78,7 @@ JOUR = (rf"(?:apres demain{_MOMENT}?|demain{_MOMENT}?|aujourd'hui|ce matin|ce mi
         rf"(?:le |ce )?(?:{_J})(?: prochain)?(?: (?:\d{{1,2}}|1er|premier)(?: (?:{_M}))?)?{_MOMENT}?|"
         rf"le (?:\d{{1,2}}|1er|premier) (?:{_M}))")
 QUEL_JOUR = rf"(?:aujourd'hui|avant hier|hier|{JOUR})"
-QUAND_METEO = (rf"(?: (?:de |d'|pour |du )?(?:aujourd'hui|jour|apres demain|demain(?: matin| soir| apres midi)?|ce soir|cet apres midi|"
+QUAND_METEO = (rf"(?: (?:de |d'|pour |du )?(?:aujourd'hui|en ce moment|maintenant|jour|apres demain|demain(?: matin| soir| apres midi)?|ce soir|cet apres midi|"
                rf"ce matin|cette semaine|la semaine|(?:ce |le )?week end|(?:ce |le )?(?:{_J})(?: prochain)?))")
 MACHINE = r"(?:(?:le|mon) (?:pc|systeme|portable|windows)|l'ordinateur(?: portable)?|l'ordi|mon ordi(?:nateur)?|la machine|windows)"
 DURATION = (rf"(?:une demi heure|un quart d'heure|trois quarts d'heure|"
@@ -236,7 +236,7 @@ def full(core: str) -> re.Pattern:
     return re.compile(rf"^\W*(?:(?:dis |hey |ok )?jarvis\W*)?{PRE}(?:{core}){SUF}[\s.!?]*$")
 
 
-LOUDER = r"(?: un peu| encore| un peu plus| un cran)?"
+LOUDER = r"(?: un peu| un petit peu| encore| un peu plus| un cran)?"
 RULES = [
     ("voix_fort", full(rf"parle{LOUDER} plus fort|{v('monte', 'augmente')}{LOUDER} ta voix")),
     ("voix_bas", full(rf"parle{LOUDER} (?:moins fort|plus doucement)|{v('baisse', 'diminue')}{LOUDER} ta voix")),
@@ -269,10 +269,10 @@ RULES = [
     ("gros_installer", full(rf"{v('installe', 'telecharge', 'mets', 'prends')}(?: moi)? (?:le|un) (?:gros|grand|plus gros) modele"
                             r"(?: local)?(?: de 27 milliards| 27 milliards)?")),
     ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}(?: un petit peu)?|"
-                         rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?plus fort|{v('monte', 'augmente')} un peu|"
+                         rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?plus fort|{v('monte', 'augmente')}(?: encore)? un peu|"
                          r"(?:c'est |le son est )?pas assez fort")),
     ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}(?: un petit peu)?|"
-                        rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?moins fort|{v('baisse', 'diminue')} un peu|"
+                        rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?moins fort|{v('baisse', 'diminue')}(?: encore)? un peu|"
                         r"(?:c'est |le son est )?(?:un peu |beaucoup |vraiment )?trop fort")),
     ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse', 'pousse')} )?(?:moi )?(?:le )?(?:volume|son)(?: (?:a|sur|jusqu'a))? "
                            rf"(?P<n>{NUM})(?: ?%| pour ?cent)?|"
@@ -288,10 +288,10 @@ RULES = [
     ("precedent", full(rf"(?:{v('mets', 'remets')} la )?(?:chanson |musique |piste |morceau |titre |video )?precedente?")),
     ("heure", full(r"(?:quelle heure (?:est il|il est|qu'il est|c'est)|(?:il est|c'est) quelle heure|"
                    rf"(?:(?:est ce que )?tu as |t'as |as tu |{v('donne', 'dis')} (?:moi )?)?l'heure(?: qu'il est)?|quelle heure)"
-                   r"(?: (?P<p>a|au|aux|en|de|a la|en ce moment a) (?P<ville>[a-z][a-z' ]{2,30}?))?")),
+                   r"(?: en ce moment| actuellement| maintenant)?(?: (?P<p>a|au|aux|en|de|a la) (?P<ville>[a-z][a-z' ]{2,30}?))?")),
     ("date", full(rf"(?:on est|on sera|on etait|nous sommes|c'est|ce sera|c'etait) (?:quel jour|le combien|quelle date)(?: (?P<j>{QUEL_JOUR}))?|"
                   r"quel(?:le)? (?:jour|date) (?:on est|on sera|on etait|sommes nous|est on|nous sommes|sera t on|c'est|ce sera)"
-                  rf"(?: (?P<j2>{QUEL_JOUR}))?|(?P<j3>{QUEL_JOUR}),? (?:on est|on sera|on etait|c'est|ce sera) (?:quel jour|le combien|quelle date)|"
+                  rf"(?: (?P<j2>{QUEL_JOUR}))?|la date (?:de |d')(?P<j5>{QUEL_JOUR})|(?P<j3>{QUEL_JOUR}),? (?:on est|on sera|on etait|c'est|ce sera) (?:quel jour|le combien|quelle date)|"
                   rf"(?:(?:c'est quoi|quelle est|quelle sera|{v('donne', 'dis')} (?:moi )?) ?)la date(?: (?:de |d')?(?P<j4>{QUEL_JOUR}))?")),
     ("annee", full(r"(?:on est|nous sommes) en quelle annee|quelle annee (?:on est|sommes nous|est on)|(?:on est )?en quelle annee")),
     ("minuteur", full(rf"(?:{v('mets', 'lance', 'programme', 'demarre', 'regle', 'fais')} (?:moi )?)?un (?:minuteur|chrono|compte a rebours|timer) "
@@ -301,8 +301,8 @@ RULES = [
                       rf"{v('previens', 'rappelle', 'reveille')} moi dans (?P<d3>{DURATION})(?: (?:pour|de|d'|qu') ?(?P<m3>.+))?")),
     ("reveil", full(rf"{v('reveille')} moi (?:(?P<j>{JOUR}) )?(?:a|pour|vers) (?P<h>{HEURE_DITE})(?: (?P<j2>{JOUR}))?|"
                     rf"(?:{v('mets', 'programme', 'regle', 'lance', 'ajoute')} (?:moi )?)?(?:(?:un |le |mon |une |l')?(?:reveil|alarme)) "
-                    rf"(?:(?:pour )?(?P<j3>{JOUR}) )?(?:a|pour|vers) (?P<h2>{HEURE_DITE})(?: (?P<j4>{JOUR}))?")),
-    ("rappel_annuler", full(rf"(?:{v('annule', 'arrete', 'supprime', 'enleve', 'coupe')}|stoppe)(?: moi)? (?:(?P<tous>tou(?:s|tes)) (?:les |mes )|le |mon |l'|la |les |mes )"
+                    rf"(?:(?:pour )?(?P<j3>{JOUR}) )?(?:a|pour|vers) (?P<h2>{HEURE_DITE})(?: (?:pour )?(?P<j4>{JOUR}))?")),
+    ("rappel_annuler", full(rf"(?:{v('annule', 'arrete', 'supprime', 'enleve', 'coupe')}|stoppe|oublie)(?: moi)? (?:(?P<tous>tou(?:s|tes)) (?:les |mes )|le |mon |l'|la |les |mes )"
                             r"(?P<q>minuteurs?|chronos?|reveils?|alarmes?|rappels?)(?: (?:de |du |des |pour |sur |d')+(?P<x>.+))?")),
     ("rappel_reste", full(r"(?:(?:il )?reste combien(?: de temps| de minutes)?|combien (?:de temps |de minutes )?(?:il |ca )?reste(?: t il)?)"
                           r"(?P<x> (?:au|sur le|pour le|avant la fin du|sur) (?:minuteur|chrono|reveil|rappel|four))?|"
@@ -412,10 +412,10 @@ RULES = [
     ("meteo", full(rf"(?:(?P<nu>meteo(?= [a-z]))|(?:c'est quoi |quelle est |quelle sera |{v('donne', 'dis', 'montre', 'affiche', 'lis')}(?: moi)? )?(?:la )?meteo|"
                    r"(?:quel temps|quelle meteo)(?: (?:fait il|il fait|fera t il|il fera|va t il faire|on a|on aura|qu'il fait|qu'il fera|il va faire))?|"
                    r"il (?:fait|fera|va faire) quel temps|il fait combien(?: dehors)?|(?:il fait )?quelle temperature(?: (?:il fait|fait il|on a|il fera))?(?: dehors)?|"
-                   r"(?:est ce qu')?il (?:va|risque de) (?:pleuvoir|neiger|geler)|(?P<oui>(?:est ce qu')?il (?:pleut|neige)(?: dehors)?)|"
+                   r"(?:(?:est ce qu')?il va|va t il|(?:est ce qu')?il risque de) (?:pleuvoir|neiger|geler)|(?P<oui>(?:est ce qu')?il (?:pleut|neige)(?: dehors)?)|"
                    r"(?P<oui2>(?:est ce qu')?il (?:va faire|fera|fait) (?:beau|froid|chaud|moche|bon)(?: dehors)?))"
-                   rf"(?P<q>{QUAND_METEO})?(?: (?P<p>a|pour|sur|de|du cote de|au|aux|en) (?P<ville>[a-z][a-z' ]{{1,30}}?))?(?P<q2>{QUAND_METEO})?"
-                   r"(?(nu) ?(?P<ville2>[a-z][a-z' ]{1,25})?)(?P<q3> demain| aujourd'hui)?")),
+                   rf"(?P<q>{QUAND_METEO})?(?: (?P<p>a|pour|sur|de|du cote de|au|aux|en) (?P<ville>[a-z][a-z' ]{{1,30}}?)\b)?(?P<q2>{QUAND_METEO})?"
+                   r"(?(nu)(?: (?P<ville2>[a-z][a-z' ]{1,25}?))?)(?P<q3> demain| aujourd'hui)?")),
     ("capture", full(rf"(?:{v('fais', 'prends')}(?: moi)? )?une capture(?: d'ecran| de l'ecran)?|capture(?: d'ecran| l'ecran| de l'ecran)|"
                      r"(?:fais |prends )?(?:un |une )?screenshot")),
     ("verrouiller", full(rf"{v('verrouille')}(?: le pc| l'ordinateur| l'ordi| la session| l'ecran| la machine| tout)?")),
@@ -433,7 +433,7 @@ RULES = [
                          r"mes (?:rappels|taches|choses a faire|minuteurs)(?: en cours| en attente)?|(?:ma|la) liste(?: de taches| de choses a faire)?|"
                          r"qu'est ce que j'ai a faire|j'ai quoi a faire|qu'est ce qu'il me reste a faire|(?:il y a )?quoi a faire")),
     ("agenda_voir", full(r"(?:qu'est ce que j'ai|j'ai quoi|qu'est ce qu'il y a|qu'est ce qui est prevu|quoi)(?: comme rendez vous)? (?:au programme|de prevu|prevu|"
-                         r"dans (?:mon|l') ?agenda)(?: aujourd'hui| demain| cette semaine)?|"
+                         r"(?:dans|a) (?:mon|l') ?agenda)(?: aujourd'hui| demain| cette semaine)?|"
                          r"(?:qu'est ce que j'ai|j'ai quoi|qu'est ce qui est prevu)(?: comme rendez vous)? (?:aujourd'hui|demain|cette semaine)|"
                          r"(?:est ce que )?(?:j'ai|ai je) (?:un |des |quelque chose de prevu|quelque chose)(?:rendez vous)?(?: prevus?)? ?(?:aujourd'hui|demain|cette semaine)|"
                          rf"(?:{v('montre', 'affiche', 'lis', 'donne', 'ouvre', 'consulte')}(?: moi)? )?(?:mon|l') ?agenda(?: du jour| d'aujourd'hui| de demain| de la semaine)?|"
@@ -472,7 +472,7 @@ RULES = [
     ("applis_modif", full(rf"{v('ajoute', 'enleve', 'retire', 'supprime', 'change', 'modifie', 'rends', 'mets', 'agrandis', 'remplace', 'fais')}"
                           r" .{3,}")),
 ]
-GO = full(rf"{v('va')}(?: voir)? sur (?P<x>[^,]{{2,60}})|vas sur (?P<x2>[^,]{{2,60}})|(?:emmene|amene) moi sur (?P<x3>[^,]{{2,60}})")
+GO = full(rf"{v('va')}(?: voir)? sur (?P<x>[^,]{{2,60}})|vas sur (?P<x2>[^,]{{2,60}})|(?:emmene|amene|mets) moi sur (?P<x3>[^,]{{2,60}})")
 CLOSE = full(rf"{v('ferme', 'quitte')}(?: moi)?(?: (?:les|le|la|mon|ma|mes)\b| l')?\s*(?P<x>[^,]{{2,50}}?)")
 SHOW = full(rf"(?:{v('montre', 'affiche')}(?: moi)?|va dans|vas dans|emmene moi dans|{v('ouvre')} moi) (?:le |la |les |l'|mon |ma |mes )?"
             r"(?P<x>(?:dossier|repertoire|fichier)s? (?:de |des |du |d')?[^,]{2,60}?)")
@@ -531,17 +531,20 @@ def nettoyer(text: str) -> str:
         m = motif.match(f)
         if m:
             t = m.expand(bon) + t[m.end():]
-    moi = ""
-    m = _VOEU.match(fold(t))
-    if m and len(t) - m.end() > 2:
-        moi = " moi" if (m["p"] or m["p2"] or m["p3"] or m["p4"] or "").strip() in ("me", "m'", "nous") else ""
-        t = t[m.end():]
-        t = debut(t) if not moi else t
-    f = fold(t)
-    w = re.match(r"[a-z]+", f)
-    if w and (w[0] in FORMES or w[0] in VERBS) and not f.startswith("vas y"):
-        suite = t[w.end():]
-        t = FORMES.get(w[0], w[0]) + (moi if not fold(suite).startswith(" moi") else "") + suite
+    for _ in range(2):                                      # « tu peux me dire | quel temps il fait »
+        moi = ""
+        m = _VOEU.match(fold(t))
+        if m and len(t) - m.end() > 2:
+            moi = " moi" if (m["p"] or m["p2"] or m["p3"] or m["p4"] or "").strip() in ("me", "m'", "nous") else ""
+            t = t[m.end():] if moi else debut(t[m.end():])
+        f = fold(t)
+        w = re.match(r"[a-z]+", f)
+        if w and (w[0] in FORMES or w[0] in VERBS) and not f.startswith("vas y"):
+            suite = t[w.end():]
+            t = FORMES.get(w[0], w[0]) + (moi if not fold(suite).startswith(" moi") else "") + suite
+        if not m:
+            break
+    t = re.sub(r"(?i)^(?:regarde|vérifie|verifie|dis)(?: moi|-moi| voir)? si j'ai ", "est-ce que j'ai ", t)
     f = fold(t)
     m = _FIN.search(f)
     if m and m.start() > 1:
@@ -623,10 +626,10 @@ _MODE_ORDRES = [(k, re.compile(rf"^(?:{r}){_FIN_MODE}$")) for k, r in (
 _MODE_LOCAL = re.compile(rf"(?:^|[,.;] ?|\bet |\balors ){_PASSE} (?:{_LOCAL}|local){_FIN_MODE}$")
 _QUEL = r"(?:quel (?:modele|cerveau|mode)|quoi)"
 _ETAT = re.compile(
-    r"^(?:est ce que )?(?:"
+    r"^(?:la )?(?:est ce que )?(?:"
     r"(?:tu es|t'es|t es|es tu|tu tournes|tournes tu|tu marches|marches tu|tu fonctionnes|tu passes|tu reflechis|on est|on tourne)"
     r"(?: (?:encore|toujours|bien|vraiment|la))*(?: (?:en|sur|par|avec))?(?: (?:le|mode|modele|tout))* (?:local|claude|mixte|ollama|forfait|cloud)"
-    r"(?: ou (?:bien )?(?:(?:en|sur|par|avec) )?(?:le )?(?:local|claude|mixte|forfait|cloud|ligne))?|"
+    r"(?: ou (?:bien )?(?:(?:en|sur|par|avec) )?(?:le )?(?:local|claude|mixte|forfait|cloud|ligne|pas|non))?|"
     rf"(?:tu es|t'es|t es|tu tournes|tu marches|tu fonctionnes|tu reflechis|on est|on tourne)(?: la)? (?:sur|avec|en|dans) {_QUEL}|"
     r"(?:tu utilises|tu as|t'as) quel (?:modele|cerveau)|tu utilises (?:claude|ollama)|"
     r"quel (?:modele|cerveau|mode) (?:est ce que )?(?:tu utilises|utilises tu|tu as|tourne)|"
@@ -799,7 +802,7 @@ def _match(orig: str, f: str, config: dict, shortcuts, now, use_carte: bool) -> 
             from .tools import system
             squashed = {system.squash(k): v for k, v in apps.items()}
             hit, score = system.match_app(wanted, squashed, cutoff=0.84)
-            if hit:                                         # elle dit le nom compris : il entend si c'est le bon
+            if hit and not _dans_un_mot(wanted, squashed[hit]):                                         # elle dit le nom compris : il entend si c'est le bon
                 return Order("ouvrir", "ouvrir_application", {"nom": squashed[hit]}, f"J'ouvre {squashed[hit]}.",
                              background=True)
     if use_carte:
@@ -855,6 +858,8 @@ def _tete(text: str, config: dict, shortcuts=None, now=None, carte=None) -> tupl
         if not (words[k - 1].endswith((",", ";", ":")) or nxt in BAVARDAGE):
             continue                                    # « ouvre le navigateur habituel… » : la suite fait partie de l'ordre
         head, tail = " ".join(words[:k]).rstrip(" ,;:"), " ".join(words[k:])
+        if k < 3 and fold(head).startswith("quel"):
+            continue                                    # « quelle heure | tu veux manger ? » : la question n'est pas finie
         o = match(head, config, shortcuts, now, carte)
         if o is not None and o.kind in TETE_SURS and not _precise(o, tail):
             return o, tail
@@ -992,6 +997,12 @@ NE_PAS_FERMER = {"projet", "le projet", "programme", "logiciel", "fenetre", "la 
                  "ta gueule", "la", "toi"}
 
 
+def _dans_un_mot(dit: str, nom: str) -> bool:
+    """« Photoshop » n'est pas « Photos » : le nom trouvé n'est qu'un bout d'un mot plus long."""
+    a, b = key(dit).replace(" ", ""), key(nom).replace(" ", "")
+    return b in a and len(a) - len(b) > 1 and not re.search(rf"\b{re.escape(key(nom))}\b", key(dit))
+
+
 def _carte_order(e: dict, action: str = "ouvrir", learn: str = "") -> Order | None:
     from . import carte_pc
     if action == "fermer" and e["genre"] == "fichier":
@@ -1021,7 +1032,7 @@ def _carte_resolve(said: str, action: str, lancer: bool = False, indefini: bool 
     sec = re.sub(r"(?i)(?<=\w) (?:de la |de l'|du |des |de |d'|à la |au )", " ", said)
     if not r["items"] and sec != said:                      # « la facture du garage » → « facture garage »
         r = carte_pc.resoudre(sec, genre, prefere="" if genre else "app")
-    items = r["items"]
+    items = [e for e in r["items"] if not _dans_un_mot(said, e["nom"])]
     if not genre:                                           # « lance la musique », « ouvre une image » : pas un dossier
         if lancer or indefini:
             items = [e for e in items if e["genre"] == "app"]
@@ -1128,7 +1139,7 @@ def _recherche(x: str, site: str) -> Order | None:
 
 
 # --------------------------------------------------------------------------- rappels, réveils, dates, calculs (0.45)
-RAPPEL = re.compile(r"^\W*(?:rappelle(?:r)? moi|(?:mets|programme|fais|ajoute|cree)(?: moi)? un rappel)\b[ ,]*")
+RAPPEL = re.compile(r"^\W*(?:rappelle(?:r)? moi|(?:pense|penses|n'oublie pas) (?:a|de) me rappeler|(?:mets|programme|fais|ajoute|cree)(?: moi)? un rappel)\b[ ,]*")
 PAS_RAPPEL = re.compile(r"^(?:le nom|le numero|l'adresse|la date|le code|le mot de passe|ce que|comment|pourquoi|ou|quand|combien|qui|quoi|quel|si|"
                         r"a quelle heure)\b")
 
@@ -1179,8 +1190,9 @@ def _rappel_order(orig: str, f: str, now) -> Order | None:
     jour = heure = ""
     for _ in range(3):                                      # l'heure et le jour, dits au début ou à la fin
         fx = fold(x)
-        for motif, est_heure in ((rf"^(?:a|vers|pour) ({HEURE_DITE})(?=[ ,]|$)[ ,]*", True), (rf"^(?:pour )?({JOUR})(?=[ ,]|$)[ ,]*", False),
-                                 (rf"[ ,]+(?:a|vers|pour) ({HEURE_DITE})$", True), (rf"(?<!de)(?<!du)(?<!d')[ ,]+(?:pour )?({JOUR})$", False)):
+        a = "(?:a |vers |pour )?" if jour else "(?:a|vers|pour) "       # « demain 10 heures »
+        for motif, est_heure in ((rf"^{a}({HEURE_DITE})(?=[ ,]|$)[ ,]*", True), (rf"^(?:pour )?({JOUR})(?=[ ,]|$)[ ,]*", False),
+                                 (rf"[ ,]+{a}({HEURE_DITE})$", True), (rf"(?<!de)(?<!du)(?<!d')[ ,]+(?:pour )?({JOUR})$", False)):
             if (heure if est_heure else jour):
                 continue
             c = re.search(motif, fx)
@@ -1190,7 +1202,7 @@ def _rappel_order(orig: str, f: str, now) -> Order | None:
                 break
     if not (heure or jour):
         return None
-    x = re.sub(r"(?i)^(?:de |d'|que |qu'|pour )", "", x.strip(" ,"))
+    x = re.sub(r"(?i)^(?:de |d'|que |qu'|pour )", "", x.strip(" ,:"))
     x = _tutoie(x) if 2 < len(x) <= 100 and not PAS_RAPPEL.match(fold(x)) else None
     got = _jour_heure(jour, heure, now) if x else None
     if got is None:
@@ -1319,16 +1331,16 @@ def _parle_order(kind: str, g: dict, f: str, orig: str, now, config: dict) -> Or
         lieu, prep = pris("ville"), pris("p")
         if not lieu:
             return Order(kind, reply=f"Il est {horloge.dire_heure(t.hour, t.minute)}.")
-        la = horloge.heure_ailleurs(key(lieu), _utc(now))
+        la = horloge.heure_ailleurs(re.sub(r"^la ", "", key(lieu)), _utc(now))
         if la is None:
             return None                                     # « à la gare », ville inconnue : au cerveau
         jour = {1: ", on est déjà " + JOURS[la.weekday()], -1: ", on est encore " + JOURS[la.weekday()]}.get((la.date() - t.date()).days, "")
-        prep = "à" if fold(prep) in ("de", "en ce moment a", "") else prep
+        prep = "à" if fold(prep) in ("de", "") else prep
         return Order(kind, reply=f"{prep[:1].upper() + prep[1:]} {lieu[:1].upper() + lieu[1:]}, il est {horloge.dire_heure(la.hour, la.minute)}{jour}.")
     if kind == "annee":
         return Order("date", reply=f"Nous sommes en {t.year}.")
     if kind == "date":
-        j = fold(pris("j", "j2", "j3", "j4")).strip()
+        j = fold(pris("j", "j2", "j3", "j4", "j5")).strip()
         if j in ("", "aujourd'hui"):
             d, tete = t.date(), "Nous sommes le"
         elif j in ("hier", "avant hier"):

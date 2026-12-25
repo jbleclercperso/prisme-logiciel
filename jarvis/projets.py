@@ -651,7 +651,7 @@ NOUVEAU = re.compile(
 # mêmes mots, autre sens : « un jeu de mots », « le programme de la soirée », « un script de film », « le projet de loi »
 PAS_LOGICIEL = re.compile(
     r"\bjeux? (?:de (?:mots?|societe|cartes|role|jambes)|avec|pour (?:les|mes|des) enfants)\b|\bprojets? de (?:loi|vie|vacances|voyage)\b|"
-    r"\bprogrammes? (?:du |d'aujourd'hui|tele|(?:de |d')(?:la |l')?(?:soiree|journee|semaine|musculation|sport|entrainement|fete|"
+    r"\bprogrammes? (?:du |d'aujourd'hui|tele|(?:de |d'|pour )(?:la |l'|ma |mes |les |notre |nos |une |mon )?(?:soiree|journee|semaine|musculation|sport|entrainement|fete|"
     r"vacances|revisions?|television|visite|regime|remise en forme|course a pied))|\bscripts? (?:de |d'|pour )(?:un |une |la |le )?"
     r"(?:video|film|court metrage|podcast|theatre|sketch)\b")
 # avec un projet ouvert, ces demandes de tous les jours ne sont pas pour lui
