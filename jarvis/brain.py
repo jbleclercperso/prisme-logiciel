@@ -713,9 +713,10 @@ class OllamaBrain(Brain):
         """La consigne qui va à la taille de ce modèle (consignes.py), toujours la même d'une demande à l'autre."""
         from . import consignes
         t = consignes.taille(modele or self.model)
-        if t not in self._consignes:
-            self._consignes[t] = system_prompt_local(self.config, t)
-        return self._consignes[t] + self.suffix
+        figees = self.__dict__.setdefault("_consignes", {})
+        if t not in figees:
+            figees[t] = system_prompt_local(self.config, t)
+        return figees[t] + getattr(self, "suffix", "")
 
     def _accorder(self) -> None:
         """Le petit résident et le grand modèle n'ont pas la même consigne : celle du modèle qui va répondre est mise en tête."""

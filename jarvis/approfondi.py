@@ -59,6 +59,7 @@ class Travail:
     commence: bool = False              # la réponse a commencé à s'écrire
     minuterie: object = None
     web_en_plus: int = 0
+    documente: bool = False             # sa demande a déjà ouvert un document (lot artefacts) : il fixe la forme, on apporte le dossier
     abandonnee: bool = False
 
 
@@ -423,9 +424,13 @@ def liste_sources(ecrit: str, sources: list[dict], titre: str = "## Sources") ->
                                     for n, s in gardees[:7])
 
 
+_FAUSSES = re.compile(r"\n+#{1,4}[ \t]*\**[ \t]*(?:sources?|r[ée]f[ée]rences?)(?:[ \t]+(?:utilis|consult|cit|web|fiable|offici)\w*)*[ \t]*\**[ \t]*:?[ \t]*(?:\n(?!#{1,4}[ \t]).*)*(?=\n|\Z)", re.I)
+
+
 def _sans_fausses_sources(ecrit: str, n: int) -> str:
-    """Retire une liste de sources écrite par le modèle, et les renvois à des numéros qui n'existent pas."""
-    t = re.sub(r"\n+#{1,4}\s*(?:sources?|r[ée]f[ée]rences?)\b.*\Z", "", "\n" + ecrit, flags=re.S | re.I).strip()
+    """Retire une liste de sources écrite par le modèle (pas « ## Sources d'humidité »), et les renvois à des numéros qui
+    n'existent pas."""
+    t = _FAUSSES.sub("", "\n" + ecrit).strip()
 
     def renvoi(m) -> str:
         bons = [x for x in re.findall(r"\d+", m[1]) if 1 <= int(x) <= n]
@@ -499,9 +504,9 @@ def _debit(cerveau) -> float:
     return float(getattr(cerveau, "debit", 0.0) or 0.0)
 
 
-def preparer(core, texte: str, dire=None, demande: str = "") -> str:
+def preparer(core, texte: str, dire=None, demande: str = "", documente: bool | None = None) -> str:
     """Ce qu'il faut glisser devant la question de JB, ou « » (la plupart du temps). `dire` : la voix ; `demande` : la demande
-    telle que le modèle la recevra (souvenirs compris)."""
+    telle que le modèle la recevra (souvenirs compris) ; `documente` : sa demande a déjà ouvert un document (None : à deviner)."""
     from .tools.registry import runtime
     _etat["travail"] = None
     e = effort.juger(texte)
@@ -528,7 +533,8 @@ def preparer(core, texte: str, dire=None, demande: str = "") -> str:
         sujet = fil.sujet(cerveau, sauf=texte)
         if not sujet:
             return ""
-    t = Travail(texte, e, runtime.demande, reflechir=e.force == "bien" and not 0 < _debit(cerveau) < 12)
+    t = Travail(texte, e, runtime.demande, reflechir=e.force == "bien" and not 0 < _debit(cerveau) < 12,
+                documente=_un_document(texte) if documente is None else documente)
     _etat["travail"] = t
     if runtime.garde is None or runtime.garde is garde:
         runtime.garde = garde
@@ -628,8 +634,7 @@ def _preparer(core, cerveau, t: Travail, sujet: str, devant: str) -> str:
     if trous and not r.hors_ligne() and time.monotonic() < limite - 2 and r.partir(_simplifier(trous[0])):       # une fois de plus, pas deux
         print(f"[approfondi] rien pour « {trous[0]} » : je cherche autrement")
         r.attendre(min(limite, time.monotonic() + DUREE_PLUS))
-    documente = _un_document(t.phrase)
-    t.ecran = not documente and _ecran(core) and not 0 < _debit(cerveau) < 9
+    t.ecran = not t.documente and _ecran(core) and not 0 < _debit(cerveau) < 9
     modele_forme = consignes.ECRAN if t.ecran else consignes.ORAL
     sources, pris = choisir(r.classements(), _place(cerveau, len(modele_forme) + len(consignes._FOND)))
     trouve = bool(pris)
@@ -646,7 +651,7 @@ def _preparer(core, cerveau, t: Travail, sujet: str, devant: str) -> str:
     t.sources = sources
     rw.retenir(sujet, [{"titre": s["titre"], "url": s["url"], "extrait": s["extrait"]} for s in sources])
     dossier = composer(sources, pris, r.lancees, [q for q in r.vides() if q in plan.requetes])
-    if documente:                                   # la forme viendra du lot artefacts, en fin de demande
+    if t.documente:                                 # la forme viendra du lot artefacts, en fin de demande
         return dossier
     from .tools import registry
     outil = "repondre_web" if "repondre_web" in registry.TOOLS else "chercher_web"
@@ -692,9 +697,18 @@ def a_dire(morceau: str) -> str:
 _PANNE_IA = re.compile(r"^(?:Je n'arrive pas à joindre l'IA locale|Mon modèle local n'a pas répondu|Mon IA locale ne répond pas|\(interrompu\)|Je n'ai pas compris\. Redis)")
 
 
-def conclure(core, reponse: str) -> str:
+def _sources_du_document(doc, t: Travail) -> None:
+    """Les vraies sources, au bas du document que sa demande avait ouvert."""
+    from . import artefacts
+    md = _sans_fausses_sources(str(artefacts.trouver(doc.ident)["donnees"].get("md") or ""), len(t.sources))
+    fin = liste_sources(md, t.sources)
+    if md and fin:
+        artefacts.maj(doc.ident, {"md": f"{md}\n\n{fin}"}, garder=True)
+
+
+def conclure(core, reponse: str, doc=None) -> str:
     """La réponse finie : le détail va à l'écran avec ses sources, ce qui est rendu est ce qui se dit (texte ordinaire : le tout,
-    séparé par « ——— »). Sans travail en cours : la réponse telle quelle."""
+    séparé par « ——— »). `doc` : le document déjà ouvert par sa demande, s'il y en a un. Sans travail en cours : la réponse telle quelle."""
     from .tools import repondre_web as rw
     t = en_cours()
     if t is None:
@@ -704,6 +718,13 @@ def conclure(core, reponse: str) -> str:
         return reponse
     if t.sources:                                   # « ouvre le deuxième », « lis-moi cet article » visent les sources montrées
         rw.retenir(rw.DERNIERS["requete"] or t.phrase, [{"titre": s["titre"], "url": s["url"], "extrait": s["extrait"]} for s in t.sources])
+    if doc is not None and getattr(doc, "montre", False):
+        try:
+            _sources_du_document(doc, t)
+        except Exception as e:                      # le document reste comme il est
+            print(f"[approfondi] sources du document : {type(e).__name__}: {e}")
+        alleger(_cerveau_local(core), t)
+        return reponse
     dit, ecrit = separer(reponse)
     dit = " ".join(_CITE.sub("", dit).replace(" .", ".").split()) if ecrit else dit
     if ecrit:

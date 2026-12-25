@@ -1037,6 +1037,9 @@ def test_approfondi_ce_qui_se_dit_et_ce_qui_s_affiche():
     assert approfondi.liste_sources("vu [2] et [1, 7]", sources) == "## Sources\n- [1] [A (x)](https://a.fr/1), a.fr, 12 mars 2026\n- [2] [b.fr](https://b.fr/2), b.fr"
     assert approfondi.liste_sources("rien de cité", sources).count("- [") == 2 and approfondi.liste_sources("", []) == ""
     assert approfondi._sans_fausses_sources("Prix [1][4] bas [3].\n### Références\n- x", 2) == "Prix [1] bas."
+    assert approfondi._sans_fausses_sources("# Titre\n## Sources\n- x\n- y\n## À vérifier\n- la date", 2) == "# Titre\n## À vérifier\n- la date"
+    humide = "# La cave\n## Sources d'humidité\n- les remontées\n## Que faire\n1. Aère."
+    assert approfondi._sans_fausses_sources(humide, 2) == humide
 
 
 # --------------------------------------------------------------------------- 6. ce qui s'entend
