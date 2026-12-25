@@ -55,6 +55,19 @@ jobs:
           del "%JARVIS_INSTALL_DOSSIER%\data\version-installee.txt"
           call "%JARVIS_INSTALL_DOSSIER%\Jarvis-Installer.bat" || exit /b 1
           findstr /c:"reglage: garde" "%JARVIS_INSTALL_DOSSIER%\config.yaml" || exit /b 1
+          echo --- ajout et retouche faits sur ce PC : gardes, copie de secours, retour en arriere ---
+          echo print("ajout")> "%JARVIS_INSTALL_DOSSIER%\jarvis\ajout_local.py"
+          echo # retouche locale>> "%JARVIS_INSTALL_DOSSIER%\jarvis\qr.py"
+          del "%JARVIS_INSTALL_DOSSIER%\data\version-installee.txt"
+          call "%JARVIS_INSTALL_DOSSIER%\Jarvis-Installer.bat" > "%RUNNER_TEMP%\maj.txt" || (type "%RUNNER_TEMP%\maj.txt" & exit /b 1)
+          type "%RUNNER_TEMP%\maj.txt"
+          findstr /c:"ajout_local.py" "%RUNNER_TEMP%\maj.txt" || (echo ajout local non signale & exit /b 1)
+          findstr /c:"qr.py" "%RUNNER_TEMP%\maj.txt" || (echo retouche locale non signalee & exit /b 1)
+          if not exist "%JARVIS_INSTALL_DOSSIER%\jarvis\ajout_local.py" (echo ajout local efface & exit /b 1)
+          findstr /c:"retouche locale" "%JARVIS_INSTALL_DOSSIER%\jarvis\qr.py" && (echo ancien fichier reste en place & exit /b 1)
+          call "%JARVIS_INSTALL_DOSSIER%\Revenir-en-arriere.bat" || (echo retour en arriere rate & exit /b 1)
+          findstr /c:"retouche locale" "%JARVIS_INSTALL_DOSSIER%\jarvis\qr.py" || (echo la version d avant n est pas revenue & exit /b 1)
+          "%JARVIS_INSTALL_DOSSIER%\.venv\Scripts\python.exe" -m jarvis --diagnostic || exit /b 1
       - name: Tests unitaires
         run: python tests/test_core.py
       - name: Diagnostic
