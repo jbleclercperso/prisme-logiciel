@@ -54,7 +54,7 @@ ACTIONS = ["gauche", "droite", "agrandir", "reduire", "restaurer", "plein_ecran"
            "fleche_gauche", "fleche_droite", "copier", "couper", "coller", "tout_selectionner", "annuler", "retablir",
            "enregistrer", "imprimer", "rechercher"]
 
-dernier: dict = {"action": "", "valeur": "", "t": 0.0}          # pour « encore » et « annule ça »
+dernier: dict = {"action": "", "valeur": "", "t": 0.0, "demande": 0}       # pour « encore » et « annule ça »
 _reduites: list = []                                            # fenêtres rangées par « affiche le bureau »
 
 
@@ -69,28 +69,32 @@ class _Defilement:
         self.arret = threading.Event()
         self.vitesse = 1.0
         self.sens = -1
+        self.verrou = threading.RLock()
 
     def actif(self) -> bool:
         return self.fil is not None and self.fil.is_alive() and not self.arret.is_set()
 
     def lancer(self, f, sens: int) -> None:
-        self.stop()
-        self.arret, self.sens, self.vitesse = threading.Event(), sens, 1.0
-        self.fil = threading.Thread(target=self._boucle, args=(f, self.arret), daemon=True)
-        self.fil.start()
+        with self.verrou:
+            self.stop()
+            self.arret, self.sens, self.vitesse = threading.Event(), sens, 1.0
+            self.fil = threading.Thread(target=self._boucle, args=(f, self.arret), daemon=True)
+            self.fil.start()
 
     def stop(self) -> bool:
-        etait = self.actif()
-        self.arret.set()
-        if self.fil is not None and self.fil is not threading.current_thread():
-            self.fil.join(1.0)
-        return etait
+        with self.verrou:
+            etait = self.actif()
+            self.arret.set()
+            if self.fil is not None and self.fil is not threading.current_thread():
+                self.fil.join(1.0)
+            return etait
 
     def _boucle(self, f, arret: threading.Event) -> None:
         e = bureau.ecran
         getattr(e, "dpi_fil", lambda: None)()
         fin = time.monotonic() + CONTINU["max"]
         avant = _pointer(f)
+        pose = e.pointeur()
         try:
             while time.monotonic() < fin and not arret.wait(CONTINU["pause"] / self.vitesse):
                 devant = e.avant()
@@ -101,7 +105,7 @@ class _Defilement:
                 e.molette(self.sens * CONTINU["delta"])
         finally:
             arret.set()
-            if avant:
+            if avant and _pres(e.pointeur(), pose):             # sinon JB a repris sa souris : on n'y touche plus
                 e.pointeur(avant)
 
 
@@ -110,6 +114,10 @@ defilement = _Defilement()
 
 def _dedans(p, r) -> bool:
     return r[0] <= p[0] < r[2] and r[1] <= p[1] < r[3]
+
+
+def _pres(p, q) -> bool:
+    return abs(p[0] - q[0]) <= 4 and abs(p[1] - q[1]) <= 4
 
 
 def _pointer(f):
@@ -167,11 +175,16 @@ def _ancrer(cote: str, f) -> str:
     milieu = (g + d) // 2
     voulu = (g, t, milieu, b) if cote == "gauche" else (milieu, t, d, b)
     _normale(f)
+    depart = e.rect(f.hwnd)
+    en_place = lambda: all(abs(e.rect(f.hwnd)[i] - voulu[i]) <= 8 for i in (0, 2))
     e.placer(f.hwnd, voulu)
-    bureau.attendre(lambda: abs(e.rect(f.hwnd)[0] - voulu[0]) <= 8 and abs(e.rect(f.hwnd)[2] - voulu[2]) <= 8, 0.4)
+    bureau.attendre(en_place, 0.4)
     r = e.rect(f.hwnd)
-    if abs(r[0] - voulu[0]) > 40 and abs(r[2] - voulu[2]) > 40:
+    if not en_place() and (r == depart or (abs(r[0] - voulu[0]) > 40 and abs(r[2] - voulu[2]) > 40)):
         raise Refus(f"{bureau.nom(f)} n'a pas voulu se déplacer.")
+    if cote == "droite" and r[2] - d > 8:                       # largeur minimale : calé au bord droit, pas hors de l'écran
+        e.placer(f.hwnd, (max(g, d - (r[2] - r[0])), t, d, b))
+        r = e.rect(f.hwnd)
     e.activer(f.hwnd)
     serre = abs((r[2] - r[0]) - (voulu[2] - voulu[0])) > 40
     return f"{_maj(bureau.nom(f))} est à {cote}" + (", mais il refuse d'être aussi étroit." if serre else ".")
@@ -227,7 +240,10 @@ def _autre_ecran(f) -> str:
 
 
 def _couvre(f) -> bool:
-    r, m = bureau.ecran.rect(f.hwnd), bureau.ecran.moniteur_de(f.hwnd)["ecran"]
+    e = bureau.ecran
+    r, m = e.rect(f.hwnd), e.moniteur_de(f.hwnd)["ecran"]
+    if e.etat(f.hwnd) == "agrandie" and getattr(e, "encadree", lambda h: False)(f.hwnd):
+        return False                                            # agrandie sur un écran sans barre des tâches
     return r[0] <= m[0] + 2 and r[1] <= m[1] + 2 and r[2] >= m[2] - 2 and r[3] >= m[3] - 2
 
 
@@ -420,7 +436,10 @@ def _copier(action: str) -> str:
     f = _fenetre()
     _devant(f)
     avant = e.presse_papiers()[0]
-    _taper(f, "ctrl+c" if action == "copier" else "ctrl+x")
+    terminal = f.exe in bureau.TERMINAUX                        # Ctrl+C y arrêterait le programme en cours
+    if terminal and action == "couper":
+        raise Refus("on ne peut pas couper dans un terminal, dis « copie ».")
+    _taper(f, "ctrl+inser" if terminal else "ctrl+c" if action == "copier" else "ctrl+x")
     if not bureau.attendre(lambda: e.presse_papiers()[0] != avant, 0.8):
         raise Refus("rien n'est sélectionné, je n'ai rien copié." if action == "copier" else
                     "rien n'est sélectionné, je n'ai rien coupé.")
@@ -431,8 +450,8 @@ def _coller() -> str:
     if not bureau.ecran.presse_papiers()[1]:
         raise Refus("le presse-papiers est vide.")
     f = _fenetre(touche=True)
-    _taper(f, "ctrl+v")
-    return f"Collé dans {bureau.nom(f)}.\n[détail] Ctrl+V envoyé, résultat non relu."
+    _taper(f, "maj+inser" if f.exe in bureau.TERMINAUX else "ctrl+v")
+    return f"Collé dans {bureau.nom(f)}.\n[détail] collage envoyé, résultat non relu."
 
 
 def _enregistrer() -> str:
@@ -465,12 +484,15 @@ def _rechercher(valeur: str) -> str:
     if not valeur.strip():
         raise Refus("dis-moi le mot à chercher.")
     f = _fenetre()
-    _taper(f, "ctrl+e" if f.exe in ("outlook", "olk") else "ctrl+f")    # dans Outlook, Ctrl+F transfère le mail
+    if f.exe in bureau.TERMINAUX - {"windowsterminal"}:         # sans barre de recherche, le texte partirait dans l'invite
+        raise Refus(f"je ne sais pas chercher dans {bureau.nom(f)}.")
+    _taper(f, "ctrl+maj+f" if f.exe == "windowsterminal" else "ctrl+e" if f.exe in ("outlook", "olk") else "ctrl+f")    # dans Outlook, Ctrl+F transfère le mail
     time.sleep(0.3)
     if not bureau.ecran.ecrire(valeur.strip()):
         raise Refus("Windows a bloqué la frappe.")
     time.sleep(0.05)
-    bureau.ecran.appuyer("entree")
+    if f.exe not in MESSAGERIES - {"outlook", "olk"}:           # là, la recherche part toute seule et Entrée peut envoyer
+        bureau.ecran.appuyer("entree")
     return f"Je cherche « {valeur.strip()[:40]} » dans {bureau.nom(f)}."
 
 
@@ -495,9 +517,33 @@ def _question(a: dict) -> str:
         return ""
     if action == "supprimer" and not bureau.ecran.dans_un_texte():
         return f"J'appuie sur Supprimer dans {bureau.nom(f)} ?"
-    if action == "entree" and (f.exe in MESSAGERIES or (f.exe in bureau.NAVIGATEURS and MESSAGERIES_WEB.search(f.titre))) \
-            and not re.search(r"entree|valide|envoie|envoyer", bureau.fold(runtime.phrase)):
-        return f"J'appuie sur Entrée dans {bureau.nom(f)} ? Ça peut envoyer le message."
+    return question_envoi(f) if action == "entree" else ""
+
+
+def question_envoi(f) -> str:
+    """Entrée dans une messagerie envoie : accord demandé, sauf s'il vient de dire lui-même d'appuyer ou d'envoyer."""
+    if not (f.exe in MESSAGERIES or (f.exe in bureau.NAVIGATEURS and MESSAGERIES_WEB.search(f.titre))):
+        return ""
+    dit = bureau.fold(runtime.phrase)
+    if re.search(r"\b(?:entree|valide[rs]?|envoie[rs]?|envoyer)\b", dit) and not re.search(
+            r"\b(?:n'?|ne l'|ne )envoie|\b(?:sans|pas|avant (?:de|d')) ?(?:l'|les? )?(?:envoyer|envoie|valide)", dit):
+        return ""
+    return f"J'appuie sur Entrée dans {bureau.nom(f)} ? Ça peut envoyer le message."
+
+
+def question_touches(combo: str) -> str:
+    """Le même accord pour un raccourci choisi par le modèle : Entrée dans une messagerie, Suppr sur des fichiers."""
+    try:
+        codes = bureau.touches(combo)
+    except ValueError:
+        return ""
+    f = bureau.cible(touche=True) if bureau.ecran is not None else None
+    if f is None or not codes:
+        return ""
+    if codes[-1] == bureau.VK["entree"]:
+        return question_envoi(f)
+    if codes[-1] == bureau.VK["suppr"] and not bureau.ecran.dans_un_texte():
+        return f"J'appuie sur {combo} dans {bureau.nom(f)} ?"
     return ""
 
 
@@ -532,7 +578,7 @@ def geste(action: str, valeur: str = "") -> str:
         dit = _faire(a, valeur)
     except Refus as r:
         return f"ERREUR : {r}"
-    dernier.update(action=a, valeur=valeur, t=time.time())
+    dernier.update(action=a, valeur=valeur, t=time.time(), demande=runtime.demande)
     return dit
 
 

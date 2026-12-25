@@ -397,16 +397,21 @@ _refus: dict = {"nom": "", "t": 0.0}        # dernier logiciel qui ne s'est pas 
 
 
 def _procs(key: str) -> list:
-    """Les programmes de ce nom : le nom exact d'abord ; sinon ceux qui le contiennent (« word » → winword)."""
+    """Les programmes de ce nom : nom exact ou nom courant (« word » = winword) ; sinon ceux dont c'est le début ou un
+    mot (« photo » → photoshop). Jamais au milieu : « word » n'est pas 1Password."""
     import psutil
+    colle = lambda s: re.sub(r"\W", "", _norm(s))
+    serre = re.sub(r"^(?:google|microsoft|mozilla)", "", colle(key)) or colle(key)
+    alias = {x for x, n in bureau.NOMS.items() if colle(re.sub(r"^(?:l['’]|le )", "", n)) in (colle(key), serre)}
     exact, proche = [], []
     for p in psutil.process_iter(["name", "pid"]):
         n = _norm(p.info["name"] or "").removesuffix(".exe")
         if not n or p.info["pid"] == os.getpid():
             continue
-        if n == key:
+        if n == key or n in alias:
             exact.append(p)
-        elif len(key) >= 4 and key in n and n not in INTOUCHABLES:
+        elif len(key) >= 4 and n not in INTOUCHABLES and (
+                colle(n).startswith(colle(key)) or re.search(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", n)):
             proche.append(p)
     return exact or proche
 
@@ -438,7 +443,8 @@ def fermer_application(nom: str, force: bool = False) -> str:
     procs = _procs(key)
     pids = {p.info["pid"] for p in procs}
     fens = _fenetres_de(nom, key, pids)
-    dit = nom[:1].upper() + nom[1:]
+    dit = bureau.NOMS.get(key, nom)                                  # « winword » se dit « Word »
+    dit = dit[:1].upper() + dit[1:]
     if not procs and not fens:
         return f"{dit} n'est pas ouvert."
     if force:
@@ -524,12 +530,19 @@ def _toucher(nom: str, fois: int = 1) -> None:
        "niveau": {"type": "integer", "description": "0 à 100, pour l'action 'niveau'."}},
       ["action"], court="Volume du PC : monter, baisser, muet (couper), retablir (remettre le son) ou niveau 0-100.")
 def volume(action: str, niveau: int = 50) -> str:
+    action = {"couper": "muet", "mute": "muet", "remettre": "retablir", "unmute": "retablir", "augmenter": "monter",
+              "diminuer": "baisser", "regler": "niveau"}.get(_norm(action), _norm(action))
+    if action not in ("monter", "baisser", "muet", "retablir", "niveau"):
+        return f"ERREUR : action inconnue « {action} » (monter, baisser, muet, retablir, niveau)."
     s = son.ouvrir()
     if action in ("muet", "retablir"):
         veut = action == "muet"
-        if s is None:                               # sans l'état réel : la touche bascule, on le dit
-            _toucher("volume_muet")
-            return ("Son coupé" if veut else "Son remis") + ".\n[détail] touche envoyée, état non vérifié."
+        if s is None:                               # sans l'état réel : monter d'un cran remet toujours le son, la touche
+            _toucher("volume_haut")                 # muet, elle, bascule ; on part donc d'un son remis
+            _toucher("volume_bas")
+            if veut:
+                _toucher("volume_muet")
+            return ("Je coupe le son" if veut else "Je remets le son") + ".\n[détail] touches envoyées, état non vérifié."
         if s.coupe() == veut:
             return "Le son est déjà coupé." if veut else "Le son n'était pas coupé."
         if s.coupe(veut) != veut:
@@ -630,24 +643,50 @@ COLLER_AU_DELA = 300            # au-delà (ou sur plusieurs lignes) : collage, 
 RENDRE_APRES = 1.5              # secondes avant de rendre le presse-papiers : un logiciel lent colle encore l'ancien sinon
 
 
+_prete: dict = {"mien": None, "ancien": ""}      # ce qu'on a mis dans le presse-papiers, et ce qu'on doit y remettre
+
+
 def _rendre_presse_papiers(ancien: str, le_mien: str) -> None:
     """Remet l'ancien texte plus tard, sans bloquer, et seulement si rien d'autre n'a été copié entre-temps."""
     import threading
+    net = lambda s: str(s or "").replace("\r\n", "\n")
+    if _prete["mien"] is not None and net(ancien) == net(_prete["mien"]):
+        ancien = _prete["ancien"]                   # deux textes à la suite : c'est le sien qu'il faut rendre, pas le nôtre
+    moi = {"mien": le_mien, "ancien": ancien}
+    _prete.update(moi)
 
     def plus_tard() -> None:
         import pyperclip
         time.sleep(RENDRE_APRES)
+        if _prete != moi:
+            return                                  # un autre texte a été collé depuis : il s'en charge
         try:
-            if ancien and pyperclip.paste().replace("\r\n", "\n") == le_mien.replace("\r\n", "\n"):
+            if ancien and net(pyperclip.paste()) == net(le_mien):
                 pyperclip.copy(ancien)
         except Exception:
             pass
+        _prete.update(mien=None, ancien="")
     threading.Thread(target=plus_tard, daemon=True).start()
+
+
+def _accord_frappe(a: dict) -> str:
+    """Taper puis Entrée dans une messagerie, c'est envoyer : accord, sauf s'il l'a dit lui-même."""
+    from .gestes import question_envoi
+    if bureau.ecran is None or not (a.get("entree") or str(a.get("texte") or "").endswith("\n")):
+        return ""
+    f = bureau.cible(touche=True)
+    return question_envoi(f) if f else ""
+
+
+def _accord_raccourci(a: dict) -> str:
+    from .gestes import question_touches
+    return question_touches(str(a.get("touches") or ""))
 
 
 @tool("taper_texte", "Tape du texte au clavier dans la fenêtre active, à l'endroit du curseur (dictée).",
       {"texte": {"type": "string"},
        "entree": {"type": "boolean", "description": "Appuyer sur Entrée à la fin."}}, ["texte"],
+      confirm=_accord_frappe, always=True,
       court="Tape du texte à l'endroit du curseur, dans la fenêtre active.")
 def taper_texte(texte: str, entree: bool = False) -> str:
     e = bureau.ecran
@@ -674,7 +713,7 @@ def taper_texte(texte: str, entree: bool = False) -> str:
         except Exception:
             ancien = ""
         pyperclip.copy(texte)
-        ok = e.appuyer("ctrl+v")
+        ok = e.appuyer("maj+inser" if f.exe in bureau.TERMINAUX else "ctrl+v")
         time.sleep(0.15)
         _rendre_presse_papiers(ancien, texte)
     if ok and entree:
@@ -687,7 +726,8 @@ def taper_texte(texte: str, entree: bool = False) -> str:
 @tool("raccourci_clavier",
       "Envoie un raccourci ou une touche à la fenêtre active (ex: 'ctrl+s', 'alt+tab', 'win+d', 'enter', "
       "'tab', 'down', 'f5', 'esc'). 'repetitions' pour appuyer plusieurs fois.",
-      {"touches": {"type": "string"}, "repetitions": {"type": "integer"}}, ["touches"])
+      {"touches": {"type": "string"}, "repetitions": {"type": "integer"}}, ["touches"],
+      confirm=_accord_raccourci, always=True)
 def raccourci_clavier(touches: str, repetitions: int = 1) -> str:
     e = bureau.ecran
     if e is None:

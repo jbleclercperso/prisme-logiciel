@@ -17,8 +17,10 @@ from .registry import runtime, tool
 
 DUREE = 20.0
 MAX = 180                       # au-delà, l'écran devient illisible : les plus petits doublons sont déjà retirés
+RISQUE_FR = re.compile(r"\bachat|\bvirement|\b(?:valide\w*|confirm\w*|proced\w*|final\w*|passe\w*) .*(?:paiement|commande|reservation)|"
+                       r"\breserver\b|ne pas enregistrer|sans enregistrer|\bresilier|\bjeter\b")
 RISQUE_EN = re.compile(r"\b(?:send|delete|remove|buy|pay|purchase|checkout|submit|order|transfer|post|tweet|publish|erase|"
-                       r"uninstall|discard)\b")
+                       r"uninstall|discard)\b|don'?t save|place order|without saving")
 PAS_RISQUE = re.compile(r"\b(?:envoyes?|supprimes?|publies?|supprimees?|envoyees?|publiees?|publications?|publicites?|"
                         r"commandes|publicitaire|papiers?|sent|deleted|posts)\b")
 TYPES_DITS = {"bouton": ("Button", "SplitButton"), "lien": ("Hyperlink",), "onglet": ("TabItem",), "menu": ("MenuItem",),
@@ -64,6 +66,12 @@ def _calque():
 calque = None                   # remplacé par un faux dans les essais
 
 
+def _immobile() -> None:
+    """Une page qui défile toute seule : on l'arrête avant de viser quelque chose dedans."""
+    from . import gestes
+    gestes.defilement.stop()
+
+
 def actif() -> str:
     """'numeros' ou 'grille' si c'est affiché en ce moment, sinon ''."""
     if etat.mode and time.monotonic() - etat.t > DUREE:
@@ -74,11 +82,15 @@ def actif() -> str:
 def risque(nom: str, type_: str = "") -> bool:
     """Ce bouton envoie-t-il, paie-t-il, supprime-t-il, publie-t-il ? (Un dossier « Éléments envoyés » : non.)"""
     from .. import cartes_applis
-    n = cartes_applis.fold(nom)
-    if type_ in ("TabItem", "TreeItem") or len(n) > 60:
+    n = cartes_applis.fold(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(nom or "")))     # « btnDelete » aussi
+    if type_ in ("TabItem", "TreeItem"):
         return False
+    if len(n) > 60:                                         # titre d'article : non ; « Supprimer l'article … du panier » : oui
+        if type_ not in ("Button", "SplitButton", "MenuItem"):
+            return False
+        n = n[:60]
     n = PAS_RISQUE.sub(" ", n)
-    return bool(cartes_applis.RISQUE.search(n) or RISQUE_EN.search(n))
+    return bool(cartes_applis.RISQUE.search(n) or RISQUE_FR.search(n) or RISQUE_EN.search(n))
 
 
 # --------------------------------------------------------------------------- relevé
@@ -178,6 +190,8 @@ def _afficher(f, items: dict, cadre: tuple, grille: bool = False) -> None:
     raison = _calque().montrer(cadre, [(n, x.rect if isinstance(x, Element) else x) for n, x in items.items()], DUREE,
                                bureau.ecran.echelle(f.hwnd) if f else 1.0, grille)
     if raison:
+        etat.mode, etat.items = "", {}
+        _calque().cacher()                                  # un affichage en retard ne doit pas laisser des numéros morts
         raise RuntimeError(f"je n'arrive pas à afficher les numéros ({raison})")
     etat.mode, etat.items, etat.fenetre, etat.t = "grille" if grille else "numeros", items, f, time.monotonic()
     try:
@@ -334,9 +348,13 @@ def ressemblance(q: str, nom: str) -> float:
     if n.startswith(q + " "):
         return 0.86 + 0.1 * part
     if f" {q} " in f" {n} ":
+        if re.search(r"\b(?:ne pas|sans|refuser|don t|not|without)\b", n) and not re.search(r"\b(?:pas|sans|refuser)\b", q):
+            return 0.0                                      # « accepter » n'est pas « Continuer sans accepter »
         return 0.80 + 0.1 * part
-    if len(q) < 3:
+    if len(q) < 4 or len(n) < 4 or not 0.4 <= part <= 2.5:
         return 0.0
+    if any(a != b and re.fullmatch(rf"(?:des?|dis|in|un|mal){re.escape(b[:5])}.*", a) for a in n.split() for b in q.split() if len(b) > 4):
+        return 0.0                                          # « connexion » n'est pas « Déconnexion », ni l'inverse d'un bouton
     from .. import carte_pc
     import difflib
     a, b = carte_pc.variante(q), carte_pc.variante(n)
@@ -371,10 +389,11 @@ def candidats(dit: str, els: list[Element]) -> list[tuple[float, Element]]:
 def cliquer(nom: str) -> str:
     if bureau.ecran is None:
         return "ERREUR : disponible uniquement sous Windows."
-    nom = str(nom or "").strip()
+    nom = str(nom or "").strip()[:80]
     if not nom:
         return "ERREUR : dis-moi sur quoi cliquer."
     getattr(bureau.ecran, "dpi_fil", lambda: None)()
+    _immobile()
     with _verrou:
         _cacher()
         f = bureau.cible()
@@ -390,9 +409,12 @@ def cliquer(nom: str) -> str:
         if not trouves:
             return _par_chemin(f, nom) or (f"ERREUR : je ne vois pas « {nom} » dans {bureau.nom(f)}. "
                                            "Dis « montre les numéros ».")
-        if len(trouves) == 1 or not all(x.visible for _, x in trouves):
-            return _agir(f, trouves[0][1])
-        choix = trier([x for _, x in trouves], [x.rect for _, x in trouves])[:9]
+        vus = [t for t in trouves if t[1].visible] or trouves       # ce qu'il voit d'abord
+        if len(vus) == 1 or len({x.rect for _, x in vus}) == 1:
+            return _agir(f, vus[0][1])
+        if not vus[0][1].visible:
+            return f"ERREUR : il y en a {len(vus)} de ce nom, hors de vue. Fais défiler jusqu'au bon et redis-le."
+        choix = trier([x for _, x in vus], [x.rect for _, x in vus])[:9]
         if len(choix) == 1:
             return _agir(f, choix[0])
         try:
@@ -413,6 +435,9 @@ def _par_chemin(f, nom: str) -> str:
             return "Action annulée : il a refusé le clic."
         from . import interface
         el, suivi = cartes_applis.trouver_avec_chemin(f.titre, q, type_)
+        vrai = interface._label(el)                         # l'élément trouvé peut porter un autre nom que celui dit
+        if not risque(q) and risque(vrai) and not runtime.confirm(f"Je clique sur « {vrai[:60]} » dans {bureau.nom(f)} ?"):
+            return "Action annulée : il a refusé le clic."
         interface._press(el)
         return f"J'ai cliqué sur « {interface._label(el)[:60]} »" + (f", par {' puis '.join(suivi)}." if suivi else ".")
     except Exception as e:
@@ -433,6 +458,8 @@ def numeros(action: str, numero: int = 0) -> str:
     if e is None:
         return "ERREUR : disponible uniquement sous Windows."
     getattr(e, "dpi_fil", lambda: None)()
+    if action != "cacher":
+        _immobile()
     with _verrou:
         try:
             return _numeros(str(action or "").strip().lower(), int(numero or 0))
@@ -459,6 +486,8 @@ def _numeros(action: str, n: int) -> str:
             _grille(f)
             return f"{bureau.nom(f)} ne me montre pas ses boutons : voici une grille, dis un chiffre puis « clique »."
         _numeroter(f, els[:MAX])
+        if len(els) > MAX:
+            return f"{MAX} numéros, il y a trop d'éléments pour tout montrer.\n[détail] {len(els)} éléments ; fais défiler ou dis « grille »"
         return f"{len(etat.items)} numéros." if len(etat.items) > 1 else "Un seul numéro."
     if action == "grille":
         _cacher()
@@ -475,7 +504,6 @@ def _numeros(action: str, n: int) -> str:
     if action not in ("choisir", *DITS):
         return f"ERREUR : action inconnue « {action} »."
     if n and n not in etat.items:
-        etat.t = time.monotonic() if mode == "grille" else etat.t
         return f"ERREUR : il n'y a pas de {n}, ça va de 1 à {len(etat.items)}."
     if mode == "grille":
         if n and action == "choisir":

@@ -93,7 +93,7 @@ def pose(*fens):
     numeros.calque = FauxCalque()
     numeros.etat = numeros._Etat()
     gestes.defilement.stop()
-    gestes.dernier.update(action="", valeur="", t=0.0)
+    gestes.dernier.update(action="", valeur="", t=0.0, demande=0)
     gestes._reduites.clear()
     R.config = CFG
     R.phrase = ""
@@ -532,7 +532,8 @@ def test_son_par_etat_reel():
         assert tools.execute("volume", {"action": "monter"}) == "Volume à 43 %."
         appuis = []
         son.ouvrir = lambda: None; system._press = lambda vk, times=1: appuis.append((vk, times))
-        assert dis("remets le son")[1] == "Son remis." and appuis == [(0xAD, 1)]                 # repli par la touche
+        assert dis("remets le son")[1] == "Je remets le son." and appuis == [(0xAF, 1), (0xAE, 1)]   # jamais la bascule : elle couperait
+        assert dis("coupe le son")[1] == "Je coupe le son." and appuis[-1] == (0xAD, 1)
     finally:
         son.ouvrir, system._press = saved
 
@@ -561,6 +562,192 @@ def test_pause_et_reprise():
     finally:
         son.ouvrir, system._press, system._session = saved
         bureau.attendre = lambda vrai, delai=0.8, pas=0.04: _attendre(vrai, min(delai, 0.12), 0.01)
+
+
+# --------------------------------------------------------------------------- défauts trouvés à la relecture
+def test_attaque_phrases():
+    """Phrases de la pièce ou pour le cerveau qui partaient en geste."""
+    pose()
+    for p in ("tape-toi ça", "tape toi un bon film", "tape nous un café", "tape quelque chose", "tape n'importe quoi", "tape rien",
+              "écris ici ton avis sur la réforme", "écris ici un message pour Paul", "tape ici la date de demain", "refais ça",
+              "arrête la voiture de force", "la pause", "passe à table", "retour à la ligne près", "page 3", "coupe le pain",
+              "remonte les bretelles", "descends les poubelles", "montre-moi les numéros de téléphone", "zoome sur la photo",
+              "agrandis la photo", "tout en bas de l'échelle", "imprime la recette", "appuie fort", "tue le temps", "espace"):
+        assert direct.match(p, CFG, shortcuts={}) is None, p
+    assert dis("tape le mot rien")[0].args == {"texte": "rien"} and dis("écris ici : un pain")[0].args == {"texte": "un pain"}
+    assert direct.match("descends trois fois", CFG, shortcuts={}).args["action"] == "descendre"
+
+
+def test_suite_seulement_juste_apres():
+    """« annule ça » après un minuteur ne doit pas faire Ctrl+Z dans la fenêtre."""
+    f = pose(); garde = R.demande
+    try:
+        dis("colle"); R.demande += 1
+        assert gestes_voix.match("annule ça", "annule ca", CFG).args["action"] == "annuler"
+        dis("descends"); R.demande += 1
+        assert dis("encore")[1] == "Je descends."                       # à la suite : oui, et encore la fois d'après
+        R.demande += 1; assert dis("encore")[1] == "Je descends."
+        R.demande += 2                                                  # autre chose a été demandé entre-temps
+        assert gestes_voix.match("continue", "continue", CFG) is None and gestes_voix.match("plus bas", "plus bas", CFG) is None
+        dis("colle"); R.demande += 2
+        assert gestes_voix.match("annule ça", "annule ca", CFG) is None
+    finally:
+        R.demande = garde
+
+
+def test_projet_ouvert_garde_ses_demandes():
+    from jarvis import projets
+    pose(); garde = projets.current
+    projets.current = lambda *a, **k: {"nom": "site"}
+    try:
+        assert gestes_voix.match("agrandis le texte", "agrandis le texte", CFG) is None
+        assert gestes_voix.match("zoome", "zoome", CFG).args["action"] == "zoom_plus"
+    finally:
+        projets.current = garde
+
+
+def test_onglet_nomme_jarvis():
+    t = lambda titre, exe: bureau.est_jarvis(Fenetre(9, titre, "x", 78, exe))
+    assert not t("Jarvis 0.45 — Mozilla Firefox", "firefox") and not t("Jarvis - Personnel – Microsoft\u200b Edge", "msedge")
+    assert t("Jarvis", "msedge") and t("JARVIS · Studio", "chrome")
+
+
+def test_terminal_sans_degats():
+    """Ctrl+C arrêterait le programme en cours, Ctrl+F puis Entrée exécuterait le mot cherché."""
+    f = pose(Fenetre(70, "PowerShell", "x", 930, "windowsterminal"))
+    f.sur_touche = {"ctrl+inser": lambda b: b.pp.__setitem__(0, b.pp[0] + 1)}
+    assert dis("copie ça")[1] == "Copié." and dis("colle")[1].startswith("Collé") and "ne peut pas couper" in dis("coupe la sélection")[1]
+    dis("cherche rm dans la page")
+    assert f.touches == ["ctrl+inser", "maj+inser", "ctrl+maj+f", "entree"]
+    f = pose(Fenetre(71, "cmd", "x", 931, "cmd"))
+    assert "je ne sais pas chercher" in dis("cherche rm dans la page")[1] and not f.touches and not f.textes
+
+
+def test_ancrer_sans_mentir():
+    f = pose(); f.r[10] = (0, 0, 1920, 1040); f.placer = lambda h, c: None                      # elle ne bouge pas
+    assert "n'a pas voulu se déplacer" in dis("mets la fenêtre à gauche")[1]
+    f = pose()                                                                                    # largeur minimale 1200
+    f.placer = lambda h, c: f.r.__setitem__(h, (c[0], c[1], c[0] + max(1200, c[2] - c[0]), c[3]))
+    assert "refuse d'être aussi étroit" in dis("mets la fenêtre à droite")[1] and f.r[10][2] == 1920
+    f = pose(); f.r[10] = (0, 0, 1920, 1080); f.e[10] = "agrandie"; f.encadree = lambda h: True    # écran sans barre des tâches
+    f.sur_touche = {"f11": lambda b: setattr(b, "encadree", lambda h: False)}
+    assert dis("plein écran")[1] == "Plein écran." and f.touches == ["f11"]
+
+
+def test_souris_reprise_pendant_le_defilement():
+    f = pose(); saved, gestes.CONTINU["pause"] = gestes.CONTINU["pause"], 0.02
+    try:
+        dis("continue de descendre"); time.sleep(0.08)
+        f.pt = (3000, 50); time.sleep(0.15)                                                       # JB bouge sa souris
+        assert not gestes.defilement.actif() and f.pt == (3000, 50)
+        numeros.relever_brut = lambda hwnds: _els("Un", "Deux")
+        dis("continue de descendre"); dis("montre les numéros")
+        assert not gestes.defilement.actif()                                                      # des numéros sur une page qui bouge : non
+    finally:
+        gestes.CONTINU["pause"] = saved
+        gestes.defilement.stop()
+
+
+def test_defilements_simultanes():
+    import threading
+    pose(); out = []
+    ts = [threading.Thread(target=lambda i=i: out.append(tools.execute("geste", {"action": ("defiler", "stop")[i % 2]}))) for i in range(12)]
+    for t in ts: t.start()
+    for t in ts: t.join(10)
+    gestes.defilement.stop()
+    assert len(out) == 12 and not [o for o in out if "Error" in o], out
+
+
+def test_envoi_toujours_avec_accord():
+    f = pose(Fenetre(40, "Paul - WhatsApp", "x", 900, "whatsapp")); demandes = []
+    R.confirm = lambda q, *a: demandes.append(q) or False
+    for phrase in ("réponds à Paul que je viens", "prépare la réponse mais n'envoie pas", "écris-lui sans l'envoyer"):
+        R.phrase = phrase
+        assert "Action annulée" in tools.execute("taper_texte", {"texte": "je viens", "entree": True}), phrase
+        assert "Action annulée" in tools.execute("raccourci_clavier", {"touches": "enter"}), phrase
+        assert "Action annulée" in tools.execute("geste", {"action": "entree"}), phrase
+    assert not f.textes and not f.touches and len(demandes) == 9
+    dis("tape je viens et appuie sur entrée"); assert f.textes == ["je viens"] and f.touches == ["entree"] and len(demandes) == 9
+    f = pose(Fenetre(30, "Photos", "cabinetwclass", 800, "explorer")); f.texte = False
+    R.confirm = lambda q, *a: demandes.append(q) or False
+    assert "Action annulée" in tools.execute("raccourci_clavier", {"touches": "shift+delete"}) and not f.touches
+
+
+def test_risques_reconnus():
+    r = numeros.risque
+    for n in ("btnDelete", "Valider le paiement", "Confirmer l'achat", "Procéder au paiement", "Effectuer un virement", "Réserver",
+              "Ne pas enregistrer", "Don't save", "Supprimer le produit Chaise de bureau ergonomique noire avec accoudoirs du panier"):
+        assert r(n, "Button"), n
+    for n in ("Répondre", "Rejeter", "Projeter", "Commandes rapides", "Moyens de paiement", "Play", "Confirmer"):
+        assert not r(n, "Button"), n
+    assert not r("Le gouvernement va publier un rapport très attendu sur la question du logement en France", "Hyperlink")
+
+
+def test_jamais_le_bouton_contraire():
+    """Seul le contraire est à l'écran : on ne clique pas dessus."""
+    f = pose()
+    for dit, seul in (("connexion", "Déconnexion"), ("installer", "Désinstaller"), ("activer", "Désactiver"),
+                      ("accepter", "Continuer sans accepter"), ("non", "Nom")):
+        numeros.relever_brut = lambda hwnds: _els(seul, "Aide")
+        assert "je ne vois pas" in dis(f"clique sur {dit}")[1], dit
+    assert not f.clics
+    a, b, c = _els("Télécharger", "Télécharger", "Aide"); a.visible = b.visible = False
+    numeros.relever_brut = lambda hwnds: [a, b, c]
+    assert "hors de vue" in dis("clique sur télécharger")[1] and not f.clics                      # pas le premier venu
+
+
+def test_grille_eteinte_ne_clique_pas():
+    pose(); numeros.relever_brut = lambda hwnds: []
+    dis("grille"); numeros.etat.t -= 15; dis("12"); numeros.etat.t -= 6                            # l'erreur ne prolonge pas l'affichage
+    assert numeros.actif() == ""
+
+
+def test_fermer_vise_le_bon_logiciel():
+    import psutil
+    pose(); saved = psutil.process_iter
+    procs = [_P(n, 40 + i) for i, n in enumerate(("1Password.exe", "msedgewebview2.exe", "msedge.exe", "steam.exe", "WINWORD.EXE", "Discord.exe"))]
+    psutil.process_iter = lambda *a, **k: list(procs)
+    try:
+        nom = lambda k: {p.info["name"] for p in system._procs(k)}
+        assert nom("word") == nom("microsoft word") == {"WINWORD.EXE"} and nom("edge") == {"msedge.exe"}    # pas 1Password
+        assert nom("team") == set() and nom("discord") == {"Discord.exe"}
+    finally:
+        psutil.process_iter = saved
+    f = pose(); psutil.process_iter = lambda *a, **k: []
+    try:
+        assert tools.execute("fermer_application", {"nom": "winword"}) == "Word est fermé." and 20 not in f.f
+    finally:
+        psutil.process_iter = saved
+
+
+def test_volume_action_inconnue():
+    s = FauxSon(20); saved = son.ouvrir; son.ouvrir = lambda: s
+    try:
+        assert tools.execute("volume", {"action": "couper"}) == "Son coupé." and s.n == 20
+        assert tools.execute("volume", {"action": "danser"}).startswith("ERREUR") and s.n == 20    # avant : réglé à 50 %
+    finally:
+        son.ouvrir = saved
+
+
+def test_deux_collages_rendent_le_presse_papiers():
+    import types
+    pose(); colle = types.SimpleNamespace(v="à JB", paste=lambda: colle.v, copy=lambda t: setattr(colle, "v", t))
+    saved, sys.modules["pyperclip"] = sys.modules.get("pyperclip"), colle
+    delai, system.RENDRE_APRES = system.RENDRE_APRES, 0.4
+    try:
+        tools.execute("taper_texte", {"texte": "a\nb"}); tools.execute("taper_texte", {"texte": "c\nd"})
+        time.sleep(0.8); assert colle.v == "à JB", colle.v
+    finally:
+        system.RENDRE_APRES = delai
+        if saved is not None: sys.modules["pyperclip"] = saved
+        else: sys.modules.pop("pyperclip", None)
+
+
+def test_raccourcis_signes():
+    f = pose(); f.touche_de = lambda c: {",": [0xBC], ".": [0x10, 0xBE]}.get(c, [0])
+    assert bureau.touches("ctrl+,") == [0x11, 0xBC] and bureau.touches("ctrl+.") == [0x11, 0x10, 0xBE]
+    assert bureau.touches("flèche bas") == [0x28] and bureau.touches("volumeup") == [0xAF]
+    assert "touche inconnue" in tools.execute("raccourci_clavier", {"touches": "ctrl+§"})
 
 
 # --------------------------------------------------------------------------- outils

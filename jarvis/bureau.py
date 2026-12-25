@@ -20,6 +20,7 @@ SHELL = {"shell_traywnd", "shell_secondarytraywnd", "progman", "workerw", "notif
          "windows.ui.core.corewindow", "#32769"}
 BUREAU_VIDE = {"progman", "workerw", "shell_traywnd", "shell_secondarytraywnd", "tooltips_class32"}
 NAVIGATEURS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi"}
+TERMINAUX = {"windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wsl", "ubuntu"}
 NOMS = {"chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "brave": "Brave", "opera": "Opera",
         "vivaldi": "Vivaldi", "winword": "Word", "excel": "Excel", "powerpnt": "PowerPoint", "outlook": "Outlook",
         "olk": "Outlook", "onenote": "OneNote", "explorer": "l'Explorateur", "notepad": "Bloc-notes", "code": "VS Code",
@@ -37,7 +38,10 @@ VK = {"entree": 0x0D, "enter": 0x0D, "return": 0x0D, "echap": 0x1B, "esc": 0x1B,
       "haut": 0x26, "up": 0x26, "bas": 0x28, "down": 0x28, "gauche": 0x25, "left": 0x25, "droite": 0x27, "right": 0x27,
       "ctrl": 0x11, "control": 0x11, "controle": 0x11, "alt": 0x12, "maj": 0x10, "shift": 0x10, "win": 0x5B,
       "windows": 0x5B, "altgr": 0xA5, "plus": 0x6B, "+": 0x6B, "moins": 0x6D, "-": 0x6D, "impr": 0x2C,
-      "printscreen": 0x2C, "capslock": 0x14, "verrmaj": 0x14, "menu": 0x5D, "apps": 0x5D}
+      "printscreen": 0x2C, "capslock": 0x14, "verrmaj": 0x14, "menu": 0x5D, "apps": 0x5D, "pause": 0x13,
+      "flechehaut": 0x26, "flechebas": 0x28, "flechegauche": 0x25, "flechedroite": 0x27, "barreespace": 0x20,
+      "pageprecedente": 0x21, "pagesuivante": 0x22, "majuscule": 0x10, "volumeup": 0xAF, "volumedown": 0xAE,
+      "volumemute": 0xAD, "playpause": 0xB3, "nexttrack": 0xB0, "prevtrack": 0xB1}
 VK.update({f"f{i}": 0x6F + i for i in range(1, 25)})
 VK.update({c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"})
 ETENDUES = {0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x26, 0x28, 0x25, 0x27, 0x5B, 0x5D, 0xA5, 0x2C}
@@ -60,12 +64,17 @@ def fold(s: str) -> str:
 
 def touches(combo: str) -> list[int]:
     """« ctrl+maj+t » → codes des touches ; ValueError si une touche est inconnue."""
-    combo = fold(combo).replace("++", "+plus").replace(" ", "")
-    codes = []
-    for k in [k for k in combo.split("+") if k]:
-        if k not in VK:
-            raise ValueError(f"touche inconnue « {k} »")
-        codes.append(VK[k])
+    combo = str(combo or "").lower().replace("++", "+plus").replace(" ", "")
+    codes: list[int] = []
+    for brut in [k for k in combo.split("+") if k]:
+        k = brut if len(brut) == 1 else fold(brut)              # un signe seul garde son accent : « é » n'est pas « e »
+        if k in VK:
+            codes.append(VK[k])
+            continue
+        signe = ecran.touche_de(k) if len(k) == 1 and getattr(ecran, "touche_de", None) else [0]    # « ctrl+, » : selon le clavier
+        if 0 in signe:
+            raise ValueError(f"touche inconnue « {brut} »")
+        codes += [c for c in signe if c not in codes]
     if not codes:
         raise ValueError("aucune touche")
     return codes
@@ -142,7 +151,8 @@ class Windows:
                 ("EnumDisplayMonitors", B, [wt.HDC, ctypes.c_void_p, self.ENUMMON, L]), ("SetCursorPos", B, [I, I]),
                 ("GetCursorPos", B, [ctypes.POINTER(wt.POINT)]), ("WindowFromPoint", H, [wt.POINT]),
                 ("SendInput", wt.UINT, [wt.UINT, ctypes.c_void_p, I]), ("AttachThreadInput", B, [D, D, B]),
-                ("GetClipboardSequenceNumber", D, []), ("CountClipboardFormats", I, []), ("GetSystemMetrics", I, [I])):
+                ("GetClipboardSequenceNumber", D, []), ("CountClipboardFormats", I, []), ("GetSystemMetrics", I, [I]),
+                ("GetKeyboardLayout", ctypes.c_void_p, [D]), ("VkKeyScanExW", ctypes.c_short, [wt.WCHAR, ctypes.c_void_p])):
             f = getattr(u, nom)
             f.restype, f.argtypes = res, args
         k.OpenProcess.restype, k.OpenProcess.argtypes = wt.HANDLE, [D, B, D]
@@ -233,6 +243,10 @@ class Windows:
 
     def etat(self, h: int) -> str:
         return "reduite" if self.u.IsIconic(h) else "agrandie" if self.u.IsZoomed(h) else "normale"
+
+    def encadree(self, h: int) -> bool:
+        """A-t-elle sa barre de titre ? (Un logiciel l'enlève pour passer en plein écran.)"""
+        return self.u.GetWindowLongW(h, -16) & 0xC00000 == 0xC00000
 
     def montrer(self, h: int, comment: str) -> None:
         self.u.ShowWindowAsync(h, {"agrandir": 3, "reduire": 6, "restaurer": 9}[comment])
@@ -374,6 +388,14 @@ class Windows:
             ok = self._envoyer(e) == len(e) and ok
         return ok
 
+    def touche_de(self, c: str) -> list[int]:
+        """Les touches qui donnent ce signe sur le clavier de la fenêtre active (Maj, Ctrl, Alt compris) ; [0] : aucune."""
+        fil = self.u.GetWindowThreadProcessId(self.u.GetForegroundWindow(), None)
+        v = self.u.VkKeyScanExW(c, self.u.GetKeyboardLayout(fil))
+        if v == -1:
+            return [0]
+        return [m for bit, m in ((1, 0x10), (2, 0x11), (4, 0x12)) if v >> 8 & bit] + [v & 0xFF]
+
     def ecrire(self, texte: str) -> bool:
         e = entrees_texte(texte)
         ok = True
@@ -450,7 +472,7 @@ def est_jarvis(f: Fenetre) -> bool:
     if not re.match(rf"(?:jarvis|{re.escape(_assistant())})\b", t):
         return False
     if f.exe in NAVIGATEURS:                                    # fenêtre d'application sans barre : pas « … - Google Chrome »
-        return not re.search(r" - (?:google chrome|microsoft\W+edge|mozilla firefox|brave|opera|vivaldi)$", t)
+        return not re.search(r"\W(?:google chrome|microsoft\W+edge|mozilla firefox|brave|opera|vivaldi)$", t)
     return f.exe in ("python", "pythonw", "msedgewebview2", "cmd", "conhost", "windowsterminal", "")
 
 

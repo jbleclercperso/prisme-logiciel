@@ -70,8 +70,8 @@ _REGLES = [
     ("monter", "peu", rf"(?:remonte|remonter|scrolle)(?: {PAGE})? (?:encore )?(?:un (?:petit )?peu|legerement)(?: plus haut| vers le haut)?|un peu plus haut"),
     ("descendre", "beaucoup", r"(?:descends|defile|scrolle) (?:beaucoup|bien plus bas|loin|a fond)"),
     ("monter", "beaucoup", r"remonte (?:beaucoup|bien plus haut|loin)"),
-    ("descendre", "{n} pages", rf"(?:descends|defile) (?:de |d')?(?P<n>{NUM}) (?:pages?|ecrans?)"),
-    ("monter", "{n} pages", rf"remonte (?:de |d')?(?P<n>{NUM}) (?:pages?|ecrans?)"),
+    ("descendre", "{n} pages", rf"(?:descends|defile) (?:de |d')?(?P<n>{NUM}) (?:pages?|ecrans?|fois)"),
+    ("monter", "{n} pages", rf"remonte (?:de |d')?(?P<n>{NUM}) (?:pages?|ecrans?|fois)"),
     ("descendre", "", rf"(?:descends|descend|scrolle|defile|fais defiler|faire defiler|descendre)(?: {PAGE}| dans {PAGE}| le texte)?(?: encore)?(?: plus bas| vers le bas)?|baisse {PAGE}"),
     ("monter", "", rf"(?:remonte|remonter|fais remonter|fais defiler|defile|scrolle)(?: {PAGE}| dans {PAGE}| le texte)?(?: encore)?(?: plus haut| vers le haut)|"
                    rf"(?:remonte|remonter)(?: {PAGE}| dans {PAGE})?(?: encore)?|monte {PAGE}"),
@@ -95,7 +95,7 @@ _REGLES = [
     ("copier", "", r"(?:copie|copier|fais copier)(?: ca| le| la| la selection| le texte selectionne| ce qui est selectionne| ce texte)?|copie le texte"),
     ("coller", "", r"(?:colle|coller|fais coller)(?: ca| le| la)?(?: ici| la| dedans)?|colle (?:le texte|ce que j'ai copie|le presse papiers?)(?: ici)?"),
     ("couper", "", r"coupe (?:ca|la selection|le texte|le texte selectionne|ce texte)|fais couper"),
-    ("retablir", "", r"(?:retablis|retablir|refais) (?:ca|la frappe|ce que j'ai annule|ce que tu as annule)|fais retablir|(?:controle|control|ctrl) y"),
+    ("retablir", "", r"(?:retablis|retablir) ca|(?:retablis|retablir|refais) (?:la frappe|ce que j'ai annule|ce que tu as annule)|fais retablir|(?:controle|control|ctrl) y"),
     ("annuler", "", r"annule (?:la frappe|la saisie|ce que (?:je viens|tu viens) de (?:taper|ecrire|faire dans le texte)|le collage|la mise en forme)|(?:controle|control|ctrl) z|fais annuler"),
     ("effacer_mot", "{n}", rf"(?:efface|supprime|enleve) (?:le dernier mot|(?:les )?(?P<n>{NUM}) derniers mots)"),
     ("enregistrer", "", r"(?:enregistre|sauvegarde|enregistrer|sauvegarder)(?: (?:le|ce|mon) (?:document|fichier|travail|texte|classeur|tableau|dessin))?|(?:controle|control|ctrl) s"),
@@ -140,7 +140,7 @@ FORCE = full(r"(?:force|forcer) (?:la fermeture|l'arret|a fermer|a quitter)(?: (
              r"(?:ferme|tue|arrete) (?P<x2>.+?) de force|(?:ferme|arrete) (?:le |la )?de force|(?:force|tue) (?P<x3>[^ ]+)")
 TAPE = re.compile(rf"^\W*(?:(?:dis |hey |ok )?jarvis\W*)?{PRE}(?:tape(?: ici| le texte| le mot| les mots| ca)?|(?:ecris|ecrire)(?: moi)?(?: ici| a l'endroit du curseur| au curseur))"
                   r"(?: ?: ?|,? )(?P<x>.+?)\s*$")
-PAS_TAPE = re.compile(r"(?:un|une|des|moi|le|la|les|l'|du|de la|mon|ma|mes|ton|ta|tes|son|sa|ses|dans|sur|a|au|aux|pour|lui|leur|plus|moins|"
+PAS_TAPE = re.compile(r"(?:un|une|des|moi|toi|nous|vous|quelque chose|n'importe|rien|tout|juste|le|la|les|l'|du|de la|mon|ma|mes|ton|ta|tes|son|sa|ses|dans|sur|a|au|aux|pour|lui|leur|plus|moins|"
                       r"ce que|tout ce|dessus|fort|vite|doucement|pas|en|avec|encore|du pied|ici)\b|[mtsd]'|\d+ fois|.* (?:dans|sur) (?:le|la|les|un|une|mon|ma|google|word|chrome|youtube)\b")
 SUITE = re.compile(r"\b(?:puis|ensuite|apres)\b|\bet (?:mets|ouvre|ferme|clique|tape|ecris|descends|remonte|dis|lance|cherche|va|envoie|appuie|coupe|monte|baisse|reviens|copie|colle|fais)\b")
 PAS_NOM = re.compile(r"^(?:ca|la|ici|dessus|dedans|lui|elle|moi|toi|quelque chose|un truc|un bouton|le bouton|un lien|le lien|droit\b.*|gauche|fort|"
@@ -239,7 +239,7 @@ def match(orig: str, f: str, config: dict) -> Order | None:
         if rule.match(f):
             return Order(kind, outil, {"action": action}, "", verbatim=True)
     # « encore » après un geste ; « plus bas », « annule ça » seulement dans la foulée d'un geste
-    recent = g.dernier["action"] if time.time() - g.dernier["t"] < 90 else ""
+    recent = g.dernier["action"] if time.time() - g.dernier["t"] < 90 and _enchaine(g) else ""
     if recent:
         from . import direct
         if g.dernier["t"] > direct._last["t"] and recent in g.REPETABLES and re.fullmatch(
@@ -258,6 +258,8 @@ def match(orig: str, f: str, config: dict) -> Order | None:
         n = number(d.get("n") or d.get("n2") or "") if (d.get("n") or d.get("n2")) else None
         if n is not None and not 1 <= n <= 50:
             return None
+        if action in ("zoom_plus", "zoom_moins") and re.search(r"agrandi|grossi|reduis|rapetisse", f) and _projet_ouvert(config):
+            return None                                         # « agrandis le texte » : celui du projet en cours
         if "{o}" in valeur:
             valeur = str(ORDINAUX[d["o"]])
         elif "{n}" in valeur:
@@ -266,6 +268,20 @@ def match(orig: str, f: str, config: dict) -> Order | None:
     if re.fullmatch(r"\W*(?:jarvis\W*)?(?:reviens|retourne|retour)(?: en)? arriere[\s.!]*", f) and _navigue(config):
         return _geste("page_precedente")
     return _noms(orig, f)
+
+
+def _enchaine(g) -> bool:
+    """Rien d'autre demandé depuis ce geste : « annule ça » après un minuteur ne doit pas faire Ctrl+Z dans Word."""
+    from .tools.registry import runtime
+    return runtime.demande - g.dernier.get("demande", 0) <= 1
+
+
+def _projet_ouvert(config: dict) -> bool:
+    try:
+        from . import projets
+        return projets.current(config, alive=True) is not None
+    except Exception:
+        return False
 
 
 def _navigue(config: dict) -> bool:
@@ -290,8 +306,8 @@ def _noms(orig: str, f: str) -> Order | None:
     m = FORCE.match(f)
     if m:
         nom = re.sub(r"^(?:le |la |l'|les |l |de |du )", "", dit(m, "x", "x2", "x3"), flags=re.I)
-        if m.group("x3") and not _ouverte(nom):
-            return None
+        if (m.group("x3") or (m.group("x2") and fold(nom) not in ("fenetre", "cette fenetre", "ca"))) and not _ouverte(nom):
+            return None                                         # « arrête la voiture de force »
         if not nom or fold(nom) in ("fenetre", "cette fenetre", "ca"):
             from .tools import system
             nom = system._refus["nom"] if time.time() - system._refus["t"] < 180 else ""
@@ -335,7 +351,7 @@ def _noms(orig: str, f: str) -> Order | None:
         return Order("cliquer", "cliquer", {"nom": x}, "", verbatim=True)
     m = TAPE.match(f)
     if m:
-        return _taper(orig[m.start("x"):m.end("x")], ici=bool(re.search(r"\b(?:ici|curseur|le texte|les? mots?)\b", f[:m.start("x")])))
+        return _taper(orig[m.start("x"):m.end("x")], ici=bool(re.search(r"\b(?:le texte|les? mots?)\s*$|:\s*$", f[:m.start("x")])))
     m = ALLER.match(f)
     if m and not SUITE.search(f):
         x = dit(m, "x")
