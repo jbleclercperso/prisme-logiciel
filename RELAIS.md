@@ -35,7 +35,8 @@ Windows, 6 écran, 7 Internet, 8 documents). Tout le reste est enlevé, pour plu
 apprentissage, 12 modèles, 13 fiabilité et sécurité, 14 installation protégée. Ne plus rediscuter la liste.
 Ce qui dépend d'un bloc enlevé sort aussi (apprentissage et rappels/routines proposés du 1, photo vers le Studio du 6). Seule exception :
 `studio_guard.py` ne se retire jamais. Sans le 14, livrer dans un dossier à part, jamais par l'ancien installateur (il efface les ajouts du PC).
-À faire : préparer et tester sur une copie, donner à JB la liste des fichiers Python changés, attendre son oui avant d'envoyer. Rien de commencé.
+JB a donné l'ordre d'enlever 9 à 14 « de façon exhaustive » : le retrait est lancé, limité à ça. La version complète (blocs 1 à 14) reste au commit
+5a51893, pour y reprendre les blocs suivants. Ensuite : tests, banc Windows, liste des fichiers Python changés à JB, son oui avant tout envoi.
 
 À faire :
 1. Lire le banc rapide Windows du dernier envoi. Un correctif Python = demander à JB d'abord.
