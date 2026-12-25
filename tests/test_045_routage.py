@@ -134,6 +134,15 @@ def test_passage_en_ligne_seulement_avec_un_oui():
         for phrase in ("Mets du Claude François.", "On va chez Claude demain.", "Va voir en ligne le prix du vélo."):
             assert c.ask(phrase) == "Voilà ma réponse.", phrase
         assert len(modes) == n and not questions
+        # même si le modèle se trompe d'outil : la question est posée, rien ne bascule
+        registry.runtime.phrase = "Mets du Claude François."
+        registry.runtime.config, vieux = c.config, registry.runtime.config
+        try:
+            assert tools.execute("reglages", {"action": "changer", "reglage": "cerveau", "valeur": "forfait"}).startswith("D'accord")
+            assert tools.execute("profil_modele", {"action": "changer", "profil": "claude"}).startswith("D'accord")
+        finally:
+            registry.runtime.config = vieux
+        assert len(modes) == n and len(questions) == 2
 
 
 # --------------------------------------------------------------------------- ordres enchaînés

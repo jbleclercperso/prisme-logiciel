@@ -280,7 +280,7 @@ RULES = [
                            r"(?P<x>(?:au |a |a la )?(?:max(?:imum)?|fond|bloc|moitie|min(?:imum)?|plus fort|plus bas)(?: possible)?)")),
     ("muet", full(rf"{v('coupe')} (?:le son|le volume)|{v('mets')} (?:le son )?en sourdine|sourdine")),
     ("son_remis", full(rf"{v('remets', 'retablis', 'rallume')}(?: moi)? (?:le son|le volume)")),
-    ("lecture", full(rf"{v('reprends', 'relance', 'remets')} (?:la lecture|la musique|la video|le film)")),
+    ("reprendre", full(rf"{v('reprends', 'relance', 'remets')} (?:la lecture|la musique|la video|le film)")),
     ("pause", full(rf"(?:{v('mets')} )?(?:la musique |la video |la lecture |le film )?(?:en |sur )?pause|pause (?:la musique|la video)")),
     ("stop", full(rf"{v('arrete', 'coupe')} la musique")),
     ("suivant", full(rf"(?:{v('passe')} (?:a la |au )?|{v('mets')} la )?(?:chanson |musique |piste |morceau |titre |video )?suivante?|"
@@ -799,7 +799,7 @@ def _match(orig: str, f: str, config: dict, shortcuts, now, use_carte: bool) -> 
                                    indefini=bool(re.search(r"\b(?:une?|des)\s*$", before)))
             if order is not None:
                 return order
-        if len(wanted.split()) <= 4 and not PLUSIEURS.search(wanted):                        # nom écorché par la reconnaissance vocale : le plus ressemblant
+        if len(wanted) > 2 and wanted not in ("des", "les", "une", "ton", "tes", "ses") and len(wanted.split()) <= 4 and not PLUSIEURS.search(wanted):                        # nom écorché par la reconnaissance vocale : le plus ressemblant
             from .tools import system
             squashed = {system.squash(k): v for k, v in apps.items()}
             hit, score = system.match_app(wanted, squashed, cutoff=0.84)
@@ -832,7 +832,7 @@ PLUSIEURS = re.compile(r"\b(?:et|puis|ensuite)\b")
 NEGATION = re.compile(r"^\W*(?:(?:ne |n')?\w+ (?:pas|plus|jamais|rien)\b|ne |n')")
 TETE_SURS = {"ouvrir", "machine", "gros_dossiers", "gros_fichiers", "heure", "date", "meteo", "calcul", "volume_haut",
              "volume_bas", "pause", "suivant", "precedent", "studio_ouvrir", "studio_suivi", "site", "volume_niveau",
-             "lecture", "repete"}
+             "reprendre", "repete"}
 
 
 BAVARDAGE = set("je j'ai tu toi moi il elle on nous vous ils ca c'est deja meme parce alors bon euh ben bah "
@@ -1297,7 +1297,7 @@ def _dire_mails(text: str) -> str:
 
 
 LACHES = {"calcul", "repete", "continue", "rappel_reste", "rappel_annuler", "reveil", "mails", "heure", "date", "annee", "eteindre",
-          "redemarrer", "alim_annuler", "lecture", "son_remis", "agenda_voir", "recherche_web"}
+          "redemarrer", "alim_annuler", "reprendre", "son_remis", "agenda_voir", "recherche_web"}
 
 
 def _outil_action(outil: str, voulues: tuple, sinon: str) -> str:
@@ -1392,7 +1392,7 @@ def _parle_order(kind: str, g: dict, f: str, orig: str, now, config: dict) -> Or
                      confirmer=f"{verbe} le PC{dans} ? Ce qui n'est pas enregistré sera perdu.")
     if kind == "alim_annuler":
         return Order(kind, "alimentation", {"action": "annuler"}, "D'accord, le PC reste allumé.")
-    if kind == "lecture":
+    if kind == "reprendre":
         return Order(kind, "media", {"action": _outil_action("media", ("lecture", "lire", "reprendre", "play"), "lecture_pause")},
                      "Je relance la lecture.")
     if kind == "son_remis":                                 # sans action dédiée : monter d'un cran rend le son sous Windows,

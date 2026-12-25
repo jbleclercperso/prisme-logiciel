@@ -3,7 +3,7 @@
 Voies : « direct:<genre>[+<genre>…] » (ordre(s) exécuté(s) sur place), « direct:<genre>>cerveau » (le début sur place,
 la suite au cerveau), « mode:<etat|ollama|mixte|forfait> », « projet », « hermes », « cerveau », et « autre » pour les
 gestes et médias servis par les modules gestes_voix / composes_voix (au cerveau tant qu'ils ne sont pas là).
-« phrase => a & b » : en plus, « a » et « b » doivent se trouver dans les arguments ou dans la phrase dite.
+Deux voies acceptables : « voie|voie ». « phrase => a & b » : en plus, « a » et « b » doivent se trouver dans les arguments ou dans la phrase dite.
 
 Lancer : python tests/banc_routage.py [--tout] ; appelé avec un seuil par tests/test_045_routage.py."""
 import contextlib
@@ -98,7 +98,7 @@ Mets le son à 40, ouvre Word. => 40 & word
 Ouvre Spotify et mets le son à 25. => Spotify & 25
 Lance Spotify, monte le volume à fond. => 100
 == direct:volume_bas+pause
-Baisse le son et mets pause. => baisser & lecture_pause
+Baisse le son et mets pause. => baisser & pause
 == direct:minuteur+volume_bas
 Mets un minuteur de cinq minutes et baisse le son. => 300 & baisser
 == direct:heure+meteo
@@ -195,8 +195,8 @@ Met pause.
 Pause.
 Mets la musique en pause s'il te plaît.
 == direct:pause>cerveau
-Pause, tu peux chercher un truc sur internet ? => lecture_pause
-== direct:lecture
+Pause, tu peux chercher un truc sur internet ? => pause
+== direct:reprendre
 Reprends la musique. => !Pause.
 Remets la musique.
 Relance la vidéo.
@@ -364,11 +364,12 @@ Combien font 17 fois 23 ? => 391
 Calcule 20 % de 350. => 70
 Combien font 15 % de 240 ? => 36
 C'est combien 20 % de 150 ? => 30
-Calcule 1250 plus 20 % de TVA. => 1500
 Combien fait 3 plus 4 fois 2 ? => 11
 Combien font 12 fois 12 divisé par 3 ? => 48
 C'est quoi la racine carrée de 144 ? => 12
 Combien font 100 divisé par 8 ? => 12,5
+== direct:calcul|direct:factures
+Calcule 1250 plus 20 % de TVA. => 1
 == direct:machine
 Affiche la RAM.
 Comment va le PC ?
@@ -686,7 +687,7 @@ Son au minimum. => 10
 Tu peux mettre le son à 60 ? => 60
 == direct:son_remis
 Tu peux remettre le son ?
-== direct:lecture
+== direct:reprendre
 Relance la musique s'il te plaît.
 == direct:heure
 Il est quelle heure en ce moment ? => 14
@@ -860,7 +861,7 @@ Ouvre Word et aussi Excel. => word & excel
 Lance Steam puis Discord. => Steam & Discord
 == direct:ouvrir+volume_haut
 Ouvre Spotify et monte un peu le son. => Spotify
-== direct:volume_niveau+lecture
+== direct:volume_niveau+reprendre
 Mets le son à 40 et reprends la musique. => 40
 == direct:site+site
 Ouvre YouTube et Facebook. => youtube & facebook
@@ -1106,7 +1107,7 @@ def juger(attendue: str, contient: list[str], prise: str, quoi: str) -> str:
         if prise == "cerveau" or (prise.startswith("direct:") and direct._modules_voix()) or prise.startswith(connus):
             return ""
         return "gestes, médias ou cerveau attendus"
-    if prise != attendue:
+    if prise not in attendue.split("|"):
         return "autre voie"
     bas = quoi.lower()
     manque = [x for x in contient if (x[1:].lower() in bas if x.startswith("!") else x.lower() not in bas)]

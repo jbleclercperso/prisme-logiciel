@@ -615,13 +615,9 @@ class Core:
             where = "par Claude, le forfait" if mode == "forfait" else (
                 ("en local" if mode == "ollama" else "en mixte") + f", sur {_cfgmod.profile(self.config)['modele']}")
             return f"Je tourne {where}."
-        if kind in CLAUDE_OK and self.mode() not in (kind, "forfait"):      # rien ne part en ligne sans un oui
-            if not self.confirm(CLAUDE_OK[kind]):
-                journal("direct", f"mode {kind} refusé")
-                return "D'accord, je reste " + ("en local." if self.mode() == "ollama" else "comme je suis.")
         if kind:
             self._on_tool("reglages", {"action": "changer", "reglage": "cerveau", "valeur": kind})
-            answer = self.set_mode(kind)
+            answer = self.demander_mode(kind)
             ok = not answer.startswith("ERREUR")
             self._after_tool("reglages", {}, ok, answer, 0.0)
             journal("direct", f"mode {kind} : {answer}")
@@ -889,6 +885,14 @@ class Core:
 
     def mode(self) -> str:
         return str(self.config["cerveau"].get("fournisseur") or "")
+
+    def demander_mode(self, kind: str) -> str:
+        """Changement de mode venu d'une phrase ou d'un outil (les menus appellent set_mode) : 0.45, rien ne passe
+        en ligne sans un oui de JB, même si le modèle croit l'avoir compris (« mets du Claude François »)."""
+        if kind in CLAUDE_OK and self.mode() not in (kind, "forfait") and not self.confirm(CLAUDE_OK[kind]):
+            journal("direct", f"mode {kind} refusé")
+            return "D'accord, je reste " + ("en local." if self.mode() == "ollama" else "comme je suis.")
+        return self.set_mode(kind)
 
     def set_mode(self, kind: str) -> str:
         """Change qui réfléchit, tout de suite et sans relancer. Refusé sans rien changer si le local n'est pas prêt."""
