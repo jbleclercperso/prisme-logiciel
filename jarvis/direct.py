@@ -658,7 +658,8 @@ def mode_order(text: str) -> str | None:
     return "ollama" if "?" not in text and _MODE_LOCAL.search(fold(propre).strip(" .!")) else None
 
 
-MODULES_VOIX = ("gestes_voix", "composes_voix")             # chacun : match(phrase, phrase repliée, config) -> Order | None
+# chacun : match(phrase, phrase repliée, config) -> Order | None ; un module absent est ignoré
+MODULES_VOIX = ("dictee_voix", "gestes_voix", "composes_voix", "web_voix", "memoire_voix", "modeles_voix")
 _voix_charges: list | None = None
 
 
@@ -823,7 +824,7 @@ def _match(orig: str, f: str, config: dict, shortcuts, now, use_carte: bool) -> 
                 return order
             wanted = key(m.group("x"))
             if re.fullmatch(r"[a-z0-9]{3,5}", wanted) and wanted in _known_apps(config, shortcuts):     # « VLC », « OBS »
-                return Order("fermer", "fermer_application", {"nom": wanted}, f"Je ferme {wanted.upper()}.")
+                return Order("fermer", "fermer_application", {"nom": wanted}, f"Je ferme {wanted.upper()}.", verbatim=True)
     return None
 
 
@@ -1016,7 +1017,8 @@ def _carte_order(e: dict, action: str = "ouvrir", learn: str = "") -> Order | No
             carte_pc.vider_choix()
     verb = "J'ouvre" if action == "ouvrir" else "Je ferme"
     return Order("ouvrir" if action == "ouvrir" else "fermer", tool, args, f"{verb} {e['nom']}.",
-                 background=e["genre"] == "app" and action == "ouvrir", apres=after)
+                 background=e["genre"] == "app" and action == "ouvrir", apres=after,
+                 verbatim=action == "fermer")               # 0.45 : l'outil dit s'il est fermé, ou s'il demande d'enregistrer
 
 
 def _carte_resolve(said: str, action: str, lancer: bool = False, indefini: bool = False) -> Order | None:
@@ -1681,6 +1683,8 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
     else:
         result = execute(order.tool, order.args)
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
+    if order.verbatim and text.startswith("Action annulée"):
+        return "D'accord, je ne le fais pas."
     if order.verbatim:                                      # sans la sortie brute des commandes, gardée dans le projet
         said = re.split(r"\n(?:Commande|Sortie) :|\n\[détail\]", text, maxsplit=1)[0].strip()
         if not text.startswith("ERREUR"):
