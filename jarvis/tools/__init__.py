@@ -7,7 +7,7 @@ from . import recette  # noqa: F401  (0.44 rendu premium : fiche recette avec ph
 from . import applis_apprises  # noqa: F401  (chantier applis : logiciels appris en fond, ordres en plusieurs étapes)
 from . import horloge  # noqa: F401  (0.45 : heure ailleurs, jours dits, minuteurs et rappels en cours)
 import importlib as _importlib
-for _nom in ("gestes", "numeros", "repondre_web", "composes", "voir_ecran"):    # 0.45 : lots développés à part
+for _nom in ("gestes", "numeros", "repondre_web", "composes", "voir_ecran", "meilleur_modele"):    # 0.45 : lots développés à part
     try:
         _importlib.import_module("." + _nom, __name__)
     except ModuleNotFoundError as _e:

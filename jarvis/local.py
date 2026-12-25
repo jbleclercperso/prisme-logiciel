@@ -89,7 +89,8 @@ def models(config: dict) -> list[str]:
 GENERALISTES = [r"gemma-?4[^:]*:12b", r"qwen3\.[568][^:]*:9b", r"gemma-?4[^:]*:26b", r"ministral-3[^:]*:14b", r"qwen3[^:]*:14b",
                 r"nemotron-3\.5[^:]*:e4b", r"gemma-?4[^:]*:(?:e4b|latest)", r"gemma-?4$", r"qwen3[^:]*:8b"]
 GROS = [r"gemma-?4[^:]*:26b", r"qwen3(?:\.\d)?[^:]*:30b", r"gpt-oss", r"qwen3\.[56][^:]*:35b"]     # à experts d'abord ;
-# un 27-32 milliards dense (qwen3.8:27b, 18 Go) déborde d'une carte de 16 Go : chaque mot attend la mémoire vive
+# un 27-32 milliards dense (qwen3.8:27b, 18 Go) déborde d'une carte de 16 Go : chaque mot attend la mémoire vive. Sa version
+# compacte (3 bits, 13 Go au plus) y tient entière, seule sur la carte : elle passe juste après Gemma 4 26b (grand.py).
 PETITS = r":(?:0\.\d|1|1\.\d|2|3|4|e2|e4)b"
 AUTRES = ("coder", "code", "devstral", "ocr", "guard", "math", "qwen4", "medgemma", "translate")      # pas pour la conversation
 
@@ -104,11 +105,15 @@ def canon(nom: str) -> str:
     return base_ + (f":{tag}" if tag else "")
 
 
-def _rang(nom: str, ordre: list[str]) -> int:
+def _rang(nom: str, ordre: list[str], mo: int = 0) -> float:
     court = canon(nom)
     if any(k in court for k in AUTRES):
         return len(ordre) + 2
     hit = next((i for i, m in enumerate(ordre) if re.match(m, court)), None)
+    if hit is None and mo and (ordre is GENERALISTES or ordre is GROS):
+        from .grand import GRANDS, rang
+        if (r := rang(nom, mo)) is not None:            # gros dense compact : après Gemma 4 26b
+            return ordre.index(GRANDS[0]) + 0.1 * r
     if hit is None and ordre is GENERALISTES and (t := re.search(r":(\d+)b", court)) and int(t.group(1)) >= 27:
         from .ressources import MOE
         if not MOE.search(court):
@@ -128,6 +133,7 @@ def adopt(config: dict) -> list[str]:
         return []
     found = sorted(found, key=lambda m: str(m.get("modified_at") or ""), reverse=True)
     names = [str(m.get("name") or m.get("model") or "") for m in found]
+    poids = {n: round(int(m.get("size") or 0) / (1024 * 1024)) for n, m in zip(names, found)}
     usable = [n for n in names if conversation(n) and not variante(n)]
     from .ressources import RESIDENTS
     profils = config["cerveau"]["profils"]
@@ -137,7 +143,7 @@ def adopt(config: dict) -> list[str]:
         p = profils.get(name)
         if not p or present(str(p.get("modele") or ""), names):
             return
-        for n in sorted(usable, key=lambda n: _rang(n, ordre) if ordre else 0):
+        for n in sorted(usable, key=lambda n: _rang(n, ordre, poids.get(n, 0)) if ordre else 0):
             if wanted(n.lower()) or wanted(canon(n)):
                 p["modele"] = n
                 taken.append(f"{name} : {n}")
@@ -145,6 +151,8 @@ def adopt(config: dict) -> list[str]:
 
     pick("abliterated", lambda n: "abliter" in n or "uncensored" in n)
     pick("developpement", lambda n: "coder" in n or "code" in n or "devstral" in n, [])
+    from .grand import rang                             # 0.45 : sans modèle de code, le 27-30 milliards compact, meilleur codeur
+    pick("developpement", lambda n: next((True for k, mo in poids.items() if canon(k) == n and rang(k, mo)), False), GROS)
     pick("gros", lambda n: bool(re.search(r"(?<![\d.])(?:2[0-9]|3[0-9])b|gpt-oss", n)) and "qwen4" not in n, GROS)
     pick("rapide", lambda n: bool(re.search(PETITS, n)), RESIDENTS)
     pick("generaliste", lambda n: True)
@@ -173,6 +181,17 @@ def loaded(config: dict) -> list[dict]:
                 for m in _get(base(config) + "/api/ps").get("models", [])]
     except Exception:
         return []
+
+
+def prolonger(config: dict, model: str, contexte: int, garde: str) -> bool:
+    """Garde ce modèle chargé encore `garde` (demande vide : rien n'est calculé). Même fenêtre, sinon il se rechargerait."""
+    import requests
+    try:
+        requests.post(base(config) + "/api/generate", timeout=30, json={
+            "model": model, "keep_alive": garde, "options": {"num_ctx": contexte}})
+        return True
+    except requests.RequestException:
+        return False
 
 
 def unload(config: dict, model: str) -> bool:
@@ -299,19 +318,27 @@ def check(config: dict, launch: bool = True) -> dict:
 
 def warm(config: dict) -> None:
     """Au démarrage (0.44) : le résident (petit modèle toujours prêt) d'abord, puis le modèle du profil s'il a la
-    place sur la carte ; les autres modèles (ancien profil, grand modèle) sont déchargés. Fenêtre fixe partout."""
+    place sur la carte ; les autres modèles (ancien profil, grand modèle) sont déchargés. Fenêtre fixe partout.
+    « Intelligence max » (0.45) : le gros modèle attend que Whisper ait pris sa place, c'est le cerveau qui l'amène."""
     import requests
-    from . import ressources
+    from . import grand, ressources
     p = _config.profile(config)
     res = ressources.resident(config)
     garde = config["cerveau"].get("ollama_garde", -1)
     try:
-        for m in loaded(config):
-            if m["nom"] and not same(m["nom"], p["modele"]) and not (res and same(m["nom"], res)) and not est_index(m["nom"]):
+        gros = grand.cible(config)[0]
+        la = loaded(config)
+        for m in la:
+            if m["nom"] and not same(m["nom"], p["modele"]) and not (res and same(m["nom"], res)) and not est_index(m["nom"]) \
+                    and not (gros and same(m["nom"], gros)):
                 unload(config, m["nom"])
+        if gros and any(same(m["nom"], gros) for m in la):
+            return                                          # déjà là : charger le résident le chasserait
         for name in [res] if res and not same(res, p["modele"]) else []:
             requests.post(base(config) + "/api/generate", timeout=300, json={
                 "model": name, "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
+        if gros and res:
+            return
         if not res or same(res, p["modele"]) or (not ressources.comfy_genere(config) and
                                                  ressources.place_pour(config, p["modele"], p["contexte"])):
             requests.post(base(config) + "/api/generate", timeout=300, json={

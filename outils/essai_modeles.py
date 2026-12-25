@@ -93,6 +93,15 @@ def refus(config: dict, voix: bool = False) -> str:
 
 
 # --------------------------------------------------------------------------- charger, remettre en place
+def liberer_comfy(config: dict) -> None:
+    """ComfyUI au repos garde ses modèles : il rend la carte le temps de l'essai."""
+    import requests
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    for url in {ressources.comfy_url(config), f"http://127.0.0.1:{port}"}:
+        with contextlib.suppress(requests.RequestException):
+            requests.post(url + "/free", json={"unload_models": True, "free_memory": True}, timeout=5)
+
+
 def charger(config: dict, nom: str, contexte: int, garde="10m") -> str:
     """Charge ce modèle seul (l'index reste). « » si c'est bon, sinon l'erreur."""
     import requests
@@ -153,7 +162,8 @@ def mesurer(config: dict, m: dict, budget: float, stop, avance=lambda *a: None, 
     """Une ligne du tableau : {nom, mo, juste, prevus, faits, premier, debit, part, vram_mo, vides, chinois, note, …}."""
     import banc_croise as BC
     import banc_questions as BQ
-    nom, contexte = m["nom"], int(config["cerveau"].get("ollama_contexte", 8192))
+    nom = m["nom"]                                  # un gros modèle a sa propre fenêtre, celle dont il se servira
+    contexte = _config.fenetre_de(config, nom) or int(config["cerveau"].get("ollama_contexte", 8192))
     cas = [("q", k) for k in (COURT if court else BQ.CAS) if k in BQ.CAS]
     ordres = [] if court else [("o", k) for k in ORDRES if k in BC.SCENARIOS]
     for i, o in enumerate(ordres):                  # un ordre toutes les 4 questions : un essai coupé reste parlant
@@ -171,6 +181,7 @@ def mesurer(config: dict, m: dict, budget: float, stop, avance=lambda *a: None, 
         r["note"] = f"ne se charge pas ({erreur})"
         return r
     b, compte = cerveau(config, nom), []
+    b._fenetre = contexte
     vrai = b._measure
 
     def note_mesure(data: dict, chars: int) -> None:
@@ -219,7 +230,7 @@ def mesurer(config: dict, m: dict, budget: float, stop, avance=lambda *a: None, 
     r["duree"] = round(time.time() - t0)
     r["juste"] = round(r["juste"], 1)
     if r["debit"] and r["part"]:
-        ressources.retenir_debit(nom, r["debit"], r["part"])        # servira tout de suite au choix du modèle
+        ressources.retenir_debit(nom, r["debit"], r["part"], round(la["taille"] / ressources.MO), la.get("contexte") or 0)
     return r
 
 
@@ -255,12 +266,8 @@ def conseiller(config: dict, resultats: list[dict]) -> dict:
 
 def nom_parle(nom: str) -> str:
     """« gemma4:12b-it-qat » → « Gemma 4 12b » : ce qui se dit."""
-    base, _, tag = local.canon(nom).partition(":")
-    base = re.sub(r"[-_](?:it|instruct|gguf|a\d+b)\b", "", base)
-    base = re.sub(r"[-_]?abliterated", " sans filtre", base, flags=re.I)
-    base = re.sub(r"([a-z])-?(\d)", r"\1 \2", base, count=1).replace("-", " ").strip()
-    taille = re.match(r"(e?\d+(?:\.\d+)?b)", tag or "")
-    return (base[:1].upper() + base[1:] + (" " + taille.group(1) if taille else "")).replace("  ", " ")
+    from jarvis import grand
+    return grand.nom_dit(nom)
 
 
 def phrase(conseil: dict, resultats: list[dict], arret: str = "") -> str:
@@ -356,11 +363,7 @@ def essayer(config: dict, minutes: float, choix: list[str] = (), court: bool = F
     try:
         _config.DATA.mkdir(exist_ok=True)
         journal = _f("essai-modeles.log").open("w", encoding="utf-8")
-        with contextlib.suppress(Exception):            # ComfyUI au repos garde ses modèles : il rend la carte
-            port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
-            for url in {ressources.comfy_url(config), f"http://127.0.0.1:{port}"}:
-                import requests
-                requests.post(url + "/free", json={"unload_models": True, "free_memory": True}, timeout=5)
+        liberer_comfy(config)
         for i, m in enumerate(modeles):
             arret = stop()
             reste = fin - time.time()

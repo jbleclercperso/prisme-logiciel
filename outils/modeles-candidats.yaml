@@ -18,12 +18,71 @@ candidats:
   rapide:                                                       # le meilleur sert aussi de resident
     - {modele: "qwen3.5:4b-q4_K_M", taille_go: 3.3}
     - {modele: "gemma4:e4b-it-qat", taille_go: 6.1}            # « gemma4:e4b » tout court pese 9,5 Go
-  # Profil « gros ». Ordre = preference de qualite. Installer-gros-modele.bat mesure et garde le meilleur qui reste vif.
-  # Sur 16 Go (dont 2 a 3 pris par Windows et la reconnaissance vocale) tous debordent un peu. Un modele a experts
-  # (« a4b », « a3b » : 3 ou 4 milliards actifs) le supporte ; un 27 milliards DENSE comme qwen3.8:27b (18 Go) non : tous
-  # ses poids servent a chaque mot, il attend la memoire vive a chaque jeton. Il est donc retire de la liste.
-  # qwen4:35b-a3b n'est pas propose non plus : 37 Go dans Ollama, et il glisse des mots chinois dans le francais.
+  # Profil « gros » : « installe le meilleur modele » a la voix, ou Installer-gros-modele.bat (outils/meilleur_modele.py).
+  # Ordre = preference a justesse egale. Sources et chiffres : docs/MODELES-LOCAUX.md (releves le 25/12/2026).
+  #   versions : de la plus fine a la plus petite ; la premiere qui tient ENTIERE sur la carte a cote de la voix est prise.
+  #   copie    : un modele pris sur Hugging Face arrive avec un gabarit appauvri (pas d'outils, arret sur <think>) et sans son
+  #              brouillon (MTP). Une copie locale porte les bons reglages, sans rien retelecharger ni doubler la place.
+  #   option   : pas telecharge d'office ; ajoute avec --tous.
+  # Ecartes : qwen3.8:27b d'Ollama (18 Go) deborde de la carte, et un modele DENSE lit tous ses poids a chaque mot, donc il
+  # attend la memoire vive ; qwen4:35b-a3b (37 Go) glisse des mots chinois dans le francais ; gpt-oss:20b et qwen3.5:35b-a3b
+  # sont en queue du classement francais compar:IA (907 et 900 points).
   gros:
-    - {modele: "gemma4:26b-a4b-it-qat", taille_go: 16}         # 26 milliards dont 4 actifs
-    - {modele: "bonsai-2:27b", taille_go: 8.3}                 # 27 milliards a poids ternaires : tient en entier sur la carte
+    # 1. Le mieux note en francais de cette taille : 1072 points au classement compar:IA (votes a l'aveugle de Francais,
+    #    ministere de la Culture), contre 977 pour Qwen 3.8 27b. 26 milliards dont 4 actifs a chaque mot : il reste tres vif
+    #    meme quand 1 a 3 Go debordent en memoire vive. Voit les images. Moins fort sur les problemes durs et le code.
+    - {modele: "gemma4:26b-a4b-it-qat", taille_go: 16}
+    # 2. Le meilleur raisonnement et le meilleur codeur qui tiennent entiers. Compression GSQ-RCO de l'ISTA (Autriche), chaque
+    #    tenseur a sa precision : en 3 bits, LiveCodeBench 84,6 contre 85,7 en pleine precision, d'apres ses auteurs ; 1,3
+    #    million de telechargements, tres appreciee sur les cartes de 16 Go. « -mtp » : avec son brouillon. Dense : il lui
+    #    faut toute la carte. Mesure par d'autres : 60 jetons/s sur RTX 5080, 30 puis 43 avec le brouillon sur RTX 5060 Ti. Francais
+    #    plus raide. Texte seul : l'image prendrait 2 Go de carte.
+    - modele: "hf.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf"
+      taille_go: 11.4
+      code: true                                               # perdant ou non, il prend le mode developpement s'il est libre
+      versions:                                                # la premiere demande le cache 8 bits (Installer-local.bat --reglages)
+        - {modele: "hf.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf", poids_mo: 11559, taille_go: 13.1}
+        - {modele: "hf.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf", poids_mo: 9959, taille_go: 11.4}
+      copie:
+        nom: "jarvis/qwen3.8:27b"
+        renderer: ["qwen3.8", "qwen3.5"]                       # gabarits d'Ollama ; le second pour un Ollama plus ancien
+        parser: "qwen3.5"
+        parametres: {draft_num_predict: 2, temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0, stop: ["<|im_start|>", "<|im_end|>"]}
+    # 3. Sorti le 18/12/2026 : devant Qwen 3.8 27b dans l'indice Artificial Analysis et en code, mais une semaine de recul,
+    #    rien de mesure en francais pour cette version (la precedente : 1006 a compar:IA), et il reflechit longtemps.
+    - modele: "hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-IQ2_XXS"
+      taille_go: 14.6
+      option: true
+      versions:
+        - {modele: "hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-IQ3_XXS", poids_mo: 12517, taille_go: 17.0}
+        - {modele: "hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-IQ2_M", poids_mo: 11684, taille_go: 16.1}
+        - {modele: "hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-IQ2_XXS", poids_mo: 10243, taille_go: 14.6}
+      copie:
+        nom: "jarvis/muse-glimmer-1.5:30b"
+        renderer: ["glimmer-1.5"]
+        parser: "glimmer"
+        parametres: {temperature: 1.0, top_p: 0.95, top_k: 64}
+    # 4. 27 milliards a poids ternaires (8,3 Go) : tient meme a cote du petit resident. Qualite annoncee par son editeur
+    #    seulement, aucun essai independant trouve : a ne prendre que si la place manque.
+    - {modele: "bonsai-2:27b", taille_go: 8.3, option: true}
+# « Installe le meilleur modele sans filtre » : les memes, debrides. Le gagnant va au profil abliterated (« mode sans filtre »).
+gros_sans_filtre:
+  - modele: "hf.co/SC117/gemma-4-26B-A4B-it-qat-heretic-GGUF:UD-Q4_K_XL"
+    taille_go: 15.4
+    copie:
+      nom: "jarvis/gemma4-heretic:26b"
+      renderer: ["gemma4"]
+      parser: "gemma4"
+      parametres: {temperature: 1.0, top_p: 0.95, top_k: 64, stop: ["<turn|>"]}
+      images: true                                             # a experts : il supporte la place que prend la vision
+  - modele: "hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_XXS-mtp.gguf"
+    taille_go: 11.4
+    versions:
+      - {modele: "hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_S-mtp.gguf", poids_mo: 11559, taille_go: 13.1}
+      - {modele: "hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_XXS-mtp.gguf", poids_mo: 9959, taille_go: 11.4}
+    copie:
+      nom: "jarvis/qwen3.8-abliterated:27b"
+      renderer: ["qwen3.8", "qwen3.5"]
+      parser: "qwen3.5"
+      parametres: {draft_num_predict: 2, temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0, stop: ["<|im_start|>", "<|im_end|>"]}
 debit_min: 12                 # jetons par seconde en dessous desquels une conversation a la voix devient penible

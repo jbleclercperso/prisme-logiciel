@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import gardes, tools
+from . import gardes, grand, tools
 from .gardes import LECTURE, actions_manquantes, ordre_complexe      # noqa: F401  (repris par les tests et les bancs)
 from .tools.extras import load_memory
 
@@ -496,7 +496,11 @@ JETONS_IMAGE = 1500                 # place comptée pour une image donnée à u
 # « options: » dans le profil du modèle passe devant.
 TIRAGE = ((re.compile(r"qwen-?3"), {"temperature": 0.7, "top_p": 0.8, "top_k": 20}),)
 # Ces options-là feraient recharger le modèle : jamais prises d'un profil
-RECHARGE = {"num_ctx", "num_batch", "num_gpu", "main_gpu", "num_thread", "use_mmap", "num_keep"}
+RECHARGE = {"num_ctx", "num_batch", "num_gpu", "main_gpu", "num_thread", "use_mmap", "num_keep", "draft_num_predict"}
+# Réflexion courte pour ces familles : « medium » écrit 2 000 jetons avant de répondre, « xhigh » ne finit pas toujours en
+# 3 bits. Leur gabarit connaît « low » ; les autres modèles n'ont que oui ou non (cerveau.reflexion_effort pour changer).
+EFFORT = re.compile(r"qwen-?3\.8|(?:muse-)?glimmer-1\.5")
+SANS_EFFORT: set[str] = set()       # un Ollama trop ancien refuse « low » : oui tout court
 
 
 def _said_creation(result: str) -> str:
@@ -643,6 +647,10 @@ class OllamaBrain(Brain):
 
     # --- la fenêtre du modèle : ce qu'on lui envoie doit y tenir, sinon Ollama coupe sans prévenir ---------------
     def _window(self) -> int:
+        """Celle du modèle qui répond (0.45 : le gros a la sienne, plus grande ; le résident garde 8192)."""
+        return int(getattr(self, "_fenetre", None) or self._fenetre_profil())
+
+    def _fenetre_profil(self) -> int:
         p = getattr(self, "profile", None) or {}        # 0.44 : toujours la même (sinon Ollama recharge le modèle)
         return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 8192))
 
@@ -652,7 +660,7 @@ class OllamaBrain(Brain):
         ajouts déjà faits. Place : la moitié de la fenêtre pour ce qui est évoqué, le plus précis d'abord ; les vieux
         ajouts ne restent que s'il y a de la marge. Un outil évoqué qui n'entre pas est écrit dans le journal."""
         from .tools import registry
-        budget = int(self._window() * self.ratio * 0.5)
+        budget = int(min(self._window(), 10240) * self.ratio * 0.5)     # 0.45 : la grande fenêtre sert à la conversation
         core = registry.socle_local()
         if sum(registry._weight(n) for n in tools.TOOLS) <= budget:
             core = core + [n for n in tools.TOOLS if n not in core]
@@ -887,6 +895,7 @@ class OllamaBrain(Brain):
                     f"Lancer Installer-local.bat, ou : ollama pull {wanted['modele']}")
         self.config["cerveau"]["profil"] = name
         self.profile, self.model = wanted, wanted["modele"]
+        self._fenetre = self._garde = None
         local.unload_others(self.config, keep=self.model)
         self._direct = True                         # changement demandé : la réponse suivante attend ce modèle-là
         return f"Profil {name} : {self.model}."
@@ -925,7 +934,7 @@ class OllamaBrain(Brain):
         durait jusqu'au délai de 75 s)."""
         c = self.config["cerveau"]
         p = getattr(self, "profile", None) or {}
-        out = {"keep_alive": c.get("ollama_garde", "30m"),
+        out = {"keep_alive": getattr(self, "_garde", None) or c.get("ollama_garde", "30m"),
                "think": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
                "options": {"num_ctx": self._window(), "num_predict": int(c.get("reponse_max_jetons", 2000))}}
         if not out["think"] and getattr(self, "_complexe", False) and c.get("reflexion_auto", True):
@@ -935,6 +944,8 @@ class OllamaBrain(Brain):
         out["options"].update(self._tirage(out["think"]))
         if out["think"]:
             out["options"]["num_predict"] = int(c.get("reflexion_max_jetons", 2200))    # réflexion ET réponse
+        if out["think"] is True and self.model not in SANS_EFFORT and EFFORT.search(str(self.model).lower()):
+            out["think"] = str(c.get("reflexion_effort") or "low")
         if getattr(self, "_abime", False):
             out["options"].setdefault("repeat_penalty", 1.15)       # on refait une réponse partie en boucle
         if getattr(self, "model", "") in NO_THINK or getattr(self, "_think_omis", False):
@@ -952,7 +963,7 @@ class OllamaBrain(Brain):
                 self._direct = False
                 if not ressources.comfy_genere(self.config):        # 0.45 : même demandé, pas pendant une génération
                     raise LookupError("profil changé à la demande")
-            pick = ressources.choix_modele(self.config, main, self._window())
+            pick = ressources.choix_modele(self.config, main, self._fenetre_profil())
         except LookupError:
             pick = {"modele": main, "raison": "", "precharger": ""}
         except Exception as e:
@@ -960,8 +971,9 @@ class OllamaBrain(Brain):
             pick = {"modele": main, "raison": "", "precharger": ""}
         before = self.model
         self.model = pick["modele"]
+        self._fenetre, self._garde = pick.get("contexte"), self._garde_de(pick, self.model)
         if pick.get("precharger"):
-            self._prewarm(pick["precharger"])
+            self._prewarm(pick["precharger"], **self._pour_lui(pick))
         if self.model == before:
             return ""
         print(f"[local] modèle pour cette demande : {self.model} (fenêtre {self._window()}"
@@ -970,28 +982,47 @@ class OllamaBrain(Brain):
             return f"(Réponse par le modèle résident {self.model.rsplit(':', 1)[-1]} : le gros n'est pas chargé.)"
         return f"(Retour sur {self.model.rsplit(':', 1)[-1]}.)"
 
+    @staticmethod
+    def _garde_de(pick: dict, model: str):
+        """Le gros modèle rend la carte tout seul si Jarvis s'arrête (grand.GARDE) ; les autres gardent ollama_garde."""
+        from . import local
+        return grand.GARDE if pick.get("seul") and local.same(pick["seul"], model) else None
+
+    def _pour_lui(self, pick: dict) -> dict:
+        """Fenêtre et durée de vie du modèle à précharger : les siennes, pas celles du modèle qui répond en attendant."""
+        return {"contexte": pick.get("fenetre"), "garde": self._garde_de(pick, pick["precharger"])}
+
     _prechauffe = threading.Lock()
 
-    def _prewarm(self, model: str, wait: bool = False) -> None:
+    def _prewarm(self, model: str, wait: bool = False, contexte: int | None = None, garde=None) -> None:
         """Charge `model` en fond et lui fait lire consigne + outils (cache de préfixe d'Ollama), sans toucher au
-        modèle de la demande en cours. Un seul à la fois."""
+        modèle de la demande en cours. Un seul à la fois, et jamais au milieu d'une réponse (0.45, grand.avant_charge)."""
         import requests
 
         def run() -> None:
+            if not grand.avant_charge(self.config, model):
+                return
             if not OllamaBrain._prechauffe.acquire(blocking=False):
                 return
+            ok = False
             try:
                 t0 = time.time()
                 sent = self._ordered(self.picked) if self.picked else self._pick("")
-                requests.post(self.url, timeout=300, json={
-                    "model": model, "stream": False, "tools": sent, **self._speed(),
-                    "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
-                    **{"options": {**self._speed()["options"], "num_predict": 1}}})
-                print(f"[local] {model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (en fond)")
+                reglages = self._speed()
+                reglages["options"] = {**reglages["options"], "num_predict": 1, "num_ctx": contexte or self._window()}
+                if garde:
+                    reglages["keep_alive"] = garde
+                r = requests.post(self.url, timeout=300, json={
+                    "model": model, "stream": False, "tools": sent, **reglages,
+                    "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}]})
+                ok = getattr(r, "status_code", 200) < 400
+                print(f"[local] {model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (en fond)" if ok else
+                      f"[local] {model} ne se charge pas : {str(getattr(r, 'text', ''))[:200]}")
             except Exception as e:
                 print(f"[local] préparation de {model} : {type(e).__name__}: {e}")
             finally:
                 OllamaBrain._prechauffe.release()
+                grand.apres_charge(self.config, model, ok)
         if wait:
             run()
         else:
@@ -1011,12 +1042,12 @@ class OllamaBrain(Brain):
         main = self.profile["modele"]
         try:
             from . import ressources
-            pick = ressources.choix_modele(self.config, main, self._window())
+            pick = ressources.choix_modele(self.config, main, self._fenetre_profil())
         except Exception:
             pick = {"modele": main, "precharger": ""}
-        self._prewarm(pick["modele"], wait=True)
+        self._prewarm(pick["modele"], wait=True, contexte=pick.get("contexte"), garde=self._garde_de(pick, pick["modele"]))
         if pick.get("precharger"):
-            self._prewarm(pick["precharger"], wait=True)
+            self._prewarm(pick["precharger"], wait=True, **self._pour_lui(pick))
 
     def side(self, prompt: str, system: str = "", format: str = "json") -> str:
         import requests
@@ -1102,6 +1133,7 @@ class OllamaBrain(Brain):
         except requests.RequestException:
             return False
 
+    @grand.pendant_reponse
     def ask(self, text: str) -> str:
         note = self._choose() or getattr(self, "_note", "")     # 14b, petit modèle ou processeur selon la place
         self._note = ""
@@ -1396,7 +1428,10 @@ class OllamaBrain(Brain):
                 if r is not None:
                     if getattr(r, "status_code", 200) >= 400 and "think" in str(getattr(r, "text", "")) \
                             and self.model not in NO_THINK:
-                        NO_THINK.add(self.model)
+                        if EFFORT.search(str(self.model).lower()) and self.model not in SANS_EFFORT:
+                            SANS_EFFORT.add(self.model)         # « low » inconnu : on garde le oui ou non
+                        else:
+                            NO_THINK.add(self.model)
                         continue
                     if getattr(r, "status_code", 200) >= 400:
                         if self._reussis - LECTURE:
@@ -1999,7 +2034,7 @@ class MixteBrain(Brain):
         mais peu sûr (banc du 20/12 : 4/7, « Sydney »)."""
         try:
             from . import ressources
-            pick = ressources.choix_modele(self.config, self.local.profile["modele"], self.local._window())
+            pick = ressources.choix_modele(self.config, self.local.profile["modele"], self.local._fenetre_profil())
             return pick.get("raison") in ("resident", "comfyui")
         except Exception:
             return False
@@ -2176,11 +2211,13 @@ def deleguer_local(config: dict, consigne: str, system: str = "", profil: str = 
     except Exception:
         installed = []
     wanted = _c.profile(config, profil)["modele"] if profil in (config["cerveau"].get("profils") or {}) else ""
-    model = wanted if wanted and _local.present(wanted, installed) else _c.profile(config)["modele"]
+    if not wanted or not _local.present(wanted, installed):
+        profil = None                                   # le profil actif, avec SA fenêtre : une autre le ferait recharger
+    model = _c.profile(config, profil)["modele"]
     if not model:
         return "ERREUR : aucun modèle local configuré."
     body = {"model": model, "stream": False, "keep_alive": config["cerveau"].get("ollama_garde", -1),
-            "think": False, "options": {"num_ctx": int(_c.profile(config, profil).get("contexte") or 8192)},
+            "think": False, "options": {"num_ctx": _c.profile(config, profil)["contexte"]},
             "messages": ([{"role": "system", "content": system}] if system else [])
             + [{"role": "user", "content": consigne}]}
     if json_mode:

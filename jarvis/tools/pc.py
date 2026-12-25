@@ -446,7 +446,7 @@ def find_profile(cfg: dict, wanted: str) -> str | None:
       "les profils, leur modèle, lequel est actif, lesquels sont téléchargés. Action 'changer' avec le profil : "
       "change tout de suite de modèle, sans relancer Jarvis (l'ancien quitte la carte graphique). Pour « passe en "
       "mode développement », « prends le modèle rapide », « mode sans filtre », « quel modèle utilises-tu ». "
-      "Action 'installer_gros' : télécharge et mesure le gros modèle (« installe le gros modèle »).",
+      "Action 'installer_gros' : télécharge, règle et compare les gros modèles, garde le meilleur (« installe le gros modèle »).",
       {"action": {"type": "string", "enum": ["lister", "changer", "installer_gros"]}, "profil": {"type": "string"}},
       ["action"])
 def profil_modele(action: str, profil: str = "") -> str:
@@ -456,13 +456,11 @@ def profil_modele(action: str, profil: str = "") -> str:
     c = cfg["cerveau"]
     brain = getattr(runtime.core, "brain", None)
     is_local = hasattr(brain, "set_profile")
-    if action == "installer_gros":                  # « installe le gros modèle » : téléchargement et mesures, à part
-        bat = _config.ROOT / "Installer-gros-modele.bat"
-        if not IS_WIN or not bat.exists():
-            return "ERREUR : Installer-gros-modele.bat est introuvable dans mon dossier. Dis « mets-toi à jour » d'abord."
-        subprocess.Popen(["cmd", "/c", "start", "Jarvis - gros modele", "cmd", "/c", str(bat)], cwd=str(_config.ROOT))
-        return ("Installation du gros modèle lancée dans une fenêtre à part : environ 24 gigas à "
-                "télécharger, puis les mesures. À la fin, la fenêtre dit lequel est gardé ; relance-moi ensuite.")
+    if action == "installer_gros":                  # 0.45 : outils/meilleur_modele.py, en fond ; le gagnant sert sans redémarrer
+        from .. import grand, grand_voix
+        if grand.cible(cfg)[0] and not grand_voix.demande(runtime.phrase):
+            return grand_voix.regler(cfg, "max", runtime.core)          # « prends le gros modèle » : il est déjà là
+        return grand_voix.lancer(cfg, runtime.core)
     if action != "changer" or not profil.strip():
         names = local.models(cfg)
         up = bool(names) or bool(local.version(cfg))

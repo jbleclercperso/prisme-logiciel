@@ -29,6 +29,7 @@ def cfg_(principal, profil="generaliste", repris=False):
     cfg["cerveau"]["profils"] = {n: dict(p) for n, p in C.PROFILS.items()}
     cfg["cerveau"]["profil"] = profil
     cfg["cerveau"]["profils"][profil]["modele"] = principal
+    cfg["cerveau"]["intelligence"] = "equilibre"        # la règle d'avant ; « max » a ses essais dans test_045_gros27.py
     if repris:
         cfg["cerveau"]["modeles_repris"] = [f"{profil} : {principal}"]
     return cfg

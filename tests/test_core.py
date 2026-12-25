@@ -4219,7 +4219,7 @@ def test_conversation_gros_0_38():
     assert best["modele"] == "a:27b" and "lent" in why
     assert installer_local.choose(res[3:], "gros", 12)[0] is None
     bat = (ROOT / "Installer-gros-modele.bat").read_bytes()
-    assert b"--profils gros --sans-hermes --choisir --oui" in bat and b"\r\n" in bat
+    assert b"outils\\meilleur_modele.py" in bat and b"\r\n" in bat and bat.isascii()      # 0.45 : règle et compare, puis garde
 
 
 def test_mode_muet_0_41():

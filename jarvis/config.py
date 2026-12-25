@@ -35,6 +35,9 @@ DEFAULTS = {
         "resident": "",                 # 0.45 : petit modèle toujours prêt ; vide = le meilleur petit déjà installé ; non = aucun
         "debit_min": 12,                # 0.45 : jetons/s sous lesquels un modèle à cheval sur la mémoire vive est laissé de côté
         "essai_minutes": 25,            # 0.45 : durée maximale de « teste mes modèles »
+        "intelligence": "max",          # 0.45 : max = ComfyUI fermé, le gros modèle a la carte pour lui seul (grand.py) | equilibre
+        "grand": "",                    # le gros modèle à utiliser ; vide = automatique (le gagnant de « installe le meilleur modèle »)
+        "fenetres": {},                 # {modèle: jetons} : la plus grande fenêtre qui le laisse entier sur la carte (mesurée à l'installation)
     },
     "voix": {
         "mot_reveil": "jarvis",
@@ -170,15 +173,16 @@ PROFILS = {
     "abliterated": {"modele": "huihui_ai/qwen3.5-abliterated:9b", "pour": "conversation ouverte, sans filtre",
                     "alias": ["sans filtre", "libre", "ouvert", "non censure", "sans censure", "abliterate",
                               "oblitere", "debride"]},
-    "developpement": {"modele": "mimo-v2.6:9b-q4_K_M", "pour": "programmation et problèmes techniques",
+    "developpement": {"modele": "mimo-v2.6:9b-q4_K_M", "pour": "programmation et problèmes techniques", "contexte": 16384,
                       "alias": ["dev", "code", "codage", "programmation", "developpeur", "technique"]},
     "rapide": {"modele": "qwen3.5:4b-q4_K_M", "pour": "réponses simples, très faible délai",
                "alias": ["leger", "legere", "vite", "express", "petit"]},
     # 26 milliards dont 4 actifs à la fois (0.45) : sur une carte de 16 Go il déborde un peu et reste vif. Un 27 milliards
     # DENSE (qwen3.8:27b, 18 Go) est déconseillé ici : tous ses poids servent à chaque mot, donc ce qui dépasse de la
-    # carte est relu en mémoire vive à chaque jeton (quelques jetons/s). Installer-gros-modele.bat mesure les candidats.
+    # carte est relu en mémoire vive à chaque jeton (quelques jetons/s) ; sa version 3 bits (11 Go) tient entière, elle.
+    # Installer-gros-modele.bat mesure les candidats. contexte : 16 000 jetons, que ces modèles paient peu (grand.fenetre).
     "gros": {"modele": "gemma4:26b-a4b-it-qat", "pour": "conversation riche et raisonnement, plus lent",
-             "delai_max": 240,
+             "delai_max": 240, "contexte": 16384,
              "alias": ["grand", "grande", "costaud", "puissant", "puissante", "intelligent", "intelligente", "fort",
                        "lourd", "gros modele", "grand modele", "26", "26 milliards", "27", "27 milliards", "32 milliards", "complet"]},
 }
@@ -296,14 +300,21 @@ def _auto_choice(c: dict) -> str:
     return new
 
 
+def fenetre_de(config: dict, modele: str) -> int:
+    """La fenêtre mesurée pour ce modèle par « installe le meilleur modèle », 0 s'il n'en a pas."""
+    vues = (config.get("cerveau") or {}).get("fenetres") or {}
+    return next((int(v) for k, v in vues.items() if v and str(k).lower() == str(modele).lower()), 0)
+
+
 def profile(config: dict, name: str | None = None) -> dict:
     """Le profil actif (ou celui demandé) : nom, modele, contexte, reflexion."""
     c = config["cerveau"]
     name = name or c.get("profil") or "generaliste"
     p = dict((c.get("profils") or {}).get(name) or PROFILS["generaliste"])
     forced = os.environ.get("JARVIS_OLLAMA_MODELE", "").strip()
-    return {"nom": name, "modele": forced or str(p.get("modele") or ""),
-            "contexte": int(p.get("contexte") or c.get("ollama_contexte", 8192)),
+    modele = forced or str(p.get("modele") or "")
+    return {"nom": name, "modele": modele,
+            "contexte": fenetre_de(config, modele) or int(p.get("contexte") or c.get("ollama_contexte", 8192)),
             "reflexion": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
             "pour": str(p.get("pour") or ""), "alias": list(p.get("alias") or []),
             "delai_max": float(p.get("delai_max") or 0)}
