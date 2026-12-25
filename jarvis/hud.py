@@ -80,6 +80,7 @@ class Hud(Channel):
         self.answers: queue.Queue = queue.Queue()
         self.replies: queue.Queue = queue.Queue()
         self.on_mic = lambda: None              # branché sur le raccourci « parler » par la voix
+        self.on_depot = None                    # un fichier posé dans la fenêtre : elle écoute (branché par la voix)
         self.on_typed = lambda: None            # il a écrit : la voix arrête d'écouter
         self.on_say = None                      # dire un texte à voix haute (branché par la voix)
         self.on_hold = None                     # appui-pour-parler : bouton micro tenu (branché par la voix)
@@ -604,6 +605,8 @@ class Hud(Channel):
         (folder / ident / name[-120:]).write_bytes(data)
         try:                                            # joint aussi à la prochaine demande DITE (pas seulement tapée)
             self.core.attachments = (list(self.core.attachments) + [str(folder / ident / name[-120:])])[-10:]
+            if self.on_depot is not None and (self.core.config.get("interface_options") or {}).get("depot_ecoute", True):
+                self.on_depot()                         # comme sur la forme : il parle tout de suite, sans « Jarvis »
         except Exception:
             pass
         return {"id": ident, "nom": name[-120:], "taille": len(data)}
