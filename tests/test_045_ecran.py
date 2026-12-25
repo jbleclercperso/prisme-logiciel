@@ -269,10 +269,11 @@ def test_memoire_dit_ou_suppose_ou_invente():
         {"texte": "Tom, le fils de JB, joue au handball le mercredi.", "categorie": "personne", "remplace": 0},     # dit
         {"texte": "JB possède probablement un grand jardin fleuri avec un handball club voisin.", "categorie": "autre"},
         {"texte": "Le chien de JB s'appelle Rex.", "categorie": "autre"},                                           # inventé
+        {"texte": "Tom joue au handball samedi matin.", "categorie": "personne"},                                   # passager
         {"texte": "Tom a 12 ans.", "categorie": "personne"},                                                        # nombre inventé
         {"texte": "JB a demandé à l'assistante de monter le volume.", "categorie": "autre"}], "resume": "On a parlé de Tom."})
     added = relire(core, "Mon fils Tom joue au handball tous les mercredis, il adore ça")
-    assert added[0].startswith("Tom, le fils") and not any("Rex" in a or "12 ans" in a or "demandé" in a for a in added), added
+    assert added[0].startswith("Tom, le fils") and not any("Rex" in a or "12 ans" in a or "samedi" in a or "demandé" in a for a in added), added
     assert "appui" not in next(f for f in extras.load_facts() if f["texte"].startswith("Tom, le fils"))
     # une supposition est marquée, ne remplace jamais ce qu'il a dit, et devient sûre quand il la dit
     assert souvenirs.appui("JB joue sans doute avec Tom au club de Granville", "Tom joue au club de Granville") == "suppose" \

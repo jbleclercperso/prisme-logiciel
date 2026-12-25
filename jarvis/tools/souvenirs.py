@@ -165,6 +165,10 @@ _ORDRE = re.compile(r"^(?:\w+ )?(?:a demande|demande|veut que (?:jarvis|l'assist
                     r"(?:jarvis|l'assistant)|a pose|a voulu savoir|cherche a savoir)")
 
 
+_PASSAGER = re.compile(r"\b(?:demain|ce soir|aujourd'hui|hier|tout a l'heure|la semaine prochaine|ce week end)\b|"
+                       r"(?<!le )(?<!les )(?<!chaque )\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b(?! \d)")
+
+
 def appui(fait: str, paroles: str) -> str:
     """D'où vient ce fait : « dit » (ses mots à lui y sont), « suppose » (déduit), « » (inventé : un nom ou un nombre
     qu'il n'a jamais prononcé). Vérifié sur ses phrases, jamais sur la parole du modèle."""
@@ -196,8 +200,9 @@ def retenir(f: dict, paroles: str, connus: list[dict]) -> str:
     """Range un fait proposé par le modèle, après contrôle. Renvoie « ajoute », « remplace » ou « »."""
     texte = f["texte"]
     d_ou = appui(texte, paroles)
-    if not d_ou or secret(texte) or _ORDRE.search(extras._plain(texte)):
-        return ""
+    plat = extras._plain(texte.replace("’", "'")).replace("-", " ")
+    if not d_ou or secret(texte) or _ORDRE.search(plat) or _PASSAGER.search(plat):
+        return ""                                   # « doit passer à la déchetterie samedi matin » : un engagement, pas un fait
     if oublie(texte):
         if d_ou == "suppose":
             return ""
