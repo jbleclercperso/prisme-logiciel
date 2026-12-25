@@ -13,7 +13,7 @@ import webbrowser
 from pathlib import Path
 
 from .files import _norm
-from .registry import runtime, tool
+from .registry import accorde, runtime, tool
 
 IS_WIN = sys.platform == "win32"
 SCREEN_SCALE = 1.0      # pixels écran par pixel de la dernière capture envoyée au modèle
@@ -658,23 +658,47 @@ def executer_powershell(commande: str) -> str:
     return _powershell(commande)
 
 
+def _shutdown(*args: str) -> int:
+    """Code de retour de shutdown.exe : 0 fait, 1190 déjà prévu, 1116 rien à annuler."""
+    return subprocess.run(["shutdown", *args], capture_output=True, timeout=15, creationflags=NO_WINDOW).returncode
+
+
+def _question_alimentation(a: dict) -> str:
+    """0.45 : éteindre, redémarrer ou mettre en veille demande toujours l'accord, même si c'est le modèle qui le décide."""
+    verbe = {"eteindre": "J'éteins le PC", "redemarrer": "Je redémarre le PC", "veille": "Je mets le PC en veille"}.get(a["action"])
+    if not verbe or getattr(accorde, "outil", "") == "alimentation":
+        return ""
+    try:
+        mn = int(a.get("minutes") or 0)
+    except (TypeError, ValueError):
+        mn = 0
+    return f"{verbe}{f' dans {mn} minutes' if mn and a['action'] != 'veille' else ''} ?"
+
+
 @tool("alimentation", "Verrouille la session, met en veille, redémarre ou éteint le PC.",
       {"action": {"type": "string", "enum": ["verrouiller", "veille", "redemarrer", "eteindre", "annuler"]},
        "minutes": {"type": "integer", "description": "Délai avant d'éteindre ou de redémarrer (défaut 30 secondes)."}},
-      ["action"],
-      confirm=lambda a: f"Confirmer : {a['action']} l'ordinateur ?" if a["action"] in ("redemarrer", "eteindre", "veille") else "")
+      ["action"], confirm=_question_alimentation, always=True)
 def alimentation(action: str, minutes: int = 0) -> str:
     if not IS_WIN:
         return "ERREUR : disponible uniquement sous Windows."
-    cmds = {"verrouiller": "rundll32.exe user32.dll,LockWorkStation",
-            "veille": "rundll32.exe powrprof.dll,SetSuspendState 0,1,0",
-            "redemarrer": "shutdown /r /t {}", "eteindre": "shutdown /s /t {}", "annuler": "shutdown /a"}
-    subprocess.Popen(cmds[action].format(max(30, int(minutes) * 60)), shell=True)
-    if action in ("redemarrer", "eteindre") and minutes:
-        return f"{action} dans {minutes} minutes (dites 'annule l'extinction' pour annuler)."
-    if action in ("redemarrer", "eteindre"):
-        return f"{action} dans 30 secondes (dites 'annule l'extinction' pour annuler)."
-    return f"Fait : {action}."
+    if action in ("verrouiller", "veille"):
+        subprocess.Popen({"verrouiller": "rundll32.exe user32.dll,LockWorkStation",
+                          "veille": "rundll32.exe powrprof.dll,SetSuspendState 0,1,0"}[action], shell=True)
+        return f"Fait : {action}."
+    if action == "annuler":
+        code = _shutdown("/a")
+        return ("Fait : annuler." if code == 0 else "Aucune extinction n'était prévue." if code == 1116
+                else f"ERREUR : Windows a refusé d'annuler (code {code}).")
+    delai = max(30, int(minutes or 0) * 60)
+    commande = ("/s" if action == "eteindre" else "/r", "/t", str(delai))
+    code = _shutdown(*commande)
+    if code == 1190:                                # une extinction est déjà prévue : la nouvelle la remplace
+        _shutdown("/a")
+        code = _shutdown(*commande)
+    if code != 0:
+        return f"ERREUR : Windows a refusé (code {code}), le PC reste allumé."
+    return f"{action} dans {f'{minutes} minutes' if delai > 30 else '30 secondes'} (dites 'annule l'extinction' pour annuler)."
 
 
 from .registry import TOOLS as _TOOLS  # noqa: E402

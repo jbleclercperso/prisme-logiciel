@@ -67,7 +67,7 @@ def meteo_donnees(ville: str, quand: str = "aujourd'hui") -> dict:
             raise LookupError(f"ville introuvable : {ville}")
         g = geo["results"][0]
         raw = requests.get("https://api.open-meteo.com/v1/forecast", timeout=6, params={
-            "latitude": g["latitude"], "longitude": g["longitude"], "timezone": "auto", "forecast_days": 8,
+            "latitude": g["latitude"], "longitude": g["longitude"], "timezone": "auto", "forecast_days": 14,
             "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day",
             "hourly": "temperature_2m,weather_code,precipitation_probability",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"}).json()
@@ -77,12 +77,22 @@ def meteo_donnees(ville: str, quand: str = "aujourd'hui") -> dict:
 
 def jour_vise(quand: str, auj: dt.date) -> int:
     """0.45 : « demain », « après-demain », « samedi », « week-end » → nombre de jours d'ici là (0 : aujourd'hui)."""
-    q = quand.strip().lower().replace("è", "e").replace("weekend", "week-end")
-    if q in ("demain", "apres-demain"):
-        return 1 if q == "demain" else 2
-    if q == "week-end":                                     # déjà dedans : aujourd'hui
-        return max(0, 5 - auj.weekday())
-    return (JOURS.index(q) - auj.weekday()) % 7 if q in JOURS else 0
+    from ..direct import key
+    q = key(quand)
+    jour = next((i for i, j in enumerate(JOURS) if j in q.split()), None)
+    n = (2 if "apres demain" in q else 1 if "demain" in q
+         else max(0, 5 - auj.weekday()) if "week" in q      # déjà dedans : aujourd'hui
+         else (jour - auj.weekday()) % 7 if jour is not None else None)
+    if n is None:
+        if q and not re.search(r"\b(?:aujourd hui|semaine|maintenant|matin|midi|soir|nuit|ce|cet)\b", q):
+            try:                                            # « 2026-12-28 », donné par le modèle
+                n = (dt.date.fromisoformat(quand.strip()) - auj).days
+            except ValueError:
+                n = -1
+            if n < 0:
+                raise LookupError(f"jour incompris : {quand}")
+        return n or 0
+    return n + 7 if "prochain" in q and n <= 1 else n       # « samedi prochain » dit un vendredi ou un samedi : l'autre
 
 
 def meteo_depuis(raw: dict, g: dict, quand: str = "aujourd'hui", maintenant: dt.datetime | None = None) -> dict:
@@ -113,7 +123,7 @@ def meteo_depuis(raw: dict, g: dict, quand: str = "aujourd'hui", maintenant: dt.
                       "max": round(daily["temperature_2m_max"][i]), "icone": ico, "libelle": lib,
                       "pluie": (daily.get("precipitation_probability_max") or [None])[i]})
     j = jours[jour0] if len(jours) > jour0 else {}
-    if not j and jour0 > 1:
+    if not j and jour0:
         raise LookupError(f"pas de prévision pour {quand}")
     lib, ico = ciel(cur.get("weather_code"))
     nom = g.get("name", "")
@@ -124,7 +134,7 @@ def meteo_depuis(raw: dict, g: dict, quand: str = "aujourd'hui", maintenant: dt.
     else:
         principal = {"temp": j.get("max"), "ressenti": None, "libelle": j.get("libelle", ""), "icone": j.get("icone", "nuage"),
                      "vent": None, "humidite": None, "nuit": False}
-    nb = 2 if "week" in quand and (now.weekday() + jour0) % 7 == 5 else 1           # samedi et dimanche
+    nb = 2 if "week" in quand.lower() and (now.weekday() + jour0) % 7 == 5 else 1           # samedi et dimanche
     return {"ville": nom, "region": g.get("admin1", ""), "quand": j.get("jour", quand).lower() if jour0 else "aujourd'hui",
             "principal": principal, "min": j.get("min"), "max": j.get("max"), "pluie": j.get("pluie"),
             "heures": heures, "jours": jours[:5], "suite": jours[jour0:jour0 + nb]}

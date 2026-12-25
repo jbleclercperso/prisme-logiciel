@@ -67,7 +67,8 @@ def number(text: str) -> int | None:
 
 
 UNIT = r"(?:secondes?|sec|s|minutes?|min|mn|heures?|h)"
-HEURE = (rf"(?:midi|minuit|(?:\d{{1,2}}|{NUM}) ?(?:h|heures?)(?: ?(?:\d{{2}}|{NUM}|et quart|et demie?|moins le quart))?)")
+_ET = rf"et quart|et demie?|moins le quart|moins {NUM}"
+HEURE = (rf"(?:(?:midi|minuit)(?: (?:{_ET}|{NUM}))?|(?:\d{{1,2}}|{NUM}) ?(?:h|heures?)(?: ?(?:\d{{2}}|{NUM}|{_ET}))?)")
 HEURE_DITE = rf"{HEURE}(?: (?:du matin|du soir|de l'apres midi|pile|precises?))?"
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
@@ -79,7 +80,7 @@ JOUR = (rf"(?:apres demain{_MOMENT}?|demain{_MOMENT}?|aujourd'hui|ce matin|ce mi
         rf"le (?:\d{{1,2}}|1er|premier) (?:{_M}))")
 QUEL_JOUR = rf"(?:aujourd'hui|avant hier|hier|{JOUR})"
 QUAND_METEO = (rf"(?: (?:de |d'|pour |du )?(?:aujourd'hui|en ce moment|maintenant|jour|apres demain|demain(?: matin| soir| apres midi)?|ce soir|cet apres midi|"
-               rf"ce matin|cette semaine|la semaine|(?:ce |le )?week end|(?:ce |le )?(?:{_J})(?: prochain)?))")
+               rf"ce matin|cette semaine|la semaine|(?:ce |le )?week end(?: prochain)?|(?:ce |le )?(?:{_J})(?: prochain)?))")
 MACHINE = r"(?:(?:le|mon) (?:pc|systeme|portable|windows)|l'ordinateur(?: portable)?|l'ordi|mon ordi(?:nateur)?|la machine|windows)"
 DURATION = (rf"(?:une demi heure|un quart d'heure|trois quarts d'heure|"
             rf"{NUM}\s*{UNIT}(?:\s+(?:et\s+)?{NUM}(?:\s*{UNIT})?)?(?:\s+et\s+demie?)?)")
@@ -237,7 +238,7 @@ def full(core: str) -> re.Pattern:
     return re.compile(rf"^\W*(?:(?:dis |hey |ok )?jarvis\W*)?{PRE}(?:{core}){SUF}[\s.!?]*$")
 
 
-LOUDER = r"(?: un peu| un petit peu| encore| un peu plus| un cran)?"
+LOUDER = r"(?: encore)?(?: un peu plus| un peu| un petit peu| un cran)?"
 RULES = [
     ("voix_fort", full(rf"parle{LOUDER} plus fort|{v('monte', 'augmente')}{LOUDER} ta voix")),
     ("voix_bas", full(rf"parle{LOUDER} (?:moins fort|plus doucement)|{v('baisse', 'diminue')}{LOUDER} ta voix")),
@@ -273,12 +274,13 @@ RULES = [
                          rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?plus fort|{v('monte', 'augmente')}(?: encore)? un peu|"
                          r"(?:c'est |le son est )?pas assez fort")),
     ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}(?: un petit peu)?|"
-                        rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?moins fort|{v('baisse', 'diminue')}(?: encore)? un peu|"
+                        rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?moins fort|(?:{v('mets')} )?le (?:son|volume) (?:un peu |encore )?plus bas|"
+                        rf"{v('baisse', 'diminue')}(?: encore)? un peu|"
                         r"(?:c'est |le son est )?(?:un peu |beaucoup |vraiment )?trop fort")),
     ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse', 'pousse')} )?(?:moi )?(?:le )?(?:volume|son)(?: (?:a|sur|jusqu'a))? "
                            rf"(?P<n>{NUM})(?: ?%| pour ?cent)?|"
                            rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse', 'pousse')} )?(?:moi )?(?:le )?(?:volume|son) "
-                           r"(?P<x>(?:au |a |a la )?(?:max(?:imum)?|fond|bloc|moitie|min(?:imum)?|plus fort|plus bas)(?: possible)?)")),
+                           r"(?P<x>(?:au |a |a la )?(?:max(?:imum)?|fond|bloc|moitie|min(?:imum)?)|au plus (?:fort|bas)(?: possible)?)")),
     ("muet", full(rf"{v('coupe')} (?:le son|le volume)|{v('mets')} (?:le son )?en sourdine|sourdine")),
     ("son_remis", full(rf"{v('remets', 'retablis', 'rallume')}(?: moi)? (?:le son|le volume)")),
     ("reprendre", full(rf"{v('reprends', 'relance', 'remets')} (?:la lecture|la musique|la video|le film)")),
@@ -302,7 +304,7 @@ RULES = [
                       rf"{v('previens', 'rappelle', 'reveille')} moi dans (?P<d3>{DURATION})(?: (?:pour|de|d'|qu') ?(?P<m3>.+))?")),
     ("reveil", full(rf"{v('reveille')} moi (?:(?P<j>{JOUR}) )?(?:a|pour|vers) (?P<h>{HEURE_DITE})(?: (?P<j2>{JOUR}))?|"
                     rf"(?:{v('mets', 'programme', 'regle', 'lance', 'ajoute')} (?:moi )?)?(?:(?:un |le |mon |une |l')?(?:reveil|alarme)) "
-                    rf"(?:(?:pour )?(?P<j3>{JOUR}) )?(?:a|pour|vers) (?P<h2>{HEURE_DITE})(?: (?:pour )?(?P<j4>{JOUR}))?")),
+                    rf"(?:(?:pour )?(?P<j3>{JOUR}) (?:a |pour |vers )?|(?:a|pour|vers) )(?P<h2>{HEURE_DITE})(?: (?:pour )?(?P<j4>{JOUR}))?")),
     ("rappel_annuler", full(rf"(?:{v('annule', 'arrete', 'supprime', 'enleve', 'coupe')}|stoppe|oublie)(?: moi)? (?:(?P<tous>tou(?:s|tes)) (?:les |mes )|le |mon |l'|la |les |mes )"
                             r"(?P<q>minuteurs?|chronos?|reveils?|alarmes?|rappels?)(?: (?:de |du |des |pour |sur |d')+(?P<x>.+))?")),
     ("rappel_reste", full(r"(?:(?:il )?reste combien(?: de temps| de minutes)?|combien (?:de temps |de minutes )?(?:il |ca )?reste(?: t il)?)"
@@ -501,8 +503,8 @@ _VOEU = re.compile(
     r"chrono|agenda|capture))|"
     r"(?:dis|donne) moi (?=quel|combien (?:font|fait)|il (?:va|fait))|dis moi s'(?=il )|(?:est ce que )?tu sais (?=quel(?:le)? (?:heure|temps|jour))|"
     rf"tu (?P<p3>me |m')?(?=(?:{'|'.join(sorted((f for f in {**FORMES, **VERBS} if f.endswith('s')), key=len, reverse=True))})\b(?! (?:quoi|ca|pas|rien)\b)))")
-_FIN = re.compile(r"(?:\s*,?\s*\b(?:maintenant|tout de suite|vite fait|pour moi|aussi|vite|rapidement|hein|d'accord|si tu peux|deux secondes|"
-                  r"quand meme|du coup|en fait|s'il te plait|s'il vous plait|stp|svp|merci|jarvis|ok))+[\s.!?]*$")
+_FIN = re.compile(r"[\s,]*\b(?:maintenant|tout de suite|vite fait|pour moi|aussi|vite|rapidement|hein|d'accord|si tu peux|deux secondes|"
+                  r"quand meme|plutot|du coup|en fait|s'il te plait|s'il vous plait|stp|svp|merci|jarvis|ok)[\s,.!?]*$")
 _OREILLE = [(re.compile(p), r) for p, r in (                # ce que la transcription confond
     (r"^(?:mais|mes|met) (?=(?:le |la |un |en |pause|plus fort|moins fort|moi ))", "mets "), (r"^quel heure\b", "quelle heure"),
     (r"^(quelle heure) (?:et|est) t'?\s?il\b", r"\1 est il"), (r"^fait (?=une? |moi )", "fais "))]
@@ -545,11 +547,14 @@ def nettoyer(text: str) -> str:
             t = FORMES.get(w[0], w[0]) + (moi if not fold(suite).startswith(" moi") else "") + suite
         if not m:
             break
+    t = re.sub(r"(?i)^(ouvre|lance|ferme|montre|mets|monte|baisse)([ -]moi)? (?:voir|donc) ", r"\1\2 ", t)
     t = re.sub(r"(?i)^(?:regarde|vérifie|verifie|dis)(?: moi|-moi| voir)? si j'ai ", "est-ce que j'ai ", t)
-    f = fold(t)
-    m = _FIN.search(f)
-    if m and m.start() > 1:
-        t = t[:m.start()] + ("?" if "?" in t[m.start():] else "")
+    for _ in range(40):                                     # un mot à la fois, sur la fin seulement (« merci merci merci… »)
+        ici = max(0, len(t) - 40)
+        m = _FIN.search(fold(t[ici:]))
+        if not m or ici + m.start() <= 1:
+            break
+        t = t[:ici + m.start()] + ("?" if "?" in t[ici + m.start():] else "")
     return re.sub(r"(?i)[ ,]+là(?=[ .!?]*$)", "", t)
 
 
@@ -656,7 +661,10 @@ def mode_order(text: str) -> str | None:
             return kind
     if re.search(r"\b(?:pas|plus|jamais|sans) (?:en |le |du )?(?:mode )?local", f):
         return None                                     # « ne passe pas en local » : au cerveau
-    return "ollama" if "?" not in text and _MODE_LOCAL.search(fold(propre).strip(" .!")) else None
+    m = _MODE_LOCAL.search(fold(propre).strip(" .!")) if "?" not in text else None
+    if m and m.start() and not fold(propre).startswith("change") and demande(propre[:m.start()]):
+        return None                                     # « monte le son et passe en local » : deux demandes, rien ne se perd
+    return "ollama" if m else None
 
 
 # chacun : match(phrase, phrase repliée, config) -> Order | None ; un module absent est ignoré
@@ -785,7 +793,8 @@ def _match(orig: str, f: str, config: dict, shortcuts, now, use_carte: bool) -> 
                           config, shortcuts, now, use_carte)
         m = None
     if m and not NEGATION.match(f):
-        wanted = re.sub(r"^(?:(?:le|la|l|mon|ma) )?(?:logiciel|application|appli|programme|jeu)s? (?:de |d )?", "",
+        wanted = re.sub(r"^(?:(?:le|la|l|mon|ma) )?(?:logiciels?|applications?|applis?|programmes?|jeux?|"
+                        r"navigateur(?! (?:web|internet|de|du|par|habituel)\b)) (?:de |d )?", "",
                         key(m.group("x")))                  # « lance le logiciel Prisme » → « prisme »
         apps = _known_apps(config, shortcuts)
         if wanted in apps:
@@ -804,7 +813,7 @@ def _match(orig: str, f: str, config: dict, shortcuts, now, use_carte: bool) -> 
             from .tools import system
             squashed = {system.squash(k): v for k, v in apps.items()}
             hit, score = system.match_app(wanted, squashed, cutoff=0.84)
-            if hit and not _dans_un_mot(wanted, squashed[hit]):                                         # elle dit le nom compris : il entend si c'est le bon
+            if hit and not _dans_un_mot(wanted, squashed[hit]) and not _en_trop(wanted, squashed[hit]):                                         # elle dit le nom compris : il entend si c'est le bon
                 return Order("ouvrir", "ouvrir_application", {"nom": squashed[hit]}, f"J'ouvre {squashed[hit]}.",
                              background=True)
     if use_carte:
@@ -872,6 +881,8 @@ def _precise(order: Order, tail: str) -> bool:
     """La suite change-t-elle l'ordre ? « Quelle heure il est | à New York », « ouvre Chrome | mais en navigation privée »."""
     if re.match(r"(?:mais |puis |alors )?(?:en|avec|sans|pas|apres avoir|avant de|seulement|uniquement|dans|sur)\b", fold(tail)):
         return True
+    if order.kind == "repete":                              # « tu disais | quoi à Paul ? »
+        return fold(tail).startswith("quoi ")
     return order.kind in ("heure", "date", "meteo") and bool(
         re.search(rf"\b(?:demain|hier|semaine|week end|{_J}|\d+)\b", fold(tail)) or re.search(r"\b(?:à|au|en) [A-ZÉ]", tail))
 
@@ -887,6 +898,7 @@ class Suite:
 
 _COUPE = re.compile(r"\s*[,;:.!?]+\s+(?:(?:et puis|et|puis|ensuite|apres|alors)\b[ ,]*)*|"
                     r"\s+(?:et puis|et ensuite|et apres|et|puis|ensuite)\s+(?:(?:ensuite|apres)\s+)?")
+_CORRIGE = re.compile(r"(?<=\w)(?:[ ,.;!]+(?:euh+|ah|enfin))*[ ,.;!]+(?:non(?! mais\b| plus\b)|pardon|plutot|je (?:veux|voulais) dire)\b[ ,.;!]+(?=\w)")
 _PAS_ORDRE = re.compile(r"^(?:regarde|ecoute|attends|tiens|viens|laisse|reste|reviens|dis donc|fais voir|fais gaffe|fais attention|"
                         r"mets (?:ton|ta|tes) |prends (?:ton|ta|tes) |va (?!sur|dans|voir|chercher))"
                         r"(?!.*\b(?:sur internet|sur google|mes mails|la meteo|l'agenda)\b)")
@@ -895,13 +907,17 @@ _SOUHAIT = re.compile(r"^(?:(?:je voudrais|j'aimerais|je veux)\b(?! dire)|(?:est
 _INTERROGE = re.compile(r"^(?:est ce que|qu'est ce|quel|quelle|quels|quelles|combien|comment|pourquoi|qui|ou|quand|c'est quoi|il y a)\b")
 
 
+_SUITE_VERBES = set("achete paie paye connecte inscris filtre remplis publie poste partage abonne commence telephone signe valide "
+                    "efface modifie insere centre convertis".split())
+
+
 def demande(tail: str) -> bool:
     """Cette suite de phrase est-elle une vraie demande (à garder), ou du bavardage de la pièce ?"""
     f = fold(debut(tail))
     if _SOUHAIT.match(f) or ("?" in tail and _INTERROGE.match(f)):
         return True
     w = re.match(r"[a-z]+", f)
-    return bool(w and (w[0] in VERBS or (w[0] in FORMES and not w[0].endswith("er"))) and not _PAS_ORDRE.match(f)
+    return bool(w and (w[0] in VERBS or w[0] in _SUITE_VERBES or (w[0] in FORMES and not w[0].endswith("er"))) and not _PAS_ORDRE.match(f)
                 and len(f.split()) >= 2)
 
 
@@ -912,6 +928,8 @@ def enchainer(text: str, config: dict, shortcuts=None, now=None, carte: bool | N
     if not orig or len(orig) > 400:
         return None
     essai = lambda t: match(t, config, shortcuts, now, carte)                       # noqa: E731
+    if _CORRIGE.search(fold(orig)) and essai(orig) is None:
+        return None                                         # « ouvre Chrome, non, Word » : il se reprend, au cerveau
     got = _couper(orig, essai)
     if got is not None and not got.ordres:
         return None                                         # à confier en entier (« va sur YouTube et mets… »)
@@ -932,6 +950,11 @@ def _couper(text: str, essai, verbe: str = "", fond: int = 0) -> Suite | None:
     f = fold(text)
     o = essai(text)
     if o is not None and not (verbe and o.kind == "procedure"):
+        if o.kind == "retenir":                             # « note que Paul arrive | et monte le son »
+            for sep in reversed(list(_COUPE.finditer(f))):
+                o1, o2 = essai(text[:sep.start()]), essai(text[sep.end():])
+                if o2 is not None and o2.kind != "date" and o1 is not None and o1.kind == o.kind:
+                    return Suite([o1, o2], [text[:sep.start()], text[sep.end():]])
         return Suite([o], [text])
     if verbe and not re.match(rf"{_ORDRE}\b", f):           # « ouvre Word | et Excel » : le verbe vaut pour les deux
         o = essai(f"{verbe} {text}")
@@ -1005,6 +1028,16 @@ def _dans_un_mot(dit: str, nom: str) -> bool:
     return b in a and len(a) - len(b) > 1 and not re.search(rf"\b{re.escape(key(nom))}\b", key(dit))
 
 
+_VIDES = set("le la les l un une du de des mon ma mes moi microsoft google app appli application logiciel navigateur web programme jeu "
+             "desktop studio media player s il te plait stp vite la ici maintenant donc voir aussi bien juste d j".split())
+
+
+def _en_trop(dit: str, nom: str) -> bool:
+    """« Word lettre maman », « le studio de musculation » : le nom est là en entier, avec autre chose. Au cerveau."""
+    a, b = set(key(dit).split()), set(key(nom).split()) - {"le", "la", "les", "l", "mon", "ma"}
+    return bool(b and b <= a and a - b - _VIDES)
+
+
 def _carte_order(e: dict, action: str = "ouvrir", learn: str = "") -> Order | None:
     from . import carte_pc
     if action == "fermer" and e["genre"] == "fichier":
@@ -1035,7 +1068,7 @@ def _carte_resolve(said: str, action: str, lancer: bool = False, indefini: bool 
     sec = re.sub(r"(?i)(?<=\w) (?:de la |de l'|du |des |de |d'|à la |au )", " ", said)
     if not r["items"] and sec != said:                      # « la facture du garage » → « facture garage »
         r = carte_pc.resoudre(sec, genre, prefere="" if genre else "app")
-    items = [e for e in r["items"] if not _dans_un_mot(said, e["nom"])]
+    items = [e for e in r["items"] if not _dans_un_mot(said, e["nom"]) and not (e["genre"] == "app" and _en_trop(said, e["nom"]))]
     if not genre:                                           # « lance la musique », « ouvre une image » : pas un dossier
         if lancer or indefini:
             items = [e for e in items if e["genre"] == "app"]
@@ -1072,7 +1105,7 @@ def _quand(q: str) -> str:
     """« de demain matin » → demain ; « ce week end » → week-end ; « samedi » → samedi."""
     jour = re.search(rf"\b(?:{_J})\b", q)
     return ("après-demain" if "apres demain" in q else "demain" if "demain" in q else "week-end" if "week" in q
-            else "semaine" if "semaine" in q else jour[0] if jour else "aujourd'hui")
+            else "semaine" if "semaine" in q else jour[0] if jour else "aujourd'hui") + (" prochain" if "prochain" in q else "")
 
 
 def _meteo_order(g: dict, f: str, orig: str) -> Order | None:
@@ -1116,7 +1149,7 @@ def _site_order(orig: str, f: str, config: dict, shortcuts=None) -> Order | None
     x = orig[m.start(nom):m.end(nom)].strip(" .!?")
     va = m.re is GO or bool(re.match(r"(?:site|page)\b", fold(x)))
     d = re.fullmatch(r"(?:(?:le )?site (?:de )?)?((?:www\.)?[a-z0-9]+(?:[ .-][a-z0-9]+)*?)(?:\.| point )(fr|com|org|net|io|eu|be|ch|ca|info|tv)", x.lower())
-    if d:                                                   # « va sur lemonde.fr », « marinetraffic point com »
+    if d and not re.match(r"(?:le |la |mon |ma )?(?:fichier|dossier|document|script|page|image|photo|video)\b", fold(x)):       # « va sur lemonde.fr », « marinetraffic point com »
         adresse = d[1].replace(" point ", ".").replace(" ", "") + "." + d[2]
         return Order("site", "ouvrir_url", {"url": "https://" + adresse}, f"J'ouvre {adresse}.")
     nom = _site(x, tolerant=va)
@@ -1131,6 +1164,8 @@ def _recherche(x: str, site: str) -> Order | None:
     """Une recherche ouverte dans le navigateur, sur ce site (clé de SITES)."""
     if not x or len(x) > 100 or not site or not SITES[site][2]:
         return None
+    if re.search(r"\b(?:et|ou|puis)$", fold(x)):
+        return None                                         # « … sur Leroy Merlin et | sur Amazon » : deux sites
     if re.search(r"\b(?:e? ?mails?|courriels?|courrier|factures?|documents?|fichiers?|mes|mon|ma|que j'ai|que je)\b", fold(x)):
         return None                                         # « cherche le mail de Claire… » : dans ses affaires, pas là
     label, _, cherche, _ = SITES[site]
@@ -1143,7 +1178,7 @@ def _recherche(x: str, site: str) -> Order | None:
 
 # --------------------------------------------------------------------------- rappels, réveils, dates, calculs (0.45)
 RAPPEL = re.compile(r"^\W*(?:rappelle(?:r)? moi|(?:pense|penses|n'oublie pas) (?:a|de) me rappeler|(?:mets|programme|fais|ajoute|cree)(?: moi)? un rappel)\b[ ,]*")
-PAS_RAPPEL = re.compile(r"^(?:le nom|le numero|l'adresse|la date|le code|le mot de passe|ce que|comment|pourquoi|ou|quand|combien|qui|quoi|quel|si|"
+PAS_RAPPEL = re.compile(r"^(?:au (?:telephone|bureau|travail|numero)|sur (?:mon|le)|ce qu'|le nom|le numero|l'adresse|la date|le code|le mot de passe|ce que|comment|pourquoi|ou|quand|combien|qui|quoi|quel|si|"
                         r"a quelle heure)\b")
 
 
@@ -1177,9 +1212,12 @@ def _jour_heure(jour: str, heure: str, now, reveil: bool = False) -> tuple[dt.da
         if hm is None:
             return None
         h, mn = hm
-        if h < 12 and ("du soir" in fh or "de l'apres midi" in fh or moment in ("soir", "apres midi")):
+        if base.startswith(("midi", "minuit")) or h == 0:
+            if h in (0, 23) and moment == "soir" and base.startswith("minuit"):     # « ce soir à minuit » : la nuit qui vient
+                d += dt.timedelta(days=1 if h == 0 else 0)
+        elif h < 12 and ("du soir" in fh or "de l'apres midi" in fh or moment in ("soir", "apres midi")):
             h += 12
-        elif not reveil and not moment and "du matin" not in fh and base not in ("midi", "minuit"):
+        elif not reveil and not moment and "du matin" not in fh:
             if not jour:                                    # « à 3 heures » dit à 14 h : 15 h
                 h, mn = heure_texte(base, now) or (h, mn)
             elif 1 <= h <= 6:                               # « demain à 3 heures » : l'après-midi
@@ -1215,7 +1253,13 @@ def _rappel_order(orig: str, f: str, now) -> Order | None:
                 break
     if not (heure or jour):
         return None
-    x = re.sub(r"(?i)^(?:de |d'|que |qu'|pour )", "", x.strip(" ,:"))
+    x = x.strip(" ,:")
+    fx = fold(x)
+    if re.match(r"(?:le \d|\d|et |moins )", fx) or (not heure and re.search(rf"\b(?:a|vers|pour) {HEURE}(?=[ ,]|$)", fx)):
+        return None                                         # « mardi le 29 à 8 h de… » : une heure dite n'est pas comprise
+    if not re.match(r"(?:de|que|pour|a)\b|d'|qu'", fx) and re.search(r"\bqu(?:e|i|'on|'il|'elle)\b|\bdont\b", fx):
+        return None                                         # « rappelle-moi le film qu'on a vu samedi » : une question
+    x = re.sub(r"(?i)^(?:de |d'|que |qu'|pour )", "", x)
     x = _tutoie(x) if 2 < len(x) <= 100 and not PAS_RAPPEL.match(fold(x)) and not _colle(x) else None
     got = _jour_heure(jour, heure, now) if x else None
     if got is None:
@@ -1257,6 +1301,9 @@ _OPS = "|".join(re.escape(o) for o in sorted(_OP, key=len, reverse=True))
 
 def calcul(texte: str, prefixe: bool) -> float | None:
     """« 17 fois 23 », « 20 % de 350 », « 1250 plus 20 % de TVA », « la racine carrée de 144 ». None : pas un calcul."""
+    texte = re.sub(r"\s*[-−–]\s*(?=[\d,.])", " moins ", texte) if prefixe else re.sub(r"\s+[-−–]\s+(?=\d)", " moins ", texte)
+    if re.search(r"[-−–](?=\d)", texte):                    # « 06-12-34 » : un numéro, une date
+        return None
     t = " ".join(fold(texte).strip(" .!?=").split())
     t = re.sub(r"(?:(?<=%)|(?<=cent)) de (?:tva|remise|reduction|taxes?|hausse|augmentation)$", "", t)
     t = re.sub(r" (?:euros?|ca fait combien|egale?)$", "", t)
@@ -1342,13 +1389,15 @@ def _parle_order(kind: str, g: dict, f: str, orig: str, now, config: dict) -> Or
         return Order(kind, reply=dit)
     if kind == "heure":
         lieu, prep = pris("ville"), pris("p")
+        if key(lieu) in ("la reunion", "reunion") and fold(prep) == "de":
+            return None                                     # « l'heure de la réunion » : un rendez-vous, pas une île
         if not lieu:
             return Order(kind, reply=f"Il est {horloge.dire_heure(t.hour, t.minute)}.")
         la = horloge.heure_ailleurs(re.sub(r"^la ", "", key(lieu)), _utc(now))
         if la is None:
             return None                                     # « à la gare », ville inconnue : au cerveau
         jour = {1: ", on est déjà " + JOURS[la.weekday()], -1: ", on est encore " + JOURS[la.weekday()]}.get((la.date() - t.date()).days, "")
-        prep = "à" if fold(prep) in ("de", "") else prep
+        prep, lieu = "à" if fold(prep) in ("de", "") else prep, "La Réunion" if key(lieu) == "la reunion" else lieu
         return Order(kind, reply=f"{prep[:1].upper() + prep[1:]} {lieu[:1].upper() + lieu[1:]}, il est {horloge.dire_heure(la.hour, la.minute)}{jour}.")
     if kind == "annee":
         return Order("date", reply=f"Nous sommes en {t.year}.")
@@ -1365,7 +1414,7 @@ def _parle_order(kind: str, g: dict, f: str, orig: str, now, config: dict) -> Or
                 return None
             d = got[0]
             dit = horloge.dire_jour(d, t.date())
-            tete = f"{dit[:1].upper() + dit[1:]}, ce sera le"
+            tete = f"{dit[:1].upper() + dit[1:]}, ce sera le" if str(d.day) not in dit and "1er" not in dit else "Ce sera le"
         return Order(kind, reply=f"{tete} {JOURS[d.weekday()]} {'1er' if d.day == 1 else d.day} {MOIS[d.month - 1]}"
                                  f"{f' {d.year}' if d.year != t.year else ''}.")
     if kind == "reveil":
@@ -1390,8 +1439,8 @@ def _parle_order(kind: str, g: dict, f: str, orig: str, now, config: dict) -> Or
         quoi = next((q for q in ("minuteur", "reveil", "rappel") if q in precis), "minuteur" if "chrono" in precis else "")
         return Order(kind, "gerer_rappels", {"action": "reste", "quoi": quoi}, "", verbatim=True)
     if kind in ("eteindre", "redemarrer"):
-        if kind == "eteindre" and "la machine" in f:
-            return None                                     # la machine à laver ?
+        if ("la machine" in f and not re.search(r"\bre?demarre", f)) or re.search(r"\b(?:le|mon) portable\b", f):
+            return None                                     # la machine à laver ? son téléphone ?
         s_ = seconds(" ".join(fold(pris("d")).split())) if g.get("d") else 0
         if s_ is None or s_ > 12 * 3600:
             return None
@@ -1573,17 +1622,16 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
 def _heure_brute(text: str) -> tuple[int, int] | None:
     """« 15 h 30 », « 3 heures et quart », « midi » → (heure, minute), telles que dites."""
     text = " ".join(text.split())
-    if text in ("midi", "minuit"):
-        return (12, 0) if text == "midi" else (0, 0)
-    m = re.fullmatch(rf"(\d{{1,2}}|{NUM}) ?(?:h|heures?)(?: ?(\d{{2}}|{NUM}|et quart|et demie?|moins le quart))?", text)
+    text = re.sub(r"^(midi|minuit)\b", lambda x: "12 heures" if x[1] == "midi" else "0 heures", text)
+    m = re.fullmatch(rf"(\d{{1,2}}|{NUM}) ?(?:h|heures?)(?: ?(\d{{2}}|{NUM}|{_ET}))?", text)
     if not m:
         return None
     h = number(m.group(1))
     rest = m.group(2) or ""
     mn = {"et quart": 15, "et demi": 30, "et demie": 30, "moins le quart": -15}.get(rest)
-    if mn is None:
-        mn = number(rest) if rest else 0
-    if h is None or mn is None or not 0 <= h <= 23 or not -15 <= mn <= 59:
+    if mn is None:                                          # « 9 heures moins 10 »
+        mn = (-(number(rest[6:]) or 99) if rest.startswith("moins ") else number(rest)) if rest else 0
+    if h is None or mn is None or not 0 <= h <= 23 or not -30 <= mn <= 59:
         return None
     return ((h - 1) % 24, 60 + mn) if mn < 0 else (h, mn)
 
@@ -1591,7 +1639,7 @@ def _heure_brute(text: str) -> tuple[int, int] | None:
 def heure_texte(text: str, now=None) -> tuple[int, int] | None:
     """Pareil, mais une heure ≤ 12 déjà passée devient celle de l'après-midi (« à 3 heures » dit à 14 h : 15 h)."""
     got = _heure_brute(text)
-    if got is None or " ".join(text.split()) in ("midi", "minuit"):
+    if got is None or re.match(r"\s*(?:midi|minuit)\b", text):
         return got
     h, mn = got
     t = now or time.localtime()
@@ -1674,9 +1722,10 @@ def _after(order: Order) -> None:
 
 def run(order: Order, execute, wait: float = 1.0) -> str | None:
     """Exécute l'ordre. Renvoie la phrase à dire, ou None si l'outil a échoué (le cerveau prend la suite)."""
+    from .tools.registry import accorde, runtime
+    deja = bool(((runtime.config or {}).get("securite") or {}).get("confirmations", False))
     if order.confirmer:                                     # sauf si l'outil pose déjà la question (réglage)
-        from .tools.registry import runtime
-        if not (runtime.config.get("securite") or {}).get("confirmations", False):
+        if not deja:
             try:
                 ok = runtime.confirm(order.confirmer)
             except Exception:
@@ -1692,7 +1741,11 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
         worker.join(wait)
         result = box.get("r", "")                           # encore en cours (vérification de la fenêtre) : lancé
     else:
-        result = execute(order.tool, order.args)
+        accorde.outil = order.tool if order.confirmer and not deja else ""     # l'outil ne repose pas la même question
+        try:
+            result = execute(order.tool, order.args)
+        finally:
+            accorde.outil = ""
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
     if order.verbatim and text.startswith("Action annulée"):
         return "D'accord, je ne le fais pas."

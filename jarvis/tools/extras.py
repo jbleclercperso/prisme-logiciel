@@ -261,7 +261,7 @@ REMINDERS_FILE = DATA / "rappels.json"
 
 def _save_reminders() -> None:
     now = dt.datetime.now()
-    data = [[w.isoformat(), msg] for w, msg, _ in _timers if w > now]
+    data = [[w.isoformat(), msg] + ([g] if (g := getattr(t, "genre", "")) else []) for w, msg, t in _timers if w > now]
     try:
         REMINDERS_FILE.parent.mkdir(exist_ok=True)
         REMINDERS_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -271,16 +271,19 @@ def _save_reminders() -> None:
 
 def _fire(message: str, when: dt.datetime | None = None) -> None:
     if when is not None and (reste := (when - dt.datetime.now()).total_seconds()) > 60:
-        _schedule(reste, message)                   # plus de 20 jours : une minuterie ne va pas si loin, on repart
+        moi = threading.current_thread()            # plus de 20 jours : une minuterie ne va pas si loin, on repart
+        _timers[:] = [x for x in _timers if x[2] is not moi]    # sinon le même rappel serait enregistré deux fois
+        _schedule(reste, message, genre=getattr(moi, "genre", ""))
         return
     runtime.notify(message)
     _save_reminders()
 
 
-def _schedule(seconds: float, message: str, save: bool = True) -> dt.datetime:
+def _schedule(seconds: float, message: str, save: bool = True, genre: str = "") -> dt.datetime:
     when = dt.datetime.now() + dt.timedelta(seconds=seconds)
     t = threading.Timer(min(seconds, 20 * 86400), _fire, args=[message, when])
     t.daemon = True
+    t.genre = genre                                 # « minuteur » : retrouvé même si son message ne le dit pas
     t.start()
     _timers.append((when, message, t))
     if save:
@@ -295,10 +298,10 @@ def restore_reminders() -> list[str]:
     except (OSError, ValueError):
         return []
     now, missed = dt.datetime.now(), []
-    for iso, msg in data:
+    for iso, msg, *genre in data:
         when = dt.datetime.fromisoformat(iso)
         if when > now:
-            _schedule((when - now).total_seconds(), msg, save=False)
+            _schedule((when - now).total_seconds(), msg, save=False, genre=genre[0] if genre else "")
         else:
             missed.append(f"{msg} (prévu le {when:%d/%m à %H:%M})")
     _save_reminders()
@@ -321,7 +324,7 @@ def attendre(secondes: float) -> str:
       {"secondes": {"type": "integer"}, "message": {"type": "string", "description": "Ce qu'il faut annoncer."}},
       ["secondes"])
 def minuteur(secondes: int, message: str = "Le minuteur est terminé.") -> str:
-    when = _schedule(max(1, int(secondes)), message)
+    when = _schedule(max(1, int(secondes)), message, genre="minuteur")
     return f"Minuteur lancé, fin à {when:%H:%M:%S}."
 
 

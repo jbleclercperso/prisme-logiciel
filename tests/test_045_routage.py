@@ -354,6 +354,114 @@ def test_hermes_absent_une_seule_attente():
         hermes.check = check
 
 
+# --------------------------------------------------------------------------- relecture du lot : défauts trouvés en l'attaquant
+def test_extinction_accord_meme_si_le_modele_decide():
+    """Confirmations coupées (réglage de JB) : éteindre demande quand même, une seule fois, et dit la vérité ensuite."""
+    from jarvis.tools import system
+    questions, codes, lances = [], [], []
+    vieux = system.IS_WIN, system._shutdown, registry.runtime.config
+    with coeur({}) as (c, _):
+        try:
+            registry.runtime.config = c.config = {**c.config, "securite": {"confirmations": False}}
+            system.IS_WIN = True
+            system._shutdown = lambda *a: lances.append(a) or (codes.pop(0) if codes else 0)
+            c.confirm = lambda q, d="": questions.append(q) or False
+            r = tools.execute("alimentation", {"action": "eteindre", "minutes": 5})
+            assert r.startswith("Action annulée") and questions == ["J'éteins le PC dans 5 minutes ?"] and not lances
+            c.confirm = lambda q, d="": questions.append(q) or True
+            questions.clear()
+            assert c.ask("Éteins le PC").startswith("J'éteins le PC dans 30 secondes") and len(questions) == 1
+            assert lances == [("/s", "/t", "30")] and registry.accorde.outil == ""
+            lances.clear(); codes[:] = [1190, 0, 0]                     # déjà prévu : remplacé
+            assert not tools.execute("alimentation", {"action": "redemarrer", "minutes": 2}).startswith("ERREUR")
+            assert lances == [("/r", "/t", "120"), ("/a",), ("/r", "/t", "120")]
+            codes[:] = [5]                                              # refusé par Windows : jamais « j'éteins »
+            assert tools.execute("alimentation", {"action": "eteindre"}).startswith("ERREUR")
+            codes[:] = [1116]
+            assert "Aucune extinction" in tools.execute("alimentation", {"action": "annuler"})
+        finally:
+            system.IS_WIN, system._shutdown, registry.runtime.config = vieux
+
+
+def test_minuteur_du_modele_et_doublons():
+    saved, extras.REMINDERS_FILE = extras.REMINDERS_FILE, Path(tempfile.mkdtemp()) / "rappels.json"
+    avant = list(extras._timers)
+    extras._timers.clear()
+    try:
+        tools.execute("minuteur", {"secondes": 600, "message": "Les pâtes sont prêtes."})       # message libre du modèle
+        tools.execute("rappel", {"heure": "09:00", "message": "acheter un réveil", "jour": "demain"})
+        assert tools.execute("gerer_rappels", {"action": "annuler", "quoi": "réveil"}) == "Aucun réveil en cours."
+        assert "le minuteur « Les pâtes sont prêtes »" in tools.execute("gerer_rappels", {"action": "reste", "quoi": "minuteur"})
+        for x in extras._timers:
+            x[2].cancel()
+        extras._timers.clear()
+        extras.restore_reminders()                                      # relancé : il reste un minuteur
+        assert len(horloge.en_attente("minuteur")) == 1 and len(horloge.en_attente("rappel")) == 1
+        assert tools.execute("gerer_rappels", {"action": "annuler", "quoi": "tous les rappels"}).startswith("J'ai annulé")
+        assert len(extras._timers) == 1
+        # échéance intermédiaire d'un rappel lointain : enregistré une fois, pas deux
+        extras._timers[0][2].cancel()
+        extras._timers.clear()
+        loin = dt.datetime.now() + dt.timedelta(days=70)
+        t = extras.threading.Timer(0.01, extras._fire, args=["Rappel : loin.", loin])
+        t.genre = "rappel"
+        extras._timers.append((loin, "Rappel : loin.", t))
+        t.start(); t.join()
+        assert len(extras._timers) == 1 and extras.REMINDERS_FILE.read_text(encoding="utf-8").count("loin") == 1
+    finally:
+        for x in extras._timers:
+            x[2].cancel()
+        extras._timers[:] = avant
+        extras.REMINDERS_FILE = saved
+
+
+def test_meteo_jour_inconnu_pas_celle_d_aujourd_hui():
+    ven, sam = dt.date(2026, 12, 25), dt.date(2026, 12, 26)
+    for q, d, n in (("samedi", ven, 1), ("samedi prochain", ven, 8), ("samedi prochain", sam, 7), ("lundi matin", ven, 3),
+                    ("ce week-end", ven, 1), ("week-end prochain", ven, 8), ("après-demain", ven, 2), ("2026-12-28", ven, 3),
+                    ("demain soir", ven, 1), ("ce soir", ven, 0), ("semaine", ven, 0), ("", ven, 0)):
+        assert encadres.jour_vise(q, d) == n, (q, encadres.jour_vise(q, d))
+    for q in ("à Pâques", "2026-12-01"):
+        try:
+            encadres.jour_vise(q, ven)
+        except LookupError:
+            continue
+        raise AssertionError(q)
+
+
+def test_phrase_bouclee_ne_bloque_pas():
+    """La transcription boucle parfois (« merci merci merci… ») : l'aiguillage doit rester immédiat."""
+    with banc.faux_pc() as cfg:
+        for mot in ("merci ", "s'il te plaît ", "ouvre Word et ", "euh ", "cent ", "9 heures "):
+            t0 = time.monotonic()
+            with contextlib.redirect_stdout(io.StringIO()):
+                banc.voie((mot * 400)[:390] + "x", cfg)
+                projets.route((mot * 900)[:3000] + "x", cfg)
+            assert time.monotonic() - t0 < 1.5, mot
+
+
+def test_demandes_simultanees_et_cerveau_en_panne():
+    import threading
+    with coeur({"volume": "ok"}, lambda t: "Fin " + t[-1:]) as (c, _):
+        recu = {}
+        fils = [threading.Thread(target=lambda i=i: recu.__setitem__(i, c.ask(f"Monte le son et raconte-moi l'histoire {i}")))
+                for i in range(5)]
+        [f.start() for f in fils]
+        [f.join() for f in fils]
+        assert recu == {i: f"Volume monté. Fin {i}" for i in range(5)}, recu
+
+        def panne(_):
+            raise RuntimeError("panne")
+        c.brain.repond, vus = panne, []
+        try:
+            c.ask("Monte le son et raconte-moi une blague")
+        except RuntimeError:
+            pass
+        c.brain.repond = lambda t: "Voilà."
+        c.observers.append(lambda k, t: vus.append(k))
+        assert c.ask("Raconte") == "Voilà." and vus.count("vous") == 1 and not c._en_suite and not c.reste
+
+
 if __name__ == "__main__":
     import traceback
     rate = 0

@@ -1016,6 +1016,223 @@ Oui.
 Non merci, ça ira.
 == direct:applis_creer
 Programme-moi un outil de sauvegarde automatique.
+# relecture du lot : phrases d'attaque, les premières étaient ratées
+== cerveau
+Rappelle-moi ce qu'on a dit lundi.
+Rappelle-moi le film qu'on a vu samedi.
+Rappelle-moi au téléphone à 15 heures.
+Rappelle-moi mardi le 29 à 8h de payer l'impôt.
+Donne-moi l'heure de la réunion.
+Ouvre le fichier config.io.
+Ouvre le dossier rapport.fr.
+Ouvre Chrome, non, Word.
+Monte le son, non baisse le son.
+Éteins le portable.
+Relance la machine.
+Tu disais quoi à Paul ?
+Cherche des vis inox sur Leroy Merlin et sur Amazon.
+La racine carrée de -4.
+Lance le studio de musculation.
+Ouvre Word lettre maman.
+Ouvre Excel budget 2026.
+Ouvre Chrome en navigation privée.
+Combien font 10 divisé par 0 ?
+== direct:rappel_heure
+Rappelle-moi ce soir à minuit de fermer le portail. => 00:00 & 2026-12-26
+Rappelle-moi demain à midi et demi de manger. => 12:30 & rappel : manger
+Rappelle-moi à midi moins le quart de lancer le riz. => 11:45 & rappel : lancer le riz
+Rappelle-moi à 9 heures moins 10 de partir. => 20:50 & rappel : partir
+== direct:reveil
+Mets une alarme pour demain 6 h 45. => 06:45 & 2026-12-26
+Réveille-moi à 7 heures moins le quart. => 06:45
+== direct:calcul
+Calcule 500 - 120 + 30. => 410
+Combien font 1000 - 250 ? => 750
+== direct:volume_bas
+Mets le son plus bas. => baisser
+Mets le volume un peu plus bas. => baisser
+Baisse le son plutôt.
+== direct:volume_niveau
+Mets le son au plus bas. => 'niveau': 10
+== direct:retenir+volume_haut
+Note que Paul arrive demain et monte le son. => 'Paul arrive demain'}
+== direct:date
+On est quel jour le 14 juillet ? => ce sera le mercredi 14 juillet 2027
+== direct:meteo
+La météo de samedi prochain. => samedi prochain
+Quel temps il fera le week-end prochain ? => week-end prochain
+== direct:site>cerveau
+Ouvre Amazon et achète des piles. => achète des piles
+== direct:ouvrir
+Ouvre le navigateur Firefox. => firefox
+== direct:heure
+Quelle heure est-il à la Réunion ? => La Réunion, il est 17
+== direct:volume_haut>cerveau
+Monte le son et passe en local. => reste passe en local
+== cerveau
+Paul m'a dit de fermer Word.
+J'ai ouvert Chrome ce matin.
+Tu crois que je peux fermer Excel ?
+Quand tu lances Spotify, ça rame.
+Demain il faut que je lance une lessive.
+On ouvre les cadeaux à minuit.
+Il est monté au grenier.
+Les enfants, on va sur la plage.
+Maman a dit pas plus fort.
+Le film commence à 21 heures.
+Mets tes chaussures et ferme la porte.
+Ouvre-moi une bière.
+Ferme bien la voiture.
+Tu ouvres quand la boutique ?
+Baisse d'un ton, tu veux.
+Prends le pain et ouvre le beurre.
+Montre-moi tes mains.
+Affiche ta liste au frigo.
+Lance-lui le ballon.
+Rappelle-moi pourquoi on a acheté ça lundi.
+Rappelle-moi le prix qu'on a payé samedi.
+Quelle heure tu m'as dit déjà ?
+C'est quand la réunion de demain ?
+Le réveil de Paul sonne à 7 heures.
+Il reste combien de lait ?
+Coupe le gâteau en huit.
+Coupe la vidéo en deux parties.
+Annule mon rendez-vous chez le dentiste.
+Arrête le four.
+Éteins la télé et va te coucher.
+Éteins l'ordi de Paul.
+Pourquoi le PC redémarre tout seul ?
+Tu as vu le mail de Claire ?
+Trouve-moi un cadeau pour maman.
+Combien fait un litre en gallons ?
+La moitié du temps il répond pas.
+Combien ça fait en euros, 50 dollars ?
+Quel jour ils passent les poubelles ?
+Il va pleuvoir, rentre le linge.
+Tu préfères Lyon ou Marseille ?
+Quel temps il faisait hier ?
+Je suis passé sur Claude hier soir.
+Pourquoi tu passes pas en local ?
+C'est mieux en local ou sur Claude ?
+Un modèle réduit de bateau, ça coûte combien ?
+Répète pas ça à maman.
+Continue tes devoirs.
+On a fait un site pour le club l'an dernier.
+Raconte-moi un jeu que tu connais.
+Il a écrit un programme en 1984.
+J'ouvre Word et rien ne se passe.
+Ouvre Word, non, Excel.
+Le son est bizarre sur YouTube.
+Va sur ton lit.
+Cherche dans mes mails la facture EDF.
+== direct:volume_bas
+Tu pourrais pas baisser le son ?
+Baisse encore un peu le volume.
+== direct:volume_haut
+Vas-y, monte le son.
+== direct:volume_niveau
+Mets-moi le volume à quarante-cinq. => 'niveau': 45
+Pousse le son à 80 %. => 'niveau': 80
+== direct:ouvrir
+Est-ce que tu veux bien lancer Firefox ?
+Bon allez, ouvre PowerPoint. => powerpoint
+Tu m'affiches le dossier devis ? => Devis
+== direct:fermer
+Tu peux quitter Discord s'il te plaît ? => Discord
+Il faut que tu fermes Spotify. => Spotify
+== direct:ouvrir+ouvrir
+Lance Discord et Steam. => Discord & Steam
+Tu peux m'ouvrir Outlook puis Firefox ? => outlook & firefox
+== direct:site
+Emmène-moi sur Vinted. => vinted.fr
+Ouvre-moi le site de la SNCF. => sncf-connect
+== direct:recherche_web
+Tu peux me chercher des pneus sur Leboncoin ? => pneus & leboncoin
+Trouve-moi un tuto soudure sur YouTube. => tuto soudure & youtube
+== direct:meteo
+Il fera beau samedi ? => samedi
+Tu peux me dire s'il va pleuvoir à Brest demain ? => Brest & demain
+Quel temps fera-t-il lundi à Toulouse ? => Toulouse & lundi
+== direct:heure
+Il est quelle heure à Montréal ? => 8 heures
+T'as l'heure ? => 14 heures
+== direct:date
+On sera quel jour dimanche ? => 27 décembre
+== direct:minuteur
+Lance un minuteur de trois quarts d'heure. => 2700
+Préviens-moi dans dix minutes. => 600
+== direct:reveil
+Réveille-moi lundi à six heures trente. => 06:30 & 2026-12-28
+Mets le réveil à 7h15 demain. => 07:15
+== direct:rappel_heure
+Rappelle-moi mercredi à 14 h d'appeler le notaire. => 14:00 & 2026-12-30 & notaire
+Mets-moi un rappel à 19 heures pour sortir le rôti. => 19:00 & rôti
+== direct:rappel_annuler
+Annule mon réveil. => reveil
+== direct:calcul
+Combien ça fait 12 fois 12 ? => 144
+Ça fait combien 15 % de 80 ? => 12
+C'est combien 7 fois 8 ? => 56
+== direct:volume_bas>cerveau
+Baisse le son et explique-moi la TVA. => explique-moi la TVA
+== direct:eteindre
+Tu peux éteindre l'ordinateur dans un quart d'heure ? => 15
+== cerveau
+Corrige mes tests de français.
+Ouvre d'abord la porte du garage.
+Tu as fermé Word ?
+Ferme les yeux deux minutes.
+Mets-toi à table.
+Le volume du coffre c'est combien de litres ?
+Volume du cube de 3 mètres ?
+Passe le sel.
+Rappelle-toi de Claire ?
+Rappelle Claire ce soir.
+Je dois rappeler le garage à 16 heures.
+Tu peux noter les dépenses de la semaine ?
+Un rappel, c'est quoi ?
+Le réveil a pas sonné ce matin.
+Demain on est de repos.
+Il est tard, on mange à quelle heure ?
+Ouvre l'œil et le bon.
+Lance pas Spotify maintenant.
+Je sais pas ouvrir Excel.
+Est-ce que Discord est ouvert ?
+Spotify consomme combien de mémoire ?
+C'est Paul qui a ouvert YouTube.
+Va sur la gauche.
+Va voir si le chien dort.
+Écris à Claire que j'arrive.
+Dix moins trois personnes, ça suffit ?
+C'est à fond là-bas.
+Tout tourne autour de lui.
+Encore toi ?
+La carte est pleine de miettes.
+== direct:ouvrir+fermer
+Ouvre Word et ferme Excel.
+== direct:pause
+Mets la musique en pause.
+Pause s'il te plaît.
+== direct:suivant
+Passe à la chanson suivante.
+== direct:site
+Tu peux aller sur Wikipédia ? => wikipedia
+Va sur mairie-vannes.fr. => mairie-vannes.fr
+== direct:ouvrir
+Ouvre voir mes factures. => Factures
+Lance-moi GIMP. => GIMP
+== direct:date
+On est le combien ? => 25 décembre
+== direct:meteo
+Météo Marseille. => Marseille
+Quel temps fait-il au Havre ? => Le Havre
+== direct:minuteur
+Un minuteur de 3 minutes pour le thé. => 180 & thé
+== direct:reveil
+Programme une alarme à 6 heures du matin. => 06:00
+== direct:rappel_heure
+Rappelle-moi le 2 janvier de renouveler l'assurance. => 2027-01-02
+Rappelle-moi ce soir de sortir les poubelles. => 20:00
 """
 
 APPS = ("Word|Excel|PowerPoint|Outlook|Google Chrome|Firefox|Microsoft Edge|Spotify|VLC media player|Discord|Steam|Blender|"

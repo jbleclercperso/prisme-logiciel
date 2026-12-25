@@ -184,10 +184,14 @@ def en_attente(quoi: str = "") -> list[tuple]:
         return items
     genre = {"minuteur": "minuteur", "reveil": "reveil", "alarme": "reveil", "rappel": "rappel"}.get(q)
 
-    def est(msg: str) -> str:
-        k = key(msg)
-        return "minuteur" if "minuteur" in k else "reveil" if "reveil" in k else "rappel"
-    return [x for x in items if (est(x[1]) == genre if genre else q in key(x[1]))]
+    return [x for x in items if (_genre(x) == genre if genre else q in key(x[1]))]
+
+
+def _genre(x: tuple) -> str:
+    """Minuteur, réveil ou rappel : la marque posée par l'outil, sinon le début du message (« acheter un réveil » est un rappel)."""
+    k = key(x[1])
+    return getattr(x[2], "genre", "") or ("minuteur" if k.startswith(("le minuteur", "minuteur")) else
+                                          "reveil" if k.startswith("reveil") else "rappel")
 
 
 def _reste(s: float) -> str:
@@ -199,14 +203,16 @@ def _reste(s: float) -> str:
     return _say_duration(s)
 
 
-def _nom(msg: str) -> str:
+def _nom(x: tuple) -> str:
     """« Le minuteur de 5 minutes est terminé. » → « le minuteur de 5 minutes » ; « Rappel : payer. » → « … payer »."""
-    t = msg.strip().rstrip(".")
+    t = x[1].strip().rstrip(".")
     m = re.match(r"(?i)(le minuteur(?: de [^:]+?)?) est terminé(?: : (.+))?$", t)
     if m:
         return m.group(1)[0].lower() + m.group(1)[1:] + (f" pour {m.group(2)}" if m.group(2) else "")
     if t.lower().startswith("réveil"):
         return "le réveil"
+    if _genre(x) == "minuteur":
+        return f"le minuteur « {t} »"
     return "le rappel « " + re.sub(r"(?i)^(?:rappel : )+", "", t) + " »"
 
 
@@ -219,7 +225,9 @@ def gerer_rappels(action: str, quoi: str = "") -> str:
     from . import extras
     q = quoi.strip().lower()
     tous = q.startswith("tous") or q.startswith("tout")
-    genre = q.split(" ", 1)[1].rstrip("s").strip() if tous and " " in q else ("" if tous else q)
+    genre = re.sub(r"^(?:tou(?:s|t|tes)\b)? ?(?:(?:les|mes|le|la|mon)\b)? ?", "", key(q))       # « tous les rappels », « mon réveil »
+    genre = genre.rstrip("s") if tous or genre in ("minuteurs", "reveils", "alarmes", "rappels") else genre
+    genre = {"alarme": "reveil", "chrono": "minuteur"}.get(genre, genre)
     items = en_attente(genre)
     nom = {"minuteur": "minuteur", "reveil": "réveil", "rappel": "rappel"}.get(genre)
     if not items:
@@ -227,12 +235,12 @@ def gerer_rappels(action: str, quoi: str = "") -> str:
                                                      else "Aucun minuteur ni rappel en cours.")
     now = dt.datetime.now()
     if action == "reste":
-        w, msg, _ = items[0]
-        s = f"Il reste {_reste((w - now).total_seconds())} pour {_nom(msg)}"
+        w = items[0][0]
+        s = f"Il reste {_reste((w - now).total_seconds())} pour {_nom(items[0])}"
         if (w - now).total_seconds() > 3600:
             s += f", ce sera à {dire_heure(w.hour, w.minute)}"
         return s + (f". Et {len(items) - 1} autre{'s' if len(items) > 2 else ''} après." if len(items) > 1 else ".")
-    if tous and len(items) > 1 and not runtime.confirm(f"J'annule les {len(items)}, dont {_nom(items[0][1])} ?"):
+    if tous and len(items) > 1 and not runtime.confirm(f"J'annule les {len(items)}, dont {_nom(items[0])} ?"):
         return "D'accord, je ne touche à rien."
     partis = items if tous else items[:1]
     for x in partis:
@@ -242,6 +250,6 @@ def gerer_rappels(action: str, quoi: str = "") -> str:
     extras._save_reminders()
     if len(partis) > 1:
         return f"C'est annulé : {len(partis)} en tout."
-    fait = "J'ai annulé " + _nom(partis[0][1])
+    fait = "J'ai annulé " + _nom(partis[0])
     return fait + (f". Il en reste {len(items) - 1}, le prochain à {dire_heure(items[1][0].hour, items[1][0].minute)}."
                    if len(items) > 1 and not tous else ".")
