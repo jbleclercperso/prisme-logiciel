@@ -312,6 +312,7 @@ def test_bilan_du_soir_controle():
     """Le bilan quotidien passe par memoriser : il n'invente rien, ne reprend ni secret ni fait oublié."""
     poser_memoire()
     saved = registry.runtime.phrase
+    registry.runtime.suivi = []                         # une demande est en cours
     try:
         registry.runtime.phrase = ("[Bilan automatique] …\n2026-12-20 10:00:00 [vous] mon fils Tom joue au handball\n"
                                    "2026-12-20 10:00:05 [jarvis] Le club de Rennes recrute.")
@@ -321,7 +322,7 @@ def test_bilan_du_soir_controle():
             assert tools.execute("memoriser", {"information": t}).startswith("Non retenu"), t
         assert tools.execute("memoriser", {"information": "Leçon : ouvrir Edge plutôt que Chrome"}) == "Mémorisé."
     finally:
-        registry.runtime.phrase = saved
+        registry.runtime.phrase, registry.runtime.suivi = saved, None
 
 
 def test_relecture_jamais_pendant_une_demande_ni_comfyui():

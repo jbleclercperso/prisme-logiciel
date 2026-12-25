@@ -284,7 +284,7 @@ def forget_exact(text: str) -> None:
 def memoriser(information: str, categorie: str = "") -> str:
     from . import annulation, souvenirs
     text = " ".join(information.split())
-    interne = str(runtime.phrase or "").startswith("[Bilan automatique]")
+    interne = runtime.suivi is not None and str(runtime.phrase or "").startswith("[Bilan automatique]")
     if interne and not text.startswith("Leçon"):    # 0.45 : la relecture du soir, pas lui : mêmes contrôles que la mémoire
         dits = "\n".join(re.findall(r"\[vous\] (.*)", runtime.phrase))                          # automatique
         appui = souvenirs.appui(text, dits)
