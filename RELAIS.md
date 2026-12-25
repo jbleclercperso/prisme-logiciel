@@ -595,6 +595,13 @@ Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
 - Étape « pilotage » de l'autotest sur son Windows 10 ; Gmail, agenda, télé, Telegram, rapport du matin.
 
 ## À faire ensuite
+**GRAND CHANTIER DEMANDÉ PAR JB (25/12) : refaire le tour complet de Jarvis et « passer un niveau ».** Son
+constat : « hyper moyen » ; même les modèles de 27 milliards répondent mal, se plantent une fois sur deux et
+sont très lents. Son but : ne presque plus toucher clavier ni souris, tout faire à la voix (recherche Internet,
+travail sur le PC, conversation, génération, deuxième cerveau), fiable et fluide. Il autorise une nuit de
+travail sans limite de dépense, une équipe d'agents, le mode orchestrateur. Session : « Jarvis — grand tour et
+montée de niveau ».
+
 **RETOUR DE JB (18/12, sur la 0.37 en local) : « ça ne me va pas du tout ».** Réponses de quatre mots, refuse
 ou rate des demandes simples (n'a pas su télécharger des fichiers), pas de vraie conversation. Il veut parler
 à Jarvis comme à Claude et demande un modèle plus gros (27 ou 32 milliards). Causes déjà visibles : la consigne
