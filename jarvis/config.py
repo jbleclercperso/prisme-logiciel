@@ -85,6 +85,8 @@ DEFAULTS = {
     "bilan_automatique": True,
     "memoire_automatique": True,
     "rappels_proposes": True,           # 0.45 : « je dois rappeler le couvreur jeudi » → propose une fois un rappel
+    "habitudes": True,                  # 0.45 : ce que le modèle a réussi se refait ensuite sans lui ; ses mots, ses horaires
+    "routines_proposees": True,         # « tous les matins tu ouvres X, Y, Z : je te le fais d'un mot ? », une seule fois
     "competences_automatiques": False,
     "ordres_directs": True,
     "rappel_automatique": True,

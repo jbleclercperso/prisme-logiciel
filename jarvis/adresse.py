@@ -215,8 +215,16 @@ def pour_elle(text: str, derniere: str = "", depuis: float | None = None, tiers=
     order = ordre_direct(raw, config)
     if order is not None:
         constat = order.kind == "meteo" and "?" not in raw and re.match(r"^il (?:pleut|va pleuvoir|risque)", tete)
+        if order.kind in ("appris", "corrige") or order.args.get("action") == "routine":       # 0.45 : « non, pas ça », « oui » : juste après elle
+            constat = order.kind == "appris" or not ouvert
         if not constat and (recent or p.strip(" .!?") not in _VAGUES):
             return True, f"ordre direct ({order.kind})"
+    try:                                    # un raccourci appris, mot pour mot, qui a déjà servi (habitudes.py)
+        from . import habitudes
+        if config and habitudes.connue(raw):
+            return True, "raccourci appris"
+    except Exception as e:
+        print(f"[écoute] habitudes : {type(e).__name__}: {e}")
     if premier in VERBES:
         return True, f"verbe « {premier} »"
     if _DEMANDES.match(tete) and not re.match(r"(?:et )?(?:maintenant|tout de suite|place)\b[ ,]*(?:a )?(?:la|le|les|l'|votre)\b", p):
@@ -280,7 +288,8 @@ def complete(text: str, config: dict | None = None) -> bool:
         return False
     if t.endswith("?") and len(t.split()) >= 3:
         return True
-    return ordre_direct(t, config) is not None
+    from . import habitudes
+    return ordre_direct(t, config) is not None or bool(config) and habitudes.prete(t)
 
 
 # --------------------------------------------------------------------------- mise en veille naturelle
@@ -304,6 +313,9 @@ def veille(text: str) -> bool:
             return p.startswith(("merci", "bonne nuit"))
         if direct.key(p) in direct._procedures():
             return False                    # une procédure porte ce nom (« bonne nuit ») : on la joue
+        from . import habitudes
+        if habitudes.enseignee(p):          # « quand je dis bonne nuit, éteins le salon »
+            return False
     except Exception:
         pass
     return True

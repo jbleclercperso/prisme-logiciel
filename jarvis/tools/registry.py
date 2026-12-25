@@ -254,6 +254,7 @@ FAMILLES = [
     (r"planifi|planning|tous les|toutes les|\bchaque\b|routine|\bregles?\b|habitude|automatique", ("planifier", "planning", "regle")),
     (r"procedure|\brefai|apprend|comme (?:la derniere fois|d'habitude)", ("refaire", "procedures", "apprendre_procedure",
                                                                       "proposition_procedure")),
+    (r"\bappris\b|raccourcis? (?!clavier)|mes habitudes|quand je (?:te )?dis|veut dire|veux dire", ("habitudes",)),
     (r"historique|\bbilan|rapport du matin|j'ai fait|tu as fait|on a (?:fait|dit|parle|discute)|(?:t'ai|m'as) (?:dit|demande)",
      ("historique", "faire_le_bilan", "rapport_du_matin")),
     (r"\bannul|\bdefai|derniere action|remets comme", ("annuler", "dernieres_actions")),

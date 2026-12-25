@@ -192,11 +192,12 @@ def _plain(text: str) -> str:
 _mem = threading.RLock()            # la voix, la fenêtre et la relecture de fond écrivent la même mémoire
 
 
-def ecrire_json(path, data) -> None:
-    """Jamais de fichier à moitié écrit : à côté, puis à sa place d'un coup (Windows refuse si quelqu'un le lit : réessayé)."""
+def ecrire_json(path, data, texte: str = "") -> None:
+    """Jamais de fichier à moitié écrit : à côté, puis à sa place d'un coup (Windows refuse si quelqu'un le lit : réessayé).
+    texte : déjà mis en forme (data est alors ignoré)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.write_text(texte or json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     for essai in range(20):
         try:
             os.replace(tmp, path)

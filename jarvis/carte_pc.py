@@ -442,13 +442,31 @@ def noter_usage(chemin: str) -> None:
     _sauver_usage(d)
 
 
-def apprendre_alias(nom: str, chemin: str, genre: str = "") -> str:
-    """« mon dossier Comfy » → ce chemin, retenu pour la suite. Renvoie le nom normalisé retenu."""
+def plus_recent(chemin: str) -> str:
+    """Le nom le plus récent parmi les voisins de même nom, à l'année ou au numéro près (« Compta 2027 » à côté de
+    « Compta 2026 »), ou « » si le nom ne porte aucun chiffre (0.45)."""
+    parts = [x for x in re.split(r"[\\/]+", str(chemin)) if x]
+    if not parts or not re.search(r"\d", re.sub(r"\.\w{1,5}$", "", parts[-1])):
+        return ""
+    moule = lambda n: re.sub(r"\d+", "#", fold(n))                                  # noqa: E731
+    voulu = moule(parts[-1])
+    try:
+        noms = [e.name for e in os.scandir(os.path.dirname(chemin)) if moule(e.name) == voulu]
+    except OSError:
+        return ""
+    return max(noms, key=lambda n: [int(x) for x in re.findall(r"\d+", n)][:6], default="")
+
+
+def apprendre_alias(nom: str, chemin: str, genre: str = "", suivre: bool = True) -> str:
+    """« mon dossier Comfy » → ce chemin, retenu pour la suite. Renvoie le nom normalisé retenu. suivre : à revoir si un
+    voisin plus récent apparaît (0.45)."""
     k = normaliser(nom)
     if not k:
         return ""
     d = _usage()
     d.setdefault("alias", {})[k] = {"chemin": chemin, "genre": genre}
+    if suivre and genre != "app" and (v := plus_recent(chemin)):       # « la compta » : à revoir quand le dossier 2027 arrivera
+        d["alias"][k]["voisin"] = v
     _sauver_usage(d)
     return k
 
@@ -489,6 +507,17 @@ def _score(q: tuple, v: tuple, m: difflib.SequenceMatcher) -> float:
     return s
 
 
+def _alias_proche(q: tuple, alias: dict) -> dict | None:
+    """Le surnom appris, malgré la transcription (« la comta » → « la compta ») : même son, ou à une lettre près (0.45)."""
+    if len(q[2]) < 5 or not alias:
+        return None
+    m = difflib.SequenceMatcher(None, "", q[2])
+    notes = sorted(((_score(q, variante(k), m), k) for k in alias if abs(len(k.replace(" ", "")) - len(q[2])) <= 2), reverse=True)[:2]
+    if not notes or notes[0][0] < 0.9 or len(notes) > 1 and notes[0][0] - notes[1][0] < 0.05 or re.findall(r"\d+", q[0]) != re.findall(r"\d+", notes[0][1]):
+        return None
+    return alias[notes[0][1]]
+
+
 def chercher(texte: str, genre: str = "", limite: int = 5, entrees: list[dict] | None = None,
              prefere: str = "") -> list[tuple[float, dict]]:
     """Les entrées les plus ressemblantes : [(score, entrée)], meilleures d'abord (un chemin une seule fois).
@@ -504,7 +533,9 @@ def chercher(texte: str, genre: str = "", limite: int = 5, entrees: list[dict] |
         return []
     usage = _usage()
     best: dict[int, float] = {}
-    alias = usage.get("alias", {}).get(q[0])
+    alias = usage.get("alias", {}).get(q[0]) or _alias_proche(q, usage.get("alias", {}))
+    if alias and alias.get("voisin") and plus_recent(alias["chemin"]) != alias["voisin"]:
+        alias = None                                        # un plus récent est arrivé depuis : on ne se fie plus au surnom
     m = difflib.SequenceMatcher(None, "", q[2])
     for i, v in variantes:
         s = _score(q, v, m)
