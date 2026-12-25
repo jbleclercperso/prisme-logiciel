@@ -12,6 +12,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+from .. import bureau, son
 from .files import _norm
 from .registry import accorde, runtime, tool
 
@@ -390,34 +391,107 @@ def _verified_launch(nom: str, arguments: str = "", wait: float = 8.0, snapshot=
             "programme). Ne dis pas que c'est fait : dis que le lancement n'a rien donné.")
 
 
-@tool("fermer_application", "Ferme un logiciel par son nom de processus (ex: 'chrome', 'notepad').",
-      {"nom": {"type": "string"}}, ["nom"],
-      confirm=lambda a: f"Fermer {a['nom']} ? Le travail non enregistré sera perdu.")
-def fermer_application(nom: str) -> str:
+INTOUCHABLES = {"explorer", "dwm", "csrss", "winlogon", "wininit", "lsass", "services", "svchost", "smss", "system",
+                "python", "pythonw", "ollama", "fontdrvhost", "sihost", "applicationframehost", "systemsettings"}
+_refus: dict = {"nom": "", "t": 0.0}        # dernier logiciel qui ne s'est pas fermé (« force la fermeture »)
+
+
+def _procs(key: str) -> list:
+    """Les programmes de ce nom : nom exact ou nom courant (« word » = winword) ; sinon ceux dont c'est le début ou un
+    mot (« photo » → photoshop). Jamais au milieu : « word » n'est pas 1Password."""
     import psutil
-    key = _norm(nom).removesuffix(".exe")
-    killed = 0
-    for p in psutil.process_iter(["name"]):
-        pname = _norm(p.info["name"] or "").removesuffix(".exe")
-        if pname and (pname == key or key in pname):
+    colle = lambda s: re.sub(r"\W", "", _norm(s))
+    serre = re.sub(r"^(?:google|microsoft|mozilla)", "", colle(key)) or colle(key)
+    alias = {x for x, n in bureau.NOMS.items() if colle(re.sub(r"^(?:l['’]|le )", "", n)) in (colle(key), serre)}
+    exact, proche = [], []
+    for p in psutil.process_iter(["name", "pid"]):
+        n = _norm(p.info["name"] or "").removesuffix(".exe")
+        if not n or p.info["pid"] == os.getpid():
+            continue
+        if n == key or n in alias:
+            exact.append(p)
+        elif len(key) >= 4 and n not in INTOUCHABLES and (
+                colle(n).startswith(colle(key)) or re.search(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", n)):
+            proche.append(p)
+    return exact or proche
+
+
+def _fenetres_de(nom: str, key: str, pids: set) -> list:
+    """Ses fenêtres : par ses programmes, sinon par le nom affiché (applis du Store, « Bloc-notes »)."""
+    fens = bureau.ouvertes()
+    par_pid = [f for f in fens if f.pid in pids]
+    if par_pid:
+        return par_pid
+    f = bureau.chercher(nom, sur=True)
+    return [w for w in fens if (w.pid == f.pid and w.exe == f.exe and f.exe != "applicationframehost")
+            or w.hwnd == f.hwnd] if f else []
+
+
+@tool("fermer_application",
+      "Ferme proprement un logiciel par son nom (ex: 'chrome', 'word') : ses fenêtres se ferment comme avec la croix, "
+      "et s'il demande d'enregistrer, l'outil le dit sans rien perdre. 'force' = true l'arrête de force (travail non "
+      "enregistré perdu) : seulement s'il le demande clairement.",
+      {"nom": {"type": "string"}, "force": {"type": "boolean", "description": "Arrêt de force, seulement sur demande."}},
+      ["nom"], always=True,
+      confirm=lambda a: f"Forcer l'arrêt de {a['nom']} ? Le travail non enregistré sera perdu." if a.get("force") else "",
+      court="Ferme proprement un logiciel par son nom. force=true seulement s'il demande de forcer.")
+def fermer_application(nom: str, force: bool = False) -> str:
+    nom = str(nom or "").strip().strip('"')
+    key = _norm(nom).removesuffix(".exe").strip()
+    if not re.sub(r"\W", "", key):
+        return "ERREUR : il me faut le nom du logiciel à fermer."
+    procs = _procs(key)
+    pids = {p.info["pid"] for p in procs}
+    fens = _fenetres_de(nom, key, pids)
+    dit = bureau.NOMS.get(key, nom)                                  # « winword » se dit « Word »
+    dit = dit[:1].upper() + dit[1:]
+    if not procs and not fens:
+        return f"{dit} n'est pas ouvert."
+    if force:
+        import psutil
+        if not procs:
+            procs = [psutil.Process(w.pid) for w in fens]
+        noms = {_norm(p.name()).removesuffix(".exe") for p in procs}
+        if noms & INTOUCHABLES:
+            return f"ERREUR : je n'arrête pas {', '.join(sorted(noms & INTOUCHABLES))} de force, Windows ou Jarvis en a besoin."
+        for p in procs:
             try:
-                p.terminate()
-                killed += 1
+                p.kill()
             except psutil.Error:
                 pass
-    if not killed:
-        return f"Aucun processus trouvé pour '{nom}'."
-    time.sleep(1.5)                                                  # vérification, puis arrêt forcé si besoin
-    left = [p for p in psutil.process_iter(["name"])
-            if (lambda n: n and (n == key or key in n))(_norm(p.info["name"] or "").removesuffix(".exe"))]
-    for p in left:
-        try:
-            p.kill()
-        except psutil.Error:
-            pass
+        reste = psutil.wait_procs(procs, timeout=3)[1]
+        if reste:
+            return f"ERREUR : {dit} résiste ({len(reste)} programmes encore là), sans doute lancé en administrateur."
+        _refus.update(nom="", t=0.0)
+        from . import annulation
+        annulation.record(f"arrêt forcé de {nom}", None)
+        return f"{dit} est arrêté de force."
+    if not fens:
+        _refus.update(nom=nom, t=time.time())
+        return (f"ERREUR : {dit} tourne sans fenêtre, je ne peux pas le fermer proprement. "
+                f"Dis « force la fermeture de {nom} » pour l'arrêter.")
+    # toutes ses fenêtres à la fois, puis une seule attente
+    avant = {w.hwnd: set(bureau.ecran.popups(w.hwnd)) for w in fens}
+    for w in fens:
+        bureau.ecran.fermer(w.hwnd)
+    reste = lambda: [w for w in fens if bureau.ecran.existe(w.hwnd)]
+    question = lambda: [w for w in reste() if bureau.ecran.bloquee(w.hwnd) or set(bureau.ecran.popups(w.hwnd)) - avant[w.hwnd]]
+    bureau.attendre(lambda: not reste() or question(), 4.0, 0.1)
+    ouvertes = reste()
+    if ouvertes:
+        _refus.update(nom=nom, t=time.time())
+        w = (question() or ouvertes)[0]
+        pourquoi = "il te pose une question, sans doute pour enregistrer" if question() else "il attend peut-être une réponse, regarde sa fenêtre"
+        return (f"ERREUR : {dit} n'est pas encore fermé : {pourquoi}. Réponds-lui, ou dis « force la fermeture »."
+                f"\n[détail] fenêtre restée ouverte : « {w.titre[:80]} »")
     from . import annulation
     annulation.record(f"fermeture de {nom}", None)
-    return f"{nom} fermé et vérifié ({killed} processus)" + (", arrêt forcé nécessaire." if left else ".")
+    bureau.attendre(lambda: not any(p.is_running() for p in procs), 1.0, 0.1)
+    encore = [p for p in procs if p.is_running()]
+    if encore and not {_norm(p.info["name"] or "").removesuffix(".exe") for p in encore} & INTOUCHABLES:
+        _refus.update(nom=nom, t=time.time())
+        return f"{dit} est fermé.\n[détail] il reste en arrière-plan, sans fenêtre ; force=true l'arrêterait."
+    return f"{dit} est fermé."
 
 
 @tool("ouvrir_url", "Ouvre une adresse web dans le navigateur par défaut.",
@@ -447,68 +521,229 @@ def recherche_navigateur(requete: str, site: str = "google") -> str:
 
 
 # --- son / média ------------------------------------------------------------
-@tool("volume", "Règle le volume du PC : monter, baisser, couper/rétablir, ou fixer un niveau (0-100).",
-      {"action": {"type": "string", "enum": ["monter", "baisser", "muet", "niveau"]},
+def _toucher(nom: str, fois: int = 1) -> None:
+    _press(VK[nom], fois)
+
+
+@tool("volume", "Règle le volume du PC : monter, baisser, muet (couper le son), retablir (remettre le son), ou niveau (0-100).",
+      {"action": {"type": "string", "enum": ["monter", "baisser", "muet", "retablir", "niveau"]},
        "niveau": {"type": "integer", "description": "0 à 100, pour l'action 'niveau'."}},
-      ["action"])
+      ["action"], court="Volume du PC : monter, baisser, muet (couper), retablir (remettre le son) ou niveau 0-100.")
 def volume(action: str, niveau: int = 50) -> str:
-    if action == "monter":
-        _press(VK["volume_haut"], 5)
-    elif action == "baisser":
-        _press(VK["volume_bas"], 5)
-    elif action == "muet":
-        _press(VK["volume_muet"])
-    else:
-        niveau = max(0, min(100, int(niveau)))
-        _press(VK["volume_bas"], 50)       # chaque pas = 2 %
-        _press(VK["volume_haut"], niveau // 2)
-        return f"Volume réglé à {niveau} %."
-    return f"Volume : {action}."
+    action = {"couper": "muet", "mute": "muet", "remettre": "retablir", "unmute": "retablir", "augmenter": "monter",
+              "diminuer": "baisser", "regler": "niveau"}.get(_norm(action), _norm(action))
+    if action not in ("monter", "baisser", "muet", "retablir", "niveau"):
+        return f"ERREUR : action inconnue « {action} » (monter, baisser, muet, retablir, niveau)."
+    s = son.ouvrir()
+    if action in ("muet", "retablir"):
+        veut = action == "muet"
+        if s is None:                               # sans l'état réel : monter d'un cran remet toujours le son, la touche
+            _toucher("volume_haut")                 # muet, elle, bascule ; on part donc d'un son remis
+            _toucher("volume_bas")
+            if veut:
+                _toucher("volume_muet")
+            return ("Je coupe le son" if veut else "Je remets le son") + ".\n[détail] touches envoyées, état non vérifié."
+        if s.coupe() == veut:
+            return "Le son est déjà coupé." if veut else "Le son n'était pas coupé."
+        if s.coupe(veut) != veut:
+            return "ERREUR : Windows n'a pas changé l'état du son."
+        return "Son coupé." if veut else "Son remis."
+    if s is None:
+        if action == "monter":
+            _toucher("volume_haut", 5)
+        elif action == "baisser":
+            _toucher("volume_bas", 5)
+        else:
+            niveau = max(0, min(100, int(niveau)))
+            _toucher("volume_bas", 50)              # chaque pas = 2 %
+            _toucher("volume_haut", niveau // 2)
+            return f"Volume réglé à {niveau} %."
+        return "Volume monté." if action == "monter" else "Volume baissé."
+    avant = s.niveau()
+    n = s.niveau(avant + 10 if action == "monter" else avant - 10 if action == "baisser" else int(niveau))
+    if n and action != "baisser" and s.coupe():
+        s.coupe(False)                              # comme la touche du clavier : monter remet le son
+    if action == "monter" and avant >= 100:
+        return "Le volume est déjà au maximum."
+    return f"Volume à {n} %."
 
 
-@tool("media", "Contrôle la lecture en cours (Spotify, YouTube, VLC...).",
-      {"action": {"type": "string", "enum": ["lecture_pause", "suivant", "precedent", "stop"]}}, ["action"])
+# Sessions de lecture de Windows (Spotify, navigateur, VLC du Store…) : l'état vrai, lu et changé par PowerShell
+# (environ 1 s) ; sert à lever le doute quand le son seul ne suffit pas.
+_SESSIONS = r"""
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$m=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
+function A($o,$t){$k=$m.MakeGenericMethod($t).Invoke($null,@($o));[void]$k.Wait(3000);$k.Result}
+$T=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
+$g=A ($T::RequestAsync()) $T
+$l=@($g.GetSessions()); if($l.Count -eq 0){'[AUCUNE]';exit}
+$j=@($l|?{[string]$_.GetPlaybackInfo().PlaybackStatus -eq 'Playing'})
+if('%s' -eq 'pause'){ if($j.Count -eq 0){'[DEJA]';exit}; $r=$true; foreach($s in $j){ if(-not (A ($s.TryPauseAsync()) ([bool]))){$r=$false} } }
+else { if($j.Count -gt 0){'[DEJA]';exit}; $s=$g.GetCurrentSession(); if(-not $s){$s=$l[0]}; $r=A ($s.TryPlayAsync()) ([bool]) }
+if($r){'[OK]'}else{'[REFUS]'}
+"""
+
+
+def _session(quoi: str) -> str:
+    """Pause ou lecture par les sessions de Windows : OK, DEJA, AUCUNE, REFUS, ou '' si on ne sait pas."""
+    if not IS_WIN:
+        return ""
+    try:
+        m = re.search(r"\[(OK|DEJA|AUCUNE|REFUS)\]", _powershell(_SESSIONS % quoi, timeout=8))
+        return m.group(1) if m else ""
+    except Exception as e:
+        print(f"[média] {type(e).__name__}: {e}")
+        return ""
+
+
+def _du_son(s, duree: float = 0.24) -> bool:
+    """Du son sort-il en ce moment ?"""
+    fin = time.monotonic() + duree
+    while True:
+        if s.pic() > 0.0002:
+            return True
+        if time.monotonic() >= fin:
+            return False
+        time.sleep(0.04)
+
+
+@tool("media", "Contrôle la lecture en cours (Spotify, YouTube, VLC...) : pause, lecture (reprendre), suivant, precedent, stop. "
+      "lecture_pause bascule sans regarder l'état.",
+      {"action": {"type": "string", "enum": ["pause", "lecture", "suivant", "precedent", "stop", "lecture_pause"]}}, ["action"],
+      court="Lecture en cours (Spotify, YouTube, VLC) : pause, lecture (reprendre), suivant, precedent, stop.")
 def media(action: str) -> str:
-    _press(VK[action])
-    return f"Média : {action}."
+    action = {"play": "lecture", "reprendre": "lecture"}.get(action, action)
+    if action not in ("pause", "lecture"):
+        _toucher(action)
+        return {"suivant": "Suivant.", "precedent": "Précédent.", "stop": "Lecture arrêtée."}.get(action, f"Média : {action}.")
+    veut_son = action == "lecture"
+    bien, rien = ("Je reprends.", "Il n'y a rien à reprendre.") if veut_son else ("Pause.", "Rien n'est en lecture.")
+    s = son.ouvrir()
+    if s is not None and getattr(s, "p", True) is None:
+        s = None
+    if s is not None and _du_son(s) != veut_son:    # la touche bascule : sûre seulement dans ce sens
+        _toucher("lecture_pause")
+        if bureau.attendre(lambda: _du_son(s) == veut_son, 1.6, 0.05):
+            return bien
+    etat = _session(action)                         # doute levé par l'état vrai des lecteurs
+    if etat == "DEJA":
+        return "C'est déjà en lecture." if veut_son else rien
+    if etat in ("OK", "AUCUNE"):
+        return bien if etat == "OK" else rien
+    if etat == "REFUS":
+        return "ERREUR : le lecteur n'a pas obéi."
+    if s is None:
+        _toucher("lecture_pause")
+        return f"{bien}\n[détail] touche envoyée, état non vérifié."
+    return "ERREUR : je n'arrive pas à savoir si la lecture a changé."
 
 
 # --- clavier / écran / fenêtres --------------------------------------------
-@tool("taper_texte", "Tape du texte au clavier dans la fenêtre active (dictée).",
+COLLER_AU_DELA = 300            # au-delà (ou sur plusieurs lignes) : collage, plus rapide et sans Entrée au milieu
+RENDRE_APRES = 1.5              # secondes avant de rendre le presse-papiers : un logiciel lent colle encore l'ancien sinon
+
+
+_prete: dict = {"mien": None, "ancien": ""}      # ce qu'on a mis dans le presse-papiers, et ce qu'on doit y remettre
+
+
+def _rendre_presse_papiers(ancien: str, le_mien: str) -> None:
+    """Remet l'ancien texte plus tard, sans bloquer, et seulement si rien d'autre n'a été copié entre-temps."""
+    import threading
+    net = lambda s: str(s or "").replace("\r\n", "\n")
+    if _prete["mien"] is not None and net(ancien) == net(_prete["mien"]):
+        ancien = _prete["ancien"]                   # deux textes à la suite : c'est le sien qu'il faut rendre, pas le nôtre
+    moi = {"mien": le_mien, "ancien": ancien}
+    _prete.update(moi)
+
+    def plus_tard() -> None:
+        import pyperclip
+        time.sleep(RENDRE_APRES)
+        if _prete != moi:
+            return                                  # un autre texte a été collé depuis : il s'en charge
+        try:
+            if ancien and net(pyperclip.paste()) == net(le_mien):
+                pyperclip.copy(ancien)
+        except Exception:
+            pass
+        _prete.update(mien=None, ancien="")
+    threading.Thread(target=plus_tard, daemon=True).start()
+
+
+def _accord_frappe(a: dict) -> str:
+    """Taper puis Entrée dans une messagerie, c'est envoyer : accord, sauf s'il l'a dit lui-même."""
+    from .gestes import question_envoi
+    if bureau.ecran is None or not (a.get("entree") or str(a.get("texte") or "").endswith("\n")):
+        return ""
+    f = bureau.cible(touche=True)
+    return question_envoi(f) if f else ""
+
+
+def _accord_raccourci(a: dict) -> str:
+    from .gestes import question_touches
+    return question_touches(str(a.get("touches") or ""))
+
+
+@tool("taper_texte", "Tape du texte au clavier dans la fenêtre active, à l'endroit du curseur (dictée).",
       {"texte": {"type": "string"},
-       "entree": {"type": "boolean", "description": "Appuyer sur Entrée à la fin."}}, ["texte"])
+       "entree": {"type": "boolean", "description": "Appuyer sur Entrée à la fin."}}, ["texte"],
+      confirm=_accord_frappe, always=True,
+      court="Tape du texte à l'endroit du curseur, dans la fenêtre active.")
 def taper_texte(texte: str, entree: bool = False) -> str:
-    import pyautogui
-    import pyperclip
-    old = ""
-    try:
-        old = pyperclip.paste()
-    except Exception:
-        pass
-    pyperclip.copy(texte)           # collage : fiable avec les accents
-    pyautogui.hotkey("ctrl", "v")
-    time.sleep(0.15)
-    if entree:
-        pyautogui.press("enter")
-    try:
-        pyperclip.copy(old)
-    except Exception:
-        pass
-    return "Texte tapé."
+    e = bureau.ecran
+    if e is None:
+        return "ERREUR : disponible uniquement sous Windows."
+    texte = str(texte or "")
+    if not texte and not entree:
+        return "ERREUR : rien à taper."
+    f = bureau.cible(touche=True)
+    if f is None:
+        return "ERREUR : aucune fenêtre ouverte où écrire."
+    souci = "" if f.classe in bureau.SHELL else bureau.viser(f)
+    if souci:
+        return f"ERREUR : {souci}"
+    if len(texte) <= COLLER_AU_DELA and "\n" not in texte.strip("\n"):
+        fin = "\n" * (len(texte) - len(texte.rstrip("\n")))
+        ok = e.ecrire(texte.rstrip("\n")) if texte.rstrip("\n") else True
+        if fin:
+            ok = e.appuyer("entree", len(fin)) and ok
+    else:
+        import pyperclip
+        try:
+            ancien = pyperclip.paste()
+        except Exception:
+            ancien = ""
+        pyperclip.copy(texte)
+        ok = e.appuyer("maj+inser" if f.exe in bureau.TERMINAUX else "ctrl+v")
+        time.sleep(0.15)
+        _rendre_presse_papiers(ancien, texte)
+    if ok and entree:
+        ok = e.appuyer("entree")
+    if not ok:
+        return f"ERREUR : Windows a bloqué la frappe dans {bureau.nom(f)}."
+    return f"Texte tapé dans {bureau.nom(f)}."
 
 
 @tool("raccourci_clavier",
       "Envoie un raccourci ou une touche à la fenêtre active (ex: 'ctrl+s', 'alt+tab', 'win+d', 'enter', "
       "'tab', 'down', 'f5', 'esc'). 'repetitions' pour appuyer plusieurs fois.",
-      {"touches": {"type": "string"}, "repetitions": {"type": "integer"}}, ["touches"])
+      {"touches": {"type": "string"}, "repetitions": {"type": "integer"}}, ["touches"],
+      confirm=_accord_raccourci, always=True)
 def raccourci_clavier(touches: str, repetitions: int = 1) -> str:
-    import pyautogui
-    keys = [k.strip().lower() for k in touches.split("+") if k.strip()]
-    keys = [{"windows": "win", "entree": "enter", "echap": "esc", "suppr": "delete", "maj": "shift"}.get(k, k)
-            for k in keys]
-    for _ in range(max(1, min(int(repetitions), 50))):
-        pyautogui.hotkey(*keys)
-    return f"Raccourci envoyé : {'+'.join(keys)}"
+    e = bureau.ecran
+    if e is None:
+        return "ERREUR : disponible uniquement sous Windows."
+    try:
+        codes = bureau.touches(touches)
+    except ValueError as err:
+        return f"ERREUR : {err}."
+    if 0x5B not in codes:                           # un raccourci « win+… » s'adresse à Windows, pas à une fenêtre
+        f = bureau.cible(touche=True)
+        souci = "aucune fenêtre ouverte." if f is None else "" if f.classe in bureau.SHELL else bureau.viser(f)
+        if souci:
+            return f"ERREUR : {souci}"
+    if not e.appuyer(touches, max(1, min(int(repetitions), 50))):
+        return "ERREUR : Windows a bloqué ce raccourci."
+    return f"Raccourci envoyé : {touches}"
 
 
 @tool("presse_papiers", "Lit ou remplace le contenu du presse-papiers.",
@@ -587,29 +822,36 @@ def capture_ecran(enregistrer: bool = False, fenetre: str = ""):
             "media_type": "image/jpeg"}
 
 
-@tool("fenetres", "Liste les fenêtres ouvertes, ou en active / réduit / agrandit / ferme une par son titre.",
+@tool("fenetres", "Liste les fenêtres ouvertes, ou en active / réduit / agrandit / ferme une par son titre (sans titre : "
+      "la fenêtre active).",
       {"action": {"type": "string", "enum": ["lister", "activer", "reduire", "agrandir", "fermer"]},
-       "titre": {"type": "string", "description": "Partie du titre de la fenêtre."}}, ["action"])
+       "titre": {"type": "string", "description": "Partie du titre de la fenêtre ; vide = la fenêtre active."}}, ["action"],
+      court="Fenêtres ouvertes : lister, activer, reduire, agrandir, fermer (titre vide = fenêtre active).")
 def fenetres(action: str, titre: str = "") -> str:
-    import pygetwindow as gw
-    wins = [w for w in gw.getAllWindows() if w.title.strip()]
+    e = bureau.ecran
+    if e is None:
+        return "ERREUR : disponible uniquement sous Windows."
     if action == "lister":
-        return "\n".join(f"- {w.title}" for w in wins) or "Aucune fenêtre."
-    match = [w for w in wins if _norm(titre) in _norm(w.title)]
-    if not match:
-        return f"ERREUR : aucune fenêtre contenant '{titre}'."
-    w = match[0]
+        return "\n".join(f"- {f.titre}" + (" (réduite)" if f.reduite else "") for f in bureau.ouvertes()) or "Aucune fenêtre."
+    titre = str(titre or "").strip()
+    f = bureau.chercher(titre) if titre else bureau.cible()
+    if f is None:
+        return f"ERREUR : aucune fenêtre contenant « {titre} »." if titre else "ERREUR : aucune fenêtre ouverte."
     if action == "activer":
-        if w.isMinimized:
-            w.restore()
-        w.activate()
-    elif action == "reduire":
-        w.minimize()
-    elif action == "agrandir":
-        w.maximize()
-    elif action == "fermer":
-        w.close()
-    return f"{action} : {w.title}"
+        return f"{bureau.nom(f)} est devant.\n[détail] « {f.titre} »" if e.activer(f.hwnd) else \
+            f"ERREUR : Windows n'a pas voulu mettre {bureau.nom(f)} devant."
+    if action == "fermer":
+        fin = bureau.fermer_propre(f)
+        if fin == "fermee":
+            return f"Fenêtre fermée : {f.titre}"
+        return f"ERREUR : « {f.titre[:60]} » n'est pas encore fermée : " + (
+            "elle te pose une question, sans doute pour enregistrer." if fin == "question" else "elle attend peut-être une réponse.")
+    if action not in ("reduire", "agrandir"):
+        return f"ERREUR : action inconnue « {action} »."
+    e.montrer(f.hwnd, action)
+    if not bureau.attendre(lambda: e.etat(f.hwnd) == ("reduite" if action == "reduire" else "agrandie")):
+        return f"ERREUR : {bureau.nom(f)} n'a pas changé de taille."
+    return f"{bureau.nom(f)} : " + ("réduit." if action == "reduire" else "agrandi.")
 
 
 # --- informations / commandes ----------------------------------------------

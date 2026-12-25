@@ -6,8 +6,9 @@ from __future__ import annotations
 import sys
 import time
 
+from .. import bureau
 from .files import _norm
-from .registry import tool
+from .registry import runtime, tool
 
 KINDS = {"Button": "bouton", "SplitButton": "bouton", "Edit": "champ", "Document": "zone de texte",
          "ComboBox": "liste", "CheckBox": "case", "RadioButton": "option", "MenuItem": "menu",
@@ -23,8 +24,15 @@ SHELL = ("shell_traywnd", "shell_secondarytraywnd", "progman", "workerw", "toolt
 
 def _candidates(title: str) -> list:
     """Fenêtres dont le titre correspond, les vraies fenêtres de logiciels d'abord : la barre des tâches et
-    les infobulles peuvent porter le même texte et ne doivent jamais être prises à leur place."""
+    les infobulles peuvent porter le même texte et ne doivent jamais être prises à leur place.
+    Titre vide : la fenêtre active et ses menus ouverts."""
     from pywinauto import Desktop
+    if not str(title or "").strip():
+        f = bureau.cible()
+        if f is None:
+            raise LookupError("aucune fenêtre n'est ouverte")
+        return [Desktop(backend="uia").window(handle=h).wrapper_object()
+                for h in [f.hwnd, *bureau.ecran.popups(f.hwnd)]]
     wanted = _norm(title)
     scored = []
     for w in Desktop(backend="uia").windows():
@@ -129,19 +137,23 @@ def _press(e) -> None:
       "la souris. Actions : carte (liste tous les éléments de la fenêtre : à faire en premier pour découvrir "
       "un logiciel), cliquer (bouton, option, case, menu, onglet), ecrire (dans un champ), choisir (une "
       "valeur dans une liste déroulante), lire (le contenu d'un élément). Si 'carte' ne renvoie presque rien, "
-      "le logiciel n'expose pas son interface : seulement alors, utiliser capture_ecran et souris.",
+      "le logiciel n'expose pas son interface : seulement alors, utiliser l'outil numeros (grille). Sans 'fenetre', "
+      "l'action vise la fenêtre active.",
       {"action": {"type": "string", "enum": ["carte", "cliquer", "ecrire", "choisir", "lire"]},
-       "fenetre": {"type": "string", "description": "Partie du titre de la fenêtre du logiciel."},
+       "fenetre": {"type": "string", "description": "Partie du titre de la fenêtre ; vide = la fenêtre active."},
        "element": {"type": "string", "description": "Nom de l'élément, tel qu'affiché dans la carte."},
        "valeur": {"type": "string", "description": "Texte à écrire, ou valeur à choisir dans la liste."},
        "type": {"type": "string", "description": "Optionnel, pour départager deux éléments de même nom : "
                                                    "bouton, champ, liste, case, option, menu, onglet, élément, lien."}},
-      ["action", "fenetre"])
-def interface(action: str, fenetre: str, element: str = "", valeur: str = "", type: str = "") -> str:
+      ["action"],
+      court="Pilote un logiciel par les noms de ses éléments : carte, cliquer, ecrire, choisir, lire. fenetre vide = "
+            "fenêtre active.")
+def interface(action: str, fenetre: str = "", element: str = "", valeur: str = "", type: str = "") -> str:
     if sys.platform != "win32":
         return "ERREUR : disponible uniquement sous Windows."
     try:
         w = _window(fenetre)
+        titre = fenetre or w.window_text()
         if action == "carte":
             lines, seen = [], set()
             for e in _elements(w):
@@ -152,7 +164,7 @@ def interface(action: str, fenetre: str, element: str = "", valeur: str = "", ty
                     lines.append(line)
             head = f"Fenêtre « {w.window_text()} », {len(lines)} éléments :"
             if len(lines) < 3:
-                head += " (ce logiciel expose très peu son interface : la souris sera sans doute nécessaire)"
+                head += " (ce logiciel expose très peu son interface : utilise l'outil numeros, action grille)"
             return head + "\n" + "\n".join(lines[:200])
         if not element:
             return "ERREUR : il faut le nom de l'élément."
@@ -161,9 +173,13 @@ def interface(action: str, fenetre: str, element: str = "", valeur: str = "", ty
         except LookupError:                     # absent : le chemin appris (menu à ouvrir, fenêtre à faire venir)
             from .. import cartes_applis
             e, _ = cartes_applis.trouver_avec_chemin(
-                fenetre, element, type, wins_fn=lambda: cartes_applis._fenetres_appli(fenetre) or _candidates(fenetre))
+                titre, element, type, wins_fn=lambda: cartes_applis._fenetres_appli(titre) or _candidates(fenetre))
         kind = KINDS[e.element_info.control_type]
         if action == "cliquer":
+            from .numeros import risque
+            if risque(_label(e), e.element_info.control_type) and not runtime.confirm(
+                    f"Je clique sur « {_label(e)[:60]} » dans « {titre[:40]} » ?"):
+                return "Action annulée : il a refusé le clic."
             _press(e)
             time.sleep(0.25)
             return f"{kind} « {_label(e)} » activé."

@@ -141,12 +141,14 @@ def test_direct_carte_negatifs():
     for text in ("lance la musique", "ouvre une image", "lance une vidéo", "j'ouvre la porte", "tu peux ouvrir la fenêtre ?",
                  "ouvre la porte", "il faut que je le règle encore le jeu de dos", "Ta gueule toi, ta gueule",
                  "Raconte moi une blague de cul", "Mets une veste en cuir rouge.", "ferme ta gueule", "ferme la porte",
-                 "ferme la fenêtre", "je cherche mes clés", "j'aime pas les documents", "ouvre ton cœur",
+                 "je cherche mes clés", "j'aime pas les documents", "ouvre ton cœur",
                  "le dossier documents est plein", "ouvre le dossier de la commission d'enquête sur les impôts"):
         assert m(text) is None, text
 
 
 def test_direct_fermer():
+    o = m("ferme la fenêtre")                               # 0.45 : la fenêtre active, fermée comme avec sa croix
+    assert o is not None and (o.tool, o.args) == ("geste", {"action": "fermer_fenetre"})
     o = m("ferme Word")
     assert o is not None and o.tool == "fermer_application" and o.reply == "Je ferme Word."
     o = m("ferme le dossier téléchargements")

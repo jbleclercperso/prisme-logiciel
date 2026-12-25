@@ -192,7 +192,7 @@ def t_bloc_notes():
         got = call("presse_papiers", action="lire")
         typed = "Jarvis écrit ça 123" in got
         call("souris", action="deplacer", x=200, y=200)
-        closed = call("fermer_application", nom="notepad")
+        closed = call("fermer_application", nom="notepad", force=True)     # texte d'essai non enregistré
         if not typed:
             raise RuntimeError(f"fenêtre ouverte ({title}) mais texte non retrouvé : {got[:80]!r}")
         return f"fenêtre « {title} » ; texte tapé et relu ; {closed}"

@@ -979,6 +979,12 @@ class Listener:
         note (« [écoute] ignoré : … » dans la console et data/journal.log). voix.filtre_adresse: false = tout passe."""
         if not self.cfg.get("filtre_adresse", True):
             return True
+        try:                                            # 0.45 : numéros affichés ou défilement en cours : « 12 », « stop »
+            from .gestes_voix import attendu
+            if attendu(text):
+                return True
+        except Exception:
+            pass
         try:
             from . import core as _core
             last = dict(_core.DERNIERE)
