@@ -3,41 +3,32 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 25/12/2026 (session « level up », orchestrateur + équipe).
+Mis à jour : 25/12/2026.
 
-## Chantier 0.45 « level up » (25/12, EN COURS dans la session « level up »)
-- **JB a déjà un Gemma 4 branché** (dit le 25/12 ; taille inconnue). Ne plus écrire qu'il est sur qwen3.
-- **Causes réelles prouvées par l'audit** (12 agents, chaque constat contre-vérifié) : Jarvis JETTE de bonnes réponses
-  (garde-fou « annonce sans outil » même après un outil réussi, ou sur « fermé le dimanche ») ; `_fit` EFFACE la question
-  dès qu'une page ou un mail est lu ; le filtre « adressé » rejette 75 ordres plausibles sur 105 sans « Jarvis » ;
-  `mode_order` intercepte des questions banales ; la moitié des outils utiles sont coupés avant d'arriver au modèle ;
-  réflexion de ~15 s déclenchée par erreur ; VLC et autres : arguments jamais transmis ; aucun geste ni dictée directe.
-- 9 lots en branches LOCALES du conteneur (lot-cerveau, routage, gestes, voix, dictee, web, composes, ecran, modeles),
-  fusionnés ensuite ici. Points d'accroche : `direct.MODULES_VOIX`, `tool(court=…)`, import tolérant dans `tools/__init__`.
-- **Cap donné par JB (25/12, 2e et 3e messages)** : l'IA la plus INTELLIGENTE possible sur sa config, classe 27B (ne plus
-  raisonner sur des mesures de 4B) ; conversation de la qualité de Claude au quotidien ; présenter un problème → elle cherche
-  des solutions sur Internet ; deuxième cerveau qui retient et **apprend tout seul** ses formulations (« ouvre mes
-  téléchargements » compris une fois = direct ensuite, pour tout) ; toute vraie réponse = **artefact** premium, déplaçable,
-  redimensionnable ; l'artefact du **Studio** doit offrir toutes les options de l'application ComfyUI Studio. Coder n'est pas
-  le but, mais il veut savoir quel niveau est atteignable (docs/MODELES-LOCAUX.md, lot gros27).
-- Lots ajoutés : artefacts, habitudes, conversation, gros27, puis studio (après artefacts).
-- **SON C:\Jarvis EST EN AVANCE SUR LE DÉPÔT (relevé réel du 25/12, 3 h 55 UTC, par sa session « Studio Campfire », lecture seule)** :
-  c'est un dépôt Git local, commit `fca5832 « Chantier intelligence : les 9 points de l'audit (validés par JB) »` + retouches non
-  commitées, JAMAIS poussés : `studio_panneau.py`, `artefacts_studio.js` (le panneau « Nouvelle création » qu'il appelle
-  « l'artefact du Studio »), brain, core, direct, extras, ressources… 31 fichiers. À fusionner AVANT toute livraison ;
-  ne jamais lui faire lancer l'ancienne mise à jour (elle effacerait tout : pas de `data/version-installee.txt`).
-- **Sa machine, mesurée** : Ollama 0.40.25 (flash attention, cache q8_0 déjà posés) ; modèles : gemma4:12b-it-qat, qwen3.5:9b q4 et
-  q8, qwen3-abliterated 4b / 14b / 30b-a3b, bge-m3. ComfyUI Desktop (8188), AU REPOS, tient 14 Go sur 16,3 de la carte, et il ne
-  reste que 0,4 Go de RAM sur 31,4. Le 14b est « préparé en fond » en boucle (8 à 138 s à chaque fois) ; à froid : 17 à 48 s.
-  **23/12 : écrans bleus et gels par mémoire saturée** → `ollama_garde: 30m` chez lui ; `resident: non` (le 4b répondait à 90
-  demandes sur 141 et perdait le fil), fenêtre 16384, `tts: local_neural`, `clic: parler`, vocabulaire vocal. Banc du 22/12 chez lui :
-  Gemma 4 12B 16/16 sans réflexion, 0,8 s.
-- **0.45 : mise à jour protégée** : `VERSION-VALIDEE` (nouveau, lu par l'installateur 0.45 et maj.py), `STABLE` reste à la 0.44 ;
-  copie dans `sauvegardes\`, ajouts du PC gardés, `Revenir-en-arriere.bat` et « reviens à la version d'avant ».
-  Première installation : lui envoyer le nouveau `Jarvis-Installer.bat` (double-clic).
-- Le dépôt GitHub est PUBLIC : rien de personnel dans les fichiers poussés ; le dire à JB.
-- **Vrais modèles mesurables dans le cloud** : `tests/pont_ollama.py` (llama-server ↔ API Ollama) et
-  `tests/banc_questions.py` (24 questions vérifiées). Processeur seul : la justesse compte, pas la vitesse.
+## Chantier 0.45 — tout est fusionné, pas encore livré
+- Travailler seul et à l'économie : pas d'équipe en parallèle, pas de grosse mesure de modèle dans le cloud, une chose à la fois.
+- Dedans : cerveau, aiguillage, gestes, dictée, écoute, recherche Internet (`tools/repondre_web.py`, ddgs d'abord), réponses approfondies
+  (`approfondi.py`), documents dans l'artefact (`document.py`, `apercu.py`), habitudes (`habitudes.py`), fil de conversation (`fil.py`,
+  `contexte.py`), lecture d'écran (`tools/voir_ecran.py`), accords (`accords.py`), mise à jour protégée (`maj.py`), gros modèle (`grand.py`,
+  `outils/meilleur_modele.py`, `docs/MODELES-LOCAUX.md`), panneau du Studio (`studio_panneau.py`), garde-fou du Studio (`studio_guard.py`, à ne
+  jamais retirer).
+- Le dépôt est PUBLIC : aucun prénom, chemin personnel ni relevé de PC dans les fichiers poussés.
+- Tests (Linux) : tous verts sauf 5 échecs propres à Linux, anciens : applis_apprises `test_cles`, applis_040 `test_creation_apercu…`,
+  studio_suivi `test_annuler_relancer…`, vitesse_044 `test_plus_gros_dossiers…`, rendu_premium `test_memoire_et_arret_protege`. Routage
+  1037/1037, pièges 426/426 ; habitudes : 450 demandes sur 1069 refaites sans modèle, 0 action fausse.
+- Banc Windows complet : 52/53 sur 71f5fe6, seul Hermes échoue (délai sur processeur, déjà avant la 0.45). Banc rapide à part :
+  `.github/workflows/jarvis-windows-rapide.yml`, verdict en dix minutes.
+- Non vérifié : aucun essai sur un vrai poste avec carte graphique.
+
+À faire, dans cet ordre :
+1. Lire le banc rapide Windows du dernier envoi, corriger ce qui casse.
+2. Partager la carte avec ComfyUI quand aucun petit modèle résident n'est réglé (`resident: non`) : ComfyUI au repos → lui faire rendre la carte
+   tout de suite (POST /free), attendre la place, charger ; ComfyUI qui génère → ne jamais charger par-dessus (`ressources._choix` rend encore le
+   principal dans ce cas) : garder la demande et y répondre quand il a fini.
+3. Livrer : au vert, créer `VERSION-VALIDEE` (« <sha> 0.45.0 »), laisser `STABLE` à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
+4. « Ce que je regarde » = l'objet de la phrase (photo, PDF, document, page) : retrouver le vrai fichier affiché ; retouche d'une photo →
+   directement au Studio, suivi dans l'artefact, original intact ; PDF → lu en entier. Base : `tools/voir_ecran.py`, `core._route_studio`.
+5. Studio complet dans l'artefact : la page du Studio local en entier dans la fenêtre, bascule Rapide / Complet, clavier utilisable.
 
 ## Chantier « rendu premium » (20/12, 2 h 25)
 - **Encadré de lecture** (voix coupée, `widget.Lecture`) : fini la boîte claire en bas ; noir mat (#0c0c0e), texte blanc,
