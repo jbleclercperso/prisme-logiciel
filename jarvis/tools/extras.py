@@ -401,6 +401,18 @@ def _schedule(seconds: float, message: str, save: bool = True, genre: str = "") 
     return when
 
 
+def _annulable(quoi: str, when: dt.datetime) -> None:
+    """« Annule ça » juste après : c'est ce minuteur qui part, pas l'action d'avant."""
+    from . import annulation
+
+    def defaire() -> None:
+        for x in [x for x in _timers if x[0] == when]:
+            x[2].cancel()
+            _timers.remove(x)
+        _save_reminders()
+    annulation.record(quoi, defaire)
+
+
 def restore_reminders() -> list[str]:
     """Au démarrage : reprogramme les rappels enregistrés, renvoie ceux qui ont été manqués."""
     try:
@@ -435,6 +447,7 @@ def attendre(secondes: float) -> str:
       ["secondes"])
 def minuteur(secondes: int, message: str = "Le minuteur est terminé.") -> str:
     when = _schedule(max(1, int(secondes)), message, genre="minuteur")
+    _annulable("minuteur", when)
     return f"Minuteur lancé, fin à {when:%H:%M:%S}."
 
 
@@ -451,7 +464,7 @@ def rappel(heure: str, message: str, jour: str = "") -> str:
     except ValueError as e:
         return f"ERREUR : {e}."
     prefixe = "" if message.startswith(("Rappel", "Réveil")) else "Rappel : "
-    _schedule((when - now).total_seconds(), prefixe + message)
+    _annulable(f"rappel « {message.removeprefix('Rappel : ').rstrip('.')[:50]} »", _schedule((when - now).total_seconds(), prefixe + message))
     return f"Rappel programmé pour {when:%d/%m à %H:%M}."
 
 

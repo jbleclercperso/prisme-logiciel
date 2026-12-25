@@ -751,6 +751,13 @@ def citer(textes: list[str], sur: bool = True, attend: bool = False) -> None:
                   sur=sur, attend=attend)
 
 
+def a_relire() -> bool:
+    """Vient-il de dire quelque chose que la mémoire n'a pas encore relu ? « Oublie ça » doit l'en retirer."""
+    with _lock:
+        items = _pending()
+    return bool(items) and time.time() - float(items[-1].get("quand", 0)) < 120
+
+
 def attend_correction() -> bool:
     return bool(_cites["attend"] and int(runtime.demande or 0) - _cites["demande"] == 1 and cites())
 
