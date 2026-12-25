@@ -351,7 +351,8 @@ def _noms(orig: str, f: str) -> Order | None:
         return Order("cliquer", "cliquer", {"nom": x}, "", verbatim=True)
     m = TAPE.match(f)
     if m:
-        return _taper(orig[m.start("x"):m.end("x")], ici=bool(re.search(r"\b(?:le texte|les? mots?)\s*$|:\s*$", f[:m.start("x")])))
+        o = _taper(orig[m.start("x"):m.end("x")], ici=bool(re.search(r"\b(?:le texte|les? mots?)\s*$|:\s*$", f[:m.start("x")])))
+        return o if o is not None and o.args.get("entree") else None    # sans Entrée : dictee_voix a déjà tranché, avant nous
     m = ALLER.match(f)
     if m and not SUITE.search(f):
         x = dit(m, "x")

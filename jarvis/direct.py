@@ -1471,6 +1471,10 @@ def _parle_order(kind: str, g: dict, f: str, orig: str, now, config: dict) -> Or
     if kind == "recherche_web":
         x = pris("x", "x2", "x3", "x4", "x5")
         site = _site(pris("s", "s2", "s4", "s5")) if not g.get("x3") else _site(re.sub(r"^\s*(?:sur )?", "", pris("g"))) or "google"
+        if g.get("x3") and not g.get("g") and re.search(r"\bresultats? (?:de|sur|pour) (?:la |le |les |l'|mes |mon |ma )", f) and "recherche" not in f:
+            return None                                     # « montre-moi les résultats de l'analyse » : pas une recherche
+        if site and SITES[site][2] == "google" and re.match(r"(?:une? |des |les? )?(?:images?|photos?|logos?|fonds? d'ecran)\b", fold(x)):
+            return _recherche(x, site)                      # des images se regardent
         if site and SITES[site][2] == "google" and not g.get("x3"):
             return None                                     # « cherche … sur internet » : il veut la réponse, pas un onglet
         return _recherche(x, site)

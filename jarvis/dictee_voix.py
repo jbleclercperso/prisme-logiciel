@@ -14,7 +14,7 @@ _ORDRE = re.compile(rf"^\W*(?:(?:dis |hey |ok )?jarvis\W+)?{PRE}(?P<v>ecris|ecri
                     r"(?P<mot> (?:le mot|les mots|le texte(?: suivant)?|la phrase(?: suivante)?|ceci|ca|juste|simplement))?"
                     r"(?P<sep> ?[:,] ?| )(?P<x>\S.*)$")
 # premier mot qui annonce une consigne, une touche ou un objet à rédiger
-_CONSIGNE = set("moi lui leur nous toi me te m t l y le la les un une des du de d deux trois quatre cinq six dix quelques "
+_CONSIGNE = set("n moi lui leur nous toi me te m t l y le la les un une des du de d deux trois quatre cinq six dix quelques "
                 "mon ma mes ton ta tes son sa ses notre nos votre vos leurs ce cet cette ces ca cela ceci que qu qui quoi "
                 "comment pourquoi comme a au aux en pour sur sous dans avec sans par vers chez plus moins mieux bien mal vite "
                 "correctement lentement encore pas rien tout tous toute quelque chose autre et ou ni puis jusqu seulement "
@@ -78,4 +78,4 @@ def match(orig: str, f: str, config: dict) -> Order | None:
     texte, _ = dictee.formater(x.strip("\"«» "), phrase=False)
     if not re.search(r"\w", texte):
         return None
-    return Order("ecrire", "taper_texte", {"texte": texte}, "C'est tapé.")
+    return Order("ecrire", "taper_texte", {"texte": texte}, "", verbatim=True)     # la phrase de l'outil : où c'est tapé

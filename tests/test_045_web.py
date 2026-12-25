@@ -530,7 +530,7 @@ def test_lecture_honnete_et_la_suite():
         assert deux.endswith("réservé aux abonnés.") and "Fin de l'article" not in deux, deux
         W.preparer(type("C", (), {"config": {}})(), "raconte-moi une histoire")             # le cerveau a répondu à autre chose
         assert _dit("la suite") is None and _dit("la suite de l'article") == ("lire_resultat", {"action": "suite"})
-        assert _dit("ouvre le site de la Fnac") == ("ouvrir_url", {"url": "https://www.fnac.com/"})     # pas l'article qui en parle
+        assert _dit("ouvre le site de la Fnac") in (("ouvrir_url", {"url": u}) for u in ("https://www.fnac.com/", "https://www.fnac.com"))     # pas l'article qui en parle
         assert _dit("montre-moi les résultats de l'analyse") is None
         pdf = tools.execute("lire_resultat", {"action": "lire", "numero": 4})
         assert "PDF" in pdf and "telecharger" not in pdf, pdf                                # dit à voix haute, tel quel

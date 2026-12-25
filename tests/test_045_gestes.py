@@ -474,7 +474,7 @@ def test_pastilles_ne_se_recouvrent_pas():
 # --------------------------------------------------------------------------- texte, son, médias
 def test_taper_texte():
     f = pose()
-    assert dis("tape bonjour Paul, ça va ?")[1] == "Texte tapé dans Chrome." and f.textes == ["bonjour Paul, ça va ?"]
+    assert dis("tape bonjour Paul, ça va ?")[1] == "Texte tapé dans Chrome." and f.textes == ["bonjour Paul, ça va\xa0?"]
     dis("écris ici : à demain."); assert f.textes[-1] == "à demain"
     dis("tape Rennes et appuie sur entrée"); assert f.textes[-1] == "Rennes" and f.touches == ["entree"]
     import types
