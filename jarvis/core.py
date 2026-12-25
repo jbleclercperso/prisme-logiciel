@@ -57,7 +57,8 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "ouvrir_application": "J'ouvre {nom}", "fermer_application": "Je ferme {nom}", "ouvrir_url": "J'ouvre la page",
     "recherche_navigateur": "J'ouvre la recherche", "WebSearch": "Je cherche sur Internet",
     "WebFetch": "Je lis une page web", "web_search": "Je cherche sur Internet", "meteo": "Je regarde la météo",
-    "lire_page_web": "Je lis une page web", "chercher_web": "Je cherche sur Internet", "navigateur": "Je navigue sur le site",
+    "lire_page_web": "Je lis une page web", "chercher_web": "Je cherche sur Internet", "repondre_web": "Je cherche sur Internet",
+    "lire_resultat": "Je lis l'article", "titres_du_jour": "Je regarde les titres", "navigateur": "Je navigue sur le site",
     "lister_dossier": "Je regarde le dossier", "lire_fichier": "Je lis le fichier", "ecrire_fichier": "J'écris le fichier",
     "chercher_fichiers": "Je cherche le fichier", "taille_dossiers": "Je mesure les dossiers",
     "copier": "Je copie", "deplacer": "Je déplace", "supprimer": "Je mets à la corbeille", "ouvrir_fichier": "J'ouvre le fichier",
@@ -424,6 +425,21 @@ class Core:
                         journal("rappel", f"{block.count(chr(10) + '- ')} souvenir(s) glissé(s)")
                     if chrono.current is not None:
                         chrono.current.mesure("rappel", time.monotonic() - t1)
+                web = ""
+                if note and not attached:       # 0.45 : question dont la réponse périme, cherchée avant le modèle
+                    t1 = time.monotonic()
+                    try:
+                        from . import web_voix
+                        web = web_voix.preparer(self, text, stream)
+                    except Exception as e:
+                        print(f"[web] {type(e).__name__}: {e}")
+                    if self.interrupted:
+                        self.emit("jarvis", INTERROMPU)
+                        return INTERROMPU
+                    if web:
+                        asked = web + asked
+                        if chrono.current is not None:
+                            chrono.current.mesure("web", time.monotonic() - t1)
                 if self.aside:                  # le cerveau apprend ce qui a été fait sans lui
                     asked = ("[Fait directement depuis ta dernière réponse, sans toi : " + " ; ".join(self.aside)
                              + "]\n" + asked)
@@ -465,6 +481,8 @@ class Core:
                     return INTERROMPU
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
+                if web:                             # IA locale injoignable : ce qu'Internet dit, plutôt que rien
+                    answer = web_voix.secours(answer, web)
                 if note:
                     answer = self._honnete(answer, trace)
                     try:                            # rendu premium : réponse structurée → encadré « liste »

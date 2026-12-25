@@ -15,9 +15,9 @@ from .core import NON, OUI, QUIT, Channel, Core, plain
 
 SLEEP = re.compile(r"^(merci|c'est tout|ce sera tout|rien|non merci|stop|silence|tais-toi)( jarvis)?[ .!]*$")
 DICTEE = re.compile(r"^(mode dictee|dictee|je dicte|je te dicte|prends en dictee|prends note|prends des notes)\b[ ,.:]*(.*)$")
-SUITE = re.compile(r"^(la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
+SUITE = re.compile(r"^((?:donne-moi |lis-moi |dis-moi )?la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
 LONG = re.compile(r"\b(expliqu\w*|detaill\w*|en detail|racont\w*|lis|lire|lecture|resum\w*|developp\w*|dict\w*|"
-                  r"rapport|recit\w*|histoire|complet\w*|en entier|tout dire|dis-moi tout)\b")
+                  r"rapport|la suite|recit\w*|histoire|complet\w*|en entier|tout dire|dis-moi tout)\b")
 def _lettres(text: str) -> str:
     import unicodedata
     t = unicodedata.normalize("NFKD", str(text or "").lower())

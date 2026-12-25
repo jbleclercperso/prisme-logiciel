@@ -188,7 +188,6 @@ def test_direct_nouveaux_ordres_positifs():
            "lis-moi le presse-papiers": ("presse_papiers", {"action": "lire"}),
            "qu'est-ce qu'il y a dans le presse-papiers ?": ("presse_papiers", {"action": "lire"}),
            "cherche des recettes de crêpes sur youtube": ("recherche_navigateur", {"requete": "des recettes de crêpes", "site": "youtube"}),
-           "recherche le prix du cuivre sur internet": ("recherche_navigateur", {"requete": "le prix du cuivre", "site": "google"}),
            "rappelle-moi d'appeler le garagiste à 15h30": ("rappel", {"heure": "15:30", "message": "Rappel : appeler le garagiste."}),
            "rappelle-moi à 18 heures de sortir le chien": ("rappel", {"heure": "18:00", "message": "Rappel : sortir le chien."}),
            "rappelle-moi de sortir les poubelles à 3 heures": ("rappel", {"heure": "15:00", "message": "Rappel : sortir les poubelles."}),
@@ -212,6 +211,7 @@ def test_direct_nouveaux_ordres_negatifs():
     for text in ("quel temps fait-il", "il fait beau aujourd'hui", "la veille de Noël", "je suis en veille",
                  "rappelle-moi de sortir mon linge à 18h", "rappelle-moi demain à 9 h d'appeler Paul",
                  "rappelle-moi pourquoi on a fait ça", "cherche mes factures", "cherche un restaurant",
+                 "recherche le prix du cuivre sur internet",         # 0.45 : Jarvis cherche et répond (web_voix)
                  "ma capture a raté", "j'ai verrouillé la porte", "le presse-papiers est vide ?",
                  "mes tâches sont trop longues à faire, tu comprends", "l'agenda de Paul est plein",
                  "la machine à laver fuit", "comment va ta mère", "c'est la météo qui m'énerve parce qu'il pleut tout le temps"):

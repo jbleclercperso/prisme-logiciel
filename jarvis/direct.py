@@ -413,7 +413,7 @@ def mode_order(text: str) -> str | None:
     return "mixte" if mixte else ("ollama" if local else "forfait")
 
 
-MODULES_VOIX = ("gestes_voix", "composes_voix")             # chacun : match(phrase, phrase repliée, config) -> Order | None
+MODULES_VOIX = ("gestes_voix", "composes_voix", "web_voix")             # chacun : match(phrase, phrase repliée, config) -> Order | None
 _voix_charges: list | None = None
 
 
@@ -770,6 +770,8 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         site = fold(g.get("s") or g.get("s2") or "google")
         site = {"internet": "google", "le web": "google", "wiki": "wikipedia", "google maps": "maps"}.get(site, site)
         if not x or len(x) > 100:
+            return None
+        if site == "google":                                # 0.45 : il veut la réponse, pas une page à lire (web_voix)
             return None
         noms = {"google": "Google", "youtube": "YouTube", "wikipedia": "Wikipédia", "amazon": "Amazon", "maps": "Google Maps"}
         return Order(kind, "recherche_navigateur", {"requete": x, "site": site}, f"Je cherche « {x} » sur {noms.get(site, site)}.")
