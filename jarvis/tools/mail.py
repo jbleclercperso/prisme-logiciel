@@ -311,8 +311,7 @@ def _rediger(m: dict) -> str:
     if brain is not None and hasattr(brain, "side"):
         import threading
         box: dict = {}
-        t = threading.Thread(target=lambda: box.setdefault("t", brain.side(prompt, "Tu rédiges des e-mails pour JB.",
-                                                                              format="")),
+        t = threading.Thread(target=lambda: box.setdefault("t", brain.side(prompt, "Tu rédiges des e-mails pour JB.")),
                              daemon=True)
         t.start()
         t.join(90)

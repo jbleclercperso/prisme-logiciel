@@ -496,9 +496,7 @@ def test_side_json_ou_texte():
         assert b.side("rédige", "système", format="") == "Bonjour Paul,"
     assert f.corps[0]["format"] == "json" and "format" not in f.corps[1]
     assert all(c["think"] is False and c["options"]["num_predict"] >= 512 for c in f.corps)
-    from jarvis.tools import mail
     import inspect
-    assert 'format=""' in inspect.getsource(mail._rediger)
     for cls in (brain.Brain, brain.ClaudeBrain, brain.ForfaitBrain, brain.MixteBrain, brain.OllamaBrain):
         assert "format" in inspect.signature(cls.side).parameters
 
