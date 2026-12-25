@@ -24,10 +24,10 @@ def t_artefacts() -> str:
         raise Skip("pywebview absent : l'encadré s'ouvre dans une fenêtre d'Edge") from None
     import ctypes
     from .apercu import Cadre
-    u, notes = ctypes.windll.user32, []
+    u, notes, echelle = ctypes.WinDLL("user32"), [], None       # à lui : les autres essais gardent le leur tel quel
     try:                                            # vrais pixels, comme la fenêtre de l'encadré
         u.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
-        u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+        echelle = u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     except AttributeError:
         pass
     u.FindWindowW.restype = u.GetForegroundWindow.restype = ctypes.c_void_p
@@ -132,6 +132,8 @@ def t_artefacts() -> str:
         A.noter(pos=garde.get("pos"), doc=garde.get("doc"), petit=garde.get("petit"))
         A.fermer()
         A._proc["p"] = None
+        if echelle:
+            u.SetThreadDpiAwarenessContext(ctypes.c_void_p(echelle))
     return ", ".join(notes)
 
 
