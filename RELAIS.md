@@ -27,6 +27,14 @@ Mis à jour : 25/12/2026.
 - JB trouve Jarvis inutilisable sur son poste (lent à démarrer, 2-3 s avant le vert, pas de réponse). Cause probable, non prouvée : ComfyUI ouvert
   et aucun petit modèle. La version de son poste n'a rien de tout ceci.
 
+**Décision de JB (25/12) : avancer par blocs.** La 0.45 ne contient que les blocs 1 à 11 de la liste qu'il a lue (automatismes, vitesse et carte,
+écoute, dictée, pilotage de Windows, écran, Internet, documents, Studio, fichiers/mails/journée, mémoire et apprentissage). Restent dehors : 12 modèles
+(« teste mes modèles », « installe le meilleur modèle », ordres « intelligence max / équilibré »), 13 fiabilité et sécurité, 14 installation protégée.
+Rien n'est envoyé sans son oui, à chaque fois.
+- Constaté, pas encore tranché par lui : le 12 se débranche (`tools/__init__.py`, `direct.py`, `tools/ressources.py`, `tools/pc.py`, `tools/registry.py`,
+  `suites.py`, `grand.py`) ; le 13 (`gardes.py`, `accords.py`) est appelé par les blocs 1 à 11 ; sans le 14, l'installateur de la 0.44 efface ce
+  qui a été ajouté sur le PC. Proposition faite : retirer le 12, garder 13 et 14. Aucun fichier Python touché, attendre son oui.
+
 À faire :
 1. Lire le banc rapide Windows du dernier envoi. Un correctif Python = demander à JB d'abord.
 2. Livrer, seulement avec son oui : `VERSION-VALIDEE` (« <sha> 0.45.0 »), `STABLE` laissé à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
