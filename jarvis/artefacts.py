@@ -427,6 +427,20 @@ def remplacer(vieux: str, neuf: str) -> int:
     return n
 
 
+def enlever(phrase: str) -> str:
+    """« Enlève la partie sur les personnages » : le nom de ce qui est parti, ou « » (introuvable)."""
+    from . import document
+    it = courant()
+    if it is None or it["genre"] != "document" or it["donnees"].get("vivant"):
+        return ""
+    md = str(it["donnees"].get("md") or "")
+    c = document.cible(phrase, md)
+    if c is None or c["sorte"] == "titre":
+        return ""
+    nouvelle_version(it, document.enlever(md, c), "retirer")
+    return c["nom"]
+
+
 def renommer(titre: str) -> str:
     """Donne un nouveau titre au document affiché. Le titre mis, ou « »."""
     it = courant()

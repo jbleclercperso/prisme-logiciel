@@ -199,6 +199,8 @@ def match(phrase: str, f: str, config: dict) -> Order | None:
         m = _TITRE.match(phrase.replace("’", "'"))
         if m:
             return _ordre("titre", m.group(1))
+        if document.modification(phrase)[0] == "retirer" and document.cible(phrase, str(artefacts.courant()["donnees"].get("md") or "")):
+            return _ordre("enlever", phrase.strip())
         m = _REMPLACE.match(phrase.replace("’", "'"))
         # « remplace la conclusion par… », « le premier exemple par un autre » : un passage, le modèle le réécrit
         if m and not re.match(rf"(?:le |la |les |l')?{document._RANG}(?:{document._MORCEAU}|tableau|liste|texte)\b", document.fold(m.group(1))) and artefacts.compter(m.group(1)):

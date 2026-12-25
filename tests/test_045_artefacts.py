@@ -492,6 +492,68 @@ def test_modifier_le_document():
         assert D.modification(p, True)[0] == g, ("devant", p, D.modification(p, True))
 
 
+LONG = """# Dune
+*Frank Herbert, 1965*
+
+## En bref
+Une famille noble arrive sur une planète de sable. Tout le monde veut l'épice.
+
+## Personnages
+- **Paul** : l'héritier.
+- **Jessica** : sa mère.
+
+## L'histoire
+Paul arrive sur Arrakis avec les siens.
+
+La trahison vient de l'intérieur, et le désert devient son refuge.
+
+## L'épice et le pouvoir
+| Qui | Quoi |
+|---|---|
+| Guilde | voyages |
+
+Sans elle, plus de voyage.
+
+> À retenir : le pouvoir a un prix."""
+
+
+def test_retoucher_un_seul_passage():
+    """Le modèle n'écrit que la partie dont JB parle : plus rapide, et le reste ne bouge pas d'une lettre."""
+    for p, sorte, nom in (("développe la partie sur l'épice", "partie", "L'épice et le pouvoir"), ("tu peux développer un peu la partie sur l'histoire", "partie", "L'histoire"),
+                          ("raccourcis l'introduction", "partie", "En bref"), ("détaille les personnages", "partie", "Personnages"), ("simplifie la troisième partie", "partie", "L'histoire"),
+                          ("développe la partie sur la trahison", "partie", "L'histoire"), ("reformule le deuxième paragraphe", "paragraphe", "Paul arrive sur Arrakis avec les siens."),
+                          ("reformule le dernier paragraphe", "paragraphe", "Sans elle, plus de voyage."), ("change le titre", "titre", "Dune"), ("refais le tableau", "tableau", "tableau"),
+                          ("supprime la conclusion", "encadre", "encadré final"), ("enlève la partie sur les personnages", "partie", "Personnages")):
+        c = D.cible(p, LONG)
+        assert c and (c["sorte"], c["nom"]) == (sorte, nom), (p, c)
+    for p in ("raccourcis-le", "corrige le premier exemple", "réécris la partie sur les dragons", "développe la septième partie", "traduis-le en anglais"):
+        assert D.cible(p, LONG) is None, p
+    c = D.cible("développe la partie sur l'histoire", LONG)
+    avant, apres = LONG.split("## L'histoire")[0], LONG[LONG.index("## L'épice"):]
+    for neuf in ("## L'histoire\nTout commence.\n\nTout finit.", "### L'histoire\nTout commence.\n\nTout finit.", "Tout commence.\n\nTout finit.",
+                 avant + "## L'histoire\nTout commence.\n\nTout finit.\n\n" + apres):     # il a tout réécrit : on ne prend que sa partie
+        assert D.raccorder(LONG, c, neuf) == avant + "## L'histoire\nTout commence.\n\nTout finit.\n\n" + apres, neuf[:40]
+    assert D.raccorder(LONG, D.cible("change le titre", LONG), "# Les sables").startswith("# Les sables\n*Frank Herbert")
+    assert D.raccorder(LONG, D.cible("reformule la conclusion", LONG), "À retenir : tout se paie.").endswith("plus de voyage.\n\n> À retenir : tout se paie.")
+    c, faux = coeur()
+    A.montrer("document", "Dune", {"md": LONG, "question": "résume-moi Dune", "type": "resume", "vivant": False}, ident="passage-1")
+    A._etat["vu"] = time.time()
+    A._ecouter_page({"visible": True, "ident": "passage-1"})
+    faux.recus.clear()
+    faux.reponses = ["J'ai détaillé la trahison.\n---\n## L'histoire\nTout commence sur Caladan.\n\nUn médecin trahit."]
+    assert c.ask("développe la partie sur l'histoire") == "J'ai détaillé la trahison."
+    demande = faux.recus[0]["messages"][-1]["content"]
+    assert "seulement la partie « L'histoire »" in demande and LONG in demande and faux.recus[0]["options"]["num_predict"] <= 2800
+    it = A._etat["items"][-1]
+    assert it["donnees"]["md"] == avant + "## L'histoire\nTout commence sur Caladan.\n\nUn médecin trahit.\n\n" + apres and it["donnees"]["version"] == 2
+    # « enlève la partie… » : sans modèle du tout
+    A._ecouter_page({"visible": True, "ident": it["ident"]})
+    faux.recus.clear()
+    assert "Personnages" in c.ask("enlève la partie sur les personnages") and not faux.recus
+    assert "## Personnages" not in A._etat["items"][-1]["donnees"]["md"] and "Un médecin trahit." in A._etat["items"][-1]["donnees"]["md"]
+    A._etat["page"] = {}
+
+
 def test_cartes_de_reponse():
     c, faux = coeur()
     faux.reponses = ["La tour Eiffel mesure 330 mètres avec ses antennes."]

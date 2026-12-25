@@ -428,7 +428,7 @@
     brancher(item, vue, doc);
     vue.querySelectorAll(".d-tab").forEach(t => { const f = () => t.classList.toggle("suite", t.scrollWidth - t.clientWidth - t.scrollLeft > 6); t.onscroll = f; f(); });
     if (change && vivant && !S.neuf) S.cible = change;
-    if (vivant && d.modif === "ajouter" && S.neuf) { S.cible = change; }
+    if (vivant && (d.modif === "ajouter" || d.modif === "passage") && S.neuf) { S.cible = change; }
     if (vivant) suivre();
     if (!vivant && etait) {                            // fini d'écrire : retour en haut s'il n'a pas touché à la page
       S.fini = true; S.cible = null;

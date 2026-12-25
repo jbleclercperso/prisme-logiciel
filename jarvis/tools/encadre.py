@@ -5,13 +5,13 @@ from .. import artefacts
 from .registry import tool
 
 _ACTIONS = ["montrer", "fermer", "agrandir", "caler", "defiler", "zoom", "theme", "epingler", "precedent", "suivant", "copier", "enregistrer",
-            "imprimer", "retrouver", "titre", "remplacer", "reponses"]
+            "imprimer", "retrouver", "titre", "remplacer", "enlever", "reponses"]
 
 
 @tool("encadre",
       "Pilote l'encadré où Jarvis affiche ses documents et ses réponses. Actions : montrer, fermer, agrandir (valeur plus, moins, plein, "
       "retablir), caler (gauche, droite, haut, bas, milieu, place), defiler (bas, haut, debut, fin), zoom du texte (1 ou -1), theme (clair, "
-      "sombre), epingler (oui, non), precedent (valeur version : celle d'avant la retouche), suivant, copier, enregistrer (pdf, docx, md : dans Documents\\Jarvis, ou « pdf bureau »), imprimer, titre (valeur : le nouveau), remplacer (valeur : ancien => nouveau), retrouver un "
+      "sombre), epingler (oui, non), precedent (valeur version : celle d'avant la retouche), suivant, copier, enregistrer (pdf, docx, md : dans Documents\\Jarvis, ou « pdf bureau »), imprimer, titre (valeur : le nouveau), remplacer (valeur : ancien => nouveau), enlever une partie (valeur : « la partie sur… »), retrouver un "
       "ancien document (valeur : ce qu'il en dit), reponses (auto, documents, jamais : quand l'encadré s'ouvre).",
       {"action": {"type": "string", "enum": _ACTIONS}, "valeur": {"type": "string"}}, ["action"],
       court="L'encadré affiché : montrer, fermer, agrandir, caler, copier, enregistrer (pdf, docx), imprimer, retrouver un ancien document.")
@@ -46,6 +46,9 @@ def encadre(action: str, valeur: str = "") -> str:
         vieux, _, neuf = str(valeur).partition("=>")
         n = artefacts.remplacer(vieux.strip(), neuf.strip()) if neuf.strip() else 0
         return (f"C'est remplacé, {n} fois." if n > 1 else "C'est remplacé.") if n else f"Je ne trouve pas « {vieux.strip()} » dans le document."
+    if action == "enlever":
+        nom = artefacts.enlever(valeur if valeur.lower().startswith(("enl", "ret", "sup", "vir", "eff")) else f"enlève {valeur}")
+        return f"C'est enlevé : {nom}." if nom else "Je ne trouve pas cette partie dans le document."
     if action == "copier":
         r = artefacts.copier({})
         return "C'est copié." if r["ok"] else r["message"]
