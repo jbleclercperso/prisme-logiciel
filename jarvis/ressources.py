@@ -11,7 +11,9 @@ Partage de la carte (réglage `ressources.partage`) : un seul gros occupant à l
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +21,7 @@ import threading
 import time
 from collections import deque
 
+from . import config as _config
 from . import local
 
 MO = 1024 * 1024
@@ -299,8 +302,17 @@ def avant_reponse(config: dict) -> str:
     return ""
 
 
-GRAND = "huihui_ai/qwen3-abliterated:30b-a3b"     # carte libre : plus précis (MoE : rapide même en débordant)
-REPLIS = ["huihui_ai/qwen3-abliterated:8b", "huihui_ai/qwen3-abliterated:4b", "huihui_ai/qwen3-abliterated:1.7b"]
+# --------------------------------------------------------------------------- quel modèle, à quel moment (0.45)
+# Petits modèles capables d'être le résident, du meilleur au moins bon. Justesse aux questions mesurée par un tiers
+# (home-assistant-datasets, en anglais) : qwen3.5 4b 94 %, gemma4 e4b 86 %, qwen3 4b 74 %. Le français n'est mesuré
+# que par « teste mes modèles » (outils/essai_modeles.py). Un nom se lit sans son éditeur (« huihui_ai/ »).
+RESIDENTS = [r"qwen3\.5[^:]*:4b", r"gemma-?4[^:]*:e4b", r"qwen3(?!\.)[^:]*:4b-instruct", r"qwen3(?!\.)[^:]*:4b",
+             r"gemma-?4[^:]*:e2b", r"qwen3(?:\.5)?[^:]*:8b", r"qwen3\.5[^:]*:2b", r"qwen3(?!\.)[^:]*:1\.7b"]
+RESIDENT_MAX_MO = 6500      # au-delà il ne tient plus à côté de ComfyUI (gemma4:e4b complet = 9,5 Go ; sa version qat 6,1)
+# Modèles à experts (MoE) : 3 ou 4 milliards actifs seulement, donc vifs même quand une partie reste en mémoire vive.
+MOE = re.compile(r"-a\d+b(?![a-z\d])|gemma-?4[^:]*:26b|qwen[34](?!\.8)[^:]*:3[05]b|gpt-oss|mixtral|[-:]moe\b")
+PART_MOE, PART_DENSE = 0.35, 0.98    # part mini sur la carte sans mesure : un dense qui déborde tombe à 2-8 jetons/s
+RAM_MARGE_MO = 2500                  # mémoire vive à laisser libre en plus de ce que le modèle y met
 _tailles: dict = {"t": 0.0, "mo": {}}
 
 
@@ -312,7 +324,7 @@ def _installes(config: dict) -> dict:
     try:
         tags = requests.get(local.base(config) + "/api/tags", timeout=3).json().get("models", [])
         _tailles["mo"] = {str(t.get("name")): round(int(t.get("size") or 0) / MO) for t in tags
-                          if not local.est_index(str(t.get("name")))}     # 0.40 : bge-m3 n'est pas un cerveau
+                          if local.conversation(str(t.get("name")))}     # ni index (bge-m3), ni modèle en ligne
         _tailles["t"] = time.time()
     except Exception:
         pass
@@ -325,39 +337,242 @@ def besoin_mo(poids: int, contexte: int) -> int:
     return poids + contexte * 80 // 1000 + 400     # mesuré : 14b à 16k = 10,3 Go chargé (fichier 9,0 Go)
 
 
+def _court(nom: str) -> str:
+    return str(nom).strip().lower().rsplit("/", 1)[-1]
+
+
+def petits(sizes: dict) -> list[str]:
+    """Les modèles installés qui peuvent être le résident, du meilleur au moins bon."""
+    out = []
+    for motif in RESIDENTS:
+        out += [n for n, mo in sorted(sizes.items(), key=lambda kv: kv[1]) if n not in out and mo <= RESIDENT_MAX_MO
+                and re.match(motif + r"(?![\d.])", _court(n)) and "thinking" not in n and not local.variante(n)]
+    return out
+
+
 def resident(config: dict) -> str:
     """Le petit modèle TOUJOURS prêt sur la carte (0.44) : il répond en 0,2-1 s quand le gros n'est pas chargé
     (ComfyUI génère, démarrage, rechargement en cours). Jamais déchargé pour ComfyUI. `cerveau.resident` ; vide =
-    le plus petit modèle installé de la liste des replis ; « non » = pas de résident."""
+    le meilleur petit modèle INSTALLÉ (RESIDENTS, ou `cerveau.replis` lu dans l'ordre écrit) ; « non » = pas de résident.
+    Un nom réglé mais pas téléchargé ne laisse plus Jarvis sans résident : on prend le meilleur installé."""
     c = config["cerveau"]
     want = str(c.get("resident") or "").strip()
     if want.lower() in ("non", "aucun", "false", "0"):
         return ""
     sizes = _installes(config)
-    if want:
-        return next((k for k in sizes if local.same(k, want)), "")
-    for n in list(c.get("replis") or REPLIS)[::-1][1:] + list(c.get("replis") or REPLIS)[-1:]:
-        hit = next((k for k in sizes if local.same(k, n)), "")
-        if hit:                                         # 4b d'abord (1.7b trop faible pour les outils), puis 8b, 1.7b
+    for n in [want] * bool(want) + list(c.get("replis") or []):
+        hit = next((k for k in sizes if local.same(k, str(n))), "")
+        if hit:
             return hit
-    return ""
+    return next(iter(petits(sizes)), "")
+
+
+_moe_vu: dict = {}
+
+
+def est_moe(config: dict, nom: str) -> bool:
+    """Modèle à experts ? Le nom suffit presque toujours ; sinon Ollama le dit (fiche du modèle, lue une fois)."""
+    if MOE.search(_court(nom)):
+        return True
+    if nom not in _moe_vu:
+        if next((v for k, v in _tailles["mo"].items() if local.same(k, nom)), 0) < 11000:
+            return False                                # petit : la question ne se pose pas
+        try:
+            import requests
+            info = requests.post(local.base(config) + "/api/show", json={"model": nom}, timeout=3).json().get("model_info") or {}
+            _moe_vu[nom] = any(k.endswith(".expert_count") and int(v or 0) > 1 for k, v in info.items())
+        except Exception:
+            return False
+    return _moe_vu[nom]
+
+
+# --- débit réel, retenu d'une fois sur l'autre (data/debits.json) : la mesure passe avant toute règle de famille
+_debits: dict = {"lu": None, "d": {}}
+_debits_lock = threading.Lock()
+
+
+def _debits_lire() -> dict:
+    path = _config.DATA / "debits.json"
+    if _debits["lu"] != str(path):
+        try:
+            _debits["d"] = dict(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            _debits["d"] = {}
+        _debits["lu"] = str(path)
+    return _debits["d"]
+
+
+def retenir_debit(nom: str, debit: float, part: float) -> None:
+    """Un débit mesuré (jetons/s) avec cette part du modèle sur la carte ; lissé si la part n'a pas bougé."""
+    if debit <= 0 or not 0 < part <= 1.01:
+        return
+    with _debits_lock:
+        d = _debits_lire()
+        old = d.get(_cle(nom)) or {}
+        if old and abs(float(old.get("part", 0)) - part) <= 0.1:
+            debit = 0.6 * float(old.get("debit", debit)) + 0.4 * debit
+        d[_cle(nom)] = {"debit": round(debit, 1), "part": round(min(part, 1.0), 2), "t": round(time.time())}
+        try:
+            path = _config.DATA / "debits.json"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def _cle(nom: str) -> str:
+    n = str(nom).strip().lower()
+    return n if ":" in n.rsplit("/", 1)[-1] else n + ":latest"
+
+
+def noter_debit(config: dict, nom: str, mesures: dict) -> None:
+    """Après une réponse du modèle local : son débit réel est retenu, s'il est assez gros pour déborder de la carte.
+    En fond (il faut demander à Ollama où est le modèle) ; jamais pendant une génération de ComfyUI."""
+    try:
+        n, s = int(mesures.get("eval_count") or 0), float(mesures.get("eval_duration") or 0) / 1e9
+    except (AttributeError, TypeError, ValueError):
+        return
+    gros_ = MOE.search(_court(nom)) or next((v for k, v in _tailles["mo"].items() if local.same(k, nom)), 0) > 8000
+    if n < 20 or s <= 0 or not gros_ or (dernier.get("comfyui") or {}).get("en_cours"):
+        return
+
+    def run() -> None:
+        m = next((m for m in local.loaded(config) if local.same(m["nom"], nom) and m["taille"]), None)
+        if m:
+            retenir_debit(nom, n / s, m["carte"] / m["taille"])
+    threading.Thread(target=run, daemon=True, name="debit").start()
+
+
+def debit_connu(nom: str, part: float) -> float | None:
+    """Le débit déjà mesuré, s'il vaut encore pour cette part sur la carte ; None = à essayer. Une bonne mesure vaut un
+    mois, une mauvaise deux jours : le PC était peut-être chargé à ce moment-là."""
+    e = _debits_lire().get(_cle(nom))
+    try:
+        if not e or abs(float(e["part"]) - part) > 0.12 or \
+                time.time() - float(e["t"]) > (30 if float(e["debit"]) >= 12 else 2) * 86400:
+            return None
+        return float(e["debit"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def choisi(config: dict, nom: str) -> int:
+    """Ce modèle est-il un choix de JB ? 2 = profil demandé (« passe en mode gros »), 1 = modèle nommé dans ses
+    réglages, 0 = repris tout seul parmi ceux d'Ollama (local.adopt)."""
+    if os.environ.get("JARVIS_OLLAMA_MODELE", "").strip():
+        return 2
+    p = _config.profile(config)
+    if not local.same(p["modele"], nom):
+        return 0
+    if p["nom"] != "generaliste":
+        return 2
+    return 0 if any(str(x).startswith("generaliste : ") for x in config["cerveau"].get("modeles_repris") or []) else 1
+
+
+def carte_min(config: dict, nom: str) -> float:
+    """Part du modèle à avoir sur la carte pour s'en servir sans l'avoir mesuré : `carte_min` du profil, sinon selon
+    la famille. Un dense que JB a voulu a droit à un essai plus tôt : son débit mesuré tranchera ensuite."""
+    for p in (config["cerveau"].get("profils") or {}).values():
+        if isinstance(p, dict) and p.get("carte_min") and local.same(str(p.get("modele") or ""), nom):
+            return float(p["carte_min"])
+    if est_moe(config, nom):
+        return PART_MOE
+    return {2: 0.5, 1: 0.85}.get(choisi(config, nom), PART_DENSE)
+
+
+def _debit_min(config: dict, nom: str) -> float:
+    """Débit sous lequel on préfère le résident : jamais pour un profil demandé, à moitié pour un modèle nommé."""
+    base = float(config["cerveau"].get("debit_min", 12) or 0)
+    return {2: 0.0, 1: base / 2}.get(choisi(config, nom), base)
 
 
 def sur_carte(loaded: list[dict], nom: str) -> bool:
     return any(local.same(m["nom"], nom) and m["taille"] and m["carte"] >= m["taille"] * 0.98 for m in loaded)
 
 
-def place_pour(config: dict, nom: str, contexte: int, loaded: list[dict] | None = None) -> bool:
-    """Le modèle tient-il sur la carte, à côté de ce qui y est déjà (ComfyUI, résident, Whisper) ?"""
+def _part(loaded: list[dict], nom: str) -> float | None:
+    """Part du modèle sur la carte (0 à 1), None s'il n'est pas chargé."""
+    m = next((m for m in loaded if local.same(m["nom"], nom) and m["taille"]), None)
+    return None if m is None else min(1.0, m["carte"] / m["taille"])
+
+
+def utilisable(config: dict, nom: str, loaded: list[dict]) -> bool:
+    """Le modèle chargé répond-il assez vite pour s'en servir tout de suite ? En entier sur la carte : oui. À cheval :
+    son débit mesuré décide ; pas encore mesuré, la règle de sa famille."""
+    part = _part(loaded, nom)
+    if part is None:
+        return False
+    if part >= PART_DENSE:
+        return True
+    vu = debit_connu(nom, part)
+    return vu >= _debit_min(config, nom) if vu is not None else part >= carte_min(config, nom)
+
+
+def ram_libre_mo() -> int:
+    try:
+        import psutil
+        return round(psutil.virtual_memory().available / MO)
+    except Exception:
+        return 0
+
+
+def chargeable(config: dict, nom: str, contexte: int, loaded: list[dict] | None = None,
+               cache: float = 3) -> tuple[bool, float, str]:
+    """Peut-on charger ce modèle maintenant ? (oui/non, part qui tiendrait sur la carte, ce qui manque).
+    À côté de ce qui occupe déjà la carte (Whisper, ComfyUI) ; le résident, lui, peut céder sa place : Ollama le
+    retire tout seul et il revient dès que ComfyUI génère. Ce qui déborde doit tenir en mémoire vive LIBRE."""
     sizes = _installes(config)
     mo = next((v for k, v in sizes.items() if local.same(k, nom)), 0)
-    cards = cartes(cache=3)
+    cards = cartes(cache=cache)
     if not mo or not cards or not cards[0].get("total"):
-        return True                                     # rien de mesurable : Ollama décide
+        return True, 1.0, ""                            # rien de mesurable : Ollama décide
     loaded = local.loaded(config) if loaded is None else loaded
-    deja = sum(m["carte"] for m in loaded if local.same(m["nom"], nom)) / MO
-    free = cards[0]["total"] - cards[0]["utilise"] + deja - 500
-    return besoin_mo(mo, contexte) <= free
+    res = resident(config)
+    libre = cards[0]["total"] - cards[0]["utilise"] - 500
+    libre += sum(m["carte"] for m in loaded if local.same(m["nom"], nom) or (res and local.same(m["nom"], res))) / MO
+    besoin = besoin_mo(mo, contexte)
+    part = max(0.0, min(1.0, libre / besoin))
+    if part >= 1:
+        return True, 1.0, ""
+    if part < carte_min(config, nom):
+        return False, part, f"il manque {_go(besoin - libre)} sur la carte graphique"
+    vu = debit_connu(nom, part)
+    if vu is not None and vu < _debit_min(config, nom):
+        return False, part, f"à cheval sur la mémoire vive il n'écrit que {vu:.0f} jetons par seconde"
+    manque = (1 - part) * besoin + RAM_MARGE_MO - ram_libre_mo()
+    if manque > 0:
+        return False, part, f"il manque {_go(manque)} de mémoire vive libre"
+    return True, part, ""
+
+
+def place_pour(config: dict, nom: str, contexte: int, loaded: list[dict] | None = None) -> bool:
+    return chargeable(config, nom, contexte, loaded)[0]
+
+
+_essais: dict = {}          # modèle -> [(heure, résident chargé à ce moment)] : chargements lancés depuis 10 min
+_ignore: dict = {}          # le modèle principal ne peut pas servir en ce moment : {"nom", "motif", "n", "resident"}
+
+
+def _essai_permis(nom: str, residents_charges: bool, now: float | None = None) -> bool:
+    """Deux chargements au plus en 10 minutes : si le modèle repart aussitôt (Ollama n'a pas la place pour les deux),
+    on n'insiste pas à chaque demande. Redemander dans les 45 s, c'est le même chargement."""
+    now = time.time() if now is None else now
+    vus = _essais[_cle(nom)] = [e for e in _essais.get(_cle(nom), []) if now - e[0] < 600]
+    if vus and now - vus[-1][0] < 45:
+        return True
+    if len(vus) >= 2:
+        return False
+    vus.append((now, residents_charges))
+    return True
+
+
+def essai_en_cours() -> bool:
+    """« Teste mes modèles » tourne-t-il (outils/essai_modeles.py) ? Son fichier d'état est rafraîchi à chaque question."""
+    try:
+        f = _config.DATA / "essai-modeles-etat.json"
+        return time.time() - f.stat().st_mtime < 300 and bool(json.loads(f.read_text(encoding="utf-8")).get("en_cours"))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 _vu_comfy = {"t": 0.0, "gen": False}
@@ -388,10 +603,10 @@ def comfy_genere(config: dict) -> bool:
 
 def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     """Quel modèle local pour CETTE demande (0.44 : « jamais attendre un chargement »).
-    Le principal (14b) s'il est DÉJÀ en entier sur la carte ; sinon le résident (4b, toujours prêt), et le principal
-    se charge en fond s'il a la place et que ComfyUI ne génère pas (« precharger »). Fenêtre toujours la même :
-    changer num_ctx fait recharger le modèle par Ollama (34 s pour le 14b chez JB). Jamais le processeur (47 s
-    pour relire la consigne, mesuré le 19/12). Renvoie {modele, contexte, carte, raison, precharger}."""
+    Le principal s'il est DÉJÀ chargé et assez rapide (en entier sur la carte, ou à cheval si c'est un modèle à
+    experts ou si son débit mesuré suffit) ; sinon le résident, et le principal se charge en fond s'il le peut et que
+    ComfyUI ne génère pas (« precharger »). Fenêtre toujours la même : changer num_ctx fait recharger le modèle par
+    Ollama (34 s pour le 14b chez JB). Renvoie {modele, contexte, carte, raison, precharger}."""
     out = {"modele": principal, "contexte": contexte, "carte": True, "raison": "", "precharger": ""}
     if not settings(config)["partage"] or config["cerveau"].get("choix_auto", True) is False:
         return out
@@ -399,17 +614,46 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
     if not res or local.same(res, principal):
         return out
     loaded = local.loaded(config)
-    gen = comfy_genere(config)
-    if sur_carte(loaded, principal):
-        if not gen:
-            return out
+    repli = {**out, "modele": res, "raison": "resident"}
+    if essai_en_cours():                                # essai des modèles : on répond avec celui qui est chargé
+        la = next((m["nom"] for m in loaded if m["nom"] and not local.est_index(m["nom"])), "")
+        return {**repli, "modele": la or res}
+    part = _part(loaded, principal)
+    if comfy_genere(config):
         # 20/12 : 14b et ComfyUI ensemble sur la carte = débordement en mémoire partagée, 2 jetons/s (43 s
-        # mesurées chez JB pour 78 jetons). Pendant une génération : le résident répond, le 14b s'en va.
+        # mesurées chez JB pour 78 jetons). Pendant une génération : le résident répond, le gros s'en va.
+        if part is None:
+            return repli
+        _essais.pop(_cle(principal), None)
         threading.Thread(target=local.unload, args=(config, principal), daemon=True).start()
-        return {"modele": res, "contexte": contexte, "carte": True, "raison": "comfyui", "precharger": ""}
-    fits = not gen and place_pour(config, principal, contexte, loaded)
-    return {"modele": res, "contexte": contexte, "carte": True, "raison": "resident",
-            "precharger": principal if fits else ""}
+        return {**repli, "raison": "comfyui"}
+    pret = part is not None and utilisable(config, principal, loaded)
+    if pret and part >= PART_DENSE:
+        _ignore.clear()
+        return out
+    a_cote = _part(loaded, res) is not None
+    # déjà prêt : la mesure de la surveillance (20 s) suffit, pas de nvidia-smi (0,1 s) à chaque demande
+    ok, possible, motif = chargeable(config, principal, contexte, loaded, cache=30 if pret else 3)
+    if part is not None:
+        # chargé à cheval (la carte était prise à ce moment-là) et la place est revenue : il est rechargé en entier,
+        # une fois ; Ollama garderait sinon la même répartition
+        gain = 0.3 if pret else 0.15
+        if ok and possible >= min(PART_DENSE, part + gain) > part and _essai_permis(principal, a_cote):
+            threading.Thread(target=local.unload, args=(config, principal), daemon=True).start()
+            return repli
+        if pret:
+            _ignore.clear()
+            return out
+        ok, motif = False, motif or f"il ne tient qu'à {part * 100:.0f} % sur la carte graphique"
+    elif ok:
+        vus = _essais.get(_cle(principal)) or []
+        if vus and vus[-1][1] and not a_cote and time.time() - vus[-1][0] < 60:
+            return out                                  # en cours de chargement, le résident lui a cédé la place :
+        ok = _essai_permis(principal, a_cote)           # le rappeler ferait tout recharger, on attend le principal
+        motif = "" if ok else "la carte graphique est trop disputée, il repart aussitôt chargé"
+    if not ok:                                          # dit une fois (alertes) : jamais ignoré en silence
+        _ignore.update(nom=principal, motif=motif, resident=res, n=_ignore.get("n", 0) + 1)
+    return {**repli, "precharger": principal if ok else ""}
 
 
 _repos: dict = {}                       # url ComfyUI -> {"id": dernier travail vu, "t": dernière activité, "rendu": bool}
@@ -506,6 +750,7 @@ def comfy_garde_la_main(config: dict, snap: dict) -> bool:
         gone = local.unload(config, m["nom"]) or gone
     if gone:
         print("[ressources] ComfyUI génère : le gros modèle local lui laisse la carte (le résident reste).")
+        _essais.clear()                                 # parti exprès : son retour n'est pas un aller-retour
         _a_rendre["oui"] = True
     return gone
 
@@ -573,7 +818,7 @@ def alertes(snap: dict, config: dict, now: float | None = None) -> list[str]:
             top = []
         once("ram", f"La mémoire du PC est presque pleine ({r['pct']:.0f} %)."
                     + (f" Le plus gros : {top[0]['nom']} ({_go(top[0]['mo'])})." if top else ""))
-    split = [m for m in snap.get("modeles") or [] if 0 < m["carte"] < m["taille"]]
+    split = [m for m in snap.get("modeles") or [] if 0 < m["carte"] < m["taille"] and not _vif(m, config)]
     if split and snap.get("cartes"):
         c = snap.get("comfyui")
         why = ("ComfyUI en garde une partie" if c and c.get("vram_total") and c.get("vram_libre") is not None
@@ -584,7 +829,18 @@ def alertes(snap: dict, config: dict, now: float | None = None) -> list[str]:
             and not (snap.get("comfyui") or {}).get("en_cours"):
         once("carte", f"La carte graphique est pleine ({snap['cartes'][0]['pct']:.0f} %) alors que ni mon modèle ni "
                       "une génération ne tournent : un autre programme l'occupe.")
+    if _ignore.get("n", 0) >= 3 and not (snap.get("comfyui") or {}).get("en_cours"):    # jamais ignoré en silence
+        once("ignore " + _ignore["nom"], f"Je ne peux pas me servir de {_court(_ignore['nom'])}, ton modèle "
+             f"principal : {_ignore['motif']}. En attendant je réponds avec {_court(_ignore['resident'])}.")
     return out
+
+
+def _vif(m: dict, config: dict) -> bool:
+    """Modèle à cheval mais rapide quand même (mesuré, ou modèle à experts pas encore mesuré) : rien à signaler."""
+    part = m["carte"] / m["taille"]
+    vu = debit_connu(m["nom"], part)
+    return vu >= float(config["cerveau"].get("debit_min", 12) or 0) if vu is not None else (
+        bool(MOE.search(_court(m["nom"]))) and part >= PART_MOE)
 
 
 def mesure(config: dict) -> dict:

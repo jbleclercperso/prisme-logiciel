@@ -625,6 +625,8 @@ class OllamaBrain(Brain):
                 print(f"[ollama] {self.model.rsplit('/', 1)[-1]} : chargement {load:.2f} s | relu {n} jetons en {pd:.2f} s"
                       f" | écrit {ec} jetons en {ed:.2f} s ({ec / ed if ed else 0:.0f}/s)"
                       f"{' | FROID (modèle rechargé)' if load > 1.5 else ''}")
+                from . import ressources
+                ressources.noter_debit(self.config, self.model, data)       # 0.45 : débit réel, pour choix_modele
         except (TypeError, ValueError):
             pass
         if n < 500:

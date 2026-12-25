@@ -2423,6 +2423,7 @@ def test_local_first_0_32():
             with FakeOllama(models=[gen, dev]) as fake:
                 assert local.check(c)["ok"]
                 # --- cerveau local : profil changé à chaud, l'ancien modèle quitte la carte
+                c["cerveau"]["profils"]["rapide"]["modele"] = "qwen3.5:4b-q4_K_M"      # 0.45 : ce profil aussi reprend un modèle installé
                 seen = []
                 brain = make_brain(c, on_tool=lambda n, a: seen.append(n))
                 assert type(brain).__name__ == "OllamaBrain" and brain.model == gen
@@ -4204,12 +4205,12 @@ def test_conversation_gros_0_38():
 
     # --- profil « gros » : présent, à la demande, choisi d'après les mesures
     gros = cfgmod.profile(CONFIG, "gros")
-    assert (gros["modele"] == "qwen3.8:27b-q4_K_M" or "30b" in gros["modele"]) and gros["delai_max"] == 240   # adopté s'il est installé and pc.find_profile(CONFIG, "le gros modèle") == "gros"
+    assert (gros["modele"] == "gemma4:26b-a4b-it-qat" or "30b" in gros["modele"]) and gros["delai_max"] == 240   # adopté s'il est installé and pc.find_profile(CONFIG, "le gros modèle") == "gros"
     assert pc.find_profile(CONFIG, "puissant") == "gros" and pc.find_profile(CONFIG, "rapide") == "rapide"
     import yaml
     ROOT = Path(__file__).resolve().parent.parent
     plan = yaml.safe_load((ROOT / "outils" / "modeles-candidats.yaml").read_text(encoding="utf-8"))
-    assert [c["modele"] for c in plan["candidats"]["gros"]][0] == "qwen3.8:27b-q4_K_M" and plan["debit_min"] == 12
+    assert [c["modele"] for c in plan["candidats"]["gros"]][0] == "gemma4:26b-a4b-it-qat" and plan["debit_min"] == 12
     sys.path.insert(0, str(ROOT / "outils"))
     import installer_local
     res = [{"profil": "gros", "modele": "a:27b", "ok": True, "outil": True, "debit": 6.0},

@@ -37,8 +37,14 @@ cerveau:
     abliterated:   {modele: "huihui_ai/qwen3.5-abliterated:9b"}   # conversation ouverte, sans filtre
     developpement: {modele: "mimo-v2.6:9b-q4_K_M"}                # programmation
     rapide:        {modele: "qwen3.5:4b-q4_K_M"}                  # reponses simples, tres faible delai
-    gros:          {modele: "qwen3.8:27b-q4_K_M"}                 # 27 milliards : plus fin, plus lent (18 Go : deborde d'une carte de 16 Go). « installe le gros modele » le telecharge, le mesure et garde le meilleur candidat ; puis « passe en mode gros »
+    gros:          {modele: "gemma4:26b-a4b-it-qat"}              # 26 milliards dont 4 actifs a la fois (16 Go) : plus fin, reste vif meme en debordant un peu. « installe le gros modele » le telecharge, le mesure et garde le meilleur candidat ; puis « passe en mode gros »
     # par profil, au besoin : contexte: 32768   reflexion: true   alias: [mot, autre mot]
+    #                         carte_min: 0.6 = s'en servir des que 60 % du modele tient sur la carte
+    # Un modele absent d'Ollama est remplace tout seul par le meilleur deja installe (un Gemma 4 convient). Jamais de
+    # telechargement sans ton accord. « Teste mes modeles » (ou Essai-modeles.bat) mesure ceux que tu as et propose.
+  resident: ""                 # 0.45 : petit modele toujours pret sur la carte (repond quand ComfyUI genere) ; vide = le meilleur petit deja installe ; non = aucun
+  debit_min: 12                # 0.45 : un modele qui deborde de la carte est garde s'il ecrit au moins 12 jetons par seconde (mesure en service, data/debits.json)
+  essai_minutes: 25            # 0.45 : duree maximale de « teste mes modeles »
   ollama_demarrage: true       # lancer Ollama s'il est installe mais arrete
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
