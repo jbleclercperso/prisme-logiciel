@@ -171,6 +171,36 @@ def app_catalog(wait: bool = True) -> dict[str, tuple[str, str, str]]:
     return _catalog["apps"]
 
 
+# mots trop communs pour désigner un logiciel à eux seuls (« ouvre Google » n'est pas Google Drive)
+MOTS_VAGUES = {"app", "apps", "player", "media", "microsoft", "windows", "google", "outil", "outils", "tool", "tools",
+               "pro", "free", "setup", "aide", "help", "manager", "gestionnaire", "desktop", "documentation", "web",
+               "installer", "installation", "studio", "center", "centre", "new", "nouveau", "game", "games", "jeux"}
+DESINSTALLE = re.compile(r"^(?:un|des)install|^(?:remove|supprimer)\b")
+
+
+def _mot_entier(name: str, catalog: dict) -> tuple[str | None, float]:
+    """« VLC » désigne « VLC media player » : ce qui est dit est un ou plusieurs mots entiers du nom. Plusieurs
+    logiciels sans rapport portent ce mot : ressemblance trop faible pour un ordre direct (0,75)."""
+    said = re.sub(r"[^a-z0-9]+", " ", _norm(name)).split()
+    while len(said) > 1 and said[0] in ARTICLES:
+        said = said[1:]
+    if not said or all(w in MOTS_VAGUES or len(w) < 3 for w in said):
+        return None, 0.0
+    hits = []
+    for key, entry in catalog.items():
+        label = entry[0] if isinstance(entry, tuple) else str(entry)
+        words = re.sub(r"[^a-z0-9]+", " ", _norm(label)).split()
+        if DESINSTALLE.match(_norm(label)) or not any(words[i:i + len(said)] == said for i in range(len(words))):
+            continue
+        hits.append((words[:len(said)] != said, len(words), key, words))
+    if not hits:
+        return None, 0.0
+    hits.sort(key=lambda h: h[:2])
+    first = hits[0][3]                          # « VLC media player » et « VLC media player skinned » : le même
+    alone = all(h[3][:len(first)] == first for h in hits)
+    return hits[0][2], 0.9 if alone else 0.75
+
+
 def match_app(name: str, catalog: dict, cutoff: float = 0.74) -> tuple[str | None, float]:
     """Le logiciel du catalogue dont le nom ressemble le plus à ce qui a été dit (la reconnaissance vocale
     écorche les noms : « une app build » pour NapBuild). Renvoie (clé, ressemblance de 0 à 1)."""
@@ -179,8 +209,10 @@ def match_app(name: str, catalog: dict, cutoff: float = 0.74) -> tuple[str | Non
         return None, 0.0
     if want in catalog:
         return want, 1.0
-    best, score = None, 0.0
+    best, score = _mot_entier(name, catalog)
     for key in catalog:
+        if DESINSTALLE.match(key) and not DESINSTALLE.match(want):
+            continue                                         # « ouvre Krita » ne lance jamais « Uninstall Krita »
         if len(key) >= 4 and len(want) >= 4 and (key in want or want in key):
             s = 0.8 + 0.19 * min(len(key), len(want)) / max(len(key), len(want))
         else:
@@ -192,15 +224,56 @@ def match_app(name: str, catalog: dict, cutoff: float = 0.74) -> tuple[str | Non
     return (best, score) if score >= cutoff else (None, score)
 
 
-def _launch(target: str) -> None:
-    if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) and not re.match(r"^[a-z]:\\", target, re.I):
+def _guillemets(arguments: str) -> str:
+    """Arguments prêts pour un programme Windows. Un chemin dit ou écrit sans guillemets (« C:\\Mes vidéos\\été.mp4
+    --zoom=2 ») les reçoit s'il existe ; les options restent telles quelles."""
+    text = str(arguments or "").strip()
+    if not text:
+        return ""
+    bare = text.strip('"')
+    if '"' not in bare:
+        if os.path.exists(bare):
+            return f'"{bare}"'
+        if re.search(r"[\\/]", bare) and "://" not in bare and not bare.startswith("-"):
+            from .files import resolve                      # « images/capture.png » : alias parlé
+            try:
+                if resolve(bare).exists():
+                    return f'"{resolve(bare)}"'
+            except (OSError, ValueError):
+                pass
+    if '"' in text:
+        return text
+    for m in re.finditer(r"(?:(?<=\s)|^)(?:[A-Za-z]:[\\/]|/|\\\\)", text):
+        ends = [m.start() + i for i, c in enumerate(text[m.start():]) if c == " "] + [len(text)]
+        for end in reversed(ends):                          # le plus long morceau qui est un vrai chemin
+            if os.path.exists(text[m.start():end]):
+                return (text[:m.start()] + f'"{text[m.start():end]}" ' + _guillemets(text[end:])).strip()
+    return text
+
+
+def _launch(target: str, arguments: str = "") -> None:
+    """Lance un programme, un raccourci (.lnk compris), un fichier ou une adresse, avec ses arguments."""
+    if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) and not re.match(r"^[a-z]:[\\/]", target, re.I):
         if target.lower().startswith(("http://", "https://")):
             webbrowser.open(target)
             return
+        arguments = ""                                      # « ms-settings: » : rien à passer
+    args = _guillemets(arguments)
     if IS_WIN:
-        os.startfile(target)  # type: ignore[attr-defined]
+        if not args:
+            os.startfile(target)  # type: ignore[attr-defined]
+            return
+        try:                                                # ShellExecute transmet aussi les arguments à un .lnk
+            os.startfile(target, "open", args)  # type: ignore[attr-defined]
+        except TypeError:                                   # Python 3.9 et avant : startfile sans arguments
+            subprocess.Popen(f'start "" "{target}" {args}', shell=True)
     else:
-        subprocess.Popen([target])
+        import shlex
+        subprocess.Popen([target] + shlex.split(args))
+
+
+# applications du Microsoft Store qui ont aussi un programme classique : lui accepte un fichier
+STORE_EXE = {"paint": "mspaint.exe", "blocnotes": "notepad.exe", "notepad": "notepad.exe", "terminal": "wt.exe"}
 
 
 SKIP_DIRS = {"node_modules", ".git", "venv", ".venv", "__pycache__", "appdata", "windows", "$recycle.bin",
@@ -291,8 +364,9 @@ def _hunt(name: str, budget: float = 4.0, roots=None) -> str | None:
       "écorché par la reconnaissance vocale, ou par le chemin complet de son programme. Un seul appel suffit : "
       "l'outil cherche lui-même dans le menu Démarrer, le Bureau et les dossiers de programmes, et vérifie.",
       {"nom": {"type": "string"},
-       "arguments": {"type": "string", "description": "Optionnel : fichier ou URL à ouvrir avec."}},
-      ["nom"])
+       "arguments": {"type": "string", "description": "Optionnel : fichier ou URL à ouvrir avec, et options du "
+                                                      "programme (ex: C:\\Videos\\film.mp4 --fullscreen)."}},
+      ["nom"], court="Lance un logiciel par son nom (même écorché) et vérifie. arguments : fichier ou URL à ouvrir avec.")
 def _ouvrir_application(nom: str, arguments: str = "") -> str:
     return _open(nom, arguments)[0]
 
@@ -301,7 +375,7 @@ def _open(nom: str, arguments: str = "") -> tuple[str, str, str]:
     """Lance. Renvoie (message, nom retenu, cible) ; message « ERREUR… » si rien n'a été trouvé."""
     nom = str(nom or "").strip().strip('"')
     if os.path.isabs(nom) and os.path.exists(nom):          # chemin complet donné par le cerveau
-        _launch(nom)
+        _launch(nom, arguments)
         _learn(Path(nom).stem, nom)
         return f"Lancé : {Path(nom).stem}", Path(nom).stem, nom
     catalog = app_catalog()
@@ -309,21 +383,30 @@ def _open(nom: str, arguments: str = "") -> tuple[str, str, str]:
     if hit:
         label, kind, target = catalog[hit]
         if kind == "store":
-            subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
-        elif arguments and IS_WIN and ":" not in target[:12]:
-            subprocess.Popen(f'start "" "{target}" "{arguments}"', shell=True)
+            exe = STORE_EXE.get(hit) if arguments else None
+            try:
+                if exe:
+                    _launch(exe, arguments)
+                else:
+                    subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
+            except OSError:
+                exe = None
+                subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
+            if arguments and not exe:                       # jamais annoncé comme fait
+                return (f"Lancé : {label}, mais VIDE : cette application du Microsoft Store ne reçoit pas de fichier. "
+                        f"« {arguments} » n'est PAS ouvert dedans, dis-le.", label, target)
         else:
-            _launch(target)
+            _launch(target, arguments)
         return f"Lancé : {label}" + ("" if score >= 0.99 else f" (compris pour « {nom} »)"), label, target
     if IS_WIN:
         try:
-            os.startfile(nom)  # type: ignore[attr-defined]  # exécutable dans le PATH
+            _launch(nom, arguments)                         # exécutable dans le PATH
             return f"Lancé : {nom}", nom, nom
         except OSError:
             pass
     found = _hunt(nom)
     if found:
-        _launch(found)
+        _launch(found, arguments)
         _learn(Path(found).stem if squash(Path(found).stem) else nom, found)
         return f"Lancé : {Path(found).stem} (trouvé ici : {found})", Path(found).stem, found
     close = difflib.get_close_matches(squash(nom), list(catalog), n=5, cutoff=0.45)

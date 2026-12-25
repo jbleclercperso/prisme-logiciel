@@ -59,6 +59,24 @@ def _size(n: float) -> str:
     return f"{n:.1f} To"
 
 
+def _mo(n: float) -> str:
+    """Taille à la française, une décimale au-delà du méga : « 66,5 Mo », « 412 Ko », « 1,2 Go »."""
+    if n >= 2**30:
+        return f"{n / 2**30:.1f} Go".replace(".", ",")
+    if n >= 2**20:
+        return f"{n / 2**20:.1f} Mo".replace(".", ",")
+    return f"{max(1, round(n / 1024)) if n else 0} Ko"
+
+
+def _info(p) -> str:
+    """« (12,4 Mo, 02/11/2026) » : de quoi choisir un fichier sans autre appel."""
+    try:
+        st = os.stat(p)
+        return f"({'dossier' if os.path.isdir(p) else _mo(st.st_size)}, {time.strftime('%d/%m/%Y', time.localtime(st.st_mtime))})"
+    except OSError:
+        return ""
+
+
 PATH_DOC = ("Chemin complet, ou alias : bureau, documents, telechargements, images, musique, "
             "videos, maison (ex: 'bureau/rapport.docx').")
 
@@ -69,8 +87,14 @@ def lister_dossier(chemin: str) -> str:
     p = resolve(chemin)
     if not p.is_dir():
         return f"ERREUR : dossier introuvable : {p}"
-    entries = sorted(p.iterdir(), key=lambda e: (e.is_file(), e.name.lower()))
-    lines = [f"Contenu de {p} ({len(entries)} éléments) :"]
+
+    def order(e: Path):                                     # dossiers par nom, puis fichiers du plus récent au plus ancien
+        try:
+            return (e.is_file(), -e.stat().st_mtime if e.is_file() else 0, e.name.lower())
+        except OSError:
+            return (True, 0, e.name.lower())
+    entries = sorted(p.iterdir(), key=order)
+    lines = [f"Contenu de {p} ({len(entries)} éléments, fichiers du plus récent au plus ancien) :"]
     for e in entries[:200]:
         try:
             st = e.stat()
@@ -83,17 +107,8 @@ def lister_dossier(chemin: str) -> str:
     return "\n".join(lines)
 
 
-@tool("lire_fichier",
-      "Lit le texte d'un fichier (txt, md, csv, json, code, pdf, docx, xlsx). Un long document est rendu par "
-      "morceaux : le résultat indique la valeur de 'debut' à redonner pour lire la suite. Pour résumer ou "
-      "comparer des documents, lis-les en entier avant de répondre.",
-      {"chemin": {"type": "string", "description": PATH_DOC},
-       "debut": {"type": "integer", "description": "Position de départ pour lire la suite d'un long document."}},
-      ["chemin"])
-def lire_fichier(chemin: str, debut: int = 0) -> str:
-    p = resolve(chemin)
-    if not p.is_file():
-        return f"ERREUR : fichier introuvable : {p}"
+def lire_texte(p: Path) -> str:
+    """Tout le texte d'un fichier (txt, csv, code, pdf, docx, xlsx)  ; ValueError s'il est illisible."""
     ext = p.suffix.lower()
     if ext == ".pdf":
         from pypdf import PdfReader
@@ -116,8 +131,26 @@ def lire_fichier(chemin: str, debut: int = 0) -> str:
     else:
         data = p.read_bytes()
         if b"\x00" in data[:2000]:
-            return f"ERREUR : {p.name} est un fichier binaire ({_size(len(data))}), illisible en texte."
+            raise ValueError(f"{p.name} est un fichier binaire ({_size(len(data))}), illisible en texte.")
         text = data.decode("utf-8", "replace")
+    return text
+
+
+@tool("lire_fichier",
+      "Lit le texte d'un fichier (txt, md, csv, json, code, pdf, docx, xlsx). Un long document est rendu par "
+      "morceaux : le résultat indique la valeur de 'debut' à redonner pour lire la suite. Pour résumer ou "
+      "comparer des documents, lis-les en entier avant de répondre.",
+      {"chemin": {"type": "string", "description": PATH_DOC},
+       "debut": {"type": "integer", "description": "Position de départ pour lire la suite d'un long document."}},
+      ["chemin"])
+def lire_fichier(chemin: str, debut: int = 0) -> str:
+    p = resolve(chemin)
+    if not p.is_file():
+        return f"ERREUR : fichier introuvable : {p}"
+    try:
+        text = lire_texte(p)
+    except ValueError as e:
+        return f"ERREUR : {e}"
     start = max(0, int(debut))
     chunk = text[start:start + MAX_CHARS]
     if start + MAX_CHARS < len(text):
@@ -164,7 +197,8 @@ def creer_dossier(chemin: str) -> str:
 
 
 @tool("chercher_fichiers",
-      "Cherche des fichiers par nom (motif avec *, ex: '*facture*.pdf') dans un dossier et ses sous-dossiers.",
+      "Cherche des fichiers par nom (motif avec *, ex: '*facture*.pdf') dans un dossier et ses sous-dossiers. "
+      "Donne le chemin, la taille et la date de chacun, du plus récent au plus ancien.",
       {"motif": {"type": "string"},
        "dossier": {"type": "string", "description": "Où chercher (défaut : maison). " + PATH_DOC}},
       ["motif"])
@@ -174,18 +208,27 @@ def chercher_fichiers(motif: str, dossier: str = "maison") -> str:
     if "*" not in motif and "?" not in motif:
         motif = f"*{motif}*"
     motif = motif.lower()
+    plain = _norm(motif)                                    # « été » trouve « ete », et l'inverse
     skip = {"appdata", "node_modules", ".git", "$recycle.bin", ".venv", "__pycache__"}
     found, deadline = [], time.time() + 20
     for root, dirs, files in os.walk(base):
         dirs[:] = [d for d in dirs if d.lower() not in skip and not d.startswith(".")]
         for name in files + dirs:
-            if fnmatch.fnmatch(name.lower(), motif):
+            if fnmatch.fnmatch(name.lower(), motif) or fnmatch.fnmatch(_norm(name), plain):
                 found.append(os.path.join(root, name))
-        if len(found) >= 50 or time.time() > deadline:
+        if len(found) >= 500 or time.time() > deadline:
             break
     if not found:
         return f"Aucun résultat pour '{motif}' dans {base}."
-    return f"{len(found)} résultat(s) :\n" + "\n".join(found[:50])
+
+    def quand(f: str) -> float:
+        try:
+            return os.path.getmtime(f)
+        except OSError:
+            return 0.0
+    found.sort(key=quand, reverse=True)
+    more = f"\n... et {len(found) - 50} autres" if len(found) > 50 else ""
+    return f"{len(found)} résultat(s) :\n" + "\n".join(f"{f}  {_info(f)}".rstrip() for f in found[:50]) + more
 
 
 @tool("taille_dossiers",
