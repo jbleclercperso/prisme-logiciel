@@ -585,6 +585,19 @@ def test_outils_declares():
         assert "uniquement sous Windows" in tools.execute(nom, a), nom
 
 
+def test_filtre_de_la_piece():
+    """Sans « Jarvis », « 2 » passe le filtre seulement quand les numéros sont affichés."""
+    from jarvis import voice
+    pose()
+    numeros.relever_brut = lambda hwnds: _els("Accueil", "Connexion")
+    v = voice.Listener.__new__(voice.Listener)
+    v.cfg, v.last, v._fin_parole = {"filtre_adresse": True}, {}, 0.0
+    assert not v.for_me("deux")
+    dis("montre les numéros")
+    assert v.for_me("deux") and not v.for_me("le chat dort sur le canapé")
+    dis("cache les numéros"); assert not v.for_me("deux")
+
+
 def test_vitesse_de_reconnaissance():
     pose()
     phrases = ["descends un peu", "quel est le meilleur vin pour un gigot", "raconte moi une histoire de pirates en trois phrases"] * 40

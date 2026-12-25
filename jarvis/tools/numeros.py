@@ -114,9 +114,14 @@ def _relever_uia(hwnds: list[int]) -> list[Element]:
     from .. import cartes_applis
     ui = cartes_applis._ui_fil()
     U = ui.UIA
-    cache = ui.cache.Clone()
-    for p in (U.UIA_IsOffscreenPropertyId, U.UIA_IsEnabledPropertyId):
-        cache.AddProperty(p)
+    cache, detail = ui.cache, False
+    try:
+        cache = ui.cache.Clone()
+        for p in (U.UIA_IsOffscreenPropertyId, U.UIA_IsEnabledPropertyId):
+            cache.AddProperty(p)
+        detail = True
+    except Exception as e:                                  # sans ces deux précisions : le cadre de la fenêtre suffit
+        print(f"[numéros] relevé simple ({type(e).__name__})")
     cond = ui.cond
     try:                                                    # et tout ce qui dit savoir être cliqué, même sans type connu
         cond = ui.uia.CreateOrCondition(cond, ui.uia.CreatePropertyCondition(U.UIA_IsInvokePatternAvailablePropertyId, True))
@@ -132,14 +137,14 @@ def _relever_uia(hwnds: list[int]) -> list[Element]:
                 continue
             try:
                 r = e.CachedBoundingRectangle
-                if not e.GetCachedPropertyValue(U.UIA_IsEnabledPropertyId):
+                if detail and not e.GetCachedPropertyValue(U.UIA_IsEnabledPropertyId):
                     continue
-                cache_ = bool(e.GetCachedPropertyValue(U.UIA_IsOffscreenPropertyId))
+                hors = detail and bool(e.GetCachedPropertyValue(U.UIA_IsOffscreenPropertyId))
             except Exception:
                 continue
             nom = cartes_applis.propre(e.CachedName) or ("" if t in ("Edit", "ComboBox") else
                                                          cartes_applis.propre(e.CachedAutomationId))
-            out.append(Element(" ".join(nom.split())[:120], t, (r.left, r.top, r.right, r.bottom), e, not cache_))
+            out.append(Element(" ".join(nom.split())[:120], t, (r.left, r.top, r.right, r.bottom), e, not hors))
     return out
 
 

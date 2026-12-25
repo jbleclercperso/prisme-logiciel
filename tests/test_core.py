@@ -1666,7 +1666,7 @@ def test_direct_orders_without_brain():
         "Mets le volume à 30 %": ("volume", {"action": "niveau", "niveau": 30}),
         "volume à cinquante": ("volume", {"action": "niveau", "niveau": 50}),
         "Coupe le son": ("volume", {"action": "muet"}),
-        "Mets la musique en pause": ("media", {"action": "lecture_pause"}),
+        "Mets la musique en pause": ("media", {"action": "pause"}),       # 0.45 : plus une bascule
         "Chanson suivante": ("media", {"action": "suivant"}),
         "Quelle heure est-il ?": ("", {}),
         "Jarvis, on est quel jour ?": ("", {}),

@@ -131,7 +131,7 @@ class Windows:
         self.ENUM = ctypes.WINFUNCTYPE(B, H, L)
         self.ENUMMON = ctypes.WINFUNCTYPE(B, wt.HMONITOR, wt.HDC, ctypes.POINTER(wt.RECT), L)
         for nom, res, args in (
-                ("GetForegroundWindow", H, []), ("GetWindowTextW", I, [H, wt.LPWSTR, I]), ("GetClassNameW", I, [H, wt.LPWSTR, I]),
+                ("GetForegroundWindow", H, []), ("InternalGetWindowText", I, [H, wt.LPWSTR, I]), ("GetClassNameW", I, [H, wt.LPWSTR, I]),
                 ("GetWindowThreadProcessId", D, [H, ctypes.POINTER(D)]), ("IsWindow", B, [H]), ("IsWindowVisible", B, [H]),
                 ("IsIconic", B, [H]), ("IsZoomed", B, [H]), ("IsWindowEnabled", B, [H]), ("ShowWindow", B, [H, I]),
                 ("ShowWindowAsync", B, [H, I]), ("SetForegroundWindow", B, [H]), ("BringWindowToTop", B, [H]),
@@ -147,6 +147,7 @@ class Windows:
             f.restype, f.argtypes = res, args
         k.OpenProcess.restype, k.OpenProcess.argtypes = wt.HANDLE, [D, B, D]
         k.CloseHandle.argtypes = [wt.HANDLE]
+        k.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, D, wt.LPWSTR, ctypes.POINTER(D)]
         self.a.OpenProcessToken.argtypes = [wt.HANDLE, D, ctypes.POINTER(wt.HANDLE)]
         self.dwm.DwmGetWindowAttribute.argtypes = [H, D, ctypes.c_void_p, D]
         self.dpi_fil()
@@ -164,16 +165,23 @@ class Windows:
     # --- fenêtres
     def info(self, h: int) -> Fenetre:
         buf, cls, pid = ctypes.create_unicode_buffer(512), ctypes.create_unicode_buffer(256), self.wt.DWORD()
-        self.u.GetWindowTextW(h, buf, 512)
+        self.u.InternalGetWindowText(h, buf, 512)               # GetWindowText attendrait une fenêtre à nous qui dort
         self.u.GetClassNameW(h, cls, 256)
         self.u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-        exe = ""
+        return Fenetre(int(h), buf.value.strip(), cls.value.lower(), pid.value, self.programme(pid.value), bool(self.u.IsIconic(h)))
+
+    def programme(self, pid: int) -> str:
+        """Nom du programme, en minuscules et sans .exe (lisible même pour un programme en administrateur)."""
+        p = self.k.OpenProcess(0x1000, False, pid)
+        if not p:
+            return ""
         try:
-            import psutil
-            exe = fold(psutil.Process(pid.value).name()).removesuffix(".exe")
-        except Exception:
-            pass
-        return Fenetre(int(h), buf.value.strip(), cls.value.lower(), pid.value, exe, bool(self.u.IsIconic(h)))
+            chemin, n = ctypes.create_unicode_buffer(1024), self.wt.DWORD(1024)
+            if not self.k.QueryFullProcessImageNameW(p, 0, chemin, ctypes.byref(n)):
+                return ""
+            return fold(chemin.value.replace("/", "\\").rsplit("\\", 1)[-1]).removesuffix(".exe")
+        finally:
+            self.k.CloseHandle(p)
 
     def avant(self) -> Fenetre | None:
         h = self.u.GetForegroundWindow()
@@ -246,14 +254,15 @@ class Windows:
             v = self.rect(h)
             g, t = cadre[0] - (v[0] - r.left), cadre[1] - (v[1] - r.top)
             d, b = cadre[2] + (r.right - v[2]), cadre[3] + (r.bottom - v[3])
-            self.u.SetWindowPos(h, 0, g, t, d - g, b - t, 0x4 | 0x10)         # sans changer l'ordre ni activer
+            self.u.SetWindowPos(h, 0, g, t, d - g, b - t, 0x4 | 0x10 | 0x4000)      # ni ordre, ni activation, ni attente
             time.sleep(0.05)
 
     def activer(self, h: int) -> bool:
         """Met la fenêtre devant et vérifie : Windows le refuse souvent à un programme resté en arrière-plan."""
         u = self.u
         if u.IsIconic(h):
-            u.ShowWindow(h, 9)
+            u.ShowWindowAsync(h, 9)
+            self._attendre(lambda: not u.IsIconic(h), 0.6)
         devant = lambda: u.GetForegroundWindow() == h
         if devant():
             return True

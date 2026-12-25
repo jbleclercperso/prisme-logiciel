@@ -168,6 +168,7 @@ def _ancrer(cote: str, f) -> str:
     voulu = (g, t, milieu, b) if cote == "gauche" else (milieu, t, d, b)
     _normale(f)
     e.placer(f.hwnd, voulu)
+    bureau.attendre(lambda: abs(e.rect(f.hwnd)[0] - voulu[0]) <= 8 and abs(e.rect(f.hwnd)[2] - voulu[2]) <= 8, 0.4)
     r = e.rect(f.hwnd)
     if abs(r[0] - voulu[0]) > 40 and abs(r[2] - voulu[2]) > 40:
         raise Refus(f"{bureau.nom(f)} n'a pas voulu se déplacer.")
@@ -219,7 +220,7 @@ def _autre_ecran(f) -> str:
     if etat == "agrandie":
         e.montrer(f.hwnd, "agrandir")
         bureau.attendre(lambda: e.etat(f.hwnd) == "agrandie")
-    if e.moniteur_de(f.hwnd)["id"] != la["id"]:
+    if not bureau.attendre(lambda: e.moniteur_de(f.hwnd)["id"] == la["id"]):
         raise Refus(f"{bureau.nom(f)} n'a pas voulu changer d'écran.")
     e.activer(f.hwnd)
     return f"{_maj(bureau.nom(f))} est sur l'autre écran."
@@ -273,6 +274,7 @@ def _remettre() -> str:
         e.montrer(h, "restaurer")
     bureau.attendre(lambda: all(e.etat(h) != "reduite" for h in la), 1.5)
     _reduites.clear()
+    time.sleep(0.1)                                             # chacune passe devant en revenant : celle du dessus ensuite
     e.activer(la[0])
     return "Tes fenêtres sont revenues."
 
@@ -553,7 +555,7 @@ def _faire(a: str, valeur: str) -> str:
         if fin == "fermee":
             return f"{_maj(bureau.nom(f))} est fermé.\n[détail] fenêtre « {f.titre[:80]} »"
         from . import system
-        system._refus.update(nom=f.exe, t=time.time())
+        system._refus.update(nom=f.exe or bureau.nom(f), t=time.time())
         raise Refus(f"{bureau.nom(f)} n'est pas encore fermé : " + (
             "il te pose une question, sans doute pour enregistrer." if fin == "question" else
             "il attend peut-être une réponse, regarde sa fenêtre."))

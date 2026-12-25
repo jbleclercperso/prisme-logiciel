@@ -76,59 +76,68 @@ class Calque:
                 f(ctypes.c_void_p(-4))
         except Exception:
             pass
-        root = win = None
+        root = win = toile = None                               # une seule fenêtre, réutilisée : la détruire peut bloquer
         fin = 0.0
         while True:
             try:
-                cmd = q.get(timeout=0.03) if win is not None else q.get()         # rien d'affiché : le fil dort
+                cmd = q.get(timeout=0.03 if self.visible else 0.1) if root is not None else q.get()
             except queue.Empty:
                 cmd = None
             try:
                 if cmd is None:
-                    root.update()
-                    if time.monotonic() < fin:
+                    root.update()                               # toujours : une fenêtre qui ne répond plus bloque les autres
+                    if not self.visible or time.monotonic() < fin:
                         continue
                     cmd = ("cacher", threading.Event())
                 if cmd[0] == "cacher":
-                    if win is not None:
-                        win.destroy()
+                    if self.visible:
+                        self.visible = False
+                        toile.delete("all")                     # vidée et rangée hors de l'écran plutôt que masquée :
+                        win.geometry("1x1+-32000+-32000")       # Windows ne change alors jamais de fenêtre active
                         root.update()
-                        win = None
-                    self.visible = False
                     cmd[1].set()
                     continue
                 _, cadre, items, duree, echelle, grille, rep = cmd
                 if root is None:
                     import tkinter
                     root = tkinter.Tk()
+                    if getattr(tkinter, "_default_root", None) is root:
+                        tkinter._default_root = None            # jamais la racine par défaut des autres fenêtres
                     root.withdraw()
-                if win is not None:
-                    win.destroy()
-                win = self._fenetre(root, cadre, items, echelle, grille)
+                    win = tkinter.Toplevel(root, bg=CLE)
+                    win.withdraw()
+                    win.overrideredirect(True)
+                    toile = tkinter.Canvas(win, bg=CLE, highlightthickness=0, bd=0)
+                    toile.pack(fill="both", expand=True)
+                    win.attributes("-topmost", True)
+                    if sys.platform == "win32":
+                        win.attributes("-transparentcolor", CLE)
+                self._dessiner(toile, cadre, items, echelle, grille)
+                g, t, d, b = (int(v) for v in cadre)
+                win.geometry(f"{max(1, d - g)}x{max(1, b - t)}+{g}+{t}")
+                win.update_idletasks()
+                _traversable(win)
+                if win.state() == "withdrawn":
+                    win.deiconify()
+                win.lift()
+                root.update()
+                _traversable(win)                               # Tk peut remettre ses styles en affichant
                 fin = time.monotonic() + duree
                 self.visible = True
                 rep.put("")
             except Exception as e:
                 print(f"[pastilles] {type(e).__name__}: {e}")
-                win, self.visible = None, False
+                self.visible = False
                 if cmd and cmd[0] == "montrer":
                     cmd[-1].put(f"{type(e).__name__}: {e}")
                 elif cmd:
                     cmd[1].set()
 
     @staticmethod
-    def _fenetre(root, cadre, items, echelle, grille):
-        import tkinter
+    def _dessiner(c, cadre, items, echelle, grille) -> None:
         g, t, d, b = (int(v) for v in cadre)
-        L, H = max(1, d - g), max(1, b - t)
         corps = max(12, round((13 if not grille else 30) * echelle))
-        win = tkinter.Toplevel(root, bg=CLE)
-        win.withdraw()
-        win.overrideredirect(True)
-        win.geometry(f"{L}x{H}+{g}+{t}")
-        c = tkinter.Canvas(win, width=L, height=H, bg=CLE, highlightthickness=0, bd=0)
-        c.pack()
-        police = ("Segoe UI", -corps, "bold")                   # taille négative : en pixels
+        c.delete("all")
         locaux = [(n, (r[0] - g, r[1] - t, r[2] - g, r[3] - t)) for n, r in items]
         if grille:
             for n, (x1, y1, x2, y2) in locaux:
@@ -138,23 +147,11 @@ class Calque:
                 mx, my, r = (x1 + x2) // 2, (y1 + y2) // 2, max(7, int(cote * 0.7))
                 c.create_oval(mx - r, my - r, mx + r, my + r, fill=FOND, outline=BORD)
                 c.create_text(mx, my, text=str(n), fill=ENCRE, font=("Segoe UI", -cote, "bold"))
-        else:
-            for n, x, y, l, h in disposer(locaux, L, H, corps):
-                c.create_rectangle(x, y, x + l, y + h, fill=FOND, outline=BORD)
-                c.create_text(x + l // 2, y + h // 2, text=str(n), fill=ENCRE, font=police)
-        try:
-            win.attributes("-topmost", True)
-            if sys.platform == "win32":
-                win.attributes("-transparentcolor", CLE)
-        except tkinter.TclError:
-            pass
-        win.update_idletasks()
-        _traversable(win)
-        win.deiconify()
-        win.update()
-        _traversable(win)                                       # Tk peut remettre ses styles en affichant
-        root.update()
-        return win
+            return
+        police = ("Segoe UI", -corps, "bold")                   # taille négative : en pixels
+        for n, x, y, l, h in disposer(locaux, max(1, d - g), max(1, b - t), corps):
+            c.create_rectangle(x, y, x + l, y + h, fill=FOND, outline=BORD)
+            c.create_text(x + l // 2, y + h // 2, text=str(n), fill=ENCRE, font=police)
 
 
 def _traversable(win) -> None:

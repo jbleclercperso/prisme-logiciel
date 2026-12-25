@@ -606,6 +606,8 @@ def media(action: str) -> str:
     veut_son = action == "lecture"
     bien, rien = ("Je reprends.", "Il n'y a rien à reprendre.") if veut_son else ("Pause.", "Rien n'est en lecture.")
     s = son.ouvrir()
+    if s is not None and getattr(s, "p", True) is None:
+        s = None
     if s is not None and _du_son(s) != veut_son:    # la touche bascule : sûre seulement dans ce sens
         _toucher("lecture_pause")
         if bureau.attendre(lambda: _du_son(s) == veut_son, 1.6, 0.05):

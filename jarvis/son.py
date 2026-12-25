@@ -65,7 +65,11 @@ class Sortie:
                                          comtypes.CLSCTX_INPROC_SERVER)
         dev = enum.GetDefaultAudioEndpoint(0, 1)    # sortie, usage multimédia
         prendre = lambda cls: dev.Activate(ctypes.byref(cls._iid_), comtypes.CLSCTX_ALL, None).QueryInterface(cls)
-        self.v, self.p = prendre(Volume), prendre(Aiguille)
+        self.v = prendre(Volume)
+        try:
+            self.p = prendre(Aiguille)
+        except Exception:                           # pilote audio sans mesure : volume et sourdine marchent quand même
+            self.p = None
 
     def niveau(self, pct: int | None = None) -> int:
         if pct is not None:
