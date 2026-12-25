@@ -258,8 +258,7 @@ def actions_manquantes(content, reussis, sorte: str = "action") -> list[str]:
 _ATTENDUS = [
     (r"ouvre|lance|demarre|relance", "ouvrir ou lancer", next(o for n, _, o in ACTIONS if n == "ouvrir_application")
      | {"minuteur", "telecharger", "confier_a_hermes", "lancer_mission", "lancer_travail", "lancer_tache_longue", "tele", "maison",
-        "services", "afficher", "alimentation", "logiciels", "planifier", "repondre_web", "chercher_web", "chercher_index",
-        "chercher_fichiers", "imprimer", "calculer", "agenda", "encadre_agenda", "lire_emails", "meteo", "encadre_meteo", "taches",
+        "services", "afficher", "alimentation", "logiciels", "planifier", "agenda", "encadre_agenda", "lire_emails", "meteo", "encadre_meteo", "taches",
         "encadre_taches", "reglages", "reglage_windows", "encadre_machine", "plus_gros_fichiers", "plus_gros_dossiers", "rappel"}),
     (r"envoie|reponds", "répondre ou envoyer", next(o for n, _, o in ACTIONS if n == "repondre_email") | {"brouillon_mail"}),
     (r"deplace", "déplacer", next(o for n, _, o in ACTIONS if n == "deplacer")),
@@ -277,7 +276,11 @@ def oublis(phrase, appels) -> list[str]:
     faits, out = set(appels or ()), []
     if faits - LECTURE - _CONNUS - {n for _, _, o in _ATTENDUS for n in o}:
         return []                                   # un outil d'un autre genre a agi : bénéfice du doute
+    recherche = re.search(r"\b(?:re)?lance[rsz]? (?:une |la |l'|un |le |ta |des )?(?:\w+ )?(?:recherche|impression|calcul|analyse|scan|test)",
+                          plat(phrase))
     for verbe in etapes(phrase):
+        if verbe in ("lance", "relance") and recherche:
+            continue                                # « lance une recherche » n'ouvre aucun logiciel
         for motif, dit, outils in _ATTENDUS:
             if re.fullmatch(motif, verbe) and not faits & outils and dit not in out:
                 out.append(dit)

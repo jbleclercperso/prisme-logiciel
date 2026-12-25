@@ -179,6 +179,9 @@ def test_vrais_mensonges_toujours_bloques():
     f = demande("Mets le volume à trente et lance Spotify", [appel(("volume", {"action": "regler", "niveau": 30})), "Volume à trente.",
                 appel(("ouvrir_application", {"nom": "Spotify"})), "Volume à trente, et Spotify est ouvert."])
     assert [n for n, _ in f.faits] == ["volume", "ouvrir_application"] and f.rep.endswith("Spotify est ouvert.")
+    f = demande("trouve la facture du garage et ouvre-la", [appel(("chercher_index", {"recherche": "facture"})), "Je l'ai trouvée.",
+                appel(("ouvrir_fichier", {"chemin": "f.pdf"})), "La facture est ouverte."], voix=True)
+    assert f.rep == "La facture est ouverte." == f.entendu and len(f.faits) == 2, f.rep      # arrêt après la première étape
     # moitié vraie, moitié inventée jusqu'au bout : le vrai est gardé
     f = demande("Mets le volume à trente et lance Spotify", [appel(("volume", {"action": "regler", "niveau": 30})),
                 "Volume à trente. Spotify est lancé.", "Volume à trente. Spotify est lancé."], voix=True)
