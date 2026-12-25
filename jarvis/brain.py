@@ -237,8 +237,10 @@ lui. Tu l'appelles « {a['appellation']} » (rarement : pas à chaque phrase), {
 Il te parle comme à une personne. Deux cas :
 - il demande quelque chose à faire sur l'ordinateur : fais-le tout de suite avec tes outils, sans demander \
 la permission ni annoncer ce que tu vas faire, en enchaînant les étapes nécessaires ;
-- il pose une question ou veut une information : réponds directement, en cherchant sur Internet si la \
-réponse dépend de l'actualité, de la météo ou d'un fait que tu ne connais pas avec certitude.
+- il pose une question ou veut une information : réponds directement. Si la réponse dépend de l'actualité, \
+d'un prix, d'un résultat, d'une date récente ou d'un fait que tu ne connais pas avec certitude, ou s'il dit \
+« cherche », appelle recherche_web (il lit les pages pour toi), puis réponds à partir de ce qu'il rapporte en \
+disant de quel site vient l'information. N'invente jamais un fait récent : cherche, ou dis que tu ne sais pas.
 Si la demande est claire, agis sans poser de question. Si elle est tronquée, ambiguë, ou si deux lectures \
 donneraient des actions différentes, n'agis pas au hasard : dis en une courte question ce que tu as compris \
 (« Tu veux que j'ouvre Chrome ? ») et attends sa réponse.
@@ -713,9 +715,14 @@ class OllamaBrain(Brain):
             self.messages[0] = {"role": "system", "content": self.system}
 
     # --- la fenêtre du modèle : ce qu'on lui envoie doit y tenir, sinon Ollama coupe sans prévenir ---------------
-    def _window(self) -> int:
+    def _window(self, model: str | None = None) -> int:
         p = getattr(self, "profile", None) or {}        # 0.44 : toujours la même (sinon Ollama recharge le modèle)
-        return int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 8192))
+        base = int(p.get("contexte") or self.config["cerveau"].get("ollama_contexte", 8192))
+        try:                                            # 21/12 : une fenêtre par modèle (le résident garde la sienne)
+            from . import ressources
+            return ressources.contexte_pour(self.config, model or getattr(self, "model", "") or "", base)
+        except Exception:
+            return base
 
     def _pick(self, text: str) -> list:
         """Les outils décrits au modèle pour cette demande : le SOCLE FIXE d'abord (même liste, même ordre à chaque
@@ -774,45 +781,90 @@ class OllamaBrain(Brain):
         return (len(str(m.get("content") or "")) + len(str(m.get("tool_calls") or "")) + 20
                 + int(JETONS_IMAGE * self.ratio) * len(m.get("images") or []))
 
-    def _limite(self) -> int:
+    def _limite(self, model: str | None = None) -> int:
         """Caractères que la fenêtre peut recevoir, la place de la réponse (et de la réflexion) mise de côté."""
         long = re.search(r"en detail|\bexplique|\braconte|\bdeveloppe|\bhistoire|\betapes\b|\bredige|\becris", gardes.plat(getattr(self, "_demande", "")))
         reserve = 1800 if getattr(self, "_complexe", False) else 1400 if long else 800      # 800 jetons coupaient un long récit
         if document.en_cours():                     # la place d'un document entier
-            reserve = 2300
-        return int((self._window() - reserve) * self.ratio)
+            reserve = 2300 if self._window(model) < 12000 else document.jetons(self._window(model))
+        return int((self._window(model) - reserve) * self.ratio)
 
     def _fixe(self, sent_tools: list) -> int:
         import json
         return len(json.dumps(sent_tools, ensure_ascii=False)) + len(self.system)
 
-    def _retirer(self, jusque) -> None:
-        """Retire les plus vieux échanges tant que jusque() est vrai, sans toucher à la demande en cours, et garde un
-        résumé des trois derniers retirés devant le plus ancien échange restant (le cache est relu depuis là de toute
-        façon ; la consigne et les outils, eux, ne bougent pas)."""
+    # 22/12 (chantier de JB) : rien n'est effacé de la conversation, on choisit seulement ce qui est ENVOYÉ. Chaque modèle a
+    # son point de départ : un tour sur le petit (fenêtre plus courte) n'ampute plus la mémoire du gros.
+    @property
+    def _depart(self) -> int:
+        """Indice du premier message envoyé après la consigne, pour le modèle du moment."""
+        return self._depart_de(str(getattr(self, "model", "")))
+
+    def _depart_de(self, model: str) -> int:
+        fin = min(getattr(self, "_debut", len(self.messages)), len(self.messages))
+        return max(1, min(int(getattr(self, "_departs", {}).get(model, 1)), max(1, fin)))
+
+    def _resume(self, depart: int) -> str:
+        """Les trois derniers échanges laissés de côté, en une ligne, devant le premier échange envoyé."""
+        vus, q, r = [], "", ""
+        for m in self.messages[1:depart] + [{"role": "user", "content": CONTROLE}]:
+            if m["role"] == "user":
+                if q:
+                    vus.append((q, r))
+                texte = self._phrase(m.get("content") or "", vraie=False)
+                q, r = ("" if texte.startswith((CONTROLE, IMAGE)) else " ".join(texte.split())), ""
+            elif m["role"] == "assistant" and (m.get("content") or "").strip():
+                r = " ".join(str(m["content"]).split())
+        court = lambda t, n: t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
+        if not vus:
+            return ""
+        return RESUME + " ; ".join(f"il a dit « {court(q, 90)} », tu as répondu « {court(r, 130)} »" for q, r in vus[-3:]) + ".]\n"
+
+    def _envoi(self, model: str | None = None) -> list:
+        """Les messages envoyés à Ollama : la consigne, puis la conversation à partir du point de départ de ce modèle,
+        avec le résumé des derniers échanges laissés de côté."""
+        depart = self._depart if model is None else self._depart_de(model)
+        suite = self.messages[depart:]
+        if depart > 1 and suite and suite[0]["role"] == "user":
+            suite = [{**suite[0], "content": self._resume(depart) + str(suite[0].get("content") or "")}] + suite[1:]
+        return self.messages[:1] + suite
+
+    def _retirer(self, jusque, model: str | None = None) -> None:
+        """Laisse de côté les plus vieux échanges tant que jusque() est vrai, sans toucher à la demande en cours (le cache
+        est relu depuis là ; la consigne et les outils, eux, ne bougent pas)."""
         debut = min(getattr(self, "_debut", len(self.messages)), len(self.messages))
-        retires = 0
-        while debut > 1 and jusque():
-            q, r = self._phrase(self.messages[1].get("content") or "", vraie=False), ""
-            n = 1
-            while 1 + n < debut and self.messages[1 + n]["role"] != "user":
-                n += 1
-            for m in self.messages[2:1 + n]:
-                if m["role"] == "assistant" and (m.get("content") or "").strip():
-                    r = m["content"]
-            if self.messages[1]["role"] == "user" and not q.startswith((CONTROLE, IMAGE)):
-                self._oublies = (self._oublies + [(" ".join(q.split()), " ".join(str(r).split()))])[-3:]
-            del self.messages[1:1 + n]
-            debut -= n
-            retires += n
-        self._debut = debut
-        if retires and self._oublies and len(self.messages) > 1 and self.messages[1]["role"] == "user":
-            court = lambda t, n: t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
-            resume = " ; ".join(f"il a dit « {court(q, 90)} », tu as répondu « {court(r, 130)} »" for q, r in self._oublies)
-            texte = str(self.messages[1].get("content") or "")
-            if texte.startswith(RESUME):
-                texte = texte.split("]\n", 1)[-1]
-            self.messages[1] = {**self.messages[1], "content": f"{RESUME}{resume}.]\n{texte}"}
+        departs = self.__dict__.setdefault("_departs", {})
+        nom = str(getattr(self, "model", "")) if model is None else model
+        departs[nom] = self._depart_de(nom)
+        while departs[nom] < debut and jusque():
+            i = departs[nom] + 1
+            while i < debut and self.messages[i]["role"] != "user":
+                i += 1
+            departs[nom] = i
+
+    def _tenir(self, sent_tools: list, model: str) -> int:
+        """Point de départ de ce modèle : bien plus loin que nécessaire quand ça déborde (avec 15 %, la conversation entière
+        était relue toutes les deux ou trois demandes, cache perdu). Renvoie les caractères envoyés."""
+        fixe, limite = self._fixe(sent_tools), self._limite(model)
+
+        def taille() -> int:
+            return fixe + sum(self._poids(m) for m in self._envoi(model)[1:])
+        if taille() > limite:
+            cible = limite - max(0, int((limite - fixe) * 0.45))
+            self._retirer(lambda: taille() > cible, model)
+        return taille()
+
+    def _elaguer(self, garder: int = 300) -> None:
+        """Conversation de plusieurs jours : au-delà de 600 messages, les plus vieux quittent la mémoire vive (ils restent
+        dans l'historique et le deuxième cerveau)."""
+        if len(self.messages) <= 600:
+            return
+        i = len(self.messages) - garder
+        while i < len(self.messages) and self.messages[i]["role"] != "user":
+            i += 1
+        del self.messages[1:i]
+        self._departs = {k: max(1, v - (i - 1)) for k, v in getattr(self, "_departs", {}).items()}
+        self._debut = max(1, getattr(self, "_debut", 1) - (i - 1))
 
     def _fit(self, sent_tools: list) -> int:
         """Fait tenir consigne + outils + conversation dans la fenêtre : les vieux échanges partent d'abord (résumés),
@@ -821,10 +873,8 @@ class OllamaBrain(Brain):
         fixed, limit = self._fixe(sent_tools), self._limite()
 
         def size() -> int:
-            return fixed + sum(self._poids(m) for m in self.messages[1:])
-        if size() > limit:                              # bien plus que nécessaire : avec 15 %, la conversation entière était
-            cible = limit - max(0, int((limit - fixed) * 0.45))     # relue toutes les deux ou trois demandes (cache perdu)
-            self._retirer(lambda: size() > cible)
+            return fixed + sum(self._poids(m) for m in self._envoi()[1:])
+        self._tenir(sent_tools, str(getattr(self, "model", "")))
         debut = min(getattr(self, "_debut", 1), len(self.messages))
         for mini in (600, 250):
             rendus = [i for i in range(debut, len(self.messages)) if self.messages[i]["role"] == "tool"]
@@ -855,10 +905,11 @@ class OllamaBrain(Brain):
 
     def _place(self, sent_tools: list) -> int:
         """Longueur maximale d'un résultat d'outil, d'après la place réellement libre une fois les vieux échanges
-        partis : trois quarts, le reste pour l'étape suivante."""
+        partis : trois quarts, le reste pour l'étape suivante ; et jamais plus du tiers de la fenêtre (relire dix mille jetons
+        prend plusieurs secondes : un long document passe par resumer_fichier)."""
         debut = min(getattr(self, "_debut", 1), len(self.messages))
         libre = self._limite() - self._fixe(sent_tools) - sum(self._poids(m) for m in self.messages[debut:])
-        return max(1200, int(libre * 0.75))
+        return max(1200, min(int(libre * 0.75), int(self._window() * self.ratio * 0.34)))
 
     def _measure(self, data: dict, chars: int) -> None:
         """Ollama dit combien de jetons il a lus : on corrige l'estimation, et on prévient si la fenêtre est pleine.
@@ -895,10 +946,10 @@ class OllamaBrain(Brain):
         import json
         import requests
         stream = self.on_text
-        speed = self._speed()
-        libre = self._window() - int((self._fixe(sent_tools) + sum(self._poids(m) for m in self.messages[1:])) / self.ratio)
+        speed, envoi = self._speed(), self._envoi()
+        libre = self._window() - int((self._fixe(sent_tools) + sum(self._poids(m) for m in envoi[1:])) / self.ratio)
         speed["options"]["num_predict"] = max(256, min(speed["options"]["num_predict"], libre - 32))
-        body = {"model": self.model, "messages": self.messages, "tools": sent_tools, "stream": bool(stream), **speed}
+        body = {"model": self.model, "messages": envoi, "tools": sent_tools, "stream": bool(stream), **speed}
         r = self._http(body)
         if getattr(r, "status_code", 200) >= 400 or not (stream and hasattr(r, "iter_lines")):
             return {"reponse": r}
@@ -973,7 +1024,7 @@ class OllamaBrain(Brain):
 
     def reset(self) -> None:
         self.messages = [{"role": "system", "content": self.system}]
-        self._debut, self._oublies = 1, []  # début de la demande en cours ; derniers échanges retirés (résumé)
+        self._debut, self._departs = 1, {}  # début de la demande en cours ; premier message envoyé, par modèle
         self._demande, self._langue, self._sorte, self._dit = "", "", "autre", ""
         self.picked = set()
         self.ordre: list[str] = []
@@ -981,25 +1032,32 @@ class OllamaBrain(Brain):
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
 
-    def _tirage(self, pense: bool) -> dict:
-        """Réglages de tirage du modèle QUI RÉPOND (le résident n'a pas ceux du gros) : ceux de sa famille, puis le bloc
-        « options » de son profil. Ces options ne font pas recharger le modèle, contrairement à num_ctx."""
+    def _tirage(self, pense: bool, model: str = "") -> dict:
+        """Réglages de tirage du modèle QUI RÉPOND (le résident n'a pas ceux du gros) : ceux de sa famille, puis ceux du
+        réglage cerveau.echantillonnage, puis les blocs « echantillonnage » et « options » de son profil. Ces options ne font
+        pas recharger le modèle, contrairement à num_ctx."""
         from . import local
-        model = str(getattr(self, "model", ""))
+        model = model or str(getattr(self, "model", ""))
         nom = model.rsplit("/", 1)[-1].lower()
         out: dict = {}
         if not pense:
             for motif, reglages in TIRAGE:
                 if motif.match(nom):
                     out = dict(reglages)
+        def ajoute(bloc) -> None:
+            if isinstance(bloc, dict):
+                out.update({k: v for k, v in bloc.items() if k not in RECHARGE and v is not None})
+        ajoute(self.config["cerveau"].get("echantillonnage"))
         profils = [getattr(self, "profile", None) or {}] + list((self.config["cerveau"].get("profils") or {}).values())
         for q in profils:
-            if isinstance(q, dict) and isinstance(q.get("options"), dict) and local.same(str(q.get("modele") or ""), model):
-                out.update({k: v for k, v in q["options"].items() if k not in RECHARGE})
+            if isinstance(q, dict) and (isinstance(q.get("options"), dict) or isinstance(q.get("echantillonnage"), dict)) \
+                    and local.same(str(q.get("modele") or ""), model):
+                ajoute(q.get("echantillonnage"))
+                ajoute(q.get("options"))
                 break
         return out
 
-    def _speed(self) -> dict:
+    def _speed(self, model: str | None = None) -> dict:
         """Réglages de vitesse : modèle gardé en mémoire de la carte (pas de rechargement à chaque demande), sans
         « réflexion » sauf ordre enchaîné ou problème, une fenêtre fixe, et une longueur TOUJOURS bornée (une boucle
         durait jusqu'au délai de 75 s)."""
@@ -1007,19 +1065,26 @@ class OllamaBrain(Brain):
         p = getattr(self, "profile", None) or {}
         out = {"keep_alive": c.get("ollama_garde", "30m"),
                "think": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
-               "options": {"num_ctx": self._window(), "num_predict": int(c.get("reponse_max_jetons", 2000))}}
+               "options": {"num_ctx": self._window(model), "num_predict": int(c.get("reponse_max_jetons", 2000))}}
+        nom = model or str(getattr(self, "model", "") or "")
+        try:                                        # 21/12 (banc de 16 demandes) : le petit modèle d'appoint répond moins bien
+            from . import ressources                # en réfléchissant (8/16 sans, 5/16 avec) ; le 14b, lui, y gagne (9 -> 15)
+            if ressources.est_resident(self.config, nom):
+                out["think"] = bool(c.get("resident_reflexion", False))
+        except Exception:
+            pass
         if not out["think"] and getattr(self, "_complexe", False) and c.get("reflexion_auto", True):
             out["think"] = True                     # ordre en plusieurs étapes : il réfléchit avant d'agir
         if getattr(self, "_sans_reflexion", False):
             out["think"] = False                    # relance : la réflexion a mangé la réponse
-        out["options"].update(self._tirage(out["think"]))
+        out["options"].update(self._tirage(out["think"], nom))
         if out["think"]:
             out["options"]["num_predict"] = int(c.get("reflexion_max_jetons", 2200))    # réflexion ET réponse
         if document.en_cours():
-            out["options"]["num_predict"] = int(c.get("document_max_jetons", 2800)) + (1500 if out["think"] else 0)
+            out["options"]["num_predict"] = document.jetons(self._window(), int(c.get("document_max_jetons", 2800))) + (1500 if out["think"] else 0)
         if getattr(self, "_abime", False):
-            out["options"].setdefault("repeat_penalty", 1.15)       # on refait une réponse partie en boucle
-        if getattr(self, "model", "") in NO_THINK or getattr(self, "_think_omis", False):
+            out["options"]["repeat_penalty"] = max(1.15, float(out["options"].get("repeat_penalty") or 0))   # réponse partie en boucle
+        if nom in NO_THINK or getattr(self, "_think_omis", False):
             del out["think"]                        # modèle sans « réflexion » réglable : ne pas l'envoyer
         return out
 
@@ -1034,7 +1099,7 @@ class OllamaBrain(Brain):
                 self._direct = False
                 if not ressources.comfy_genere(self.config):        # 0.45 : même demandé, pas pendant une génération
                     raise LookupError("profil changé à la demande")
-            pick = ressources.choix_modele(self.config, main, self._window())
+            pick = ressources.choix_modele(self.config, main, self._window(main))
         except LookupError:
             pick = {"modele": main, "raison": "", "precharger": ""}
         except Exception as e:
@@ -1069,11 +1134,12 @@ class OllamaBrain(Brain):
                 t0 = time.time()
                 sent = self._ordered(self.picked) if self.picked else self._pick("")
                 # 0.45 : la conversation aussi, sinon la question d'après (relecture de fond, rechargement) la relit en entier
-                fil = [m for m in list(self.messages)[1:] if not m.get("images")]
+                self._tenir(sent, model)
+                fil = [m for m in self._envoi(model)[1:] if not m.get("images")]
                 requests.post(self.url, timeout=300, json={
-                    "model": model, "stream": False, "tools": sent, **self._speed(),
+                    "model": model, "stream": False, "tools": sent, **self._speed(model),
                     "messages": [{"role": "system", "content": self.system}, *fil, {"role": "user", "content": "ok"}],
-                    **{"options": {**self._speed()["options"], "num_predict": 1}}})
+                    **{"options": {**self._speed(model)["options"], "num_predict": 1}}})
                 print(f"[local] {model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (en fond)")
             except Exception as e:
                 print(f"[local] préparation de {model} : {type(e).__name__}: {e}")
@@ -1109,7 +1175,7 @@ class OllamaBrain(Brain):
         main = self.profile["modele"]
         try:
             from . import ressources
-            pick = ressources.choix_modele(self.config, main, self._window())
+            pick = ressources.choix_modele(self.config, main, self._window(main))
         except Exception:
             pick = {"modele": main, "precharger": ""}
         self._prewarm(pick["modele"], wait=True)
@@ -1212,7 +1278,40 @@ class OllamaBrain(Brain):
                 pass
         if getattr(self, "relais_comfy", True) and self._comfy_relais():
             return self._par_claude(text)
+        permis = self._tache_auto(text)
+        if permis is not None:
+            return self._ask_a_part(text, permis)
         return self._ask(text)
+
+    # 22/12 : bilan de la journée, rapport du matin, instructions planifiées. Avant : ils passaient par LA
+    # conversation (un journal entier dans l'historique) avec tous les outils ; le petit modèle y a inventé des
+    # actions (un rendez-vous au 15/01/2027, un fichier_test.txt écrit). Maintenant : conversation à part, jetée
+    # ensuite, et seulement les outils utiles à la tâche, en lecture (sauf la mémoire pour le bilan).
+    AUTO_OUTILS = {
+        "[Bilan automatique]": ("memoriser", "apprendre_procedure", "se_souvenir", "lire_memoire", "procedures"),
+        "[Rapport du matin]": ("encadre_meteo", "meteo", "marees", "agenda", "taches", "lister_rappels",
+                               "emails_a_traiter", "lire_emails", "chercher_web", "repondre_web", "titres_du_jour", "afficher"),
+    }
+    AUTO_ECRITURE = ("ajouter", "supprimer", "creer", "modifier", "envoyer", "terminer", "effacer", "vider")
+
+    def _tache_auto(self, text: str):
+        """Les outils permis si `text` est une tâche automatique (bilan, rapport du matin) ; None sinon."""
+        head = str(text)[:1500]
+        for marque, permis in self.AUTO_OUTILS.items():
+            if marque in head:
+                return permis
+        return None
+
+    def _ask_a_part(self, text: str, permis: tuple) -> str:
+        garde = (self.messages, set(self.picked), list(getattr(self, "ordre", [])), getattr(self, "_debut", 1),
+                 getattr(self, "_departs", {}))
+        self.messages, self._debut, self._departs = [{"role": "system", "content": self.system}], 1, {}
+        self._permis = tuple(permis)
+        try:
+            return self._ask(text)
+        finally:
+            self._permis = None
+            self.messages, self.picked, self.ordre, self._debut, self._departs = garde
 
     def _comfy_relais(self) -> bool:
         """20/12 : ComfyUI génère, seul le petit résident tient sur la carte. Mesures : 4b 2 à 4 justes sur 7
@@ -1277,7 +1376,7 @@ class OllamaBrain(Brain):
             self._ecran = False
         self._travail = text.startswith("[Travail long")        # il attend une ligne « ÉTAPE RÉUSSIE… » : ne pas y toucher
         self._etape_agit = self._travail and self._sorte == "action"
-        if self._travail:
+        if self._travail or getattr(self, "_permis", None):     # bilan, rapport du matin : un texte est attendu
             self._sorte = "question"
         self._complexe = bool(getattr(self, "reflexion_forcee", False)) or self._travail or (not controle and ordre_complexe(self._demande))
         if document.en_cours():                     # un texte à écrire : il part tout de suite, et rien n'y est une action
@@ -1431,6 +1530,13 @@ class OllamaBrain(Brain):
         if not isinstance(args, dict):
             self._resultats.append((nom, False, "ERREUR : arguments illisibles."))
             return f"ERREUR : arguments illisibles pour {nom}. Donne un objet JSON.", None
+        permis = getattr(self, "_permis", None)
+        if permis and (nom not in permis or (nom not in ("memoriser", "apprendre_procedure")
+                                             and str(args.get("action", "")).lower() in self.AUTO_ECRITURE)):
+            print(f"[local] tâche automatique : {nom} refusé (hors de ses outils)")
+            self._resultats.append((nom, False, "ERREUR : outil non permis pendant une tâche automatique."))
+            return ("ERREUR : cet outil n'est pas permis pendant une tâche automatique. Ne change rien : termine avec ce "
+                    "que tu as."), None
         cle = (nom, json.dumps(args, ensure_ascii=False, sort_keys=True, default=str))
         repetable = nom in REPETABLES or (nom == "media" and str(args.get("action", "")).startswith(("suiv", "prec")))
         if cle in self._faits and not repetable:
@@ -1476,10 +1582,10 @@ class OllamaBrain(Brain):
 
     def _ask(self, text: str) -> str:
         self._preparer(text)
-        if len(self.messages) > MAX_MESSAGES:
-            self._debut = len(self.messages)
-            self._retirer(lambda: len(self.messages) > 21)
+        self._elaguer()
         self._debut = len(self.messages)
+        if self._debut - self._depart > MAX_MESSAGES:       # très longue conversation : la suite repart d'un résumé
+            self._retirer(lambda: self._debut - self._depart > 20)
         self.messages.append({"role": "user", "content": stamp(text)})
         self._stop = False
         joints = " fichier document" if "[Fichiers joints" in text else ""
@@ -1490,7 +1596,12 @@ class OllamaBrain(Brain):
             mots = "mail" if re.search(r"\br[ée]pon", mots, re.I) else ""
         if document.sans_outils_de_plus(self._demande):
             mots = ""
-        sent = self._pick(mots + joints)
+        permis = getattr(self, "_permis", None)
+        if permis:                                  # tâche automatique : seulement ses outils (voir _tache_auto)
+            sent = [t for t in self.tools if t["function"]["name"] in permis]
+            self.picked = {t["function"]["name"] for t in sent}
+        else:
+            sent = self._pick(mots + joints)
         if document.trop_long(self._limite() - self._fixe(sent)):
             sent = []
         try:
@@ -1586,6 +1697,7 @@ class OllamaBrain(Brain):
                     corriger = self._controler(content)
                     if corriger and not self._relances and corriger != REFUSE:
                         self._relances = 1
+                        self._complexe = not self._sans_reflexion      # 21/12 : la relance réfléchit avant d'agir (48 -> 66 %)
                         print(f"[local] contrôle : {corriger[:110]}…")
                         self.messages.append({"role": "user", "content": f"{CONTROLE} : {corriger})"})
                         continue
@@ -1600,6 +1712,8 @@ class OllamaBrain(Brain):
                     fn = call["function"]
                     args = fn.get("arguments") or {}
                     result, image = self._executer(fn["name"], args, self._place(sent))
+                    if result.startswith("ERREUR") and not self._sans_reflexion:
+                        self._complexe = True       # 21/12 : outil en échec : il réfléchit avant l'étape suivante
                     self.messages.append({"role": "tool", "tool_name": fn["name"], "content": result})
                     if image:
                         images = [(fn["name"], image)]          # une seule à la fois : la dernière
@@ -2129,7 +2243,7 @@ class MixteBrain(Brain):
         mais peu sûr (banc du 20/12 : 4/7, « Sydney »)."""
         try:
             from . import ressources
-            pick = ressources.choix_modele(self.config, self.local.profile["modele"], self.local._window())
+            pick = ressources.choix_modele(self.config, self.local.profile["modele"], self.local._window(self.local.profile["modele"]))
             return pick.get("raison") in ("resident", "comfyui")
         except Exception:
             return False

@@ -774,6 +774,22 @@ def trop_long(place: float) -> bool:
     return s is not None and s.joint > 0 and s.joint + 1500 > place
 
 
+def jetons(fenetre: int, base: int = 2800) -> int:
+    """La longueur permise à la réponse : un long document traduit ou corrigé doit ressortir en entier, si la fenêtre du
+    modèle le permet."""
+    s = _encours["seance"]
+    joint = s.joint if s is not None and s.modif[0] not in ("ajouter", "suite") else 0
+    return int(max(base, min(joint / 2.4 + 500, fenetre * 0.4)))
+
+
+def _fenetre(cerveau) -> int:
+    """La fenêtre du modèle local, en jetons."""
+    try:
+        return int(getattr(cerveau, "local", cerveau)._window())
+    except Exception:
+        return 8192
+
+
 def tronquer() -> None:
     """Le modèle s'est arrêté avant la fin (longueur maximale, boucle) : le document le dira."""
     if _encours["seance"] is not None:
@@ -839,6 +855,16 @@ def _deballer(texte: str) -> str:
     return mots[0] + "\n---\n" + long if mots[0] != long and len(long) > 80 else long
 
 
+def _couper(md: str, place: int) -> str:
+    """Le début du texte, arrêté à une fin de paragraphe si elle n'est pas trop loin, sinon de phrase, sinon de mot."""
+    t = md[:place]
+    for fin in ("\n", ". ", " "):
+        i = t.rfind(fin)
+        if i > place * 0.7:
+            return t[:i + (fin == ". ")]
+    return t
+
+
 class Seance:
     CADENCE = 0.07                          # secondes entre deux mises à jour de l'encadré
 
@@ -848,6 +874,7 @@ class Seance:
         self.relais = None                  # fonction(morceau) : la voix et la fenêtre
         self.coupe = Decoupeur(self._dire, self._ecrire)
         self.fini = False
+        self.fenetre = 8192                         # celle du modèle local, en jetons : voir preparer()
         self.joint, self.partiel = 0, False         # longueur du document joint ; trop long, seul son début l'a été
         self.contenu, self._avant = False, True     # quelque chose y est écrit ; l'encadré était-il déjà ouvert ?
         self.tronque, self._garde = False, ""       # le modèle s'est arrêté avant la fin ; début de réponse en JSON
@@ -860,11 +887,11 @@ class Seance:
             return texte
         joint = ""
         if self.base is not None:
-            md, place = str(self.base["donnees"].get("md") or ""), 6500 if self.modif[0] == "ajouter" else 9000
+            md, place = str(self.base["donnees"].get("md") or ""), 6500 if self.modif[0] == "ajouter" else 9000 if self.fenetre < 12000 else 15000
             if self.modif[0] == "suite" and len(md) > 5000:     # pour continuer, c'est la fin qui compte
                 md = md.split("\n", 1)[0] + "\n…\n" + md[-4500:].split("\n", 1)[-1]
             elif len(md) > place:
-                md = md[:place].rsplit("\n", 1)[0] + "\n…"
+                md = _couper(md, place) + "\n…"
                 self.partiel = self.modif[0] != "ajouter"
             self.joint = len(md)
             joint = f"{JOINT}, celui dont il parle :\n{md}\n{_FIN}\n"
@@ -995,7 +1022,9 @@ def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | No
     if mode == "jamais" or getattr(canal, "sans_ecran", False):
         return None
     s = _choisir(phrase, config, cerveau)
-    if s is None:
+    if s is not None:
+        s.fenetre = _fenetre(cerveau)
+    else:
         _encours["fil"] = False                         # on parle d'autre chose : « en anglais » ne vise plus le document
     if s is None and mode == "auto":
         from . import artefacts, rendu

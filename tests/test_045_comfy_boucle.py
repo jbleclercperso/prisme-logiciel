@@ -35,7 +35,8 @@ def rejouer(scenario, resident="non", parle_a=()):
             self.config, self.profile, self.picked, self.messages, self.system = cfg, C.profile(cfg), set(), [{}], ""
             self.model = self.profile["modele"]
         def _pick(self, x): return []
-        def _speed(self): return {"options": {}}
+        def _speed(self, model=None): return {"options": {}}
+        ratio = 3.3
         url = "x"
 
     def post(url, timeout=0, json=None):

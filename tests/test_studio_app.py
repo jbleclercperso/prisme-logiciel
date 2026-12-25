@@ -81,12 +81,12 @@ def test_ordres_directs_studio():
     try:
         m = lambda t: direct.match(t, cfg, shortcuts={})                    # noqa: E731
         assert m("ouvre le studio").args == {"action": "ouvrir", "want": "", "prompt": ""}
-        assert m("fais-moi une vidéo").args["want"] == "video"
-        assert m("fais moi une image d'un chat dans le studio").args["prompt"] == "un chat"
+        assert m("fais-moi une vidéo").args["action"] == "preparer"              # le panneau « Nouvelle création »
+        assert m("fais moi une image d'un chat dans le studio").args["action"] == "preparer"
         assert m("quel LoRA pour la vidéo ?").args == {"action": "choisir_lora", "want": "video"}
         assert m("où en est ma vidéo ?").args == {"action": "suivi"}
         assert m("démarre ComfyUI").args == {"action": "demarrer_comfy"}
-        assert m("fais-moi une vidéo d'un chat") is None                    # au cerveau (creer ou studio_app)
+        assert m("fais-moi une vidéo d'un chat").args == {"action": "preparer", "prompt": "fais-moi une vidéo d'un chat"}
         assert m("ouvre ComfyUI") is None and m("ça avance ?") is None and m("où en est le projet") is None
     finally:
         cs.joignable = old
@@ -104,7 +104,7 @@ def test_photo_deposee_passe_par_le_studio(tmp=None):
     from jarvis.tools import studio
     photo = Path(os.environ.get("TEMP", ".")) / "jarvis-essai-photo.png"
     photo.write_bytes(b"x")
-    me = SimpleNamespace(STUDIO_ORDRE=Core.STUDIO_ORDRE)
+    me = SimpleNamespace(STUDIO_ORDRE=Core.STUDIO_ORDRE, config={"studio_app": {"panneau": False}})   # ancien chemin
     tools.runtime.suivi = []
     vu = {}
     old = cs.retoucher, studio.lancer, studio.disponible

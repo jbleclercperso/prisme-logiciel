@@ -139,8 +139,17 @@ def test_direct_mode_and_short_question():
         asked.clear()
         (tmp / "Documents").mkdir(exist_ok=True)
         (tmp / "Documents" / "direct.txt").write_text("x")
-        out = tools.execute("supprimer", {"chemin": "documents/direct.txt"})
+        out = tools.execute("lister_dossier", {"chemin": "documents"})
         assert asked == [] and not out.startswith("Action annulée")              # agit sans demander
+        out = tools.execute("executer_powershell", {"commande": "Get-Date"})
+        assert asked == [] and not out.startswith("Action annulée")              # commande sans risque : pas de question
+        # 22/12 : supprimer, éteindre et les commandes PowerShell qui effacent ou arrêtent demandent TOUJOURS
+        out = tools.execute("supprimer", {"chemin": "documents/direct.txt"})
+        assert len(asked) == 1 and out.startswith("Action annulée") and (tmp / "Documents" / "direct.txt").exists()
+        out = tools.execute("executer_powershell", {"commande": "Remove-Item C:\\Users\\x\\notes.txt"})
+        assert len(asked) == 2 and out.startswith("Action annulée")
+        from jarvis.tools import registry as _reg                               # (l'extinction n'est pas essayée ici)
+        assert {"supprimer", "alimentation", "executer_powershell"} <= _reg.TOUJOURS_DEMANDER
         assert tools.execute("executer_powershell", {"commande": "format c:"}).startswith("ERREUR")  # garde-fou
     finally:
         CONFIG["securite"]["confirmations"] = True
@@ -460,6 +469,9 @@ def test_web_search_parsing():
     R.status_code = 200
     orig_post, orig_get = requests.post, requests.get
     requests.post = lambda *a, **k: R()
+    from jarvis.tools import extras as _extras
+    orig_ddgs = _extras._search_ddgs                                       # 22/12 : pas de vrai réseau dans l'essai
+    _extras._search_ddgs = lambda q, n, moteur="": ([], "ddgs : coupé pour l'essai")
     try:
         out = tools.execute("chercher_web", {"requete": "essai"})
         assert "Titre un" in out and "https://exemple.fr/a" in out and "Extrait été" in out and "https://b.fr/" in out, out
@@ -494,6 +506,7 @@ def test_web_search_parsing():
     finally:
         os.environ.pop("JARVIS_BRAVE_CLE", None)
         requests.post, requests.get = orig_post, orig_get
+        _extras._search_ddgs = orig_ddgs
 
 
 def test_learned_procedures():
@@ -1958,7 +1971,7 @@ def test_small_local_model_for_simple_requests():
         assert ob.ask("salut") == "Bonjour."
     finally:
         requests.post = saved
-    assert sent[0]["keep_alive"] == -1 and sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 8192
+    assert sent[0]["keep_alive"] == -1 and sent[0]["think"] is bool(CONFIG["cerveau"].get("ollama_reflexion")) and sent[0]["options"]["num_ctx"] == ob._window() >= 8192   # 21/12 : 16384 (résident : 8192)
 
 
 def test_voice_cut_while_speaking():
@@ -2388,7 +2401,7 @@ def test_local_first_0_32():
         cfgmod.DATA = fresh
         c = cfgmod.load_config()
         assert list(c["cerveau"]["profils"]) == ["generaliste", "abliterated", "developpement", "rapide", "gros"]
-        assert cfgmod.profile(c)["nom"] == "generaliste" and cfgmod.profile(c)["contexte"] == 8192
+        assert cfgmod.profile(c)["nom"] == "generaliste" and cfgmod.profile(c)["contexte"] == 16384
         old = cfgmod.resolve(cfgmod._merge(cfgmod.DEFAULTS, {"cerveau": {"ollama_modele": "mistral:7b"}}),
                              {"cerveau": {"ollama_modele": "mistral:7b"}})
         assert cfgmod.profile(old)["modele"] == "mistral:7b"
@@ -2427,7 +2440,7 @@ def test_local_first_0_32():
                 core.config = tools.runtime.config = c
                 core.brain = brain
                 assert brain.ask("bonjour") == f"réponse de {gen}" and fake.loaded == [gen]
-                assert fake.posts[-1][1]["options"]["num_ctx"] == 8192 and fake.posts[-1][1]["think"] is False
+                assert fake.posts[-1][1]["options"]["num_ctx"] == 16384 and fake.posts[-1][1]["think"] is bool(c["cerveau"].get("ollama_reflexion"))
                 out = tools.execute("profil_modele", {"action": "lister"})
                 assert "generaliste (actif)" in out and "abliterated" in out and "PAS téléchargé" in out
                 order = direct.match("passe en mode développement", c)
@@ -4119,7 +4132,7 @@ def test_conversation_gros_0_38():
     try:
         ob = OllamaBrain({**CONFIG, "assistant": {**CONFIG["assistant"], "reponses": "conversation"}})
         assert "COMMENT TU PARLES" in ob.system
-        huge = "x" * 30000
+        huge = "x" * 60000                       # 21/12 : plus que la fenêtre de 16384 jetons
         ob.messages += [{"role": "user", "content": huge}, {"role": "assistant", "content": "vieux"},
                         {"role": "user", "content": "récent"}, {"role": "assistant", "content": "oui"}]
         assert ob.ask("télécharge le manuel") == "Je ne le trouve pas."

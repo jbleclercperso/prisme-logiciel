@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import time
 import unicodedata
@@ -379,12 +380,43 @@ def supprimer(chemin: str) -> str:
     return f"Envoyé à la corbeille : {p}"
 
 
-@tool("ouvrir_fichier", "Ouvre un fichier ou un dossier avec le programme par défaut de Windows.",
+def _par_nom(nom: str):
+    """Un dossier ou un fichier désigné par son nom → son chemin (Path) ; une phrase (str) s'il y en a plusieurs ;
+    None si la carte du PC ne le connaît pas."""
+    dit = re.sub(r"^(?:le |la |les |mon |ma |mes |du )?(?:dossier|repertoire|fichier|document)s? (?:de |du |des |d')?", "",
+                 str(nom).strip().strip('"').replace("\\", " ").replace("/", " "), flags=re.I).strip()
+    if len(dit) < 2:
+        return None
+    try:
+        from .. import carte_pc
+        r = carte_pc.resoudre(dit, prefere="dossier")
+        items = [e for e in r["items"] if e["genre"] != "app" and os.path.exists(e["chemin"])]
+        if r["etat"] == "un" and items:
+            carte_pc.noter_usage(items[0]["chemin"])
+            return Path(items[0]["chemin"])
+        if r["etat"] == "plusieurs" and items:
+            return ("ERREUR : plusieurs correspondent à « " + dit + " » : " + " ; ".join(e["chemin"] for e in items)
+                    + ". Demande-lui lequel, puis rouvre avec le chemin complet.")
+    except Exception as e:
+        print(f"[ouvrir] carte du PC : {type(e).__name__}: {e}")
+    return None
+
+
+@tool("ouvrir_fichier", "Ouvre un fichier ou un dossier avec le programme par défaut de Windows. Accepte un chemin "
+      "complet, un raccourci parlé (« bureau/notes.txt ») ou simplement le NOM du dossier ou du fichier (« ComfyUI », "
+      "« mes factures », « le dossier Jarvis ») : l'outil le retrouve lui-même sur tous les disques.",
       {"chemin": {"type": "string", "description": PATH_DOC}}, ["chemin"])
 def ouvrir_fichier(chemin: str) -> str:
     p = resolve(chemin)
+    if not p.exists():                                  # 22/12 : un nom, pas un chemin : la carte du PC le retrouve
+        trouve = _par_nom(chemin)
+        if isinstance(trouve, str):
+            return trouve
+        if trouve is not None:
+            p = trouve
     if not p.exists():
-        return f"ERREUR : introuvable : {p}"
+        return (f"ERREUR : introuvable : {p}. Cherche-le avec chercher_fichiers (ou chercher_index), puis rouvre "
+                "avec le chemin complet ; sinon demande-lui où il se trouve.")
     if hasattr(os, "startfile"):
         os.startfile(str(p))  # type: ignore[attr-defined]
     else:

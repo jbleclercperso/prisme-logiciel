@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import tempfile
+from types import SimpleNamespace
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -131,14 +132,19 @@ def _local(self, method, url, **k):                 # https://site/chemin -> htt
 
 
 @contextlib.contextmanager
-def internet(ddg=(), bing=(), ville="Blainville-sur-Mer", **reste):
+def internet(ddg=(), bing=(), ville="Blainville-sur-Mer", ddgs=None, **reste):
+    """ddgs : {moteur: résultats, durée d'attente ou erreur} de la bibliothèque ddgs ; None = pas installée."""
     R.oublier_cache()
+    R._refus.clear()
     R.DERNIERS.update(requete="", items=[], t=0.0, lu=None)
     MOTEURS.update(ddg=list(ddg), bing=list(bing), brave=[], ddg_attente=0, bing_attente=0, brave_attente=0, appels=[])
     MOTEURS.update(reste)
     cfg = dict(CFG, ville=ville)
     avant = registry.runtime.config, registry.runtime.core
     registry.runtime.config, registry.runtime.core = cfg, None
+    biblio = sys.modules.get("ddgs", ...)
+    sys.modules["ddgs"] = None if ddgs is None else SimpleNamespace(DDGS=lambda timeout=5: SimpleNamespace(
+        text=lambda q, backend="auto", **k: _faux_ddgs(ddgs, backend)))
     os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1"
     requests.Session.request = _local
     try:
@@ -146,6 +152,21 @@ def internet(ddg=(), bing=(), ville="Blainville-sur-Mer", **reste):
     finally:
         requests.Session.request = _envoi
         registry.runtime.config, registry.runtime.core = avant
+        if biblio is ...:
+            sys.modules.pop("ddgs", None)
+        else:
+            sys.modules["ddgs"] = biblio
+
+
+def _faux_ddgs(reponses: dict, moteur: str) -> list[dict]:
+    MOTEURS["appels"].append((moteur, ""))
+    rep = reponses.get(moteur, RuntimeError("No results found."))
+    if isinstance(rep, (int, float)):
+        time.sleep(rep)
+        return []
+    if isinstance(rep, Exception):
+        raise rep
+    return [{"title": t, "href": u, "body": x} for t, u, x in rep]
 
 
 RTX = [("Carte graphique RTX 5090 - LDLC", "https://ldlc.fr/rtx", "Toutes les cartes RTX 5090"),
@@ -221,6 +242,34 @@ def test_moteurs_en_paralleles_et_bornes():
         assert "n'a rien donné" in R.repondre_web("prix rtx 5090")
 
 
+def test_bibliotheque_de_recherche():
+    """22/12, chez JB : DuckDuckGo répond « robot » sur sa page simple, Bing ne garde que le premier mot de la question."""
+    hors = [("Prix du fioul aujourd'hui", "https://fioul.fr/", "Le prix du fioul"), ("Prix de l'essence", "https://essence.fr/", "Carburants")]
+    with internet(ddgs={"duckduckgo": RTX, "yahoo": 5, "brave": 5}):                    # le meilleur suffit : les autres ne sont pas attendus
+        t = time.monotonic()
+        res, _ = R.moteurs("prix rtx 5090")
+        assert "ldlc.fr" in res[0] and time.monotonic() - t < 1.0 and not any(m in ("ddg", "bing") for m, _ in MOTEURS["appels"]), res
+    with internet(ddgs={"yahoo": RTX[1:3], "brave": RTX[:2], "duckduckgo": 5}):        # deux moteurs moyens : une seule liste, sans doublon
+        res, _ = R.moteurs("prix rtx 5090")
+        assert len(res) == 3 and "aside.fr" in res[0] + res[1] and len({R.fiche(r)["url"] for r in res}) == 3, res
+    with internet(ddgs={}, bing=hors + RTX):                                          # tous refusent : les pages simples prennent la suite…
+        res, _ = R.moteurs("prix rtx 5090")
+        assert res and not any("fioul" in r or "essence" in r for r in res), res       # … et ce qui ne parle pas de la question est écarté
+        assert [m for m, _ in MOTEURS["appels"]][:3] != ["ddg", "bing", "ddg"]
+        R.oublier_cache()
+        R.moteurs("prix rtx 5090")
+        MOTEURS["appels"].clear()
+        R.oublier_cache()
+        R.moteurs("prix rtx 5090")                                                    # refusés deux fois de suite : laissés tranquilles
+        assert not {"duckduckgo", "yahoo", "brave"} & {m for m, _ in MOTEURS["appels"]} and "bing" in {m for m, _ in MOTEURS["appels"]}
+    with internet(ddgs={}, bing=hors):
+        out = R.repondre_web("prix goncourt 2026")
+        assert out.startswith("ERREUR") and "fioul" not in out, out
+    with internet(ddgs={"duckduckgo": [("Pub", "https://www.bing.com/aclick?ld=x", "rtx 5090 prix")] + RTX}):
+        assert "ldlc.fr" in R.moteurs("prix rtx 5090")[0][0]                          # pas la publicité
+    assert registry.execute("recherche_web", {}).startswith("ERREUR : paramètres manquants")       # l'ancien nom d'outil mène à repondre_web
+
+
 def test_brave_prioritaire_sans_gaspiller():
     os.environ["JARVIS_BRAVE_CLE"] = "cle"
     try:
@@ -267,7 +316,10 @@ def test_repondre_web_pages_lentes():
 
 def test_repondre_web_hors_sujet_et_horaires():
     with internet(ddg=[("Recette de crêpes", "https://article.fr/un", "Farine et oeufs")]):
-        assert "n'en parle vraiment" in R.repondre_web("cours du bitcoin")
+        out = R.repondre_web("cours du bitcoin")
+        assert out.startswith("ERREUR") and "crêpes" not in out and "n'invente aucune réponse" in out, out
+    with internet(ddg=[("Bitcoin : la légende du pseudonyme", "https://article.fr/un", "Satoshi")]):
+        assert "3-1" not in R.repondre_web("cours du bitcoin")
     with internet(ddg=[("E.Leclerc Coutances", "https://leclerc.fr/coutances", "Magasin")]):
         out = R.repondre_web("à quelle heure ferme le Leclerc de Coutances le dimanche ?")
         assert "9h00 - 12h30" in out and "leclerc.fr" in out, out
@@ -320,7 +372,7 @@ def test_resultats_a_la_voix():
              ("Autre", "https://pdf.fr/doc", "z")]
     with internet(ddg=items):
         assert _dit("ouvre le deuxième résultat") is None                    # rien de montré : pas un ordre
-        R.repondre_web("la marée du siècle")
+        R.repondre_web("marées")
         assert _dit("ouvre le deuxième résultat") == ("ouvrir_url", {"url": "https://nav.fr/match"})
         assert _dit("Ouvre-moi le dernier lien.") == ("ouvrir_url", {"url": "https://pdf.fr/doc"})
         assert _dit("ouvre l'article sur Mbappé") == ("ouvrir_url", {"url": "https://nav.fr/match"})

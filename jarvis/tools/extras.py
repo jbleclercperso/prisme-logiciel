@@ -109,6 +109,42 @@ def _search_ddg(query: str, limit: int) -> tuple[list[str], str]:
     return out, f"DuckDuckGo : code {r.status_code}, {len(r.text)} caractères"
 
 
+_PUB = re.compile(r"bing\.com/aclick|duckduckgo\.com/y\.js|googleadservices|doubleclick|/aclk\?")
+_CREUX = set("le la les un une des de du d l et ou a au aux en dans sur pour par que qui quoi quel quelle quels quelles "
+             "est sont c ce cet cette ces comment pourquoi combien quand ou y il elle on je tu me te se ne pas plus "
+             "avec sans the of and to in is what how".split())
+
+
+_QUAND = re.compile(r"20\d\d|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|aujourd|hui|hier|demain|"
+                    r"soir|matin|midi|jour|semaine|mois|annee|actuel\w*|maintenant|dernier\w*|prochain\w*|date|heure")
+
+
+def _pertinents(results: list[str], query: str) -> list[str]:
+    """22/12 : ne garde que les résultats qui parlent de la question. Un moteur de repli ne retenait que le premier mot :
+    « prix Goncourt 2026 » donnait le prix du fioul. Il faut un autre mot de la question que le premier (dates à part)."""
+    termes = [t for t in dict.fromkeys(re.findall(r"[a-z0-9]{3,}", _plain(query))) if t not in _CREUX and not _QUAND.fullmatch(t)]
+    if len(termes) < 2:                             # un seul mot : rien à recouper
+        return results
+    return [r for r in results if any(t in _plain(r) for t in termes[1:])]
+
+
+def _search_ddgs(query: str, limit: int, moteur: str = "duckduckgo") -> tuple[list[str], str]:
+    """22/12 : bibliothèque ddgs, qui se présente comme un vrai navigateur. Chez JB, les pages HTML de DuckDuckGo
+    répondaient 202 (robot détecté) et Bing ne gardait que le premier mot de la question. Un moteur par appel : ils
+    partent ensemble (repondre_web.moteurs). Sans la bibliothèque : moteur ignoré."""
+    try:
+        from ddgs import DDGS
+    except ImportError:
+        return [], "ddgs : non installé"
+    out, vus = [], set()
+    for x in DDGS(timeout=DELAI_MOTEUR[1]).text(query, region="fr-fr", max_results=limit + 2, backend=moteur) or []:
+        url = str(x.get("href") or "")
+        if url.startswith("http") and url not in vus and not _PUB.search(url):
+            vus.add(url)
+            out.append(f"- {' '.join(str(x.get('title') or '').split())[:110]}\n  {url}\n  {' '.join(str(x.get('body') or '').split())}")
+    return out[:limit], f"{moteur} : {len(out)} résultats"
+
+
 def _search_bing(query: str, limit: int) -> tuple[list[str], str]:
     import html
     import requests

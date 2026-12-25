@@ -22,6 +22,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from .. import studio_guard
 from .registry import runtime, tool
 
 DOSSIER = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "ComfyStudio"
@@ -158,9 +159,18 @@ def choisir_lora(want: str = "", q: str = "") -> dict | None:
 
 
 # --------------------------------------------------------------------------- créations
+def studio_panneau_personne(texte: str) -> bool:
+    """La phrase nomme-t-elle une vraie personne (« ma femme », ou quelqu'un de « Mes personnes » du Studio) ?"""
+    from .. import studio_panneau
+    return bool(studio_panneau.PERSONNE.search(studio_panneau.fold(texte)) or studio_panneau._personne_nommee(texte))
+
+
 def creer(prompt: str, lora: str = "", want: str = "", duree: float = 0, suivre: bool = True) -> str:
     if not str(prompt or "").strip():
         return "ERREUR : il me faut une description de ce qu'il faut créer."
+    refuse = studio_guard.refus(prompt, lora, reel=studio_panneau_personne(prompt))
+    if refuse:
+        return "ERREUR : " + refuse
     if assurer() is None:
         return "ERREUR : le Studio ne répond pas et je n'ai pas pu le lancer."
     body = {"prompt": prompt, "source": "jarvis"}
@@ -323,9 +333,9 @@ def retoucher(texte: str, fichiers: list[str], sortie: str = "", lora: str = "",
     if absent:
         return f"ERREUR : fichier introuvable : {absent[0]}"
     said = studio._fold(texte) + " " + str(texte)
-    if files and (studio.INTIME.search(said) or studio.INTIME.search(studio._fold(lora))):
-        return ("ERREUR : je ne fais pas de retouche intime ni sexuelle à partir de la photo ou de la vidéo d'une "
-                "vraie personne.")
+    refuse = studio_guard.refus(said, lora, *(Path(f).name for f in files), reel=bool(files))
+    if refuse:
+        return "ERREUR : " + refuse
     st = assurer(15.0)
     if st is None:
         return None
@@ -392,6 +402,20 @@ def retoucher(texte: str, fichiers: list[str], sortie: str = "", lora: str = "",
     return fini(_attendre(j0["id"], delai))
 
 
+def preparer(texte: str, want: str = "", duree: float = 0, fichiers: list[str] | None = None) -> str:
+    """Le panneau « Nouvelle création » (jarvis/studio_panneau.py), prérempli d'après la phrase."""
+    from .. import studio_panneau
+    if assurer() is None:
+        return "ERREUR : le Studio ne répond pas et je n'ai pas pu le lancer."
+    info = studio_panneau.analyser(texte, fichiers) or {"want": want or "video", "mode": "auto",
+                                                         "prompt": studio_panneau.nettoyer(texte, [])}
+    if want in ("image", "video") and info.get("mode") == "auto" and not studio_panneau.CREER.search(studio_panneau.fold(texte)):
+        info["want"] = want
+    if duree and not info.get("duree"):
+        info["duree"] = int(duree)
+    return studio_panneau.ouvrir(texte, fichiers, info)
+
+
 def _dit(carte: dict) -> str:
     """Ce qui est dit d'une carte : son numéro et la partie lisible du titre (« DR34ML4Y v3 · positions (LTX) »
     → « la carte 3, positions (LTX) ») ; le titre entier reste affiché sur la carte."""
@@ -405,8 +429,14 @@ def _dit(carte: dict) -> str:
       "Le STUDIO de création (application à part, http://127.0.0.1:8190) : l'ouvrir à l'écran (prérempli), montrer "
       "les LoRA en cartes à choisir au premier plan, y lancer une image ou une vidéo, dire où en sont les "
       "créations, démarrer ComfyUI. À utiliser quand il parle du Studio, demande quel LoRA prendre, ou demande "
-      "d'ouvrir le Studio. Ne cite jamais un nom de fichier de LoRA : les cartes s'en chargent.",
-      {"action": {"type": "string", "enum": ["ouvrir", "choisir_lora", "creer", "suivi", "demarrer_comfy"]},
+      "d'ouvrir le Studio. « L'éditeur », « l'éditeur vidéo », « le studio vidéo », « l'outil de montage », « le "
+      "panneau de création » : c'est CE studio (action preparer, prompt vide), jamais ouvrir_application. "
+      "Ne cite jamais un nom de fichier de LoRA : les cartes s'en chargent. "
+      "Pour TOUTE demande de création d'image ou de vidéo (« fais-moi une vidéo de… », « anime cette photo », "
+      "« mets le visage de Tom sur cette vidéo ») : action preparer avec prompt = la phrase entière de "
+      "l'utilisateur ; Jarvis ouvre un panneau prérempli (photo/vidéo à glisser, durée, qualité, format) que "
+      "l'utilisateur valide. valider : lancer le panneau ouvert ; accord : lancer la vidéo qui attend son accord.",
+      {"action": {"type": "string", "enum": ["preparer", "valider", "accord", "lora", "ouvrir", "choisir_lora", "creer", "suivi", "demarrer_comfy"]},
        "prompt": {"type": "string", "description": "Ce qu'il faut créer (optionnel pour ouvrir)."},
        "want": {"type": "string", "enum": ["video", "image", ""], "description": "Vidéo ou image."},
        "lora": {"type": "string", "description": "Identifiant de LoRA venu d'une carte, ou quelques mots."},
@@ -418,6 +448,17 @@ def _dit(carte: dict) -> str:
 def studio_app(action: str, prompt: str = "", want: str = "", lora: str = "", recherche: str = "", duree: float = 0,
                ensuite: str = "ouvrir") -> str:
     try:
+        if action == "preparer":
+            return preparer(prompt, want, duree)
+        if action == "valider":
+            from .. import studio_panneau
+            return studio_panneau.valider_vocal()
+        if action == "accord":
+            from .. import studio_panneau
+            return studio_panneau.accord_vocal()
+        if action == "lora":                            # prompt : "sans_lora" ou "lora_<n>"
+            from .. import studio_panneau
+            return studio_panneau.lora_vocal(prompt if prompt.startswith(("sans_lora", "lora_")) else "lora_1")
         if action == "ouvrir":
             return ouvrir(prompt, lora, want)
         if action == "suivi":
@@ -439,3 +480,10 @@ def studio_app(action: str, prompt: str = "", want: str = "", lora: str = "", re
         return f"ERREUR : action inconnue « {action} »."
     except Exception as e:
         return f"ERREUR : Studio — {e}"
+
+
+try:                                    # actions de l'encadré du panneau « Nouvelle création »
+    from .. import studio_panneau as _panneau
+    _panneau.inscrire()
+except Exception as _e:                 # jamais de quoi empêcher Jarvis de démarrer
+    print(f"[studio_app] panneau : {type(_e).__name__}: {_e}")

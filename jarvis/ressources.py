@@ -508,6 +508,28 @@ def sur_carte(loaded: list[dict], nom: str) -> bool:
     return any(local.same(m["nom"], nom) and m["taille"] and m["carte"] >= m["taille"] * 0.98 for m in loaded)
 
 
+def est_resident(config: dict, nom: str) -> bool:
+    """Ce modèle est-il le résident (et pas aussi le principal) ?"""
+    try:
+        res = resident(config)
+        return bool(res) and local.same(nom, res) and not local.same(
+            nom, config["cerveau"]["profils"][config["cerveau"]["profil"]]["modele"])
+    except Exception:
+        return False
+
+
+def contexte_pour(config: dict, nom: str, defaut: int) -> int:
+    """La fenêtre (num_ctx) de CE modèle, toujours la même pour lui (sinon Ollama le recharge) : le principal garde
+    celle du profil (16 384 depuis le 21/12 : la conversation y tient) ; le résident (4b, réponses d'appoint quand
+    ComfyUI tient la carte) garde `cerveau.resident_contexte` (8 192), pour ne pas lui donner 0,6 Go de plus."""
+    if est_resident(config, nom):
+        try:
+            return int(config["cerveau"].get("resident_contexte") or defaut)
+        except (TypeError, ValueError):
+            pass
+    return int(defaut)
+
+
 def _part(loaded: list[dict], nom: str) -> float | None:
     """Part du modèle sur la carte (0 à 1), None s'il n'est pas chargé."""
     m = next((m for m in loaded if local.same(m["nom"], nom) and m["taille"]), None)
@@ -938,6 +960,8 @@ def start(core) -> bool:
                 if comfy_a_fini(snap) and getattr(core, "warm", None):
                     core.warm()                     # ComfyUI a fini : le modèle local revient sans attendre la demande
                 if comfy_repos(config) and getattr(core, "warm", None):
+                    time.sleep(4)                   # 21/12 : la carte se vide en quelques s ; sinon la mesure gardée (3 s)
+                                                    # dit « pas de place » et le 14b ne revient qu'à la demande suivante
                     core.warm()                     # la carte est libre : le bon modèle local s'y prépare
                 for message in alertes(snap, config):
                     core.notify(message)

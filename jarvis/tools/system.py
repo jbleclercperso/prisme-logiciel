@@ -169,7 +169,10 @@ def app_catalog(wait: bool = True) -> dict[str, tuple[str, str, str]]:
 # mots trop communs pour désigner un logiciel à eux seuls (« ouvre Google » n'est pas Google Drive)
 MOTS_VAGUES = {"app", "apps", "player", "media", "microsoft", "windows", "google", "outil", "outils", "tool", "tools",
                "pro", "free", "setup", "aide", "help", "manager", "gestionnaire", "desktop", "documentation", "web",
-               "installer", "installation", "studio", "center", "centre", "new", "nouveau", "game", "games", "jeux"}
+               "installer", "installation", "studio", "center", "centre", "new", "nouveau", "game", "games", "jeux",
+               "editeur", "assistant", "lecteur", "editor", "viewer", "install", "uninstall", "config", "configuration",
+               "parametres", "options", "update", "launcher", "client", "service", "adobe", "nvidia", "intel", "server",
+               "console", "panneau"}
 DESINSTALLE = re.compile(r"^(?:un|des)install|^(?:remove|supprimer)\b")
 
 
@@ -196,6 +199,11 @@ def _mot_entier(name: str, catalog: dict) -> tuple[str | None, float]:
     return hits[0][2], 0.9 if alone else 0.75
 
 
+SENSIBLES = re.compile(r"registre|regedit|gestion des disques|diskmgmt|gestion de l ?ordinateur|strategie|gpedit|"
+                       r"desinstall|uninstall|planificateur|msconfig|configuration du systeme|defragment|"
+                       r"format|recuperation|bios")
+
+
 def match_app(name: str, catalog: dict, cutoff: float = 0.74) -> tuple[str | None, float]:
     """Le logiciel du catalogue dont le nom ressemble le plus à ce qui a été dit (la reconnaissance vocale
     écorche les noms : « une app build » pour NapBuild). Renvoie (clé, ressemblance de 0 à 1)."""
@@ -209,13 +217,28 @@ def match_app(name: str, catalog: dict, cutoff: float = 0.74) -> tuple[str | Non
         if DESINSTALLE.match(key) and not DESINSTALLE.match(want):
             continue                                         # « ouvre Krita » ne lance jamais « Uninstall Krita »
         if len(key) >= 4 and len(want) >= 4 and (key in want or want in key):
-            s = 0.8 + 0.19 * min(len(key), len(want)) / max(len(key), len(want))
+            # 22/12 : un bout de nom ne suffit plus (« l'éditeur » lançait l'Éditeur du Registre). Il faut la moitié
+            # du nom, ou un mot entier du nom qui ne soit pas un mot passe-partout (éditeur, gestionnaire, outil…).
+            part = min(len(key), len(want)) / max(len(key), len(want))
+            try:
+                mots = {squash(w) for w in re.sub(r"[^a-z0-9]+", " ", _norm(str(catalog[key][0]))).split()}
+            except (TypeError, IndexError, KeyError):
+                mots = set()
+            entier = want not in MOTS_VAGUES and (want in mots or key in want)
+            s = 0.8 + 0.19 * part if (part >= 0.5 or entier) else 0.45 + 0.4 * part
         else:
             s = difflib.SequenceMatcher(None, want, key).ratio()
             if key[:1] != want[:1] and key[-3:] != want[-3:]:
                 s -= 0.1                                     # ni le début ni la fin en commun : peu probable
         if s > score:
             best, score = key, s
+    if best and score < 0.99:                               # outil système délicat : seulement par son nom exact
+        try:
+            label = _norm(str(catalog[best][0]))
+        except (TypeError, IndexError, KeyError):
+            label = best
+        if SENSIBLES.search(label) or SENSIBLES.search(best):
+            return None, score
     return (best, score) if score >= cutoff else (None, score)
 
 
@@ -357,7 +380,8 @@ def _hunt(name: str, budget: float = 4.0, roots=None) -> str | None:
 @tool("ouvrir_application",
       "Lance un logiciel, un jeu ou une application Windows par son nom (ex: 'chrome', 'spotify', 'word'), même "
       "écorché par la reconnaissance vocale, ou par le chemin complet de son programme. Un seul appel suffit : "
-      "l'outil cherche lui-même dans le menu Démarrer, le Bureau et les dossiers de programmes, et vérifie.",
+      "l'outil cherche lui-même dans le menu Démarrer, le Bureau et les dossiers de programmes, et vérifie. "
+      "Pas pour l'éditeur vidéo, le studio ou le panneau de création de Jarvis : c'est studio_app.",
       {"nom": {"type": "string"},
        "arguments": {"type": "string", "description": "Optionnel : fichier ou URL à ouvrir avec, et options du "
                                                       "programme (ex: C:\\Videos\\film.mp4 --fullscreen)."}},
@@ -427,7 +451,18 @@ def _open(nom: str, arguments: str = "") -> tuple[str, str, str]:
         _launch(found, arguments)
         _learn(Path(found).stem if squash(Path(found).stem) else nom, found)
         return f"Lancé : {Path(found).stem} (trouvé ici : {found})", Path(found).stem, found
+    try:                                                    # 22/12 : pas un logiciel, mais un dossier connu ?
+        from .. import carte_pc
+        r = carte_pc.resoudre(nom)
+        if r["etat"] == "un" and r["items"][0]["genre"] != "app" and os.path.exists(r["items"][0]["chemin"]):
+            e = r["items"][0]
+            _launch(e["chemin"])
+            carte_pc.noter_usage(e["chemin"])
+            return f"Ouvert : {e['nom']} ({e['chemin']})", e["nom"], e["chemin"]
+    except Exception as e:
+        print(f"[ouvrir] carte du PC : {type(e).__name__}: {e}")
     close = difflib.get_close_matches(squash(nom), list(catalog), n=5, cutoff=0.45)
+    close += [k for k in catalog if len(squash(nom)) >= 4 and squash(nom) in k and k not in close][:4]
     names = ", ".join(catalog[c][0] for c in close) or "aucun"
     return (f"ERREUR : aucun logiciel nommé « {nom} » sur ce PC (menu Démarrer, Bureau, dossiers de programmes "
             f"fouillés). Noms proches : {names}. Ne cherche pas davantage : dis-lui que tu ne le trouves pas et "
@@ -1007,11 +1042,24 @@ BLOCKED = re.compile(
     r"set-executionpolicy|invoke-expression.*downloadstring|\biex\b.*\bnet\.webclient", re.I)
 
 
+def _question_powershell(a: dict):
+    commande = str(a.get("commande") or "")
+    if BLOCKED.search(commande):                    # de toute façon refusée : pas la peine de demander
+        return ""
+    from .. import accords
+    quoi = accords.commande_risquee(commande)       # 22/12 : ce qui efface, arrête ou change le système, à chaque fois
+    if quoi:
+        return f"Je lance une commande {quoi}, d'accord ?", commande[:300]
+    if bool((runtime.config.get("securite") or {}).get("confirmations", False)):
+        return "J'exécute cette commande PowerShell ?", commande[:300]
+    return ""
+
+
 @tool("executer_powershell",
       "Exécute une commande PowerShell sur le PC et renvoie sa sortie. À utiliser quand aucun autre outil "
       "ne convient (réglages Windows, réseau, installation via winget, etc.).",
       {"commande": {"type": "string"}}, ["commande"],
-      confirm=lambda a: ("J'exécute cette commande PowerShell ?", a["commande"][:300]))
+      confirm=lambda a: _question_powershell(a))
 def executer_powershell(commande: str) -> str:
     if BLOCKED.search(commande):
         return "ERREUR : commande refusée par la sécurité de Jarvis (opération destructrice)."

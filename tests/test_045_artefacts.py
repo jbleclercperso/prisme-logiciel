@@ -440,16 +440,31 @@ def test_modifier_le_document():
     c.ask("raccourcis-le")
     assert A._etat["items"][-1]["donnees"]["md"].endswith("un messie.") and A._etat["items"][-1]["donnees"]["version"] == 3
     A._etat["items"][-1]["donnees"]["md"] = "# Long\n" + "Une phrase assez longue pour compter dans la fenêtre. " * 130
-    faux.recus.clear()
-    faux.reponses = ["Voilà.\n---\n# Long\nTexte."]
-    c.ask("traduis-le en anglais")                  # long document réécrit : toute la fenêtre du modèle pour la réponse
-    assert faux.recus[0]["tools"] == [] and faux.recus[0]["options"]["num_predict"] > 2000
-    assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
+    long, vraie = A._etat["items"][-1]["ident"], c.brain._window
+    for fenetre in (8192, 16384):                   # petite fenêtre, long document : les outils laissent leur place au texte
+        faux.recus.clear()
+        A._ecouter_page({"ident": long})
+        A._etat["touche_a"] = time.time()
+        c.brain._window = lambda model=None, n=fenetre: n
+        faux.reponses = ["Voilà.\n---\n# Long\nTexte."]
+        try:
+            c.ask("traduis le document en anglais")
+        finally:
+            c.brain._window = vraie
+        assert (faux.recus[0]["tools"] == []) == (fenetre == 8192) and faux.recus[0]["options"]["num_predict"] > 2500, (fenetre, faux.recus[0]["options"])
+        assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
+    A._etat["page"] = {}
     s = D.Seance("continue le document", "", ("suite", ""), {"ident": "x", "titre": "T", "donnees": {"md": "# T\ndébut\n" + "a\n" * 4000 + "la fin"}})
     assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000
     s = D.Seance("traduis-le en anglais", "", ("traduire", "anglais"), {"ident": "x", "titre": "T", "donnees": {"md": "# T\n" + "mot " * 5000}})
     s.demande("traduis-le en anglais")
     assert s.partiel and s.joint < 9100
+    s.fenetre = 16384
+    s.demande("traduis-le en anglais")
+    assert 14000 < s.joint < 15100 and D.jetons(16384) == 2800
+    D._encours["seance"] = s
+    assert 6000 < D.jetons(16384) < 7000 and D.jetons(8192) == 3276, "un long document réécrit peut ressortir en entier"
+    D._encours["seance"] = None
     for p, g in (("refais-le en tableau", "tableau"), ("traduis-le en anglais", "traduire"), ("fais plus court", "raccourcir"),
                  ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
                  ("agrandis la photo", ""), ("corrige le bug du site", ""),
@@ -644,6 +659,27 @@ def test_place_retenue():
     finally:
         A.ancre = None
         A.noter(pos=None, doc=None, petit=None, theme=None, zoom=None)
+
+
+def test_place_d_avant_reprise():
+    """La place que JB avait donnée à l'encadré avant la 0.45 (apercu_place.json) n'est pas perdue."""
+    vieux, garde = C.DATA / "apercu_place.json", dict(A._memo_cache)
+    vieux.write_text(json.dumps({"x": 900, "y": 120, "w": 520, "h": 400}), encoding="utf-8")
+    f = C.DATA / "artefacts" / "fenetre.json"
+    texte = f.read_text(encoding="utf-8") if f.exists() else None
+    f.unlink(missing_ok=True)
+    A._memo_cache.update(f=None, d=None)
+    try:
+        assert A.memo()["pos"] == [900, 120] and A.place(200)["w"] == 520 and A.place(200)["pos"] == [900, 120]
+        A.noter(pos=None)                           # « remets-le à sa place » : oubliée pour de bon
+        A._memo_cache.update(f=None, d=None)
+        assert "pos" not in A.memo()
+    finally:
+        vieux.unlink(missing_ok=True)
+        f.unlink(missing_ok=True)
+        if texte is not None:
+            f.write_text(texte, encoding="utf-8")
+        A._memo_cache.update(garde)
 
 
 def test_geometrie_de_la_fenetre():
