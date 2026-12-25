@@ -13,7 +13,6 @@ from . import __version__, adresse, tools
 from .config import load_config
 from .core import QUIT, Channel, Core, plain
 
-DICTEE = re.compile(r"^(mode dictee|dictee|je dicte|je te dicte|prends en dictee|prends note|prends des notes)\b[ ,.:]*(.*)$")
 SUITE = re.compile(r"^(la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
 LONG = re.compile(r"\b(expliqu\w*|detaill\w*|en detail|racont\w*|lis|lire|lecture|resum\w*|developp\w*|dict\w*|"
                   r"rapport|recit\w*|histoire|complet\w*|en entier|tout dire|dis-moi tout)\b")
@@ -468,6 +467,9 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
         beep(880, 60)
     listener.on_cut = on_cut
     carry = ""                                      # ce qu'il a dit en la coupant, à traiter comme une demande
+    from . import dictee
+    dictee.lancer = getattr(listener, "_on_hotkey", None)             # « dictée » écrite dans la fenêtre : le micro s'ouvre
+    dictee.prevenir = lambda t: core.emit("jarvis", t)
     voice.say(f"{name} en ligne.")
     announce_missed(core)
     try:
@@ -477,6 +479,9 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
             listener.cancel.clear()
             timeout = 6.0
             core.emit("conversation", "ouverte")
+            demandee = dictee.prendre()
+            if demandee is not None:
+                dictee.seance(core, listener, voice, beep, demandee, stop)
             while not stop.is_set():        # conversation : on enchaîne sans mot de réveil
                 if carry:
                     text, carry = carry, ""
@@ -546,22 +551,27 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                         continue
                     print(f"\nVous (longue demande) > {said}")
                     text, p = said, plain(said)
-                wants = DICTEE.match(p) if p and not long else None
+                wants = dictee.depart(text) if p and not long else None
                 if not p:
                     pass
-                elif wants:                       # dictée longue : on écoute jusqu'à « fin de dictée »
+                elif wants and wants.genre == "curseur":    # 0.45 : tapé au fur et à mesure dans la fenêtre active
+                    dictee.seance(core, listener, voice, beep, wants, stop)
+                    timeout = max(ecoute.window(vcfg), 5.0)
+                    continue
+                elif wants:                       # note dictée : on écoute jusqu'à « fin de dictée », puis mise au propre
                     from .voice import dictation_prompt
                     voice.say("Je t'écoute. Dis « fin de dictée » pour terminer.")
                     beep(660)
                     core.emit("etat", "écoute")
-                    dictated = listener.dictate()
+                    dictated = listener.dictate(end_words=dictee.FIN_NOTE, idle=dictee.ATTENTE)
                     core.emit("etat", "repos")
+                    dictated = " ".join(x for x in (wants.debut, dictated) if x)
                     if not dictated:
                         core.emit("dictee", "")
                         voice.say("Je n'ai rien entendu.")
                         continue
                     print(f"\nDictée > {dictated}")
-                    voice.ask(dictation_prompt(dictated, text[len(text) - len(wants.group(2)):] if wants.group(2) else ""))
+                    voice.ask(dictation_prompt(dictated, wants.consigne))
                 else:
                     chrono.begin(listener.last)
                     try:
@@ -602,6 +612,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        dictee.lancer = None                        # plus de boucle vocale : « dictée » écrite irait dans le vide
         listener.close()
 
 
