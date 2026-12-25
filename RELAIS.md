@@ -21,8 +21,21 @@ Mis à jour : 25/12/2026 (session « level up », orchestrateur + équipe).
   redimensionnable ; l'artefact du **Studio** doit offrir toutes les options de l'application ComfyUI Studio. Coder n'est pas
   le but, mais il veut savoir quel niveau est atteignable (docs/MODELES-LOCAUX.md, lot gros27).
 - Lots ajoutés : artefacts, habitudes, conversation, gros27, puis studio (après artefacts).
-- **ATTENTION : son C:\Jarvis semble différent du dépôt** (chez lui « ouvre le studio » ouvre un artefact, ici un onglet ;
-  Gemma 4 branché) : la mise à jour doit sauvegarder l'ancien dossier avant d'écrire, et ses ajouts locaux être reportés.
+- **SON C:\Jarvis EST EN AVANCE SUR LE DÉPÔT (relevé réel du 25/12, 3 h 55 UTC, par sa session « Studio Campfire », lecture seule)** :
+  c'est un dépôt Git local, commit `fca5832 « Chantier intelligence : les 9 points de l'audit (validés par JB) »` + retouches non
+  commitées, JAMAIS poussés : `studio_panneau.py`, `artefacts_studio.js` (le panneau « Nouvelle création » qu'il appelle
+  « l'artefact du Studio »), brain, core, direct, extras, ressources… 31 fichiers. À fusionner AVANT toute livraison ;
+  ne jamais lui faire lancer l'ancienne mise à jour (elle effacerait tout : pas de `data/version-installee.txt`).
+- **Sa machine, mesurée** : Ollama 0.40.25 (flash attention, cache q8_0 déjà posés) ; modèles : gemma4:12b-it-qat, qwen3.5:9b q4 et
+  q8, qwen3-abliterated 4b / 14b / 30b-a3b, bge-m3. ComfyUI Desktop (8188), AU REPOS, tient 14 Go sur 16,3 de la carte, et il ne
+  reste que 0,4 Go de RAM sur 31,4. Le 14b est « préparé en fond » en boucle (8 à 138 s à chaque fois) ; à froid : 17 à 48 s.
+  **23/12 : écrans bleus et gels par mémoire saturée** → `ollama_garde: 30m` chez lui ; `resident: non` (le 4b répondait à 90
+  demandes sur 141 et perdait le fil), fenêtre 16384, `tts: local_neural`, `clic: parler`, vocabulaire vocal. Banc du 22/12 chez lui :
+  Gemma 4 12B 16/16 sans réflexion, 0,8 s.
+- **0.45 : mise à jour protégée** : `VERSION-VALIDEE` (nouveau, lu par l'installateur 0.45 et maj.py), `STABLE` reste à la 0.44 ;
+  copie dans `sauvegardes\`, ajouts du PC gardés, `Revenir-en-arriere.bat` et « reviens à la version d'avant ».
+  Première installation : lui envoyer le nouveau `Jarvis-Installer.bat` (double-clic).
+- Le dépôt GitHub est PUBLIC : rien de personnel dans les fichiers poussés ; le dire à JB.
 - **Vrais modèles mesurables dans le cloud** : `tests/pont_ollama.py` (llama-server ↔ API Ollama) et
   `tests/banc_questions.py` (24 questions vérifiées). Processeur seul : la justesse compte, pas la vitesse.
 
