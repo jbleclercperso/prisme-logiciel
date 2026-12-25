@@ -575,12 +575,19 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     heard = listener.listen(start_timeout=2.0)
                     core.emit("etat", "repos")
                     carry = follow_up(heard, cut["said"], vcfg.get("coupure_mots"))
+                    autre = adresse.pour_quelqu_un(carry, vcfg.get("noms_tiers") or ()) if carry else ""
+                    if autre and not find_wake(carry, partout=True)[0]:     # « attends, mets ton manteau » : pas pour elle
+                        print(f"[écoute] ignoré : {carry}  ({autre})")
+                        carry = ""
                     print(f"[coupure] ensuite : « {heard} » → {carry or 'rien à faire'}")
                     core.coupee = True
                     voice.rest = ""
                     timeout = max(ecoute.window(vcfg), 5.0)
                     continue
                 carry = listener.reprise() if hasattr(listener, "reprise") else ""
+                if carry and adresse.meme_demande(carry, text):     # répété par impatience : déjà fait, pas deux fois
+                    print(f"[écoute] déjà traité : {carry}")
+                    carry = ""
                 if carry:                       # dit pendant qu'elle réfléchissait (« à Lyon, pour samedi »)
                     print(f"[écoute] dit pendant la réponse : {carry}")
                     timeout = max(ecoute.window(vcfg), 5.0)

@@ -512,6 +512,120 @@ def test_boucle_reprise_et_bip():
     assert demandes == ["cherche un hôtel", "À Lyon pour samedi."] and not ouies
 
 
+# --------------------------------------------------------------------------- relecture : défauts trouvés en attaquant le lot
+CONTRE_PIECE = ("Ferme les yeux.", "Ouvre la bouche.", "Écoute ta mère.", "Fais dodo.", "Mange ta soupe.", "T'as vu mes lunettes ?",
+                "Tu peux me passer la télécommande ?", "Baisse le son de la télé, Hugo !", "Il est quelle heure maman ?",
+                "Et maintenant, la météo.", "Pour Hugo c'est non.", "Dis merci à la dame.", "Non mais arrête, tu me fais mal !",
+                "Je t'aime.", "Tu dors ?", "Merci papa.", "On va chez mamie dimanche ?", "Éteins la lumière de ta chambre.")
+CONTRE_ORDRES = ("Selon toi, c'est une bonne idée ?", "Tu descends la page ?", "Tu joues du jazz ?", "Affiche ça sur mon grand écran.",
+                 "Je te rappelle que j'ai dit plus court.", "Rappelle-moi d'appeler ma belle-mère.", "Cherche une crème pour mon bébé.",
+                 "Montre ta dernière réponse.", "Prends la main sur le PC.", "Rappelle-moi d'appeler papa.",
+                 "Fais un tableau des chaussures en stock.", "Donne-moi la météo pour la table de dimanche.")
+
+
+def test_filtre_phrases_adverses():
+    for depuis in (3.0, 10.0):
+        for t in CONTRE_ORDRES:
+            assert adresse.pour_elle(t, "C'est fait.", depuis, (), CFG)[0], (t, depuis)
+        for t in CONTRE_PIECE:                              # sans aucun prénom réglé dans voix.noms_tiers
+            if t != "Pour Hugo c'est non." or depuis > 8:
+                assert not adresse.pour_elle(t, METEO, depuis, (), CFG)[0], (t, depuis)
+    for t in ("À quelle température cuire la viande ?", "Comment enlever une tache sur le canapé ?", "Une question pour toi."):
+        assert adresse.pour_elle(t, "C'est fait.", 3.0, (), CFG)[0], t
+    q = "Qu'est-ce que j'ajoute à la liste ?"               # elle vient de demander : « le pain » est la réponse
+    for t in ("Le pain.", "Le sel et le poivre.", "Vendredi soir."):
+        assert adresse.pour_elle(t, q, 3.0, (), CFG)[0], t
+    assert not adresse.pour_elle("Le pain.", "C'est fait.", 3.0, (), CFG)[0]
+    assert not adresse.pour_elle("Hugo, le pain !", q, 3.0, ("Hugo",), CFG)[0]
+    assert not adresse.pour_elle("Vendredi soir.", "C'est fait.", 10.0, (), CFG)[0]     # rien ne parlait de date
+
+
+def test_accord_jamais_sur_un_pas():
+    """Un envoi ou une suppression ne part pas sur « pas d'accord », ni sur un oui dit à quelqu'un d'autre."""
+    for t in ("pas d'accord", "Je suis pas d'accord.", "ça marche pas", "vas-y pas", "pas ok", "confirme pas", "carrément pas", "ça roule pas",
+              "l'envoie pas", "fais-le pas", "c'est pas bon", "évite", "supprime rien", "je préfère pas"):
+        assert adresse.accord(t) is False, t
+    for t in ("dis oui à papa", "moi j'ai dit oui à maman", "oui allô ? c'est qui", "d'accord avec toi c'est une mauvaise idée",
+              "il est pas là vas-y", "je veux bien que tu annules", "euh oui je crois", "ok attends", "tu m'as pas dit oui", "oui, non",
+              "c'est parti où ?", "?", "…", "pourquoi pas", "J'ai pas compris"):
+        assert adresse.accord(t) is None, t
+    for t in ("Oui !", "OUI", "oui oui", "bah oui", "oui, pas de problème", "oui sans problème", "tu peux y aller", "Oui, ne t'inquiète pas.",
+              "bien sûr que oui", "je confirme", "Oui, envoie le mail à Sophie s'il te plaît"):
+        assert adresse.accord(t) is True, t
+
+
+def test_appel_double():
+    assert find_wake("Jarvis ! Jarvis !") == (True, "") and find_wake("Jarvis, Jarvis, pause") == (True, "pause")
+
+
+def test_arrete_de_parler():
+    for t, reste in (("Arrête de parler.", ""), ("Arrête un peu.", ""), ("Arrête un peu la musique.", "Arrête un peu la musique."),
+                     ("Arrête de chercher et ouvre Chrome.", "ouvre Chrome."), ("Arrête la recherche et ouvre Chrome.", "ouvre Chrome.")):
+        assert follow_up(t, "Il fera beau") == reste, (t, follow_up(t, "Il fera beau"))
+
+
+def test_interruption_d_un_enfant():
+    l = ecouteur()                                          # voix.noms_tiers : les prénoms de la maison
+    nom = banc.TIERS[0]
+    assert not l._phrase_coupe(f"Non {nom} arrête de taper") and l._phrase_coupe("Non je voulais dire Marseille")
+    assert not adresse.interrompt("Attends, viens par ici, Théo !", "", CFG)
+
+
+def test_parole_pendant_la_relecture():
+    """Ce qu'il dit pendant que « dit pendant la réponse » est relu n'est plus perdu ; un « oui » parti avant le bip
+    d'une question ne redevient pas une demande."""
+    l = ecouteur()
+    l.garde = collections.deque([FORT] * 12, maxlen=300)
+    l.whisper = banc._Whisper("On mange quoi ce soir ?")
+    assert l.reprise() == "" and l._keep
+    l.garde = collections.deque([FORT] * 12, maxlen=300)
+    l.whisper = banc._Whisper("À Lyon pour samedi.")
+    assert l.reprise() and not l._keep
+    l.garde = collections.deque([FORT] * 12, maxlen=300)
+    l.record = lambda **k: None
+    assert l.listen(start_timeout=0.1) == "" and not l.garde
+
+
+def test_demande_repetee():
+    assert adresse.meme_demande("Ouvre Chrome !", "ouvre chrome") and adresse.meme_demande("Jarvis, ouvre Chrome s'il te plaît", "Ouvre Chrome.")
+    assert not adresse.meme_demande("Ouvre Firefox", "ouvre chrome") and not adresse.meme_demande("", "")
+
+
+def test_long_recit_a_la_premiere_personne():
+    """25 s de récit (« j'ai reçu un devis… ») sans demande encore dite : elle attend la fin."""
+    recit = ("Alors j'ai reçu un devis pour ma salle de bain ce matin et je trouve que le prix est très élevé parce que mon voisin a "
+             "payé deux fois moins cher pour la même chose")
+    for trames, garde in ((310, True), (900, False)):
+        l = ecouteur([CALME] * 3 + [FORT] * trames + [CALME] * 60)
+        l.live = types.SimpleNamespace(start=lambda: None, stop=lambda: None, feed=lambda *a: None, last=recit, prefix="", off=False)
+        l._strict = True
+        assert (l.record() is not None) is garde, trames
+
+
+def test_accuse_deja_ouvert():
+    """Windows refuse de remplacer un fichier en cours de lecture : la phrase est dite quand même, Edge n'est pas puni."""
+    ancien, vrai = sys.modules.get("edge_tts"), voice.os.replace
+    try:
+        sp = _haut_parleur(_FauxEdge())
+        sp.cfg["tts_vitesse"] = "+7%"
+
+        def refuse(*a):
+            raise PermissionError(5, "Accès refusé")
+        voice.os.replace = refuse
+        path, temporaire = sp._clip("D'accord.")
+        assert temporaire and Path(path).exists() and sp._edge_repos == 0.0
+        voice.os.replace = vrai
+        chemins = []
+        fils = [threading.Thread(target=lambda: chemins.append(sp._clip("C'est noté.")[0])) for _ in range(6)]
+        [f.start() for f in fils], [f.join() for f in fils]
+        assert len(chemins) == 6 and all(Path(c).stat().st_size > 500 for c in chemins)
+    finally:
+        voice.os.replace = vrai
+        sys.modules.pop("edge_tts", None)
+        if ancien is not None:
+            sys.modules["edge_tts"] = ancien
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

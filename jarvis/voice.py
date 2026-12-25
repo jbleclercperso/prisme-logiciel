@@ -89,6 +89,9 @@ def _cherche_nom(text: str, partout: bool = False) -> tuple[bool, str, str]:
                 if i and _CITEE.search(before):
                     continue
                 rest = text[start + words[i + n - 1].end():].lstrip(" ,.;:!?…-").strip()
+                encore = _cherche_nom(rest) if rest else (False, "", "")       # « Jarvis ! Jarvis ! » : il l'appelle deux fois
+                if encore[0]:
+                    rest = encore[1]
                 if len(rest.split()) == 1 and re.sub(r"[^a-z]", "", _plain(rest)) in SUITE_VIDE | {""}:
                     rest = ""
                 return True, rest, before.strip(" ,;:-")
@@ -456,8 +459,11 @@ class Speaker:
                     raise ConnectionError("aucun son reçu")
             asyncio.run(synth())
             if keep:
-                os.replace(path, final)             # rangé seulement une fois complet
-                path = final
+                try:
+                    os.replace(path, final)         # rangé seulement une fois complet
+                    path = final
+                except OSError:                     # Windows : le même accusé est en train d'être dit (fichier ouvert)
+                    keep = False
         except BaseException:
             try:
                 os.remove(path)
@@ -798,7 +804,7 @@ class Listener:
 
     def _phrase_coupe(self, text: str) -> bool:
         from . import adresse
-        return adresse.interrompt(text, self.speaker.said(), self.config)
+        return adresse.interrompt(text, self.speaker.said(), self.config, self.cfg.get("noms_tiers") or ())
 
     def reprise(self) -> str:
         """Ce qu'il a dit pendant qu'elle réfléchissait, si c'était pour elle (« à Lyon, pour samedi ») ; "" sinon.
@@ -809,6 +815,8 @@ class Listener:
             return ""
         if self.vad is not None and not self.vad.parole(frames):
             return ""
+        self._flush()                               # le micro est rouvert : ce qu'il dit pendant ce calcul est gardé
+        self._keep = True
         text = self.transcribe(self.np.concatenate(frames).astype("float32") / 32768.0, True, hotwords="Jarvis")
         if not text:
             return ""
@@ -819,6 +827,7 @@ class Listener:
         if not ok:
             self._ignore(text, why)
             return ""
+        self._keep = False                          # la suite sera écoutée après la réponse à ceci
         self.last = {}                              # pas de « délai ressenti » : il a parlé il y a longtemps
         return text
 
@@ -1114,7 +1123,7 @@ class Listener:
                     parole = vad.parole(chunks[-24:])
                     if not parole and len(chunks) >= 19 and time.time() - t0 > start_timeout:
                         return None                             # du bruit, personne ne parle : on n'enregistre pas 300 s
-                if self._strict and len(chunks) >= 250 and len(chunks) % 62 == 0 and self._piece():
+                if self._strict and len(chunks) >= 250 and len(chunks) % 62 == 0 and self._piece(len(chunks)):
                     return None                                 # 20 s et plus de parole qui n'est pas pour elle (télé)
                 if vad:                                         # plus il parle longtemps, plus ses pauses sont tolérées
                     wait = pause or ecoute.patience((len(chunks) - quiet) * FRAME / SR, self.cfg, vad.tail)
@@ -1142,11 +1151,16 @@ class Listener:
         self._trames = len(chunks)
         return np.concatenate(chunks).astype("float32") / 32768.0
 
-    def _piece(self) -> bool:
+    def _piece(self, trames: int = 0) -> bool:
         """Longue parole sans mot de réveil : ce qui est déjà compris est-il manifestement pour quelqu'un d'autre ?
-        Une vraie explication à Jarvis continue (duree_max : 300 s) ; la télé ne tient plus le micro ouvert."""
+        Une vraie explication à Jarvis continue (duree_max : 300 s) ; la télé ne tient plus le micro ouvert. Un récit à
+        la première personne (« j'ai reçu un devis… ») a jusqu'à 60 s : la demande vient souvent à la fin."""
         texte = str(getattr(self.live, "last", "") or "")
         if len(texte.split()) < 20 or not self.cfg.get("filtre_adresse", True):
+            return False
+        from . import adresse
+        if len(re.findall(r"\bj'|\b(?:je|mon|ma|mes|moi)\b", _plain(texte))) >= 3 and trames * FRAME / SR < 60 \
+                and not adresse.pour_quelqu_un(texte, self.cfg.get("noms_tiers") or ()).startswith(("prénom", "téléphone")):
             return False
         ok, why = self._juge(texte)
         if not ok:
@@ -1240,6 +1254,8 @@ class Listener:
         self.prefix = ""
         self.avance = self._nouvelle_avance(lambda audio: self.transcribe(audio, strict, hotwords="Jarvis"))
         self._strict = strict
+        for _ in range(min(25, len(self.garde or ()))):     # question en pleine demande : le « oui » parti avant le bip
+            self.garde.pop()                                # n'est pas une nouvelle demande à relire après la réponse
         try:
             audio = self.record(start_timeout=start_timeout)
             if audio is None:
@@ -1273,7 +1289,7 @@ class Listener:
                 text = ecoute.join(text, rest)
                 first["parole"] = first.get("parole", 0.0) + self.last.get("parole", 0.0)
         self.prefix = ""
-        first.update(t_fin=self.last.get("t_fin", first.get("t_fin")), reprises=again)
+        first.update(t_fin=self.last.get("t_fin", first.get("t_fin")), fin=self.last.get("fin", first.get("fin")), reprises=again)
         self.last = first
         if text and strict and not held and not self.for_me(text):
             text = ""                               # conversation de la pièce : elle se tait
@@ -1366,7 +1382,7 @@ CUT_ORDRES = [("moins", "fort"), ("plus", "fort"), ("plus", "court"), ("moins", 
 # « annule le rendez-vous », « arrête Spotify » : le verbe fait partie de l'ordre… sauf s'il vise ce qu'elle dit
 _VERBES_COUPE = {"arrete", "arretes", "arretez", "annule", "stoppe", "stop"}
 _DETERMINANTS = set("le la les l mon ma mes un une du des ce cet cette ton ta tes".split())
-_SA_PAROLE = set("reponse demande recherche lecture discours phrase blabla explication explications voix histoire truc".split())
+_SA_PAROLE = set("peu instant moment reponse demande recherche lecture discours phrase blabla explication explications voix histoire truc".split())
 CUT_FILLER = frozenset("avec ca cela c est bon merci s il te plait maintenant tout de suite oui ok d accord jarvis "
                        "non mais la pas peine ne t j ai compris ce que tu dis fais une hein voila beaucoup bien "
                        "je reflechis deux trois un seconde secondes minute minutes instant peu".split())
@@ -1432,6 +1448,8 @@ def _ordre_entier(text: str, toks: list, i: int) -> bool:
     brut = WORD.match(text, place).group()
     if brut.lower() == "là":
         return False
+    if [t for t, _ in toks[i + 1:i + 3]] == ["un", "peu"]:                  # « arrête un peu la musique », mais « arrête un peu »
+        return i + 3 < len(toks) and toks[i + 3][0] in _DETERMINANTS
     if mot in _DETERMINANTS:
         return i + 2 < len(toks) and toks[i + 2][0] not in _SA_PAROLE
     return brut[:1].isupper() and len(brut) > 2 and mot != "jarvis"         # « arrête Spotify »
@@ -1460,12 +1478,18 @@ def follow_up(text: str, said: str = "", extra=()) -> str:
             if i + 1 < len(words) and words[i - 1] in _VERBES_COUPE and words[i] in _DETERMINANTS and words[i + 1] in _SA_PAROLE \
                     and not re.search(r"[,.;:!?…]", text[toks[i - 1][1]:toks[i + 1][1]]):
                 i += 2                                      # « arrête ta réponse » : il la fait taire, rien de plus
+                last = i
+            elif i + 1 < len(words) and words[i - 1] in _VERBES_COUPE and words[i] == "de" and re.search(r"(?:er|ir|re)$", words[i + 1]):
+                i += 2                                      # « arrête de parler », « arrête de chercher et ouvre Chrome »
+                last = i
         elif words[i] in CUT_FILLER:
             i += 1
         else:
             break
     if i >= len(words):                                     # « t'embête pas avec ça », « c'est bon merci »
         return ""
+    if last > start and words[last] in ("et", "puis") and last + 1 < len(words) and words[last - 1] not in _VERBES_COUPE:
+        last += 1
     return text[toks[last][1]:].strip()
 
 
