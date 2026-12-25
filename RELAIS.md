@@ -30,11 +30,12 @@ Mis à jour : 25/12/2026.
 - JB trouve Jarvis inutilisable sur son poste (lent à démarrer, 2-3 s avant le vert, pas de réponse). Cause probable, non prouvée : ComfyUI ouvert
   et aucun petit modèle. La version de son poste n'a rien de tout ceci.
 
-**Décision de JB (25/12), la dernière : avancer par blocs.** La 0.45 = blocs 1 à 8, 10 et 13 de la liste qu'il a lue (1 automatismes, 2 vitesse et
-carte, 3 écoute, 4 dictée, 5 pilotage de Windows, 6 écran, 7 Internet, 8 documents, 10 fichiers/mails/journée, 13 fiabilité et sécurité). Plus tard :
-9 Studio, 11 mémoire et apprentissage, 12 modèles, 14 installation protégée. Confirmation du contenu demandée, réponse attendue.
-Aucun fichier Python touché. Rien n'est envoyé sans son oui, à chaque fois. `studio_guard.py` ne se retire jamais, même sans le bloc 9.
-Sans le 14 : ne pas passer par l'ancien installateur (il efface les ajouts du PC) ; livrer dans un dossier à part.
+**Décision de JB (25/12), la dernière, ferme : la 0.45 = blocs 1 à 8 SEULEMENT** (1 automatismes, 2 vitesse et carte, 3 écoute, 4 dictée, 5 pilotage de
+Windows, 6 écran, 7 Internet, 8 documents). Tout le reste est enlevé, pour plus tard : 9 Studio, 10 fichiers/mails/journée, 11 mémoire et
+apprentissage, 12 modèles, 13 fiabilité et sécurité, 14 installation protégée. Ne plus rediscuter la liste.
+Ce qui dépend d'un bloc enlevé sort aussi (apprentissage et rappels/routines proposés du 1, photo vers le Studio du 6). Seule exception :
+`studio_guard.py` ne se retire jamais. Sans le 14, livrer dans un dossier à part, jamais par l'ancien installateur (il efface les ajouts du PC).
+À faire : préparer et tester sur une copie, donner à JB la liste des fichiers Python changés, attendre son oui avant d'envoyer. Rien de commencé.
 
 À faire :
 1. Lire le banc rapide Windows du dernier envoi. Un correctif Python = demander à JB d'abord.
