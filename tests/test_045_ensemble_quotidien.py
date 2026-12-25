@@ -393,8 +393,8 @@ def test_02_mail_abandonne_ne_part_plus():
 
 def test_03_recherche_web_et_suites():
     j = Journee()
-    j.jouer(T("Jarvis, c'est quoi le prix de la RTX 5090 ?", "repondre_web", "2 349", ia="Elle est à 2 349 euros chez LDLC."),
-            T("et la 5080 ?", "repondre_web", "1 200", ia=[outil("repondre_web", question="prix RTX 5080"), "Elle est à 1 200 euros."]),
+    j.jouer(T("Jarvis, c'est quoi le prix de la RTX 5090 ?", "repondre_web", "2 ?349", ia="Elle est à 2 349 euros chez LDLC."),
+            T("et la 5080 ?", "repondre_web", "1 ?200", ia=[outil("repondre_web", question="prix RTX 5080"), "Elle est à 1 200 euros."]),
             T("ouvre le premier résultat", "ouvrir_url", "le prix baisse", args={"url": "https://ldlc.fr/rtx"}),
             T("non, l'autre", "ouvrir_url", "l'autre", ia=[outil("ouvrir_url", url="https://aside.fr/rtx"), "Voilà l'autre."]),
             T("Léa, laisse ta soeur tranquille", "ignoré"),
@@ -550,7 +550,7 @@ def test_12_lequel_ne_vole_pas_la_reponse():
         M.pose(f"Documents/{n}/a.txt")
     carte_pc.actualiser()
     j.jouer(T("Jarvis, ouvre le dossier devis garage", dit="Lequel", etat="choix"),
-            T("cherche le prix de la RTX 5090 sur internet", "repondre_web", "2 349", ia="2 349 euros."),
+            T("cherche le prix de la RTX 5090 sur internet", "repondre_web", "2 ?349", ia="2 349 euros."),
             T("le premier", "ouvrir_url", "Voilà", ia=[outil("ouvrir_url", url="https://ldlc.fr/rtx"), "Voilà."]),      # le résultat
             T("ouvre le dossier devis garage", dit="Lequel", etat="choix"), T("montre les numéros", "numeros", etat="numeros"),
             T("deux", "numeros", "Connexion"),

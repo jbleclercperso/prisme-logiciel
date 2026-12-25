@@ -72,13 +72,16 @@ _DEBUT = re.compile(r"^(?:(?:bon|alors|et|ok|euh|ah|eh|ben|bah|oui|non|mais|alle
                     r"du coup|en fait|attends|tiens|merci|d'accord)\b[ ,.!]*)+")
 VERBES = set("valide consulte retiens memorise detaille developpe precise reformule synthetise redige prepare reserve "
              "commande organise trie classe mute verrouille defile dicte planifie agrandis reduis minimise maximise "
-             "deverrouille simplifie raccourcis rallonge resume epelle convertis visite".split())
+             "deverrouille simplifie raccourcis rallonge resume epelle convertis visite "
+             "creuse approfondis reflechis renseigne fouille".split())
 _DEMANDES = re.compile(
     r"^(?:appuie sur .+|va (?:sur|dans (?:mes|mon|ma|le dossier|les parametres|les reglages)) .+|va dans (?:telechargements?|documents|images|videos|musique|parametres)"
     r""
     r"|(?:regarde|vois|verifie|consulte|lis|ecoute) (?:mes|mon|ma|la meteo|l'agenda|le calendrier|sur (?:internet|google|youtube|le web)|"
     r"dans (?:mes|mon)|de la musique|la musique|la radio|du |les (?:mails|messages|infos)).*"
     r"|je cherche (?:un|une|des|le|la|les|l'|comment|quel|quelle) ?.+"
+    r"|(?:reviens|revenons|on revient|retourne) (?:a|sur) ce que (?:tu|on) .+"
+    r"|va (?:me )?(?:chercher|trouver) (?:des |une |la |les )?(?:solutions?|reponses?|infos?|informations?|avis)\b.*|va (?:voir|regarder|fouiller|chercher) sur (?:internet|google|le net|le web|les forums)\b.*"
     r"|je (?:veux|voudrais) (?:aller sur|ecouter|ouvrir|savoir|envoyer|ecrire|lancer|trouver|acheter|reserver|chercher|creer|"
     r"generer|installer|imprimer) .+"
     r"|(?:je (?:veux|voudrais)|il me faut|il me faudrait) (?:une? |le |la |des )(?:video|images?|photos?|pdf|rapport|resume|recettes?|tableau|liste).*"

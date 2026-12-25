@@ -281,7 +281,7 @@ def test_memoire_tenue_par_l_antivirus_jamais_videe():
 
 # ------------------------------------------------------------------------------------------------ voix
 def test_chemin_windows_dit_sans_antislash():
-    assert voice.clean_for_speech("3 PDF déplacés dans Documents\\archives, 66,5 Mo.") == "3 PDF déplacés dans Documents, archives, 66,5 Mo."
+    assert voice.clean_for_speech("3 PDF déplacés dans Documents\\archives, 66,5 Mo.") == "3 PDF déplacés dans Documents, archives, 66,5 mégas."
     assert "\\" not in voice.clean_for_speech("Écrit dans C:\\Users\\JB\\Bureau\\factures.txt")
     assert voice.clean_for_speech("Deux lignes.\nIl est 10:30.") == "Deux lignes. Il est 10:30."
 

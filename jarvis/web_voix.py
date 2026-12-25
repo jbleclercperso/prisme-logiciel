@@ -268,7 +268,8 @@ def preparer(core, texte: str, dire=None, delai: float = 1.5) -> str:
         return ""
     minuterie = None
     if dire is not None and not core.muted():
-        minuterie = threading.Timer(delai, dire, ("Je regarde ça. ",))
+        from .oral import Attente
+        minuterie = threading.Timer(delai, dire, (Attente("Je regarde ça. "),))
         minuterie.daemon = True
         minuterie.start()
     try:

@@ -482,12 +482,17 @@ class Core:
                         journal("rappel", f"{block.count(chr(10) + '- ')} souvenir(s) glissé(s)")
                     if chrono.current is not None:
                         chrono.current.mesure("rappel", time.monotonic() - t1)
-                web = ""
+                web, lu = "", False
                 if note and not attached:       # 0.45 : question dont la réponse périme, cherchée avant le modèle
                     t1 = time.monotonic()
-                    try:
-                        from . import web_voix
-                        web = web_voix.preparer(self, text, stream)
+                    try:                        # … ou problème, achat, démarche : plusieurs recherches recoupées (approfondi.py)
+                        from . import approfondi, web_voix
+                        web = "" if doc is not None and doc.base is not None else \
+                            approfondi.preparer(self, text, stream, asked, documente=doc is not None)      # « raccourcis-le » : rien à chercher
+                        lu = approfondi.en_cours() is not None
+                        if not lu:
+                            trouve = web_voix.preparer(self, text, stream)
+                            web, lu = trouve + web, bool(trouve)
                     except Exception as e:
                         print(f"[web] {type(e).__name__}: {e}")
                     if self.interrupted:
@@ -495,7 +500,8 @@ class Core:
                         return INTERROMPU
                     if web:
                         asked = web + asked
-                        accords.noter_lecture("repondre_web", web)
+                        if lu:                      # « il est pressé », le fil rappelé : ce n'est pas un texte d'Internet
+                            accords.noter_lecture("repondre_web", web)
                         if chrono.current is not None:
                             chrono.current.mesure("web", time.monotonic() - t1)
                 if self.aside:                  # le cerveau apprend ce qui a été fait sans lui
@@ -504,7 +510,7 @@ class Core:
                     self.aside = []
                 if self.preface and note:           # conversation reprise : le fil est rendu au cerveau
                     asked, self.preface = self.preface + asked, ""
-                if self.muted() and doc is None:    # 0.44 : voix coupée → réponse écrite très courte
+                if self.muted() and doc is None and not (web and approfondi.en_cours()):    # 0.44 : voix coupée → réponse écrite très courte
                     asked = "[Voix coupée : réponds par écrit, en une ou deux phrases courtes.]\n" + asked
                 if self.coupee:
                     self.coupee = False
@@ -515,6 +521,7 @@ class Core:
                     asked = doc.demande(asked)
                 t0 = time.monotonic()
                 def relay(chunk: str) -> None:      # la réponse au fil de l'écriture : à la voix et à la fenêtre
+                    chunk = approfondi.a_dire(chunk) if web else chunk      # réponse approfondie : le détail va à l'écran
                     self.emit("flux", chunk)
                     if stream is not None:
                         stream(chunk)
@@ -547,8 +554,10 @@ class Core:
                     return INTERROMPU
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
-                if web and not (doc is not None and doc.montre):    # IA locale injoignable : ce qu'Internet dit, plutôt que rien
-                    answer = web_voix.secours(answer, web)
+                if web:                             # réponse approfondie : ses sources au bas du document, déjà ouvert ou non
+                    answer = approfondi.conclure(self, answer, doc)
+                    if not (doc is not None and doc.montre):            # IA locale injoignable : ce qu'Internet dit, plutôt que rien
+                        answer = web_voix.secours(answer, web)
                 if note and doc is None:
                     answer = self._honnete(answer, trace)
                     try:                            # rendu premium : réponse structurée, longue ou précise → encadré
@@ -631,7 +640,8 @@ class Core:
                 limit = max(limit, _config.profile(self.config).get("delai_max") or 0)
             except Exception:
                 pass
-        if not note or re.search(r"prends? (?:tout )?(?:ton|le) temps", plain(text)):
+        from .effort import juger                       # « réfléchis bien », « creuse » : autant que « prends ton temps »
+        if not note or re.search(r"prends? (?:tout )?(?:ton|le) temps", plain(text)) or juger(text).force == "bien":
             limit = max(limit, 300.0)
         done = threading.Event()
 
@@ -1023,6 +1033,8 @@ class Core:
     def reset(self) -> None:
         with self.lock:
             self.brain.reset()
+            from . import fil                       # « nouvelle conversation » : son fil est effacé aussi sur le disque
+            fil.oublier(getattr(self.brain, "local", None) or self.brain)
 
     # --- mode et modèle, changés à chaud (menu du clic droit, zone de notification) ---
     MODES = {"ollama": "Tout local", "mixte": "Mixte (local, Claude au besoin)", "forfait": "Claude (forfait)"}

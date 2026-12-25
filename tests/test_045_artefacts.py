@@ -442,10 +442,11 @@ def test_modifier_le_document():
     A._etat["items"][-1]["donnees"]["md"] = "# Long\n" + "Une phrase assez longue pour compter dans la fenêtre. " * 130
     faux.recus.clear()
     faux.reponses = ["Voilà.\n---\n# Long\nTexte."]
-    c.brain.profile = dict(c.brain.profile, contexte=8192)
+    fenetre, c.brain._window = c.brain._window, lambda model=None: 8192
     c.ask("traduis-le en anglais")                  # long document réécrit : toute la fenêtre du modèle pour la réponse
     assert faux.recus[0]["tools"] == [] and faux.recus[0]["options"]["num_predict"] > 2000
     assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
+    c.brain._window = fenetre
     s = D.Seance("continue le document", "", ("suite", ""), {"ident": "x", "titre": "T", "donnees": {"md": "# T\ndébut\n" + "a\n" * 4000 + "la fin"}})
     assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000 * D._ampleur()
     s = D.Seance("traduis-le en anglais", "", ("traduire", "anglais"), {"ident": "x", "titre": "T", "donnees": {"md": "# T\n" + "mot " * 5000}})

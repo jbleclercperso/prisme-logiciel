@@ -24,6 +24,7 @@ cerveau:
   effort: medium               # low | medium | high  (low = plus rapide mais comprend moins bien)
   delai_max: 90                # secondes au plus par demande : au-dela Jarvis s'arrete et le dit (« prends ton temps » = 5 minutes ; 0 = sans limite)
   recherche_doffice: true      # 0.45 : prix, horaires, scores, actualite : elle cherche sur Internet avant meme de reflechir
+  approfondi: true             # 0.45 : panne, achat, demarche, decision : elle fait 2 a 4 recherches, recoupe, puis repond (« reflechis bien » force, « vite » l'evite) ; false = jamais
   recherche_web: true          # Jarvis peut chercher sur Internet
   # Uniquement si fournisseur: api (facturation a l'usage, cle ANTHROPIC_API_KEY dans .env)
   modele: claude-opus-5-5
@@ -50,8 +51,9 @@ cerveau:
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
   ollama_garde: -1             # le modele reste charge sans limite (-1 ; 30m avant le 19/12 : 1re reponse froide apres 30 min) ; ComfyUI le fait partir quand il genere
-  ollama_contexte: 16384       # FIXE (changer de fenetre fait recharger le modele) : la conversation, les outils utiles et la reponse y tiennent
+  ollama_contexte: 16384       # memoire de travail du modele : la conversation, les outils utiles et la reponse y tiennent
   resident_contexte: 8192      # celle du petit modele d'appoint, a part : 0,6 Go de carte en moins
+  fenetre_auto: true           # 0.45 : ramenee a 8192 si la carte graphique n'a pas la place, 32768 sur une carte tres large ; choisie une fois, au chargement ; false = toujours ollama_contexte
 
 # Hermes Agent : le moteur des taches complexes (creer une application, recherche approfondie, Blender...).
 # Installe et regle par Installer-hermes.bat, sur le modele local d'Ollama. Jarvis lui confie seul ce qui est

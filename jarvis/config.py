@@ -24,6 +24,7 @@ DEFAULTS = {
         "modele": "claude-opus-5-5",
         "effort": "medium",
         "delai_max": 90,
+        "approfondi": True,             # 0.45 : panne, achat, démarche, décision : recherches recoupées avant de répondre
         "recherche_web": True,
         "ollama_url": "http://127.0.0.1:11434",
         "ollama_modele": "",            # ancien réglage (avant les profils) : repris comme modèle du profil généraliste
@@ -33,8 +34,9 @@ DEFAULTS = {
         "aiguillage": True,
         "ollama_reflexion": False,
         "ollama_garde": -1,             # 0.39 : modèle gardé sans limite (ComfyUI le fait partir quand il génère)
-        "ollama_contexte": 16384,        # 0.44 : fixe ; 21/12 : 16 384, la conversation y tient
+        "ollama_contexte": 16384,        # 21/12 : la conversation y tient ; 8192 tout seul si la carte n'a pas la place (contexte.py)
         "resident_contexte": 8192,       # 21/12 : la fenêtre du petit modèle d'appoint, à part : 0,6 Go de carte en moins
+        "fenetre_auto": True,           # 0.45 : fenêtre selon la place sur la carte, choisie une fois au chargement
         "resident": "",                 # 0.45 : petit modèle toujours prêt ; vide = le meilleur petit déjà installé ; non = aucun
         "debit_min": 12,                # 0.45 : jetons/s sous lesquels un modèle à cheval sur la mémoire vive est laissé de côté
         "essai_minutes": 25,            # 0.45 : durée maximale de « teste mes modèles »

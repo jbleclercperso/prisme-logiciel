@@ -432,8 +432,9 @@ def libre(core, calme: float = 20.0) -> bool:
 
 def tour(core) -> None:
     """Un passage du fil de fond."""
-    from .. import engagements
+    from .. import engagements, fil
     engagements.tour(core)
+    fil.tour(core)                          # 0.45 : la conversation en cours, résumée et allégée au calme
     if due() and libre(core):
         run(core)
     from . import competences
