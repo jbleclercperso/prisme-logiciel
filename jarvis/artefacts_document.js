@@ -419,7 +419,8 @@
     if (vivant && d.modif === "ajouter" && S.neuf) { S.cible = change; }
     if (vivant) suivre();
     if (!vivant && etait) {                            // fini d'écrire : retour en haut s'il n'a pas touché à la page
-      S.fini = true;
+      S.fini = true; S.cible = null;
+      cancelAnimationFrame(boucle); boucle = 0;
       if (S.suit && !d.modif && D.scrollTop > 40) glisse(0, 520);
     }
     S.neuf = false;
@@ -467,6 +468,7 @@
     };
     boucle = requestAnimationFrame(pas);
   }
+  window.suivreEcriture = oui => { S.suit = oui; if (!oui) { cancelAnimationFrame(boucle); boucle = 0; S.auto = false; } };
   function brancherDefile() {
     const D = DEFILE();
     if (!D) return;

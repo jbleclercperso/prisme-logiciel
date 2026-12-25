@@ -72,7 +72,7 @@
   #menu .rang2 button { width:32px; justify-content:center; padding:6px 0; }
   #menu .rang2 i { font-style:normal; width:46px; text-align:center; font-variant-numeric:tabular-nums; color:var(--doux); }
   #menu hr { border:0; height:1px; background:var(--bord); margin:5px 8px; }
-  #menu .jour { font-size:11.5px; color:var(--tres-doux); padding:9px 10px 3px; }
+  #menu .h-jour { font-size:11.5px; color:var(--tres-doux); padding:9px 10px 3px; }
   #menu .h-item b { font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* message bref, nouveauté en attente, réponse courte glissée sur un document */
   #toast { position:absolute; left:50%; bottom:18px; transform:translate(-50%,8px); z-index:40; background:var(--encre); color:var(--fond); font-size:13px; font-weight:500;
@@ -564,7 +564,7 @@ function minuter() {
   minuteur = setTimeout(() => { if (visible) fermer(); }, (prefs.duree + String((a.donnees || {}).texte || "").length / 18) * 1000);
 }
 function montrer() { if (CADRE) { visible = true; if (api()) api().montrer(); dire(); } }
-function fermer() { fermerMenu(); if (api()) { visible = false; api().fermer(); dire(); } else if (CADRE) window.close(); }
+async function fermer() { fermerMenu(); $("passage").hidden = true; if (api()) { visible = false; dire(); etatFenetre(await api().fermer()); } else if (CADRE) window.close(); }
 
 /* --- nouveautés --- */
 function recevoir(liste) {
@@ -671,8 +671,8 @@ async function historique() {
   let jour = "";
   const jours = t => { const d = new Date(t * 1000), n = Math.round((new Date().setHours(0,0,0,0) - new Date(t * 1000).setHours(0,0,0,0)) / 864e5);
     return n <= 0 ? "Aujourd'hui" : n === 1 ? "Hier" : d.toLocaleDateString("fr-FR", { weekday:"long", day:"numeric", month:"long" }); };
-  m.innerHTML = l.length ? l.map(x => { const j = jours(x.t), tete = j !== jour ? `<div class="jour">${esc(j)}</div>` : ""; jour = j;
-    return tete + `<button class="h-item" data-c="${esc(x.cle)}"><b>${esc(x.titre)}</b><span>${esc(noms[x.genre] || "")}</span></button>`; }).join("") : `<div class="jour">Rien pour l'instant.</div>`;
+  m.innerHTML = l.length ? l.map(x => { const j = jours(x.t), tete = j !== jour ? `<div class="h-jour">${esc(j)}</div>` : ""; jour = j;
+    return tete + `<button class="h-item" data-c="${esc(x.cle)}"><b>${esc(x.titre)}</b><span>${esc(noms[x.genre] || "")}</span></button>`; }).join("") : `<div class="h-jour">Rien pour l'instant.</div>`;
   m.scrollTop = 0;
   m.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { fermerMenu(); action("remontrer", { cle: b.dataset.c }); });
 }
@@ -719,10 +719,15 @@ document.querySelectorAll(".prise").forEach(p => p.addEventListener("pointerdown
 document.addEventListener("focusin", e => { if (api() && e.target.matches("input,textarea,select,[contenteditable]")) api().clavier(); });
 document.addEventListener("pointerup", () => { if (api() && String(getSelection() || "").length > 2) api().clavier(); });
 document.addEventListener("pointerdown", e => { const a = items[pos]; if (a && !e.target.closest("header")) a.touche = true; if (CADRE) dire({ geste: true }); minuter(); });
-window.addEventListener("pywebviewready", () => { HTML.classList.add("fenetre"); derniere = ""; visible = !location.hash.includes("cachee"); signaler(); if (items.length) montrer(); else dire(); });
+window.addEventListener("pywebviewready", () => { HTML.classList.add("fenetre"); derniere = ""; 
+  const cachee = location.hash.includes("cachee"), a = items[items.length - 1];      // préparée d'avance : elle ne se montre que pour du neuf
+  visible = false;
+  signaler();
+  if (a && (!cachee || (a.t || 0) * 1000 > performance.timeOrigin - 4000)) montrer(); else { visible = !cachee; dire(); }
+});
 
 /* --- ordres dits à la voix (artefacts.commande) --- */
-function defiler(y, abs) { DEF.scrollTo({ top: abs ? y : DEF.scrollTop + y, behavior: "smooth" }); window.JB_DEFILE = true; }
+function defiler(y, abs) { if (window.suivreEcriture) window.suivreEcriture(false); DEF.scrollTo({ top: abs ? y : DEF.scrollTop + y, behavior: "smooth" }); }
 const ORDRES = {
   montrer(d) { if (d.ident) aller(d.ident); montrer(); },
   fermer, precedent() { aller(-1); montrer(); }, suivant() { aller(1); montrer(); },
@@ -740,8 +745,7 @@ async function suivre() {
       if (d.pl !== undefined && d.pl !== pl) { const avant = pl; pl = d.pl; if (avant >= 0) { derniere = ""; signaler(); } }
       if (d.seq !== seq) { seq = d.seq; recevoir(d.items); }
       if (ncmd >= 0 || seq) for (const c of d.cmds || []) { try { (ORDRES[c.nom] || (() => {}))(c.donnees || {}); } catch (e) { console.error(e); } }
-      ncmd = d.c;
-      await new Promise(r => setTimeout(r, 30));
+      ncmd = d.c;                              // pas de minuterie ici : fenêtre cachée, le navigateur les ralentit jusqu'à une minute
     } catch (e) { await new Promise(r => setTimeout(r, 2000)); }
   }
 }

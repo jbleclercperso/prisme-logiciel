@@ -175,9 +175,12 @@ class Cadre:
         self.u.ShowWindow(self.hwnd, 4)                                     # SW_SHOWNOACTIVATE
         self.u.SetWindowPos(self.hwnd, self.c.c_void_p(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)     # toujours devant
 
-    def cacher(self) -> None:
+    def cacher(self) -> str:
         self.u.ShowWindow(self.hwnd, 0)
         self._sans_clavier(True)
+        if self.etat in ("agrandi", "plein"):       # la prochaine petite réponse ne s'ouvrira pas en plein écran
+            return self.agrandir("retablir")
+        return self._etat(self.etat)
 
     def _sans_clavier(self, oui: bool) -> None:
         ex = self._long[0](self.hwnd, -20)
@@ -376,7 +379,10 @@ def main(url: str, avant: int = 0, cachee: bool = False) -> None:
 
         def fermer(self):
             c = cadre()
-            c.cacher() if c is not None else win.hide()
+            if c is not None:
+                return c.cacher()
+            win.hide()
+            return "normal"
 
         def saisir(self, prise):
             c = cadre()

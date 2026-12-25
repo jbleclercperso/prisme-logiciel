@@ -156,6 +156,7 @@ def blocs(md: str) -> list[dict]:
         m = re.match(r"(\s*)([-*•+]|\d{1,3}[.)])\s+(.*)$", x)
         if m:
             ordre = m.group(2)[0].isdigit()
+            debut = int(m.group(2)[:-1]) if ordre else 1        # « 4. » après un bloc de code : la liste continue
             items = []
             while i < len(lignes):
                 y = lignes[i]
@@ -172,7 +173,7 @@ def blocs(md: str) -> list[dict]:
                 else:
                     break
                 i += 1
-            out.append({"t": "ol" if ordre else "ul", "items": items})
+            out.append({"t": "ol" if ordre else "ul", "items": items, "debut": debut})
             continue
         p = [s]
         i += 1
@@ -227,7 +228,7 @@ _BORD = '<w:{0} w:val="single" w:sz="{1}" w:space="0" w:color="{2}"/>'
 def _table(b: dict) -> str:
     n = max(1, len(b["tete"]))
     total = 9360
-    poids = [max(6, min(40, max(len(r[c]) if c < len(r) else 0 for r in [b["tete"]] + b["lignes"]))) for c in range(n)]
+    poids = [max(15, min(40, max(len(r[c]) if c < len(r) else 0 for r in [b["tete"]] + b["lignes"]))) for c in range(n)]
     larg = [max(900, total * p // sum(poids)) for p in poids]
     num = [bool(b["lignes"]) and all(re.fullmatch(r"[\s\d.,%€$+\-–/]*\d[\s\d.,%€$+\-–/]*(?:\w{1,3})?", (r[c] or "").replace("*", "")) for r in b["lignes"] if (r[c] or "").strip())
            and any((r[c] or "").strip() for r in b["lignes"]) for c in range(n)]
@@ -257,7 +258,7 @@ _POLICE = '<w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI" w:cs="Segoe UI" w:eas
 
 def _titre_style(n: int, taille: int, avant: int, apres: int, coul: str = "18181B") -> str:
     return _style(f"Titre{n}", f"heading {n}", f'<w:keepNext/><w:spacing w:before="{avant}" w:after="{apres}" w:line="264" w:lineRule="auto"/><w:outlineLvl w:val="{n - 1}"/>',
-                  f'<w:rFonts w:ascii="Segoe UI Semibold" w:hAnsi="Segoe UI Semibold" w:cs="Segoe UI Semibold"/><w:color w:val="{coul}"/><w:sz w:val="{taille}"/>', suite="Normal")
+                  f'<w:b/><w:color w:val="{coul}"/><w:sz w:val="{taille}"/>', suite="Normal")
 
 
 def _styles() -> str:
@@ -269,12 +270,12 @@ def _styles() -> str:
             + _style("Encadre", "Quote", '<w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="A1A1AA"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="F6F6F8"/>'
                      '<w:spacing w:before="200" w:after="200"/><w:ind w:left="284" w:right="120"/>', '<w:color w:val="3F3F46"/>')
             + _style("Code", "Code", '<w:shd w:val="clear" w:color="auto" w:fill="F4F4F6"/><w:spacing w:after="0" w:line="264" w:lineRule="auto"/><w:ind w:left="170" w:right="170"/>',
-                     '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="19"/><w:noProof/>')
+                     '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:noProof/><w:sz w:val="19"/>')
             + _style("Liste", "List Paragraph", '<w:spacing w:after="80"/>', "")
             + _style("Cellule", "Cellule", '<w:spacing w:before="60" w:after="60" w:line="264" w:lineRule="auto"/>', '<w:sz w:val="20"/>') + "</w:styles>")
 
 
-def _numerotation(nb: int) -> str:
+def _numerotation(debuts: list) -> str:
     def niv(k, fmt, txt, police=""):
         return (f'<w:lvl w:ilvl="{k}"><w:start w:val="1"/><w:numFmt w:val="{fmt}"/><w:lvlText w:val="{txt}"/><w:lvlJc w:val="left"/>'
                 f'<w:pPr><w:ind w:left="{425 + 425 * k}" w:hanging="340"/></w:pPr><w:rPr>{police}<w:color w:val="71717A"/></w:rPr></w:lvl>')
@@ -282,12 +283,12 @@ def _numerotation(nb: int) -> str:
            '<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>' + niv(0, "bullet", "•") + niv(1, "bullet", "–") + "</w:abstractNum>",
            '<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>' + niv(0, "decimal", "%1.") + niv(1, "bullet", "–") + "</w:abstractNum>",
            '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>']
-    out += [f'<w:num w:numId="{k + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>' for k in range(nb)]
+    out += [f'<w:num w:numId="{k + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="{d}"/></w:lvlOverride></w:num>' for k, d in enumerate(debuts)]
     return "".join(out) + "</w:numbering>"
 
 
 def ecrire_docx(md: str, chemin: Path, titre: str = "") -> None:
-    corps, nums, deb = [], 0, True
+    corps, nums, deb = [], [], True
     bl = blocs(md)
     if not any(b["t"] == "h" and b["n"] == 1 for b in bl) and titre:
         bl.insert(0, {"t": "h", "n": 1, "texte": titre})
@@ -307,12 +308,15 @@ def ecrire_docx(md: str, chemin: Path, titre: str = "") -> None:
         elif t == "table":
             corps.append(_table(b))
         else:
-            nums += t == "ol"
+            if t == "ol":
+                nums.append(b["debut"])
             for it in b["items"]:
                 if it["case"] is not None:
-                    corps.append(_para(("☑ " if it["case"] else "☐ ") + it["texte"], "Liste", '<w:ind w:left="425" w:hanging="340"/>'))
+                    corps.append(_para(it["texte"], "Liste", '<w:tabs><w:tab w:val="left" w:pos="425"/></w:tabs><w:ind w:left="425" w:hanging="340"/>').replace(
+                        "</w:pPr>", '</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol" w:eastAsia="Segoe UI Symbol"/></w:rPr>'
+                        f'<w:t>{"☑" if it["case"] else "☐"}</w:t></w:r><w:r><w:tab/></w:r>', 1))
                 else:
-                    n = nums + 1 if t == "ol" else 1
+                    n = len(nums) + 1 if t == "ol" else 1
                     corps.append(_para(it["texte"], "Liste", f'<w:numPr><w:ilvl w:val="{it["n"]}"/><w:numId w:val="{n}"/></w:numPr>'))
     doc = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {_W}><w:body>' + "".join(corps)
            + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1300" w:right="1270" w:bottom="1300" w:left="1270" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>')

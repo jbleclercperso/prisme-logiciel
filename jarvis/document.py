@@ -700,7 +700,19 @@ def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | No
             if not veut_document(phrase):
                 return None
     genre = type_demande(phrase)
-    return Seance(phrase, genre) if genre else None
+    if not genre or (genre != "programme" and _autre_travail(phrase, config)):
+        return None
+    return Seance(phrase, genre)
+
+
+def _autre_travail(phrase: str, config: dict) -> bool:
+    """« développe un jeu », « fais une recherche approfondie » : un travail pour Hermes ou un projet, pas un texte."""
+    try:
+        from . import hermes, projets
+        return bool(hermes.route(phrase, config) or projets.route(phrase, config))
+    except Exception as e:
+        print(f"[document] {type(e).__name__}: {e}")
+        return False
 
 
 def commencer(seance: Seance, relais) -> None:

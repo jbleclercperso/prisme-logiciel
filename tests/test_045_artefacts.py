@@ -428,7 +428,7 @@ def test_enregistrer():
         for n in z.namelist():
             X.parseString(z.read(n))                # du XML bien formé, partout
         t = z.read("word/document.xml").decode()
-    assert "<w:tbl>" in t and 'w:val="Titre1"' in t and "&lt;b&gt;&amp;&lt;/b&gt;" in t and "☑ " in t and "    pass" in t
+    assert "<w:tbl>" in t and 'w:val="Titre1"' in t and "&lt;b&gt;&amp;&lt;/b&gt;" in t and "☑" in t and "    pass" in t
     assert E.enregistrer(it, "docx")["chemin"] != r["chemin"], "jamais par-dessus un fichier"
     assert Path(E.enregistrer(it, "md")["chemin"]).read_text(encoding="utf-8").startswith("# Dune")
     recette = {"genre": "recette", "titre": "Crêpes", "ident": "r", "donnees": {"ingredients": [{"nom": "lait", "quantite": "50 cl"}], "etapes": ["Mélange."]}}
