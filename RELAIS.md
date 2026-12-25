@@ -20,21 +20,15 @@ Mis à jour : 25/12/2026.
   `.github/workflows/jarvis-windows-rapide.yml`, verdict en dix minutes.
 - Non vérifié : aucun essai sur un vrai poste avec carte graphique.
 
-- Fait le 25/12 : partage de la carte sans petit modèle (`ressources.rendre_carte`, `ressources.doit_attendre`, `attente.py`) : ComfyUI au
-  repos rend la carte tout de suite ; au travail, la demande est gardée et répondue ensuite (« laisse tomber » la retire). Essayé avec un faux
-  ComfyUI seulement (`tests/test_045_partage_carte.py`). Lecture d'écran des champs classiques et des notes courtes, fichier local jamais pris
-  pour une recherche Internet. Banc rapide : délais dus aux ports locaux fermés de Windows, contournés dans `outils/essais/`.
-
-- « Cette photo-là, mets-lui… » (`regarde.py`) : fichier de la sélection de l'Explorateur, de l'adresse du navigateur, ou du titre de la
-  fenêtre (récents, dossiers ouverts, dossiers habituels) ; page web : image copiée telle qu'affichée ; départ direct au Studio en fond, original
-  intact, garde-fou avant tout ; « anime-la » garde le panneau à valider. PDF, Word, Excel ouverts : lus en entier (`voir_ecran._en_entier`).
-- « Ouvre le studio » : la page du Studio local en entier dans la fenêtre (`studio_complet`), bascule Rapide / Complet, travail gardé, taille
-  retenue ; `studio_app.page: navigateur` pour revenir au navigateur. Essayé avec un faux Studio dans Chromium, pas avec le vrai ni dans WebView2.
-
 À faire, dans cet ordre :
-1. Lire le banc rapide Windows du dernier envoi (nouvelle étape « Ce que je regarde : la vraie photo »), corriger ce qui casse.
-2. Livrer : au vert, créer `VERSION-VALIDEE` (« <sha> 0.45.0 »), laisser `STABLE` à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
-3. Sur le vrai poste : clavier dans le Studio complet, photo ouverte dans Photos, carte rendue par ComfyUI au repos.
+1. Lire le banc rapide Windows du dernier envoi, corriger ce qui casse.
+2. Partager la carte avec ComfyUI quand aucun petit modèle résident n'est réglé (`resident: non`) : ComfyUI au repos → lui faire rendre la carte
+   tout de suite (POST /free), attendre la place, charger ; ComfyUI qui génère → ne jamais charger par-dessus (`ressources._choix` rend encore le
+   principal dans ce cas) : garder la demande et y répondre quand il a fini.
+3. Livrer : au vert, créer `VERSION-VALIDEE` (« <sha> 0.45.0 »), laisser `STABLE` à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
+4. « Ce que je regarde » = l'objet de la phrase (photo, PDF, document, page) : retrouver le vrai fichier affiché ; retouche d'une photo →
+   directement au Studio, suivi dans l'artefact, original intact ; PDF → lu en entier. Base : `tools/voir_ecran.py`, `core._route_studio`.
+5. Studio complet dans l'artefact : la page du Studio local en entier dans la fenêtre, bascule Rapide / Complet, clavier utilisable.
 
 ## Chantier « rendu premium » (20/12, 2 h 25)
 - **Encadré de lecture** (voix coupée, `widget.Lecture`) : fini la boîte claire en bas ; noir mat (#0c0c0e), texte blanc,

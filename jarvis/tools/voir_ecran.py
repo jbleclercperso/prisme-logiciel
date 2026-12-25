@@ -110,31 +110,6 @@ def _motif_texte(ui, e):
         return None
 
 
-def _champ_brut(e) -> str:
-    """Repli pour les champs classiques de Windows (Bloc-notes d'avant 2022, vieux logiciels) qui n'offrent pas toujours le
-    motif « texte » : leur contenu demandé à la fenêtre du champ elle-même. Jamais un champ de mot de passe."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        h = e.CachedNativeWindowHandle
-        if not h or "edit" not in (e.CachedClassName or "").lower():
-            return ""
-        u = ctypes.WinDLL("user32")
-        u.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-        if u.GetWindowLongW(h, -16) & 0x20:             # ES_PASSWORD
-            return ""
-        f = u.SendMessageTimeoutW                       # jamais bloqué par un logiciel figé
-        f.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
-        n = ctypes.c_size_t(0)
-        if not f(h, 0x000E, 0, None, 2, 500, ctypes.byref(n)) or not n.value:       # WM_GETTEXTLENGTH
-            return ""
-        buf = ctypes.create_unicode_buffer(min(n.value, LU_MAX) + 1)
-        f(h, 0x000D, len(buf), ctypes.cast(buf, ctypes.c_void_p), 2, 1000, ctypes.byref(n))        # WM_GETTEXT
-        return buf.value.replace("\r\n", "\n")
-    except Exception:
-        return ""
-
-
 def _selection(ui) -> str:
     """Le texte sélectionné, s'il y en a : lu à l'endroit du curseur, sans copier."""
     try:
@@ -196,15 +171,12 @@ def lire_fenetre() -> dict:
             r = d.CachedBoundingRectangle
             zones.append(((r.right - r.left) * (r.bottom - r.top), i, d))
         for _, _, d in sorted(zones, key=lambda z: -z[0])[:4]:
-            tp, t = _motif_texte(ui, d), ""
+            tp = _motif_texte(ui, d)
+            if tp is None:
+                continue
             try:
-                t = (tp.DocumentRange.GetText(LU_MAX) or "") if tp is not None else ""
+                t = tp.DocumentRange.GetText(LU_MAX) or ""
             except Exception:
-                pass
-            if not t.strip():
-                t = _champ_brut(d)
-                if len(t.strip()) > len(out["texte"]):
-                    out["texte"], out["visible"] = t.strip(), ""
                 continue
             if len(t.strip()) > len(out["texte"]):
                 out["texte"], out["visible"] = t.strip(), ""
@@ -226,8 +198,7 @@ def lire_fenetre() -> dict:
     if len(out["texte"]) < 80 and not nav:          # Bloc-notes classique et consorts : le texte est dans un champ
         fouiller(champs)
     if len(out["texte"]) < 80:
-        autour = "\n".join(t for t in _textes(ui, el) if t not in out["texte"])
-        out["texte"] = "\n".join(x for x in (out["texte"], autour) if x)[:LU_MAX]       # une note de deux mots reste lue : le reste s'y ajoute
+        out["texte"] = "\n".join(_textes(ui, el))[:LU_MAX]
     out["texte"], out["visible"] = cartes_applis.propre(out["texte"]), cartes_applis.propre(out["visible"])
     return out
 
@@ -375,32 +346,7 @@ def _lire_borne() -> dict:
         raise boite["erreur"]
     if "ok" not in boite:
         raise TimeoutError("la fenêtre ne répond pas")
-    return _en_entier(boite["ok"])
-
-
-ATTENTE_FICHIER = 12.0              # secondes au plus pour lire en entier un gros PDF
-PLACE_FICHIER = 9000                # caractères rendus pour un document entier
-
-
-def _en_entier(f: dict) -> dict:
-    """Un PDF, un Word ou un Excel est devant lui : le fichier est lu jusqu'à la dernière page, pas seulement ce qui se voit."""
-    if len(f.get("selection", "")) >= 2:
-        return f
-    from .. import regarde
-    boite: list = []
-
-    def faire() -> None:
-        try:
-            boite.append(regarde.texte_entier((int(f.get("hwnd") or 0), f.get("titre", ""), f.get("appli", ""))))
-        except Exception as e:
-            print(f"[écran] fichier : {type(e).__name__}: {str(e)[:120]}")
-    t = threading.Thread(target=faire, daemon=True, name="lire-document")
-    t.start()
-    t.join(ATTENTE_FICHIER)
-    nom, texte = boite[0] if boite else ("", "")
-    if len(texte) > 80:                             # moins : un PDF scanné, l'écran en dit plus
-        return {**f, "texte": texte, "fichier": nom, "place": PLACE_FICHIER}
-    return f
+    return boite["ok"]
 
 
 def _consigne(question: str) -> str:
@@ -431,13 +377,9 @@ def rendre(f: dict, question: str) -> tuple[str, bool]:
             autour = passages(f["texte"], sel + " " + question, 900, f.get("visible", ""))
             corps += f"\nAutour :\n{autour}" if autour else ""
         return f"{tete}\n{corps}", True
-    place = int(f.get("place") or MAX)
-    t = passages(f.get("texte", ""), question, place, "" if f.get("fichier") else f.get("visible", ""))
+    t = passages(f.get("texte", ""), question, MAX, f.get("visible", ""))
     if len(t) < 40:
         return f"{tete}\nCette fenêtre ne donne presque aucun texte" + (f" : {t}" if t else "") + ".", False
-    if f.get("fichier"):
-        return (f"{tete}\nDocument ouvert : {f['fichier']}, lu en entier"
-                f"{' (passages utiles, du début à la fin)' if len(f['texte']) > place else ''} :\n{t}"), True
     return f"{tete}\nTexte affiché (menus retirés{', passages utiles' if len(f.get('texte', '')) > MAX else ''}) :\n{t}", True
 
 

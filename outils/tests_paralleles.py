@@ -10,21 +10,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
-DELAI = 420
-
-
-def _env() -> dict:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "JARVIS_FIGE_S": str(DELAI - 10)}
-    if os.name == "nt":
-        env["PYTHONPATH"] = os.pathsep.join(x for x in (str(RACINE / "outils" / "essais"), os.environ.get("PYTHONPATH", "")) if x)
-    return env
+DELAI = 600
 
 
 def lancer(f: Path) -> tuple[int, str, float]:
     t0 = time.time()
     try:
         r = subprocess.run([sys.executable, "-u", str(f)], cwd=str(RACINE), capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=DELAI, env=_env(), stdin=subprocess.DEVNULL)
+                           timeout=DELAI, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, stdin=subprocess.DEVNULL)
         return r.returncode, r.stdout + r.stderr, time.time() - t0
     except subprocess.TimeoutExpired as e:
         sortie = e.stdout or b""
@@ -36,17 +29,15 @@ def main(motifs: list[str]) -> int:
     if not fichiers:
         print(f"aucun test pour {motifs}")
         return 1
-    rates, figes = [], {}
+    rates = []
     with ThreadPoolExecutor(3) as groupe:
-        for f, (code, sortie, duree) in zip(fichiers, groupe.map(lancer, fichiers)):
+        for f, (code, _, duree) in zip(fichiers, groupe.map(lancer, fichiers)):
             print(f"[{'OK' if code == 0 else 'à revoir'}] {f.name} ({duree:.0f} s)", flush=True)
             if code:
                 rates.append(f)
-                if code == -1:
-                    figes[f] = (code, sortie, duree)
     echecs = 0
     for f in rates:
-        code, sortie, duree = figes.get(f) or lancer(f)     # figé : le rejouer coûterait sept minutes pour rien
+        code, sortie, duree = lancer(f)
         echecs += code != 0
         print(f"\n=== {f.name}, rejoué seul : {'OK' if code == 0 else f'ÉCHEC (code {code})'} ({duree:.0f} s)", flush=True)
         if code:

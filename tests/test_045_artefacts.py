@@ -623,7 +623,6 @@ def test_ordres_a_la_voix():
         "fais-en un PDF": ("enregistrer", "pdf"), "enregistre-le en Word sur mon bureau": ("enregistrer", "docx bureau"), "enregistre ça dans mes téléchargements": ("enregistrer", "pdf telechargements"),
         "rouvre le dernier document": ("montrer", ""), "montre-moi le résumé de Dune": ("retrouver", "le resume de dune"),
         "arrête d'ouvrir des encadrés": ("reponses", "jamais"), "remets les encadrés": ("reponses", "auto")}.items():
-        A._etat["vu"] = time.time()                 # la page redit qu'elle est là toutes les secondes
         assert _dire(p) == attendu, (p, _dire(p))
     lu = direct.match("lis-le-moi", C.load_config(), shortcuts={}).reply
     assert "Paul : l'héritier." in lu and not re.search(r"[#*>|]", lu)
@@ -926,7 +925,7 @@ def _node():
     n = shutil.which("node")
     if not n:
         return None
-    env = {**os.environ, "NODE_PATH": os.environ.get("NODE_PATH") or subprocess.run([shutil.which("npm") or "npm", "root", "-g"], capture_output=True, text=True).stdout.strip()}
+    env = {**os.environ, "NODE_PATH": os.environ.get("NODE_PATH") or subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()}
     ok = subprocess.run([n, "-e", "require('playwright')"], env=env, capture_output=True).returncode == 0
     return (n, env) if ok else None
 

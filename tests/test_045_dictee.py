@@ -592,7 +592,6 @@ def test_collage_et_presse_papiers():
     sys.modules.update(pyautogui=gui, pyperclip=clip)
     try:
         b = D.Bureau()
-        b.u = None                                  # aucune vraie fenêtre : le même essai sous Windows et ailleurs
         b.ecrire("Bonjour")
         b.ecrire("\n- pain")
         b.effacer(3)

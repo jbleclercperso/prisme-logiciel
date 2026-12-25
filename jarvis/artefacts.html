@@ -23,11 +23,7 @@
   #cadre { display:flex; flex-direction:column; height:100vh; position:relative; }
   html.fenetre #cadre { border:1px solid var(--bord); border-radius:8px; }
   html.fenetre.agrandi #cadre { border-color:transparent; border-radius:0; }
-  html:not(.fenetre) #grand, html:not(.fenetre) #fermer { display:none; }
-  #atelier { display:none; flex:1; min-height:0; flex-direction:column; margin:0 4px 4px; }
-  html.atelier #atelier { display:flex; }
-  html.atelier #defile { display:none; }
-  #atelier iframe { flex:1; width:100%; border:0; border-radius:6px; background:#0d0f16; }        /* repli dans Edge : sa barre de titre suffit */
+  html:not(.fenetre) #grand, html:not(.fenetre) #fermer { display:none; }        /* repli dans Edge : sa barre de titre suffit */
   #defile { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; scrollbar-color:rgba(128,128,140,.35) transparent;
             margin-right:3px; outline:none; }
   #defile:hover { scrollbar-color:rgba(128,128,140,.6) transparent; }
@@ -313,7 +309,6 @@
     <section id="studio" hidden></section>
     <main id="vue"><div class="vide">Les réponses de Jarvis s'afficheront ici.</div></main>
   </div></div>
-  <div id="atelier"></div>
   <aside id="passage" hidden></aside>
   <div id="toast" role="status"></div>
   <i class="prise n" data-p="n"></i><i class="prise s" data-p="s"></i><i class="prise e" data-p="e"></i><i class="prise o" data-p="o"></i>
@@ -486,7 +481,7 @@ let affiche = "", epingle = false, visible = !!window.ARTEFACTS, minuteur = 0, p
 const CADRE = !window.ARTEFACTS && !!T;
 const api = () => window.pywebview && window.pywebview.api && window.pywebview.api.taille ? window.pywebview.api : null;
 if (CADRE) HTML.classList.add("cadre");
-const PAGE = a => !!a && (a.genre === "document" || a.genre === "studio_complet" || !!(a.donnees || {}).page);      // lu comme une page : grande fenêtre (un rendu ajouté peut le demander avec donnees.page)
+const PAGE = a => !!a && (a.genre === "document" || !!(a.donnees || {}).page);      // lu comme une page : grande fenêtre (un rendu ajouté peut le demander avec donnees.page)
 const COPIABLES = ["document", "reponse", "liste", "recette", "liens", "html"];
 
 function afficher() {
@@ -496,7 +491,6 @@ function afficher() {
   $("pos").textContent = items.length > 1 ? `${pos + 1}/${items.length}` : "";
   for (const id of ["prec", "suiv", "trait"]) $(id).hidden = items.length < 2;
   HTML.classList.toggle("sans-items", !items.length);
-  if (window.atelierStudio) window.atelierStudio(a);        // le Studio entier : son cadre garde ce qu'il y fait, même quand il regarde autre chose
   if (!a) return;
   const copiable = COPIABLES.includes(a.genre);
   $("copier").hidden = !copiable; $("garder").hidden = !copiable || !T;
@@ -545,11 +539,10 @@ function signaler() {
   if (deborde !== signaler.deborde) { signaler.deborde = deborde; dire(); }
   if (!CADRE || !api()) return;
   const app = document.querySelector(".app"), h = doc ? 0 : Math.ceil(app.getBoundingClientRect().height + 46);
-  const profil = a && a.genre === "studio_complet" ? "studio" : doc ? "doc" : "petit";
-  const cle = `${profil}|${a ? a.ident : ""}|${doc ? "" : Math.round(h / 3)}`;
+  const cle = `${doc ? "doc" : "petit"}|${a ? a.ident : ""}|${doc ? "" : Math.round(h / 3)}`;
   if (cle === derniere) return;
   derniere = cle;
-  api().taille(h, profil, a ? a.ident : "");
+  api().taille(h, doc ? "doc" : "petit", a ? a.ident : "");
 }
 if (CADRE) new ResizeObserver(signaler).observe(document.querySelector(".app"));
 DEF.addEventListener("scroll", () => {

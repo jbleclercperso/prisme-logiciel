@@ -27,11 +27,7 @@ jobs:
           pip install -r requirements.txt
           pip install -r requirements-voix.txt
       - name: Tests de la 0.45, trois à la fois
-        run: |
-          # dossier provisoire hors d'AppData et sans nom raccourci (RUNNER~1) : Jarvis refuse, à raison, de ranger là-dedans
-          New-Item -ItemType Directory -Force D:\essais | Out-Null
-          $env:TEMP = "D:\essais"; $env:TMP = "D:\essais"
-          python outils/tests_paralleles.py "tests/test_045_*.py"
+        run: python outils/tests_paralleles.py "tests/test_045_*.py"
       - name: Étapes réelles (Bloc-notes, dictée, gestes, numéros, fermeture, lecture, tri, son, Web)
         if: always()
         timeout-minutes: 12

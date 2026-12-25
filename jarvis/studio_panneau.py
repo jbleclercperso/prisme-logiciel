@@ -653,25 +653,6 @@ def act_media(d: dict) -> str:
     return "ouvert"
 
 
-def act_complet(d: dict) -> dict:
-    """« Studio complet » : la page du Studio en entier, dans la même fenêtre, avec ce qu'il avait écrit."""
-    from .tools import comfystudio
-    p = courant() if not (d or {}).get("ident") else public(_p(d))
-    prompt = str((p or {}).get("prompt") or "").strip()     # rien d'écrit : la page du Studio reste où il l'avait laissée
-    return {"dit": comfystudio.ouvrir(prompt, "", str((p or {}).get("want") or "") if prompt else "")}
-
-
-def act_rapide(d: dict) -> dict:
-    """« Rapide » : le petit panneau, celui en cours s'il y en a un."""
-    from . import artefacts
-    p = courant()
-    if p is None:
-        return {"dit": ouvrir("", None, {"want": "image", "mode": "auto", "prompt": ""})}
-    artefacts.montrer("studio_demande", "Nouvelle création", public(p), "Studio", ident=p["ident"])
-    artefacts.commande("montrer", ident=p["ident"])
-    return {"dit": ""}
-
-
 def act_annuler(d: dict) -> dict:
     p = _p(d)
     with _lock:
@@ -695,7 +676,7 @@ def inscrire() -> None:
     artefacts.actions.update({
         "studio_p_etat": act_etat, "studio_p_maj": act_maj, "studio_p_fichier": act_fichier,
         "studio_p_lancer": act_lancer, "studio_p_go": act_go, "studio_p_media": act_media,
-        "studio_p_complet": act_complet, "studio_p_rapide": act_rapide, "studio_p_annuler": act_annuler, "studio_p_lora": act_lora,
+        "studio_p_annuler": act_annuler, "studio_p_lora": act_lora,
     })
 
 

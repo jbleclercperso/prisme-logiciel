@@ -430,36 +430,13 @@ class Core:
                         pieces, attached = recents, attachments_block(recents)
                         self._depot = (time.time(), recents)        # on travaille dessus : la fenêtre repart
                         self.emit("etat", "📎 " + ", ".join(Path(f).name for f in recents))
-                vue = False
-                if note and not pieces:             # 0.45 : « cette photo-là, mets-lui… » : celle qu'il a devant les yeux
-                    from . import regarde
-                    try:
-                        vus, manque = regarde.photo(text) if regarde.retouche(text) else ([], "")
-                    except Exception as e:
-                        print(f"[regarde] {type(e).__name__}: {e}")
-                        vus, manque = [], ""
-                    if manque:
-                        self.emit("jarvis", manque)
-                        return manque
-                    if vus:
-                        pieces, attached, vue = vus, attachments_block(vus), True
-                        self._depot = (time.time(), vus)            # « et enlève-lui les lunettes » : la même
-                        self.derniers_fichiers = (list(getattr(self, "derniers_fichiers", [])) + vus)[-20:]
-                        self.emit("etat", "📎 " + Path(vus[0]).name)
                 if note and pieces:                 # retouche ou vidéo d'un fichier déposé : droit au Studio
                     try:
-                        answer = self._route_studio(text, pieces, tout_de_suite=vue)
+                        answer = self._route_studio(text, pieces)
                     except Exception as e:
                         print(f"[studio] {type(e).__name__}: {e}")
                         answer = "Le Studio a rencontré une erreur. Je reste à ton écoute."
                     if answer is not None:
-                        self.emit("jarvis", answer)
-                        return answer
-                if note:                            # 0.45 : ComfyUI crée et aucun petit modèle : la demande attend son tour
-                    from . import attente
-                    if attente.concerne(self):
-                        self.voie = "attente"
-                        answer = attente.garder(self, text, channel, pieces)
                         self.emit("jarvis", answer)
                         return answer
                 self.emit("etat", "réfléchit")
@@ -720,7 +697,7 @@ class Core:
                     or re.search(r"\w[- ](?:la|le|les|lui)\b\s*(?:[,.!?]|$| en | avec | dans | sur | pour | plus )",
                                  text.lower().replace("’", "'")))
 
-    def _route_studio(self, text: str, pieces: list, tout_de_suite: bool = False) -> str | None:
+    def _route_studio(self, text: str, pieces: list) -> str | None:
         """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio (127.0.0.1:8190) choisit le
         workflow et garde le résultat dans sa galerie ; Jarvis l'ouvre à l'écran dès qu'il est prêt. Sans le Studio :
         l'ancien chemin (Studio de ComfyUI). Le modèle local ne réfléchit pas (rapide, sûr avec un petit modèle)."""
@@ -745,28 +722,13 @@ class Core:
         m = re.search(r"\blora\s+([\w.\- ]{2,40}?)(?=[,.;]|$| avec| sur| pour| et )", said)
         if m:
             lora = m.group(1).strip()
-        # une photo qu'il regarde : la retouche part sans panneau à valider (« directement ») ; une vidéo, longue, garde le panneau
-        if not lora and not (tout_de_suite and not video) and (((getattr(self, "config", None) or {}).get("studio_app") or {}).get("panneau", True)):
+        if not lora and (((getattr(self, "config", None) or {}).get("studio_app") or {}).get("panneau", True)):
             # le panneau « Nouvelle création », prérempli avec ces fichiers : JB voit, règle et valide
             answer = comfystudio.preparer(text, "video" if video else "", 0, media[:3])
             if not answer.startswith("ERREUR"):
                 tools.runtime.suivi.append({"outil": "studio_app", "arguments": {"action": "preparer", "fichiers": media[:3]},
                                             "ok": True})
                 return answer
-        if tout_de_suite and not video:                 # il continue à lui parler pendant que la photo se fait
-            def fond() -> None:
-                try:
-                    rep = comfystudio.retoucher(text, media[:1], "image", lora)
-                    if rep is None:
-                        rep = studio.lancer(text, media[:1], "", "", lora) if studio.disponible() else "ERREUR : le Studio ne répond pas."
-                except Exception as e:
-                    rep = f"ERREUR : {type(e).__name__}: {str(e)[:120]}"
-                from .brain import _said_creation
-                self.notify("La retouche n'a pas marché : " + rep.removeprefix("ERREUR").lstrip(" :") if rep.startswith("ERREUR")
-                            else _said_creation(rep))
-            threading.Thread(target=fond, daemon=True, name="retouche-photo").start()
-            tools.runtime.suivi.append({"outil": "creer", "arguments": {"recette": "studio", "fichiers": media[:1]}, "ok": True})
-            return f"C'est parti au Studio, avec {Path(media[0]).name}. Je te montre le résultat, l'original ne bouge pas."
         answer = comfystudio.retoucher(text, media[:2], "video" if video else "", lora)
         if answer is None:                              # Studio injoignable : l'ancien chemin
             if not studio.disponible():
@@ -786,10 +748,6 @@ class Core:
             habitudes.entendre(text)
         except Exception as e:
             print(f"[habitudes] {type(e).__name__}: {e}")
-        from . import attente
-        oublie = attente.oublier(text)              # « laisse tomber » : la demande qui attendait ComfyUI
-        if oublie:
-            return oublie
         try:                                        # « passe en local », « reviens sur Claude » : tout de suite
             kind = direct.mode_order(text)
         except Exception:

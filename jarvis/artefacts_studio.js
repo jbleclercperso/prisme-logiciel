@@ -8,7 +8,6 @@
   const act = (nom, d) => (window.action ? window.action(nom, d) : Promise.resolve({ ok:false, erreur:"hors de Jarvis" }));
   const css = `
   .sp { display:flex; flex-direction:column; gap:9px; }
-  .sp-mode { margin-bottom:9px; }
   .sp-seg { display:flex; gap:5px; flex-wrap:wrap; }
   .sp-seg button { all:unset; cursor:pointer; padding:5px 10px; border-radius:10px; font-size:12.5px; font-weight:600; color:var(--doux);
                    background:var(--verre); border:1px solid var(--bord); transition:background .15s, color .15s, border-color .15s; }
@@ -91,40 +90,6 @@
   const FMT = [["port", "Portrait"], ["land", "Paysage"], ["square", "Carré"]];
   const DUREES = [5, 10, 20, 30, 60];
   const MOTS = { photo: "Photo", video: "Vidéo", cible: "Photo à modifier" };
-
-  /* Le Studio entier, dans la fenêtre : la vraie page du Studio local, avec toutes ses options. Son cadre n'est jamais détruit
-     tant que l'adresse ne change pas : il retrouve son travail en revenant dessus. */
-  const css2 = document.createElement("style");
-  css2.textContent = `#at-barre { display:flex; align-items:center; gap:8px; padding:2px 8px 7px; } #at-barre .sp-seg { flex:1; }
-    #at-barre a { color:var(--doux); font-size:12px; cursor:pointer; } #at-barre a:hover { color:var(--encre); }`;
-  document.head.appendChild(css2);
-  const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//;
-  const pont = () => { try { return window.pywebview && window.pywebview.api; } catch (_) { return null; } };
-  let dedans = false;
-  R.studio_complet = function (item, el) { el.innerHTML = ""; };
-  window.atelierStudio = function (a) {
-    const oui = !!a && a.genre === "studio_complet", lieu = document.getElementById("atelier");
-    document.documentElement.classList.toggle("atelier", oui);
-    if (oui !== dedans) {                       // il l'a demandé pour s'en servir : le clavier va dedans, et repart avec lui
-      dedans = oui;
-      const p = pont(); if (p && p.clavier) setTimeout(() => p.clavier(oui), oui ? 250 : 0);
-    }
-    if (!oui) return;
-    const url = String((a.donnees || {}).url || "");
-    if (!LOCAL.test(url)) return;
-    let cadre = lieu.querySelector("iframe");
-    if (!cadre) {
-      lieu.innerHTML = `<div id="at-barre"><div class="sp-seg"><button data-at="rapide">Rapide</button><button class="on">Complet</button></div>
-        <a data-at="recharger" title="Recharger le Studio">↻</a><a data-at="navigateur" title="L'ouvrir dans le navigateur">↗</a></div>
-        <iframe title="Studio" allow="clipboard-read; clipboard-write; fullscreen; autoplay"></iframe>`;
-      cadre = lieu.querySelector("iframe");
-      lieu.querySelector('[data-at="rapide"]').onclick = () => act("studio_p_rapide", {});
-      lieu.querySelector('[data-at="navigateur"]').onclick = () => act("studio_p_media", { quoi: "studio" });
-      lieu.querySelector('[data-at="recharger"]').onclick = () => { cadre.src = cadre.dataset.url; };
-    }
-    const demande = String((a.donnees || {}).demande || "");      // une demande précise (prompt, LoRA) recharge ; « ouvre le studio » garde sa page
-    if (!cadre.dataset.url || (demande && cadre.dataset.url !== url)) { cadre.dataset.url = url; cadre.src = url; }
-  };
 
   R.studio_demande = function (item, el) {
     const ident = item.ident;
@@ -216,7 +181,7 @@
         ${d.etat === "abandon" ? `<div class="sp-note">${e(d.message || "Création annulée.")}</div>` : ""}
         <div class="sp-ligne">
           ${fini ? `<button class="sp-sec" data-b="grand">Plein écran ↗</button>` : ""}
-          <button class="sp-sec" data-b="studio" title="Toutes les options du Studio, dans cette fenêtre">Studio complet</button>
+          <button class="sp-sec" data-b="studio">Studio ↗</button>
           ${d.etat === "lance" ? `<button class="sp-sec" data-b="annuler">Annuler</button>` : ""}
         </div>
       </div>`;
@@ -225,8 +190,7 @@
     function rendre() {
       const ta = el.querySelector("textarea[data-prompt]");
       if (ta && document.activeElement === ta) return;            // il tape : on ne casse pas sa saisie
-      el.innerHTML = (d.etat === "prep" || d.etat === "envoi") ? `<div class="sp-seg sp-mode"><button class="on">Rapide</button><button data-b="studio"
-          title="Toutes les options du Studio, dans cette fenêtre">Complet</button></div>` + vuePrep()
+      el.innerHTML = (d.etat === "prep" || d.etat === "envoi") ? vuePrep()
         : (d.etat === "lora" || d.etat === "telechargement") ? vueLora() : vueSuivi();
       brancher();
       window.dispatchEvent(new Event("resize"));
@@ -277,7 +241,7 @@
         racine.ondrop = ev => { ev.preventDefault(); [...(ev.dataTransfer.files || [])].slice(0, 3).forEach(x => lire(x)); };
       }
       el.querySelectorAll("[data-retirer]").forEach(b => b.onclick = ev => { ev.stopPropagation(); maj({ retirer: b.dataset.retirer }); });
-      el.querySelectorAll(".sp-seg[data-cle]").forEach(s => s.querySelectorAll("button").forEach(b => b.onclick = () => {
+      el.querySelectorAll(".sp-seg").forEach(s => s.querySelectorAll("button").forEach(b => b.onclick = () => {
         const cle = s.dataset.cle; maj({ [cle]: cle === "duree" ? +b.dataset.v : b.dataset.v }); }));
       el.querySelectorAll("[data-coche]").forEach(c => c.onclick = () => {
         if (c.classList.contains("off")) return; maj({ [c.dataset.coche]: !c.classList.contains("on") }); });
@@ -296,7 +260,7 @@
       };
       if (b("annuler")) b("annuler").onclick = async () => { const r = await act("studio_p_annuler", { ident });
         if (r && r.ok) { d = r.resultat; rev = d.rev; rendre(); } };
-      if (b("studio")) b("studio").onclick = () => act("studio_p_complet", { ident });
+      if (b("studio")) b("studio").onclick = () => act("studio_p_media", { quoi: "studio" });
       if (b("grand")) b("grand").onclick = () => { const l = (d.lignes || []).slice(-1)[0]; if (l) act("studio_p_media", { quoi: "media", fichier: l.fichier }); };
       el.querySelectorAll("[data-lora]").forEach(g => g.onclick = async () => {
         g.disabled = true; g.textContent = "…";

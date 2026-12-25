@@ -104,30 +104,10 @@ def _montrer(url: str) -> None:
         webbrowser.open(url)
 
 
-def _dans_la_fenetre(page: str) -> bool:
-    """Le Studio entier dans la fenêtre d'aperçu de Jarvis. False : pas de fenêtre ici, ou un Studio qui n'est pas sur ce PC."""
-    if urllib.parse.urlsplit(page).hostname not in ("127.0.0.1", "localhost"):
-        return False
-    from .. import artefacts, studio_panneau
-    studio_panneau.inscrire()
-    try:                                            # « demande » : la page n'est rechargée que pour une demande précise
-        artefacts.montrer("studio_complet", "Studio", {"url": page, "demande": page if "?" in page else ""}, ident="studio-complet")
-        artefacts.commande("montrer", ident="studio-complet")       # déjà ouvert plus tôt : ramené devant
-        return True
-    except Exception as e:
-        print(f"[studio_app] fenêtre : {type(e).__name__}: {e}")
-        return False
-
-
 def ouvrir(prompt: str = "", lora: str = "", want: str = "", tab: str = "") -> str:
-    refuse = studio_guard.refus(prompt, lora, reel=False)
-    if refuse:
-        return "ERREUR : " + refuse
     if assurer() is None:
         return "ERREUR : le Studio ne répond pas et je n'ai pas pu le lancer."
-    page = url_page(prompt, lora, want, tab)
-    if str(_cfg().get("page") or "fenetre") == "navigateur" or not _dans_la_fenetre(page):
-        _montrer(page)
+    _montrer(url_page(prompt, lora, want, tab))
     quoi = {"video": " pour une vidéo", "image": " pour une image"}.get(want, "")
     return f"J'ouvre le Studio{quoi}." + (" Le LoRA est déjà choisi." if lora else "")
 
