@@ -147,6 +147,49 @@ def ensure_ollama(config: dict, install: bool) -> bool:
     return True
 
 
+def reglages_ollama(config: dict, accord: bool | None = None) -> bool:
+    """Attention « flash » et cache de conversation en 8 bits : moins de mémoire de carte pour la même fenêtre.
+    Posés pour le compte Windows, avec l'accord seulement ; un réglage déjà présent n'est jamais remplacé.
+    accord : None = demander à l'écran. True si quelque chose a été posé (et Ollama relancé)."""
+    say("== Réglages d'Ollama ==")
+    manque = {}
+    for nom, valeur in local.REGLAGES.items():
+        deja = local.reglage_pose(nom)
+        say(f"  {nom} : {deja + ' (déjà réglé, gardé)' if deja else 'pas réglé'}")
+        if not deja:
+            manque[nom] = valeur
+    if local.reglage_pose("OLLAMA_FLASH_ATTENTION").lower() in ("0", "false"):
+        manque.pop("OLLAMA_KV_CACHE_TYPE", None)            # il a coupé l'attention « flash » : l'autre n'aurait pas d'effet
+    if not manque:
+        say()
+        return False
+    voulu = ", ".join(f"{k}={v}" for k, v in manque.items())
+    if sys.platform != "win32":
+        say(f"  Posés tout seuls sous Windows seulement. Ici, lancer Ollama avec : {voulu}")
+        say()
+        return False
+    if accord is None:
+        accord = bool(sys.stdin and sys.stdin.isatty()) and input(
+            f"Poser {voulu} ? Le modèle prendra un peu moins de place sur la carte ; Ollama sera relancé. (o/n) "
+        ).strip().lower() in ("o", "oui", "y")
+    if not accord:
+        say(f"  Rien de changé. Pour les poser plus tard : Installer-local.bat --reglages ({voulu})")
+        say()
+        return False
+    poses = [k for k, v in manque.items() if local.poser_reglage(k, v)]
+    for k in manque:
+        say(f"  {k} : {'posé et relu' if k in poses else 'ÉCHEC, pas gardé par Windows'}")
+    if poses:
+        for name in ("ollama app.exe", "ollama.exe"):       # il ne lit ces réglages qu'à son lancement
+            run(["taskkill", "/F", "/T", "/IM", name])     # /T : avec le moteur qu'il a lancé, qui tient la carte
+        time.sleep(1)
+        say("  Ollama relancé." if local.start(config, wait=40) else
+            "  Ollama ne répond pas encore : lance-le depuis le menu Démarrer.")
+        say("  Pour revenir en arrière : " + " ; ".join(f'reg delete HKCU\\Environment /v {k} /f' for k in poses))
+    say()
+    return bool(poses)
+
+
 def pull(config: dict, model: str) -> str:
     """Télécharge un modèle. Renvoie '' si tout va bien, sinon l'erreur."""
     t0, last = time.time(), 0.0
@@ -345,11 +388,18 @@ def main() -> int:
     ap.add_argument("--sans-hermes", action="store_true", help="ne pas créer ni mesurer la variante à 64 000 jetons")
     ap.add_argument("--choisir", action="store_true",
                     help="garder pour chaque profil mesuré le meilleur candidat, et activer ce profil s'il est assez vif")
+    ap.add_argument("--reglages", action="store_true",
+                    help="poser seulement les réglages utiles d'Ollama (attention flash, cache 8 bits), sans modèle")
     args = ap.parse_args()
     config = load_config()
+    if args.reglages:
+        if not ensure_ollama(config, install=False):
+            return 2
+        reglages_ollama(config, accord=True)
+        return 0
     plan = yaml.safe_load((ROOT / "outils" / "modeles-candidats.yaml").read_text(encoding="utf-8"))
     ctx_hermes = 0 if args.sans_hermes else (args.contexte or int(plan.get("contexte_hermes", 64000)))
-    ctx_jarvis = int(plan.get("contexte_jarvis", 16384))
+    ctx_jarvis = int(plan.get("contexte_jarvis", 8192))
     if args.modeles:
         todo = [("choisi", m.strip(), 0.0) for m in args.modeles.split(",") if m.strip()]
     elif args.court:
@@ -368,6 +418,7 @@ def main() -> int:
         if not ensure_ollama(config, install=not args.sans_installation):
             code = 2
         else:
+            reglages_ollama(config, accord=False if args.oui or args.court else None)
             names = local.models(config)
             missing = [(p, m, g) for p, m, g in todo if not local.present(m, names)]
             if missing and not args.sans_telechargement:

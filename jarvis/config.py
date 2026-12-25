@@ -32,6 +32,9 @@ DEFAULTS = {
         "ollama_reflexion": False,
         "ollama_garde": -1,             # 0.39 : modèle gardé sans limite (ComfyUI le fait partir quand il génère)
         "ollama_contexte": 8192,         # 0.44 : fixe et assez petite (les outils sont choisis par demande)
+        "resident": "",                 # 0.45 : petit modèle toujours prêt ; vide = le meilleur petit déjà installé ; non = aucun
+        "debit_min": 12,                # 0.45 : jetons/s sous lesquels un modèle à cheval sur la mémoire vive est laissé de côté
+        "essai_minutes": 25,            # 0.45 : durée maximale de « teste mes modèles »
     },
     "voix": {
         "mot_reveil": "jarvis",
@@ -171,12 +174,13 @@ PROFILS = {
                       "alias": ["dev", "code", "codage", "programmation", "developpeur", "technique"]},
     "rapide": {"modele": "qwen3.5:4b-q4_K_M", "pour": "réponses simples, très faible délai",
                "alias": ["leger", "legere", "vite", "express", "petit"]},
-    # 27 milliards : plus fin en conversation et en raisonnement, mais 18 Go : sur une carte de 16 Go une partie
-    # déborde sur le processeur, donc plus lent. Installer-gros-modele.bat mesure les candidats et garde le meilleur.
-    "gros": {"modele": "qwen3.8:27b-q4_K_M", "pour": "conversation riche et raisonnement, plus lent",
+    # 26 milliards dont 4 actifs à la fois (0.45) : sur une carte de 16 Go il déborde un peu et reste vif. Un 27 milliards
+    # DENSE (qwen3.8:27b, 18 Go) est déconseillé ici : tous ses poids servent à chaque mot, donc ce qui dépasse de la
+    # carte est relu en mémoire vive à chaque jeton (quelques jetons/s). Installer-gros-modele.bat mesure les candidats.
+    "gros": {"modele": "gemma4:26b-a4b-it-qat", "pour": "conversation riche et raisonnement, plus lent",
              "delai_max": 240,
              "alias": ["grand", "grande", "costaud", "puissant", "puissante", "intelligent", "intelligente", "fort",
-                       "lourd", "gros modele", "grand modele", "27", "27 milliards", "32 milliards", "complet"]},
+                       "lourd", "gros modele", "grand modele", "26", "26 milliards", "27", "27 milliards", "32 milliards", "complet"]},
 }
 LOCAL = ("ollama", "mixte")
 

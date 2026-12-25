@@ -43,6 +43,22 @@ def est_index(nom: str) -> bool:
     return any(k in n for k in INDEX) or n.startswith("bge")
 
 
+def nuage(nom: str) -> bool:
+    """Modèle « cloud » d'Ollama (gemma4:cloud, gemma4:31b-cloud) : il tourne chez Ollama, pas ici. Jamais pris."""
+    tag = str(nom).lower().rsplit("/", 1)[-1].partition(":")[2]
+    return tag == "cloud" or tag.endswith("-cloud")
+
+
+def conversation(nom: str) -> bool:
+    """Un modèle qui peut servir de cerveau à Jarvis : ni index, ni en ligne."""
+    return bool(nom) and not est_index(nom) and not nuage(nom)
+
+
+def variante(nom: str) -> bool:
+    """Copie à grande fenêtre faite pour Hermes (« …-64k ») : même modèle, mais plus lourd sur la carte."""
+    return bool(re.search(r"-\d+k$", str(nom).lower()))
+
+
 _models_cache: dict = {"t": 0.0, "noms": []}
 
 
@@ -56,20 +72,54 @@ def models(config: dict) -> list[str]:
     try:
         noms = [n for n in (str(m.get("name") or m.get("model") or "")
                             for m in _get(url + "/api/tags", timeout=12.0).get("models", []))
-                if not est_index(n)]
+                if conversation(n)]
         _models_cache.update(t=time.time(), noms=noms, url=url)
         return noms
     except requests.Timeout:                        # Ollama tarde (pas absent) : la dernière liste lue
         if _models_cache.get("url") == url and time.time() - _models_cache["t"] < 1800:
             return list(_models_cache["noms"])
-        return [n for n in (m["nom"] for m in loaded(config)) if n and not est_index(n)]
+        return [n for n in (m["nom"] for m in loaded(config)) if conversation(n)]
     except Exception:
         return []
 
 
+# Ordre de préférence pour le profil généraliste (0.45), parmi les modèles DÉJÀ installés : ce qui tient en entier
+# sur 16 Go à côté de la reconnaissance vocale passe devant. Mesures de tiers, en anglais ; « teste mes modèles »
+# fait le vrai classement chez JB. Qwen4 est mis en dernier : il glisse du chinois dans le français.
+GENERALISTES = [r"gemma-?4[^:]*:12b", r"qwen3\.[568][^:]*:9b", r"gemma-?4[^:]*:26b", r"ministral-3[^:]*:14b", r"qwen3[^:]*:14b",
+                r"nemotron-3\.5[^:]*:e4b", r"gemma-?4[^:]*:(?:e4b|latest)", r"gemma-?4$", r"qwen3[^:]*:8b"]
+GROS = [r"gemma-?4[^:]*:26b", r"qwen3(?:\.\d)?[^:]*:30b", r"gpt-oss", r"qwen3\.[56][^:]*:35b"]     # à experts d'abord ;
+# un 27-32 milliards dense (qwen3.8:27b, 18 Go) déborde d'une carte de 16 Go : chaque mot attend la mémoire vive
+PETITS = r":(?:0\.\d|1|1\.\d|2|3|4|e2|e4)b"
+AUTRES = ("coder", "code", "devstral", "ocr", "guard", "math", "qwen4", "medgemma", "translate")      # pas pour la conversation
+
+
+def canon(nom: str) -> str:
+    """Le nom sans son éditeur et avec la taille à sa place : « hf.co/unsloth/gemma-4-12B-it-GGUF:Q4_K_M » (pris sur
+    Hugging Face) ou « gemma4-12b:latest » (copie faite maison) se lisent comme « gemma4:12b… »."""
+    base_, _, tag = str(nom).strip().lower().rsplit("/", 1)[-1].partition(":")
+    m = None if re.match(r"e?\d+(?:\.\d+)?b(?![a-z\d])", tag) else re.search(r"[-_](e?\d+(?:\.\d+)?b)(?![a-z\d])", base_)
+    if m:
+        base_, tag = base_[:m.start()] + base_[m.end():], m.group(1) + (f"-{tag}" if tag and tag != "latest" else "")
+    return base_ + (f":{tag}" if tag else "")
+
+
+def _rang(nom: str, ordre: list[str]) -> int:
+    court = canon(nom)
+    if any(k in court for k in AUTRES):
+        return len(ordre) + 2
+    hit = next((i for i, m in enumerate(ordre) if re.match(m, court)), None)
+    if hit is None and ordre is GENERALISTES and (t := re.search(r":(\d+)b", court)) and int(t.group(1)) >= 27:
+        from .ressources import MOE
+        if not MOE.search(court):
+            return len(ordre) + 1                   # gros dense non classé : il déborde, il ne servirait jamais
+    return hit if hit is not None else len(ordre) + (1 if re.search(PETITS, court) else 0)
+
+
 def adopt(config: dict) -> list[str]:
     """Reprend ce qui est déjà dans Ollama : un profil dont le modèle n'est pas téléchargé prend un modèle
-    installé qui lui convient (le plus récemment utilisé), au lieu d'en réclamer un autre. Renvoie ce qui a été repris."""
+    installé qui lui convient, au lieu d'en réclamer un autre : le mieux noté pour ce profil (0.45 : un Gemma 4 passe
+    devant un vieux 4b, même touché plus récemment), et à égalité le dernier installé. Renvoie ce qui a été repris."""
     if os.environ.get("JARVIS_OLLAMA_MODELE"):
         return []
     try:
@@ -78,24 +128,25 @@ def adopt(config: dict) -> list[str]:
         return []
     found = sorted(found, key=lambda m: str(m.get("modified_at") or ""), reverse=True)
     names = [str(m.get("name") or m.get("model") or "") for m in found]
-    usable = [n for n in names if n and not est_index(n)
-              and not n.rsplit("-", 1)[-1].lower().rstrip("k").isdigit()]      # ni modèles d'index, ni variantes -64k
+    usable = [n for n in names if conversation(n) and not variante(n)]
+    from .ressources import RESIDENTS
     profils = config["cerveau"]["profils"]
     taken = []
 
-    def pick(name: str, wanted) -> None:
+    def pick(name: str, wanted, ordre=GENERALISTES) -> None:
         p = profils.get(name)
         if not p or present(str(p.get("modele") or ""), names):
             return
-        for n in usable:
-            if wanted(n.lower()):
+        for n in sorted(usable, key=lambda n: _rang(n, ordre) if ordre else 0):
+            if wanted(n.lower()) or wanted(canon(n)):
                 p["modele"] = n
                 taken.append(f"{name} : {n}")
                 return
 
     pick("abliterated", lambda n: "abliter" in n or "uncensored" in n)
-    pick("developpement", lambda n: "coder" in n or "code" in n or "devstral" in n)
-    pick("gros", lambda n: bool(re.search(r"(?<![\d.])(?:2[0-9]|3[0-9])b", n)))
+    pick("developpement", lambda n: "coder" in n or "code" in n or "devstral" in n, [])
+    pick("gros", lambda n: bool(re.search(r"(?<![\d.])(?:2[0-9]|3[0-9])b|gpt-oss", n)) and "qwen4" not in n, GROS)
+    pick("rapide", lambda n: bool(re.search(PETITS, n)), RESIDENTS)
     pick("generaliste", lambda n: True)
     if taken:
         config["cerveau"]["modeles_repris"] = taken
@@ -157,6 +208,38 @@ def program() -> str | None:
     return None
 
 
+# Réglages d'Ollama posés par l'installateur, avec l'accord de JB (variables d'environnement de son compte Windows).
+# Le cache de conversation passe de 16 à 8 bits : environ moitié moins de mémoire de carte pour la fenêtre, sans
+# perte sensible annoncée par Ollama ; il n'est pris en compte qu'avec l'attention « flash ». Un modèle qui ne sait
+# pas faire est servi comme avant : Ollama l'ignore tout seul.
+REGLAGES = {"OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0"}
+
+
+def reglage_pose(nom: str) -> str:
+    """Valeur de cette variable : celle du programme, sinon celle du compte Windows (posée après son lancement)."""
+    if os.environ.get(nom):
+        return os.environ[nom]
+    if sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                return str(winreg.QueryValueEx(k, nom)[0])
+        except OSError:
+            pass
+    return ""
+
+
+def poser_reglage(nom: str, valeur: str) -> bool:
+    """Pose la variable pour le compte Windows (setx) et la relit. False hors de Windows ou en cas d'échec."""
+    if sys.platform != "win32":
+        return False
+    try:
+        subprocess.run(["setx", nom, valeur], capture_output=True, timeout=20, creationflags=0x08000000)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return reglage_pose(nom) == valeur
+
+
 def start(config: dict, wait: float = 20.0) -> bool:
     """Lance le service Ollama s'il est installé mais arrêté. True s'il répond à la fin."""
     if version(config):
@@ -167,7 +250,8 @@ def start(config: dict, wait: float = 20.0) -> bool:
     flags = 0x08000000 if sys.platform == "win32" else 0        # sans fenêtre noire
     try:
         subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         stdin=subprocess.DEVNULL, creationflags=flags)
+                         stdin=subprocess.DEVNULL, creationflags=flags,
+                         env={**{k: v for k in REGLAGES if (v := reglage_pose(k))}, **os.environ})
     except OSError:
         return False
     end = time.time() + wait
@@ -228,7 +312,8 @@ def warm(config: dict) -> None:
         for name in [res] if res and not same(res, p["modele"]) else []:
             requests.post(base(config) + "/api/generate", timeout=300, json={
                 "model": name, "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
-        if not res or ressources.place_pour(config, p["modele"], p["contexte"]):
+        if not res or same(res, p["modele"]) or (not ressources.comfy_genere(config) and
+                                                 ressources.place_pour(config, p["modele"], p["contexte"])):
             requests.post(base(config) + "/api/generate", timeout=300, json={
                 "model": p["modele"], "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
     except Exception as e:

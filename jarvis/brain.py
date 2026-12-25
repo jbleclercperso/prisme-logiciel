@@ -799,6 +799,8 @@ class OllamaBrain(Brain):
                       f" | écrit {ec} jetons en {ed:.2f} s ({ec / ed if ed else 0:.0f}/s)"
                       f" | fin {data.get('done_reason') or '?'}{' (réflexion)' if getattr(self, '_complexe', False) else ''}"
                       f"{' | FROID (modèle rechargé)' if load > 1.5 else ''}")
+                from . import ressources
+                ressources.noter_debit(self.config, self.model, data)       # 0.45 : débit réel, pour choix_modele
         except (TypeError, ValueError):
             pass
         if n < 500:
@@ -948,7 +950,8 @@ class OllamaBrain(Brain):
             from . import ressources
             if getattr(self, "_direct", False):
                 self._direct = False
-                raise LookupError("profil changé à la demande")
+                if not ressources.comfy_genere(self.config):        # 0.45 : même demandé, pas pendant une génération
+                    raise LookupError("profil changé à la demande")
             pick = ressources.choix_modele(self.config, main, self._window())
         except LookupError:
             pick = {"modele": main, "raison": "", "precharger": ""}

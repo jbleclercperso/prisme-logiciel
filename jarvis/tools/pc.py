@@ -441,7 +441,7 @@ def find_profile(cfg: dict, wanted: str) -> str | None:
 
 
 @tool("profil_modele",
-      "Profils de modèles locaux (généraliste, abliterated = sans filtre, développement, rapide, gros = 27 "
+      "Profils de modèles locaux (généraliste, abliterated = sans filtre, développement, rapide, gros = 26 "
       "milliards, plus fin mais plus lent). Action 'lister' : "
       "les profils, leur modèle, lequel est actif, lesquels sont téléchargés. Action 'changer' avec le profil : "
       "change tout de suite de modèle, sans relancer Jarvis (l'ancien quitte la carte graphique). Pour « passe en "
@@ -461,7 +461,7 @@ def profil_modele(action: str, profil: str = "") -> str:
         if not IS_WIN or not bat.exists():
             return "ERREUR : Installer-gros-modele.bat est introuvable dans mon dossier. Dis « mets-toi à jour » d'abord."
         subprocess.Popen(["cmd", "/c", "start", "Jarvis - gros modele", "cmd", "/c", str(bat)], cwd=str(_config.ROOT))
-        return ("Installation du gros modèle lancée dans une fenêtre à part : une quarantaine de gigas à "
+        return ("Installation du gros modèle lancée dans une fenêtre à part : environ 24 gigas à "
                 "télécharger, puis les mesures. À la fin, la fenêtre dit lequel est gardé ; relance-moi ensuite.")
     if action != "changer" or not profil.strip():
         names = local.models(cfg)
