@@ -77,6 +77,9 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "confier_a_hermes": "Je confie le travail à Hermes", "projet": "Je m'occupe du projet", "blender": "Je pilote Blender",
     "ressources": "Je regarde la mémoire", "services": "Je vérifie mes services",
     "liberer_carte_graphique": "Je libère la carte graphique", "envoyer_sur_telephone": "J'envoie sur ton téléphone",
+    "trier_fichiers": "Je m'occupe des fichiers", "fichier_recent": "Je prends le dernier", "lire_media": "Je lance {titre}",
+    "ecrire_mail": "Je rédige le mail", "suite_mail": "Je m'occupe du brouillon", "calculer_et_noter": "Je calcule",
+    "creer_document": "Je crée le document", "preparer_journee": "Je fais le point", "resumer_fichier": "Je lis le document",
 }
 
 
