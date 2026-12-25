@@ -9,11 +9,10 @@ import sys
 import threading
 import time
 
-from . import __version__, tools
+from . import __version__, adresse, tools
 from .config import load_config
-from .core import NON, OUI, QUIT, Channel, Core, plain
+from .core import QUIT, Channel, Core, plain
 
-SLEEP = re.compile(r"^(merci|c'est tout|ce sera tout|rien|non merci|stop|silence|tais-toi)( jarvis)?[ .!]*$")
 DICTEE = re.compile(r"^(mode dictee|dictee|je dicte|je te dicte|prends en dictee|prends note|prends des notes)\b[ ,.:]*(.*)$")
 SUITE = re.compile(r"^(la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
 LONG = re.compile(r"\b(expliqu\w*|detaill\w*|en detail|racont\w*|lis|lire|lecture|resum\w*|developp\w*|dict\w*|"
@@ -398,10 +397,9 @@ class VoiceChannel(Channel):
             self.core.emit("etat", "écoute")
             answer = plain(self.listener.listen(start_timeout=8))
             print(f"   (réponse : {answer or '...'})")
-            if NON.search(answer):
-                return False
-            if OUI.search(answer):
-                return True
+            oui = adresse.accord(answer)            # « carrément », « envoie », « surtout pas » ; mêlé : on redemande
+            if oui is not None:
+                return oui
             self.say("Oui ou non ?")
         return False
 
@@ -417,6 +415,9 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     name, vcfg = config["assistant"]["nom"], config["voix"]
     speaker = Speaker(vcfg)
     listener = Listener(vcfg, speaker)
+    listener.config = config                # le filtre « adressé » reconnaît aussi les ordres directs
+    if hasattr(speaker, "preparer_accuses"):
+        speaker.preparer_accuses()          # « C'est fait. », « D'accord. »… prêts sans attendre Internet
     core.couper_voix = getattr(getattr(speaker, "stop", None), "set", None)   # 0.44 : « annuler » fait taire la voix
     core.emit("notification", "Je suis prête. Dis « Jarvis », ou clique sur moi.")
     voice = VoiceChannel(core, speaker, listener, beep)
@@ -442,7 +443,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
 
     def on_wake(how: str = "") -> None:               # réaction immédiate au réveil
         core.emit("etat", "écoute")
-        if how != "appui":                            # touche tenue : il parle déjà, pas de bip par-dessus
+        if how not in ("appui", "suite"):             # touche tenue, ou « Jarvis, fais ceci » : pas de bip par-dessus lui
             beep(880)
     listener.on_wake = on_wake
 
@@ -502,7 +503,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     voice.say(f"Au revoir, {config['assistant']['appellation']}.")
                     stop.set()
                     return
-                if SLEEP.match(p):
+                if adresse.veille(p):               # « merci beaucoup », « laisse tomber », « c'est bon merci »
                     break
                 if voice.rest and SUITE.match(p):   # la fin d'une réponse raccourcie
                     rest, voice.rest = voice.rest, ""
@@ -575,6 +576,11 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     print(f"[coupure] ensuite : « {heard} » → {carry or 'rien à faire'}")
                     core.coupee = True
                     voice.rest = ""
+                    timeout = max(ecoute.window(vcfg), 5.0)
+                    continue
+                carry = listener.reprise() if hasattr(listener, "reprise") else ""
+                if carry:                       # dit pendant qu'elle réfléchissait (« à Lyon, pour samedi »)
+                    print(f"[écoute] dit pendant la réponse : {carry}")
                     timeout = max(ecoute.window(vcfg), 5.0)
                     continue
                 from . import core as _core_mod                 # relu à chaque tour : le réglage change sans relancer
