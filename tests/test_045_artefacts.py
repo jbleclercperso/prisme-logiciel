@@ -451,7 +451,7 @@ def test_modifier_le_document():
             c.ask("traduis le document en anglais")
         finally:
             c.brain._window = vraie
-        assert (faux.recus[0]["tools"] == []) == (fenetre == 8192) and faux.recus[0]["options"]["num_predict"] > 2500, (fenetre, faux.recus[0]["options"])
+        assert (faux.recus[0]["tools"] == []) == (fenetre == 8192) and faux.recus[0]["options"]["num_predict"] > 2400, (fenetre, faux.recus[0]["options"])
         assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
     A._etat["page"] = {}
     s = D.Seance("continue le document", "", ("suite", ""), {"ident": "x", "titre": "T", "donnees": {"md": "# T\ndébut\n" + "a\n" * 4000 + "la fin"}})

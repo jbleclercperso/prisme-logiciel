@@ -518,6 +518,17 @@ def est_resident(config: dict, nom: str) -> bool:
         return False
 
 
+def contexte_pour(config: dict, nom: str, defaut: int) -> int:
+    """La fenêtre (num_ctx) de CE modèle, toujours la même pour lui (sinon Ollama le recharge) : le principal garde celle
+    demandée ; le petit modèle d'appoint, `cerveau.resident_contexte` (8 192), pour ne pas lui donner 0,6 Go de plus."""
+    if est_resident(config, nom):
+        try:
+            return int(config["cerveau"].get("resident_contexte") or defaut)
+        except (TypeError, ValueError):
+            pass
+    return int(defaut)
+
+
 def _part(loaded: list[dict], nom: str) -> float | None:
     """Part du modèle sur la carte (0 à 1), None s'il n'est pas chargé."""
     m = next((m for m in loaded if local.same(m["nom"], nom) and m["taille"]), None)

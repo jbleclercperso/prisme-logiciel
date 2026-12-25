@@ -1,8 +1,8 @@
 """Le fil de la conversation (0.45), pour qu'elle puisse durer des heures.
 
 - Les échanges sont gardés mot à mot ; quand ils prennent trop de place dans la fenêtre du modèle, les plus vieux sont
-  résumés PAR LE MODÈLE, au calme (personne ne parle, ComfyUI ne génère pas), puis la conversation allégée est relue
-  d'avance : la demande suivante n'attend rien. Coupé net si une demande arrive.
+  résumés PAR LE MODÈLE, au calme (personne ne parle, ComfyUI ne génère pas), et ne lui sont plus envoyés (rien n'est effacé :
+  brain._departs) ; la conversation allégée est relue d'avance : la demande suivante n'attend rien. Coupé net si une demande arrive.
 - Le résumé garde aussi les sujets, ce qui est décidé, et la phrase à dire à « on en était où ? ».
 - « reviens à ce que tu disais sur le poêle », « tu disais quoi sur… », « qu'est-ce qu'on a décidé ? » : le passage est
   retrouvé et glissé devant la demande (bloc), même s'il a quitté la fenêtre ou si Jarvis a été relancé.
@@ -19,7 +19,7 @@ from . import config as _config
 from .direct import fold
 
 GARDES = 3                  # derniers échanges toujours laissés mot à mot
-PLEIN = 20000               # caractères de conversation (≈ 6 000 jetons) au-delà desquels on allège, même si la fenêtre est
+PLEIN = 36000               # caractères de conversation (≈ 12 000 jetons) au-delà desquels on allège, même si la fenêtre est
                             # plus grande : tout relire après une perte du cache prendrait de longues secondes
 PART = 0.5                  # … ou la moitié de la place libre de la fenêtre
 PAUSE = 150                 # secondes de silence après lesquelles la phrase de reprise est préparée
@@ -270,8 +270,8 @@ def _taille(brain) -> int:
 
 
 def a_alleger(brain) -> bool:
-    """La conversation prend-elle trop de place ?"""
-    if len(_debuts(brain._envoi())) <= GARDES + 1:
+    """La conversation envoyée au modèle prend-elle trop de place ?"""
+    if len([i for i in _debuts(brain.messages) if i >= brain._depart]) <= GARDES + 1:
         return False
     place = brain._limite() - brain._fixe(brain._ordered(brain.picked) if brain.picked else [])
     return _taille(brain) > min(PLEIN, PART * max(2000, place))
@@ -365,10 +365,9 @@ def _poser(core, brain, messages: list[dict], delai: float = 90.0) -> str:
 
 
 def resumer(core, brain, poser=None) -> bool:
-    """Résume la conversation, puis laisse de côté les vieux échanges s'ils prennent trop de place : rien n'est effacé, ils ne
-    sont plus envoyés à ce modèle (un petit modèle n'ampute pas la mémoire du gros). Rend True si c'est fait."""
-    from . import consignes, gardes
-    from .brain import stamp
+    """Résume la conversation, puis retire les vieux échanges s'ils prennent trop de place. Rend True si c'est fait."""
+    from . import consignes, gardes, ressources
+    from .brain import NOTES, stamp
     f = brain.fil
     avant, total = list(brain.messages), f.total
     texte = (poser or _poser)(core, brain, brain._envoi() + [{"role": "user", "content": stamp(consignes.RESUMER)}])
@@ -383,11 +382,12 @@ def resumer(core, brain, poser=None) -> bool:
             return False                            # la conversation a continué entre-temps
         f.resume, f.sujets, f.decisions, f.reprise = d["resume"], d["sujets"][-6:], d["decisions"][-8:], d["reprise"]
         f.vus, f.change = total, True
-        trop, brain._resume_jusque = a_alleger(brain), len(brain.messages)
-        if trop:
-            debuts = [i for i in _debuts(brain.messages) if i >= brain._depart]
-            brain._debut = len(brain.messages)
-            brain._departs[str(brain.model)] = debuts[-GARDES]
+        lourde = a_alleger(brain)
+        brain._departs[NOTES] = len(brain.messages)                 # tout ce qui précède est dans les notes
+        if lourde:                                                  # les vieux échanges ne sont plus envoyés, à aucun modèle
+            debuts = _debuts(brain.messages)
+            for nom in {*brain._departs, brain.model, (brain.profile or {}).get("modele"), ressources.resident(brain.config)} - {NOTES, None, ""}:
+                brain._departs[nom] = max(brain._depart_de(nom), debuts[-GARDES])
             print(f"[fil] conversation allégée : {len(debuts) - GARDES} échanges résumés")
     finally:
         if lock is not None:

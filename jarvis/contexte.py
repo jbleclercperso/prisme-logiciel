@@ -2,7 +2,7 @@
 
 Changer de fenêtre en route fait recharger le modèle par Ollama (34 s mesurées pour un 14 milliards) : une fois choisie,
 elle ne bouge plus tant que le modèle reste en mémoire. S'il y est déjà quand Jarvis démarre, sa fenêtre est reprise telle
-quelle. Le petit modèle résident garde la sienne (resident_contexte) : il doit laisser la place aux autres.
+quelle. Le petit modèle résident garde toujours la sienne (resident_contexte) : il doit laisser la place aux autres.
 
 Réglages (config.yaml, cerveau) : ollama_contexte = 16384, où tient une vraie conversation (JB, 21/12) ; 8192 si la carte ne
 peut pas ; fenetre_auto: false = toujours ollama_contexte ; contexte: 32768 dans un profil = imposée.
@@ -15,12 +15,10 @@ import threading
 from . import config as _config
 from . import local
 
-VOULUE = 16384
-BASE = 8192                 # le repli, quand la carte n'a pas la place
-# fenêtre -> place à laisser libre en plus sur la carte (Mo) : la reconnaissance vocale se charge souvent après, et ComfyUI a
-# besoin du reste. La plus grande n'est prise que sur une carte vraiment large.
-TAILLES = ((32768, 5000), (16384, 1300))
-PART_EXPERTS = 0.80         # un modèle à experts supporte de déborder un peu : 16384 si 80 % au moins reste sur la carte
+BASE = 16384                # 21/12, chez JB : la conversation, les outils utiles et la réponse y tiennent
+PETITE = 8192
+# fenêtre -> place à laisser libre en plus sur la carte (Mo) : la reconnaissance vocale se charge souvent après
+TAILLES = ((32768, 5000), (16384, 0))      # la plus grande seulement sur une carte vraiment large : ComfyUI a besoin du reste
 MAXI = 65536
 _tenues: dict[str, int] = {}
 _verrou = threading.Lock()
@@ -71,9 +69,15 @@ def _du_gros(config: dict, modele: str) -> int:
         return 0
 
 
+def _du_resident(config: dict, modele: str) -> int:
+    """Celle du petit modèle d'appoint, à part (21/12 : 0,6 Go de carte en moins) ; 0 : ce n'est pas lui."""
+    from . import ressources
+    return int(ressources.contexte_pour(config, modele, 0))
+
+
 def pour(config: dict, modele: str, profil: dict | None = None) -> int:
-    """La fenêtre de ce modèle, sans rien demander à personne : celle qui est tenue, sinon celle des réglages."""
-    tenue = _mesuree(config, modele) or _tenues.get(_cle(modele))
+    """La fenêtre de ce modèle, sans rien charger : celle qui est tenue, sinon celle des réglages."""
+    tenue = _mesuree(config, modele) or _tenues.get(_cle(modele)) or _du_resident(config, modele)
     if tenue:
         return tenue
     p = profil or {}
@@ -97,19 +101,18 @@ def _libre(config: dict, modele: str, loaded: list[dict]) -> tuple[int, int]:
 
 def _choisir(config: dict, modele: str, loaded: list[dict]) -> int:
     from . import ressources
-    voulue = _defaut(config, modele)
-    if voulue != VOULUE or (config.get("cerveau") or {}).get("fenetre_auto", True) is False:
-        return voulue                               # il a choisi lui-même, ou c'est le résident
+    base = _defaut(config)
+    if base not in (BASE, PETITE) or (config.get("cerveau") or {}).get("fenetre_auto", True) is False:
+        return base                                 # il a choisi lui-même
     mo, libre = _libre(config, modele, loaded)
     if not mo:
         return voulue                               # pas de carte, ou poids inconnu
     for taille, marge in TAILLES:
         if ressources.besoin_mo(mo, taille) + marge <= libre:
             return taille
-    if ressources.est_moe(config, modele) and libre >= PART_EXPERTS * ressources.besoin_mo(mo, 16384):
-        # il déborde un peu : ce qui dépasse doit tenir en mémoire vive, sinon la petite fenêtre, qui le laisse au moins répondre
-        return 16384 if ressources.chargeable(config, modele, 16384, loaded)[0] else BASE
-    return BASE
+    # il déborde : un modèle à experts le supporte, si ce qui dépasse tient en mémoire vive ; sinon la petite fenêtre, qui le
+    # laisse au moins se charger
+    return BASE if ressources.est_moe(config, modele) and ressources.chargeable(config, modele, BASE, loaded)[0] else PETITE
 
 
 def decider(config: dict, modele: str, profil: dict | None = None, neuf: bool = False, loaded: list[dict] | None = None) -> int:
@@ -125,14 +128,14 @@ def decider(config: dict, modele: str, profil: dict | None = None, neuf: bool = 
     with _verrou:
         if not neuf and cle in _tenues:
             return _tenues[cle]
-        imposee = _imposee(config, modele)
+        imposee = _du_resident(config, modele) or _imposee(config, modele)
         if imposee:
             _tenues[cle] = imposee
             return imposee
         try:
             loaded = local.loaded(config) if loaded is None else loaded
             la = next((int(m.get("contexte") or 0) for m in loaded if local.same(m["nom"], modele)), 0)
-            if BASE <= la <= MAXI:
+            if PETITE <= la <= MAXI:
                 n = la
             else:
                 n = _choisir(config, modele, loaded)

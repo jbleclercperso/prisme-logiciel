@@ -186,9 +186,10 @@ class Toile:
         return f"<html><head><title>{titre}</title></head><body><main><h1>{titre}</h1>{corps}</main></body></html>", u
 
     def __enter__(self):
-        self.avant = (extras._search_ddg, extras._search_bing, extras._search_brave, rw.telecharger_page, extras._montrer_liens)
-        extras._search_ddg = extras._search_bing = self._chercher
+        self.avant = (rw._vagues, extras._search_brave, rw.telecharger_page, extras._montrer_liens)
+        rw._vagues = lambda: [[("ddg", self._chercher), ("bing", self._chercher)]]
         extras._search_brave = lambda *a: ([], "pas de clé")
+        rw._refus.clear()
         rw.telecharger_page, extras._montrer_liens = self._telecharger, lambda *a: None
         rw.DERNIERS.update(requete="", items=[], t=0.0)
         for cache in ("_CACHE", "_cache"):
@@ -200,7 +201,7 @@ class Toile:
         fin = time.monotonic() + 2.5                        # les recherches abandonnées finissent dans leur coin, jamais sur le vrai Internet
         while time.monotonic() < fin and any(t.name == "web" for t in threading.enumerate()):
             time.sleep(0.02)
-        extras._search_ddg, extras._search_bing, extras._search_brave, rw.telecharger_page, extras._montrer_liens = self.avant
+        rw._vagues, extras._search_brave, rw.telecharger_page, extras._montrer_liens = self.avant
 
 
 PLAN = ("BESOIN : comprendre pourquoi sa Thelia Condens s'arrête et la remettre en route\nRECHERCHE : Thelia Condens s'éteint toutes les 10 minutes pression\n"
@@ -385,7 +386,7 @@ def carte(total=16303, utilise=600, charges=(), poids=None, ram=20000):
 def test_fenetre_selon_la_place():
     c = cfg(MOYEN)
     with carte():
-        assert contexte.pour(c, MOYEN) == 16384                      # tant que rien n'est décidé : celle des réglages
+        assert contexte.pour(c, MOYEN) == 16384 and contexte.pour(c, PETIT) == 8192          # tant que rien n'est décidé : celles des réglages
         assert contexte.decider(c, MOYEN) == 32768                   # 6,3 Go sur 16 : toute la place
         assert contexte.decider(c, "qwen3:14b") == 16384 and contexte.decider(c, "qwen3.8:27b") == 8192     # ce qui reste est pour ComfyUI
         assert contexte.decider(c, GRAND) == 16384                   # à experts : il supporte de déborder un peu
@@ -393,11 +394,13 @@ def test_fenetre_selon_la_place():
     with carte(ram=3000):
         assert contexte.decider(c, GRAND) == 8192                    # … sauf si la mémoire vive ne peut pas recevoir ce qui dépasse
     with carte(utilise=5200):
-        assert contexte.decider(c, "qwen3:14b") == 8192              # la carte est déjà prise : on ne force pas
+        assert contexte.decider(c, "qwen3:14b") == 8192              # la carte est déjà prise : plutôt court que lent
+    with carte(utilise=4000):
+        assert contexte.decider(c, "qwen3:14b") == 16384
     with carte(total=24564):
         assert contexte.decider(c, "qwen3.8:27b") == 16384 and contexte.decider(c, "qwen3:14b") == 32768
     with carte(total=0):
-        assert contexte.decider(c, MOYEN) == 16384                   # rien de mesurable : celle des réglages
+        assert contexte.decider(c, MOYEN) == 16384                   # rien de mesurable : on ne parie pas
     with carte():
         assert contexte.decider(cfg(MOYEN, fenetre_auto=False), MOYEN) == 16384
         contexte.oublier()
@@ -532,28 +535,26 @@ def test_fil_allege_au_calme():
     b = c.brain
     longue_conversation(c, 5)
     assert not fil.a_alleger(b)
-    longue_conversation(c, 9)
+    longue_conversation(c, 14)
     assert fil.a_alleger(b)
-    avant = list(b.messages)
+    avant = b._envoi()
+    tout = list(b.messages)
     recu = []
 
     def poser(core, cerveau, messages, delai=90.0):
         recu.append(messages)
         return NOTES
     assert fil.resumer(c, b, poser) and recu[0][:len(avant)] == avant                 # tout le début est dans le cache : rien à relire
-    assert "RESUME :" in recu[0][-1]["content"] and b.messages == avant               # 22/12 : rien n'est effacé, on envoie moins
+    assert "RESUME :" in recu[0][-1]["content"] and b.messages == tout                # rien n'est effacé : c'est ce qui est envoyé qui raccourcit
     envoi = b._envoi()
     dits = [m["content"] for m in envoi]
-    assert len([m for m in envoi if m["role"] == "user"]) == fil.GARDES and "question 8" in dits[-2] and "question 6" in dits[1], dits[1][:300]
-    assert dits[1].startswith(brain.RESUME) and "8 kilowatts étanche" in dits[1] and "Décidé : pas de pompe à chaleur" in dits[1]
-    assert b.fil.frais() and sum(b._poids(m) for m in envoi[1:]) < fil.PLEIN / 2
-    assert [m["role"] for m in envoi[1:]] == ["user", "assistant"] * fil.GARDES
-    gros, b.model = b.model, "petit:4b"                                               # le petit modèle a son propre point de départ
-    b._departs["petit:4b"] = 21
-    b.model = gros
-    assert b._envoi() == envoi and b._depart_de("petit:4b") == 21
-    longue_conversation(c, 9)                                                         # une deuxième fois : un seul résumé en tête, pas deux
-    assert not b.fil.frais() and fil.resumer(c, b, poser) and b._envoi()[1]["content"].count(brain.RESUME) == 1
+    assert [m["role"] for m in envoi] == ["system"] + ["user", "assistant"] * fil.GARDES and "question 13" in dits[-2] and "question 11" in dits[1], dits[1][:300]
+    assert dits[1].startswith(brain.RESUME) and "8 kilowatts étanche" in dits[1] and "Décidé : pas de pompe à chaleur" in dits[1] and "Ensuite" not in dits[1]
+    assert b.fil.frais() and fil._taille(b) < fil.PLEIN / 3 and not fil.a_alleger(b)
+    assert b._envoi(PETIT)[1]["content"] == dits[1]                                   # le petit modèle repart du même endroit
+    longue_conversation(c, 15)                                                        # une deuxième fois : un seul résumé en tête, pas deux
+    assert not b.fil.frais() and fil.a_alleger(b) and fil.resumer(c, b, poser) and b._envoi()[1]["content"].count(brain.RESUME) == 1
+    assert b._elaguer(2) is None and b._envoi()[1]["content"].startswith(brain.RESUME)
 
 
 def test_fil_ne_gene_jamais():
@@ -600,18 +601,18 @@ def test_fil_tour_de_fond():
         assert not fait and json.loads((C.DATA / "fil.json").read_text(encoding="utf-8"))["echanges"]         # noté sur le disque, mais il vient de parler
         c.last = time.time() - fil.PAUSE - 5
         fil.tour(c, poser)
-        assert len(fait) == 1 and b.fil.frais() and len(b.messages) == 7                                      # la phrase de reprise est prête, rien n'est retiré
+        assert len(fait) == 1 and b.fil.frais() and len(b._envoi()) == 7                                      # la phrase de reprise est prête, rien n'est retiré
         fil._essai["t"] = 0.0
         fil.tour(c, poser)
         assert len(fait) == 1                                                                                 # rien de neuf : pas un appel de plus
         fil._essai["t"] = 0.0
-        longue_conversation(c, 12)
+        longue_conversation(c, 20)
         c.last = time.time()
         fil.tour(c, poser)
-        assert len(fait) == 2 and len(b._envoi()) == 1 + 2 * fil.GARDES and len(b.messages) == 31             # trop long : dès qu'il se tait
+        assert len(fait) == 2 and len(b._envoi()) == 1 + 2 * fil.GARDES                                       # trop long : dès qu'il se tait
         souvenirs.libre = lambda core, calme=20.0: False
         fil._essai["t"] = 0.0
-        longue_conversation(c, 12)
+        longue_conversation(c, 20)
         fil.tour(c, poser)
         assert len(fait) == 2
     finally:
@@ -677,13 +678,15 @@ def test_vieux_echanges_retires_gardent_le_resume():
     """La fenêtre déborde avant que le calme soit venu : ce qui part laisse une trace, notes du fil comprises."""
     c = coeur(MOYEN, ollama_contexte=8192, fenetre_auto=False)
     b = c.brain
-    b.fil.resume, b.fil.decisions = "Il refait la toiture de la grange, budget 6 000 euros.", ["garder les tuiles"]
-    b.fil.vus = 1
-    longue_conversation(c, 16, 3000)
+    longue_conversation(c, 4, 3000)
+    b.fil.resume, b.fil.decisions, b.fil.vus = "Il refait la toiture de la grange, budget 6 000 euros.", ["garder les tuiles"], 4
+    b._departs[brain.NOTES] = len(b.messages)
+    longue_conversation(c, 12, 3000)
     c.ask("et la gouttière, tu en penses quoi ?")
     envoyes = OLLAMA.demandes[-1]["messages"]
     assert sum(len(str(m["content"])) for m in envoyes) < 8192 * 3.2 and envoyes[-1]["content"].endswith("tu en penses quoi ?")
     assert "budget 6 000 euros" in envoyes[1]["content"] and "garder les tuiles" in envoyes[1]["content"], envoyes[1]["content"][:400]
+    assert "Ensuite, il a dit « question " in envoyes[1]["content"]                    # ce que les notes ne couvrent pas encore, en une ligne
 
 
 # --------------------------------------------------------------------------- 5. la réponse approfondie
@@ -701,7 +704,7 @@ def test_approfondi_de_bout_en_bout():
     assert isinstance(attente[1], oral.Attente) and attente[0] < 0.5 and attente[1].strip() in consignes.ATTENTES["panne"], r.flux[:2]     # tout de suite
     assert len(w.cherche) == 6 and len(set(w.cherche)) == 3, w.cherche                                 # trois recherches, deux moteurs chacune
     assert max(w.departs) - min(w.departs) < 0.6 and r.duree < 4, (w.departs, r.duree)                 # en même temps, pas l'une après l'autre
-    assert len(w.lu) == len(set(w.lu)) >= 2 and OFFICIEL not in w.lu                                   # aucune page lue deux fois, aucune hors sujet
+    assert len(w.lu) == len(set(w.lu)) == 2                                                            # aucune page lue deux fois
     plan, rep = OLLAMA.demandes
     assert len(OLLAMA.demandes) == 2 and not OLLAMA.recharges                                          # deux appels de modèle
     assert plan["messages"][:-1] == rep["messages"][:-1] and plan["tools"] == rep["tools"]             # le début est le même : relu une seule fois

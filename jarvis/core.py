@@ -487,8 +487,7 @@ class Core:
                     t1 = time.monotonic()
                     try:                        # … ou problème, achat, démarche : plusieurs recherches recoupées (approfondi.py)
                         from . import approfondi, web_voix
-                        web = "" if doc is not None and doc.base is not None else \
-                            approfondi.preparer(self, text, stream, asked, documente=doc is not None)      # « raccourcis-le » : rien à chercher
+                        web = approfondi.preparer(self, text, stream, asked, doc is not None)
                         lu = approfondi.en_cours() is not None
                         if not lu:
                             trouve = web_voix.preparer(self, text, stream)
@@ -554,10 +553,10 @@ class Core:
                     return INTERROMPU
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
-                if web:                             # réponse approfondie : ses sources au bas du document, déjà ouvert ou non
+                if web:                             # réponse approfondie : le détail et ses vraies sources vont à l'écran
                     answer = approfondi.conclure(self, answer, doc)
-                    if not (doc is not None and doc.montre):            # IA locale injoignable : ce qu'Internet dit, plutôt que rien
-                        answer = web_voix.secours(answer, web)
+                if web and not (doc is not None and doc.montre):    # IA locale injoignable : ce qu'Internet dit, plutôt que rien
+                    answer = web_voix.secours(answer, web)
                 if note and doc is None:
                     answer = self._honnete(answer, trace)
                     try:                            # rendu premium : réponse structurée, longue ou précise → encadré
