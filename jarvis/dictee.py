@@ -1005,6 +1005,11 @@ def _seance(core, listener, voice, beep, d: Depart, stop, bureau, propre, attent
         core.emit("jarvis", manque)
         voice.say(manque)
         return None
+    from .tools import annulation, gestes, numeros
+    from .tools.registry import runtime
+    runtime.demande += 1                            # une demande comme une autre : « encore », « annule ça » ne visent plus celle d'avant
+    gestes.defilement.stop()                        # la page ne bouge plus sous le curseur
+    numeros.effacer()                               # « 2 » dicté est du texte, et les étiquettes cachaient la page
     nom = " ".join(bureau.titre(cible).split())[:60]
     bandeau = f"✎ Dictée en cours{f' dans « {nom} »' if nom else ''}. Dis « fin de dictée » pour arrêter."
 
@@ -1075,6 +1080,14 @@ def _seance(core, listener, voice, beep, d: Depart, stop, bureau, propre, attent
             core.emit("jarvis", s.texte)
     else:
         bureau.rendre()
+    if s.tape:                                      # « annule ça » juste après : ce qu'elle a tapé s'efface
+        ici = runtime.demande
+
+        def defaire() -> None:
+            if runtime.demande - ici > 1 or not bureau.revenir(cible):      # le curseur a pu bouger : rien d'autre n'est effacé
+                raise RuntimeError("le curseur a pu changer de place")
+            bureau.effacer(len(s.tape))
+        annulation.record("la dictée", defaire)
     if s.texte.strip():                             # « résume ce que je viens de dicter » : le cerveau est au courant
         core.aside = (list(getattr(core, "aside", [])) + [f"dictée {'dans « ' + nom + ' »' if nom else ''} : « {s.texte[:1500]} »"])[-8:]
     core.emit("jarvis", bilan)

@@ -784,6 +784,17 @@ def _accord_frappe(a: dict) -> str:
     return question_envoi(f) if f else ""
 
 
+def _noter_frappe(quoi: str, f, reversible: bool) -> None:
+    """« Annule ça » juste après une frappe ou une mise en forme : Ctrl+Z là où elle est partie, pas l'action d'avant."""
+    from . import annulation
+    ici = runtime.demande
+
+    def defaire() -> None:
+        if runtime.demande - ici > 1 or bureau.viser(f) or not bureau.ecran.appuyer("ctrl+z"):
+            raise RuntimeError("la fenêtre a changé entre-temps")
+    annulation.record(quoi, defaire if reversible else None)
+
+
 def _accord_raccourci(a: dict) -> str:
     from .gestes import question_touches
     return question_touches(str(a.get("touches") or ""))
@@ -826,6 +837,7 @@ def taper_texte(texte: str, entree: bool = False) -> str:
         ok = e.appuyer("entree")
     if not ok:
         return f"ERREUR : Windows a bloqué la frappe dans {bureau.nom(f)}."
+    _noter_frappe(f"texte tapé dans {bureau.nom(f)}", f, not entree and "\n" not in texte)
     return f"Texte tapé dans {bureau.nom(f)}."
 
 
@@ -849,6 +861,10 @@ def raccourci_clavier(touches: str, repetitions: int = 1) -> str:
             return f"ERREUR : {souci}"
     if not e.appuyer(touches, max(1, min(int(repetitions), 50))):
         return "ERREUR : Windows a bloqué ce raccourci."
+    if 0x5B not in codes and re.fullmatch(r"(?:ctrl|control) ?\+ ?" + ("[gbiuvxelrjq125]" if f.exe == "winword" else "[gbiuvx]"),
+                                          touches.strip().lower()):
+        _noter_frappe(f"mise en forme dans {bureau.nom(f)}" if touches.strip()[-1].lower() not in "vx" else
+                      f"{touches} dans {bureau.nom(f)}", f, True)
     return f"Raccourci envoyé : {touches}"
 
 

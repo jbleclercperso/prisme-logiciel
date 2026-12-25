@@ -337,7 +337,9 @@ class Core:
     def _after_tool(self, name: str, args: dict, ok: bool, text: str, seconds: float) -> None:
         if name in LONGS:
             self.outil_long = max(0, self.outil_long - 1)
-        if not ok:
+        if ok:
+            tools.annulation.noter_action(name, args)
+        else:
             self.erreurs.append(f"{name} : " + " ".join(str(text).split())[:300])
         self.work("fin", outil=name, ok=ok, duree=round(seconds, 2),
                   erreur="" if ok else " ".join(str(text).split())[:400])

@@ -37,8 +37,8 @@ _T = {"entree": r"entree?|entrer|enter|retour chariot", "echap": r"echap(?:pe|er
 # (action de l'outil geste, valeur, phrases) ; {n} : nombre de fois ou numéro ; {x} : nom ou texte
 _REGLES = [
     # fenêtre
-    ("gauche", "", rf"{METS} {CETTE} (?:a|vers la|sur la|cote) gauche|{FEN} a gauche"),
-    ("droite", "", rf"{METS} {CETTE} (?:a|vers la|sur la|cote) droite|{FEN} a droite"),
+    ("gauche", "", rf"{METS} (?:{CETTE}|la|le) (?:a|vers la|sur la|cote) gauche|{FEN} a gauche"),
+    ("droite", "", rf"{METS} (?:{CETTE}|la|le) (?:a|vers la|sur la|cote) droite|{FEN} a droite"),
     ("agrandir", "", rf"(?:agrandis|agrandir|maximise|maximiser) (?:{CETTE}|au maximum)|{METS} {FEN} en grand"),
     ("reduire", "", rf"(?:reduis|reduire|minimise|minimiser|cache) (?:{FEN}|cette appli(?:cation)?|ce logiciel)"),
     ("restaurer", "", rf"(?:restaure|retrecis) {FEN}|(?:remets|remettre) {FEN} (?:normale?|en taille normale|a sa taille|comme avant)"),
@@ -56,7 +56,7 @@ _REGLES = [
     ("bureau_suivant", "", r"(?:(?:passe|va|change) (?:au|sur le|de) )?bureau (?:virtuel )?(?:suivant|d'apres|de droite)|(?:va|passe) (?:au|sur le) prochain bureau"),
     ("bureau_precedent", "", r"(?:(?:passe|va|reviens|retourne) (?:au|sur le) )?bureau (?:virtuel )?(?:precedent|d'avant|de gauche)"),
     ("quitter_plein_ecran", "", r"(?:quitte|quitter|sors du|sors de|enleve|arrete|ferme) (?:le |ce )?(?:mode )?plein ecran|fin du plein ecran"),
-    ("plein_ecran", "", rf"(?:(?:{METS} )?(?:la video |le film |{FEN} |{PAGE} |ca |toi |le )?en )?(?:mode )?plein ecran|"
+    ("plein_ecran", "", rf"(?:(?:{METS} )?(?:la video |le film |{FEN} |{PAGE} |ca |toi |le |la )?en )?(?:mode )?plein ecran|"
                         r"(?:mets|passe)(?: moi)? (?:la video|le film|ca)? ?en plein ecran"),
     # défiler
     ("defiler", "bas", r"(?:continue|continuer) (?:de |a )?(?:descendre|defiler)(?: tout seul| doucement| lentement)?|"
@@ -136,6 +136,8 @@ CLIC_SEUL = full(r"(?P<v>double[ -]?cliqu\w*|double clic|clic droit|cliqu\w+ dro
 RETOUR_GRILLE = full(r"(?:grille precedente|(?:reviens|recule|retour)(?: en arriere| d'un cran)?)")
 CLIC_NOM = full(r"(?:(?:clique|cliquer|click|appuie|appuyer)(?: moi)?(?: sur| dans)?|clic sur|active|coche|decoche) (?P<x>.+?)"
                 r"(?: (?:dans|sur|de) (?:la |cette )(?:page|fenetre))?")
+LECTEURS = {"vlc", "microsoft.media.player", "wmplayer", "video.ui", "mpc-hc64", "mpc-hc", "mpc-be64", "mpv", "potplayermini64", "kmplayer"}
+FERME_VIDEO = full(r"(?:ferme|quitte|arrete et ferme)(?: moi)? (?:la video|le film|l'episode|le lecteur(?: video)?)")
 FORCE = full(r"(?:force|forcer) (?:la fermeture|l'arret|a fermer|a quitter)(?: (?:de |du |d'|de l')?(?P<x>.+))?|"
              r"(?:ferme|tue|arrete) (?P<x2>.+?) de force|(?:ferme|arrete) (?:le |la )?de force|(?:force|tue) (?P<x3>[^ ]+)")
 TAPE = re.compile(rf"^\W*(?:(?:dis |hey |ok )?jarvis\W*)?{PRE}(?:tape(?: ici| le texte| le mot| les mots| ca)?|(?:ecris|ecrire)(?: moi)?(?: ici| a l'endroit du curseur| au curseur))"
@@ -220,6 +222,24 @@ def _match_defilement(f: str) -> Order | None:
     return None
 
 
+_pause: dict = {"t": 0.0, "demande": 0}        # la vidéo ou la musique qu'il vient de mettre en pause : « reprends » la relance
+_REPRENDS = full(r"(?:c'est bon,? )?(?:reprends?|remets(?: la| le)?)")
+_CONTINUE = full(r"continue")
+
+
+def _noter_pause(on: bool) -> None:
+    from .tools.registry import runtime
+    _pause.update(t=time.time() if on else 0.0, demande=runtime.demande)
+
+
+def _en_pause(aussitot: bool = False) -> bool:
+    from .tools.registry import runtime
+    if time.time() - _pause["t"] > 3600 or aussitot and runtime.demande - _pause["demande"] > 1:
+        return False
+    from . import services
+    return services.a_reprendre() is None                       # un travail interrompu : « reprends » est pour lui
+
+
 def match(orig: str, f: str, config: dict) -> Order | None:
     g = _g()
     if g.defilement.actif():
@@ -237,7 +257,10 @@ def match(orig: str, f: str, config: dict) -> Order | None:
         return _numeros("grille")
     for kind, outil, action, rule in MEDIAS:
         if rule.match(f):
-            return Order(kind, outil, {"action": action}, "", verbatim=True)
+            return Order(kind, outil, {"action": action}, "", verbatim=True,
+                         apres=(lambda: _noter_pause(action == "pause")) if outil == "media" else None)
+    if _REPRENDS.match(f) and _en_pause() or _CONTINUE.match(f) and _en_pause(aussitot=True):
+        return Order("reprendre", "media", {"action": "lecture"}, "", verbatim=True, apres=lambda: _noter_pause(False))
     # « encore » après un geste ; « plus bas », « annule ça » seulement dans la foulée d'un geste
     recent = g.dernier["action"] if time.time() - g.dernier["t"] < 90 and _enchaine(g) else ""
     if recent:
@@ -303,6 +326,9 @@ def _noms(orig: str, f: str) -> Order | None:
             if m.groupdict().get(k):
                 return orig[m.start(k):m.end(k)].strip(" .!?,")
         return ""
+    if FERME_VIDEO.match(f):                                    # « ferme la vidéo » : le lecteur, pas le dossier Vidéos
+        x = next((w for w in bureau.ouvertes() if w.exe in LECTEURS), None) if bureau.ecran is not None else None
+        return _geste("fermer_fenetre", bureau.nom(x)) if x else None
     m = FORCE.match(f)
     if m:
         nom = re.sub(r"^(?:le |la |l'|les |l |de |du )", "", dit(m, "x", "x2", "x3"), flags=re.I)

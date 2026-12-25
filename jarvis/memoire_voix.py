@@ -25,8 +25,8 @@ NON_C_EST = re.compile(_DEBUT + r"(?:non|nan|mais non|ah non)\W+(?:en fait )?(?:
 OUI = re.compile(_DEBUT + r"(?:oui|ouais|ouai|yes|ok|okay|d'accord|vas y|volontiers|avec plaisir|je veux bien|carrement|bien sur|"
                  r"ca marche|s'il te plait|parfait|allez)(?:\W+(?:oui|merci|vas y|je veux bien|s'il te plait|rappelle (?:le )?moi|d'accord|"
                  r"rappelle moi le))*(?P<x>(?:\W+(?:plutot )?(?:a|vers|la veille|mais).*)?)\W*")
-NON = re.compile(_DEBUT + r"(?:non|nan|pas la peine|laisse|laisse tomber|oublie(?: ca)?|inutile|ca ira|c'est bon|pas besoin)"
-                 r"(?:\W+(?:merci|ca ira|c'est bon|pas la peine|laisse(?: tomber)?|oublie(?: ca)?|pas besoin|je m'en souviendrai))*\W*")
+NON = re.compile(_DEBUT + r"(?:non|nan|annule(?: ca)?|pas la peine|laisse|laisse tomber|oublie(?: ca)?|inutile|ca ira|c'est bon|pas besoin)"
+                 r"(?:\W+(?:merci|annule(?: ca)?|ca ira|c'est bon|pas la peine|laisse(?: tomber)?|oublie(?: ca)?|pas besoin|je m'en souviendrai))*\W*")
 STOP = re.compile(_DEBUT + r"(?:arrete|cesse|stop|ne me) (?:de me |me )?propose[rz]?s? (?:plus )?(?:des |de |tes |les )?rappels\W*|" + _DEBUT
                   + r"(?:arrete|cesse) avec (?:tes|les) rappels\W*")
 REPRENDS = re.compile(_DEBUT + r"(?:recommence a|tu peux(?: de nouveau)?|remets toi a) me proposer des rappels\W*")

@@ -808,6 +808,13 @@ def brouillon_en_attente() -> dict | None:
     return None
 
 
+def brouillon_frais() -> dict | None:
+    """Le brouillon, si rien d'autre n'a été demandé depuis qu'il a été montré : « annule », « plus court » le visent."""
+    from .annulation import request_id
+    b = brouillon_en_attente()
+    return b if b and request_id() - int(b.get("demande", request_id())) <= 1 else None
+
+
 def _demande_accord(b: dict) -> str:
     """Montre le brouillon et demande quoi en faire. Rend ce qu'il a répondu ('' = rien entendu) ; « envoie » ou
     « annule » quand le canal ne sait poser qu'une question oui / non."""
@@ -1009,6 +1016,8 @@ def suite_mail(action: str, consigne: str = "") -> str:
     # Dit AVANT de voir ce brouillon, ou vu il y a trop longtemps : on le remontre aussi.
     from .annulation import request_id
     import time
-    if envoie_dit(runtime.phrase or "") and request_id() != b.get("demande") and time.time() - b.get("montre", b["t"]) < FRAIS:
+    # Et si plusieurs choses ont été demandées entre-temps, « envoie-le » vise peut-être autre chose : on le remontre.
+    if envoie_dit(runtime.phrase or "") and 0 < request_id() - int(b.get("demande", 0)) <= 3 \
+            and time.time() - b.get("montre", b["t"]) < FRAIS:
         return _expedier(b)
     return _valider()
