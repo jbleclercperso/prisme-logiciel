@@ -557,7 +557,7 @@ def montrer_dans_explorateur(chemin: str) -> bool:
 
 LARGEUR = 400                # largeur de l'encadré, pixels logiques (l'écran à 100 %)
 ancre = None                 # bulle de Jarvis : fonction () -> (x, y, largeur, hauteur) en pixels écran (widget.py)
-_proc = {"p": None}
+_proc = {"p": None, "sans": False, "fin": False}      # sans : l'encadré ne peut pas s'ouvrir ici (repli : Edge)
 
 
 def place(hauteur_css: float, profil: str = "petit") -> dict:
@@ -630,30 +630,64 @@ def _fenetre(cachee: bool = False, essai: bool = False) -> str:
     now = time.time()
     if now - _etat["ouverte_a"] < 8 and now - _etat["vu"] < 30:
         return "affichée"
-    _etat["ouverte_a"] = now
-    try:
-        import webview  # noqa: F401
-        flags = 0x08000000 if sys.platform == "win32" else 0      # CREATE_NO_WINDOW : pas de console
-        exe = sys.executable
-        if exe.lower().endswith("python.exe") and Path(exe[:-10] + "pythonw.exe").exists():
-            exe = exe[:-10] + "pythonw.exe"
-        avant = 0
+    if not _proc["sans"]:
+        _etat["ouverte_a"], _proc["fin"] = now, False
         try:
+            import webview  # noqa: F401
+            flags = 0x08000000 if sys.platform == "win32" else 0      # CREATE_NO_WINDOW : pas de console
+            exe = sys.executable
+            if exe.lower().endswith("python.exe") and Path(exe[:-10] + "pythonw.exe").exists():
+                exe = exe[:-10] + "pythonw.exe"
+            avant = 0
+            try:
+                import ctypes
+                avant = int(ctypes.windll.user32.GetForegroundWindow() or 0)
+            except Exception:
+                pass
+            p = _proc["p"] = subprocess.Popen([exe, "-m", "jarvis.apercu", url, str(avant)] + (["cachee"] if cachee else []),
+                                              cwd=str(Path(__file__).resolve().parent.parent), creationflags=flags)
+            threading.Thread(target=_veiller, args=(p, url, now), daemon=True, name="apercu-veille").start()
+            return "affichée"
+        except ImportError:
+            _proc["sans"] = True
+            print("[artefacts] pywebview absent : aperçu dans une fenêtre d'application (avec barre de titre)")
+        except OSError as e:
+            print(f"[artefacts] encadré non lancé : {e}")
+    return "non ouverte" if cachee else _navigateur(url)
+
+
+def _veiller(p, url: str, lance: float) -> None:
+    """L'encadré s'est arrêté tout de suite, sans que sa page se soit chargée (WebView2 absent ou abîmé) : la même page
+    s'ouvre dans une fenêtre d'Edge, et les suivantes aussi. JB ne reste pas devant rien."""
+    try:
+        p.wait(20)
+    except subprocess.TimeoutExpired:
+        return
+    if _proc["fin"] or _etat["vu"] > lance:                 # arrêté normalement
+        return
+    _proc["sans"] = True
+    print("[artefacts] l'encadré ne démarre pas (WebView2 ?) : fenêtre d'application à la place")
+    if _etat["montre_a"] >= lance - 5:
+        _navigateur(url)
+
+
+def _navigateur(url: str) -> str:
+    """La page dans une fenêtre d'application d'Edge ou de Chrome. Déjà ouverte, elle se met à jour seule : elle est
+    seulement ramenée devant, sans prendre le clavier."""
+    if time.time() - _etat["vu"] < 30:
+        from . import fenetre
+        h = fenetre.find("Jarvis · Aperçu")
+        if h:
             import ctypes
-            avant = int(ctypes.windll.user32.GetForegroundWindow() or 0)
-        except Exception:
-            pass
-        _proc["p"] = subprocess.Popen([exe, "-m", "jarvis.apercu", url, str(avant)] + (["cachee"] if cachee else []),
-                                      cwd=str(Path(__file__).resolve().parent.parent),
-                                      creationflags=flags)
+            if ctypes.windll.user32.IsIconic(h):
+                ctypes.windll.user32.ShowWindow(h, 4)       # SW_SHOWNOACTIVATE
+            fenetre.topmost(h, True)
+            fenetre.topmost(h, False)
         return "affichée"
-    except ImportError:
-        print("[artefacts] pywebview absent : aperçu dans une fenêtre d'application (avec barre de titre)")
-    except OSError as e:
-        print(f"[artefacts] encadré non lancé : {e}")
     from .hud import find_browser
     exe = find_browser()
-    g = place(420)
+    dernier = _etat["items"][-1] if _etat["items"] else {}
+    g = place(420, "doc" if dernier.get("genre") == "document" else "petit")
     if exe:
         profile = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Jarvis" / "apercu"
         try:
@@ -675,7 +709,7 @@ def ouvrir_cadre() -> str:
 
 def fermer() -> None:
     """À l'arrêt de Jarvis : l'encadré (processus lancé par Jarvis) s'en va aussi."""
-    p = _proc["p"]
+    p, _proc["fin"] = _proc["p"], True
     if p is not None and p.poll() is None:
         p.terminate()
 

@@ -462,6 +462,31 @@ def test_enregistrer():
         assert r["ok"] and Path(r["chemin"]).read_bytes()[:4] == b"%PDF", r
 
 
+def test_repli_sans_webview2():
+    """L'encadré s'arrête aussitôt lancé (WebView2 absent) : la page s'ouvre dans Edge, et plus jamais dans le vide."""
+    try:
+        import webview  # noqa: F401
+    except ImportError:
+        return print("   (pywebview absent : non essayé)")
+    ouvertes, vrais = [], (A._navigateur, A.subprocess.Popen, dict(A._proc), A._etat["vu"], A._etat["ouverte_a"])
+    A._navigateur = lambda url: ouvertes.append(url) or "affichée"
+    A.subprocess.Popen = lambda cmd, **k: vrais[1]([sys.executable, "-c", "raise SystemExit(1)"])
+    A._proc.update(p=None, sans=False)
+    A._etat.update(vu=0.0, ouverte_a=0.0, montre_a=time.time())
+    try:
+        assert A._fenetre(essai=True) == "affichée"
+        fin = time.time() + 10
+        while not ouvertes and time.time() < fin:
+            time.sleep(0.05)
+        assert len(ouvertes) == 1 and A._proc["sans"]
+        assert A._fenetre(essai=True) == "affichée" and len(ouvertes) == 2      # la suivante : directement
+        assert A._fenetre(cachee=True, essai=True) == "non ouverte" and len(ouvertes) == 2
+    finally:
+        A._navigateur, A.subprocess.Popen = vrais[:2]
+        A._proc.clear(); A._proc.update(vrais[2])
+        A._etat.update(vu=vrais[3], ouverte_a=vrais[4])
+
+
 def test_fenetre_arguments_reels():
     """apercu.main avec le vrai pywebview (sans l'ouvrir) : arguments acceptés, adresse et jeton, place demandée au serveur."""
     try:

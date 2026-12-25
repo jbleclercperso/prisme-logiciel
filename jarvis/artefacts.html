@@ -21,8 +21,9 @@
   html, body { margin:0; height:100%; background:var(--fond); }
   body { color:var(--encre); font:14px/1.45 var(--corps); -webkit-font-smoothing:antialiased; overflow:hidden; }
   #cadre { display:flex; flex-direction:column; height:100vh; position:relative; }
-  html.cadre #cadre { border:1px solid var(--bord); border-radius:8px; }
-  html.cadre.agrandi #cadre { border-color:transparent; border-radius:0; }
+  html.fenetre #cadre { border:1px solid var(--bord); border-radius:8px; }
+  html.fenetre.agrandi #cadre { border-color:transparent; border-radius:0; }
+  html:not(.fenetre) #grand, html:not(.fenetre) #fermer { display:none; }        /* repli dans Edge : sa barre de titre suffit */
   #defile { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; scrollbar-color:rgba(128,128,140,.35) transparent;
             margin-right:3px; outline:none; }
   #defile:hover { scrollbar-color:rgba(128,128,140,.6) transparent; }
