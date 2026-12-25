@@ -188,7 +188,7 @@ LECTURE = {     # ces outils renseignent, ils ne font rien : « c'est fait » ap
     "chercher_web", "lire_page_web", "repondre_web", "chercher_index", "chercher_fichiers", "lister_dossier", "lire_fichier",
     "lire_emails", "emails_a_traiter", "se_souvenir", "chercher_memoire", "lire_memoire", "historique", "infos_systeme",
     "calculer", "meteo", "marees", "taille_dossiers", "voir_ecran", "capture_ecran", "attendre", "dernieres_actions",
-    "lister_rappels", "reseau", "tache_longue", "planning", "procedures", "ressources", "extensions", "hermes"}
+    "lister_rappels", "lire_resultat", "titres_du_jour", "preparer_journee", "reseau", "tache_longue", "planning", "procedures", "ressources", "extensions", "hermes"}
 
 # (nom dit au modèle, motif affirmé, outils qui le font vraiment)
 ACTIONS = [
@@ -208,7 +208,8 @@ ACTIONS = [
     ("ecrire_fichier", re.compile(rf"\b(?:j'ai|est|sont|ete|bien|c'est) (?:bien )?(?:ecrite?|enregistree?|sauvegardee?|mise? a jour)s?\b{_FAIT}|"
                                   rf"\b(?:fichier|liste|resume|document|\.txt)\b[^.]{{0,30}}\b(?:ecrite?|cree|enregistree?|sauvegardee?)\b{_FAIT}"),
      {"ecrire_fichier", "piloter_appli", "presse_papiers", "memoriser", "agenda", "taches", "reglages", "regle", "contacts",
-      "interface", "taper_texte", "geste", "trier_fichiers", "fichier_recent", "capture_ecran", "logiciels"}),
+      "interface", "taper_texte", "geste", "trier_fichiers", "fichier_recent", "capture_ecran", "logiciels", "calculer_et_noter",
+      "creer_document", "resumer_fichier"}),
     ("presse_papiers", re.compile(r"presse.papiers?\b[^.]{0,20}(?:mis|copie|rempli|a jour|contient)|\bcopiee? dans le presse"),
      {"presse_papiers", "geste", "raccourci_clavier"}),
     ("deplacer", re.compile(rf"\b(?:deplacee?s?|rangee?s?|archivee?s?|triee?s?)\b{_FAIT}"),

@@ -665,7 +665,7 @@ class OllamaBrain(Brain):
         vieux = [n for n in getattr(self, "ordre", []) if n not in core and n in tools.TOOLS]
         for n in reversed(vieux):                       # les plus récents d'abord, sans étouffer la conversation
             w = registry._weight(n)
-            if n not in garde and used + w <= budget * 0.7:
+            if n not in garde and used + w <= budget * 0.8:
                 garde.append(n)
                 used += w
         if perdus:
@@ -886,14 +886,14 @@ class OllamaBrain(Brain):
     def reload_tools(self) -> None:
         self.tools = tools.ollama_tools()
 
-    def _tirage(self) -> dict:
+    def _tirage(self, pense: bool) -> dict:
         """Réglages de tirage du modèle QUI RÉPOND (le résident n'a pas ceux du gros) : ceux de sa famille, puis le bloc
         « options » de son profil. Ces options ne font pas recharger le modèle, contrairement à num_ctx."""
         from . import local
         model = str(getattr(self, "model", ""))
         nom = model.rsplit("/", 1)[-1].lower()
         out: dict = {}
-        if not getattr(self, "_complexe", False):
+        if not pense:
             for motif, reglages in TIRAGE:
                 if motif.match(nom):
                     out = dict(reglages)
@@ -912,12 +912,12 @@ class OllamaBrain(Brain):
         p = getattr(self, "profile", None) or {}
         out = {"keep_alive": c.get("ollama_garde", "30m"),
                "think": bool(p.get("reflexion", c.get("ollama_reflexion", False))),
-               "options": {"num_ctx": self._window(), "num_predict": int(c.get("reponse_max_jetons", 2000)),
-                           **self._tirage()}}
+               "options": {"num_ctx": self._window(), "num_predict": int(c.get("reponse_max_jetons", 2000))}}
         if not out["think"] and getattr(self, "_complexe", False) and c.get("reflexion_auto", True):
             out["think"] = True                     # ordre en plusieurs étapes : il réfléchit avant d'agir
         if getattr(self, "_sans_reflexion", False):
             out["think"] = False                    # relance : la réflexion a mangé la réponse
+        out["options"].update(self._tirage(out["think"]))
         if out["think"]:
             out["options"]["num_predict"] = int(c.get("reflexion_max_jetons", 2200))    # réflexion ET réponse
         if getattr(self, "_abime", False):

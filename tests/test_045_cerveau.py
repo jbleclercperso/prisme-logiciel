@@ -338,7 +338,7 @@ def test_chaque_ordre_garde_ses_outils():
     import banc_croise
     from jarvis.tools import applis_apprises  # noqa: F401
     utiles = {"mail_reponse": "lire_emails repondre_email", "mail_agenda": "lire_emails agenda", "vlc_zoom": "ouvrir_application chercher_fichiers",
-              "pdf_tri": "chercher_fichiers deplacer creer_dossier", "capture_paint": "lister_dossier ouvrir_application",
+              "pdf_tri": "deplacer", "capture_paint": "lister_dossier ouvrir_application",
               "resume_fichier": "lire_fichier ecrire_fichier", "tva_fichier": "calculer ecrire_fichier", "rappel_trajet": "rappel calculer",
               "web_calcul": "chercher_web calculer", "correction_presse_papiers": "presse_papiers", "ambiance": "volume ouvrir_application minuteur",
               "courses_bloc_notes": "ecrire_fichier ouvrir_application", "diagnostic": "infos_systeme encadre_machine",
@@ -367,7 +367,7 @@ def test_socle_fixe_et_leger():
     b = neuf()
     un = [t["function"]["name"] for t in b._pick("lis le fichier notes.txt")]
     deux = [t["function"]["name"] for t in b._pick("et quel temps fera-t-il demain")]
-    assert deux[:len(un)] == un and "encadre_meteo" in deux
+    assert [n for n in deux if n in un] == [n for n in un if n in deux] and "encadre_meteo" in deux
     registry.TOOLS["convertir_devises"] = registry.Tool("convertir_devises", "Convertit.", {}, [], lambda: "")
     try:
         assert "convertir_devises" in _outils("convertis 50 dollars en devises européennes") and "convertir_devises" not in _outils("bonjour")

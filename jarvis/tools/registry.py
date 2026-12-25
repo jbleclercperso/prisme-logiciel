@@ -201,7 +201,13 @@ FAMILLES = [
      ("chercher_web", "lire_page_web", "ouvrir_url", "recherche_navigateur")),
     (r"\blis\b|\blire\b|contenu|\becris\b|\becrire\b|redige|note dans|\.(?:txt|pdf|docx?|xlsx?|csv|md|py|json)\b|\bfichiers?\b|"
      r"\bdocuments?\b|bloc-?notes|enregistre|sauvegarde|sur (?:mon|le) bureau|\bresume|\bdevis\b|factures?\b|contrat|tableur",
-     ("lire_fichier", "ecrire_fichier", "chercher_fichiers")),
+     ("lire_fichier", "ecrire_fichier", "chercher_fichiers", "resumer_fichier")),
+    (r"\b(?:word|excel|docx|xlsx|tableur|courrier|lettre|attestation)\b|(?:cree|fais|redige).{0,25}\bdocument", ("creer_document",)),
+    (r"\btva\b|\bttc\b|hors taxes?|\btotal\b|additionne|factures?\b.{0,60}(?:euros?|€)", ("calculer_et_noter",)),
+    (r"(?:ma|de la|cette) journee|programme du jour|point du jour|briefing|qu'est-ce que j'ai (?:aujourd|demain)",
+     ("preparer_journee", "agenda")),
+    (r"actualite|\bnews\b|nouvelles\b|\binfos?\b|gros titres|titres du jour", ("titres_du_jour",)),
+    (r"article|resultats?\b|lien suivant|(?:lis|ouvre).{0,20}(?:premier|deuxieme|troisieme|suivant)|la suite\b", ("lire_resultat",)),
     (r"copi|deplac|renomm|supprim|effac|corbeille|dossiers?\b|\brange|\btri(?:e|er|es)\b|\bvide|telechargements|captures? d'ecran|"
      r"mes (?:images|photos|videos|documents|fichiers|pdf)|doublons|"
      r"derni(?:er|ere|ers|eres) (?:captures?|fichiers?|photos?|images?|telechargements?|videos?|documents?)",
@@ -292,6 +298,8 @@ PRECIS = {
     "planifier": r"tous les|toutes les|chaque", "historique": r"historique|j'ai fait|(?:t'ai|m'as) (?:dit|demande)",
     "projet": r"projet", "fichier_recent": r"derniere?s?\b", "refaire": r"\brefai", "oublier": r"oublie", "tele": r"\btele\b",
     "studio_app": r"\bstudio", "services": r"service", "chercher_web": r"cherche|prix|actualite",
+    "resumer_fichier": r"\bresume", "calculer_et_noter": r"\btva\b|\bttc\b", "titres_du_jour": r"actualite|nouvelles|titres",
+    "lire_resultat": r"article|resultat", "creer_document": r"\bword|\bexcel|document",
 }
 
 
