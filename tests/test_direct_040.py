@@ -216,6 +216,7 @@ def test_direct_nouveaux_ordres_negatifs():
     for text in ("quel temps fait-il", "il fait beau aujourd'hui", "la veille de Noël", "je suis en veille",
                  "recherche le prix du cuivre sur internet",        # 0.45 : la réponse, pas un onglet Google
                  "rappelle-moi pourquoi on a fait ça", "cherche mes factures", "cherche un restaurant",
+                 "recherche le prix du cuivre sur internet",         # 0.45 : Jarvis cherche et répond (web_voix)
                  "ma capture a raté", "j'ai verrouillé la porte", "le presse-papiers est vide ?",
                  "mes tâches sont trop longues à faire, tu comprends", "l'agenda de Paul est plein",
                  "la machine à laver fuit", "comment va ta mère", "c'est la météo qui m'énerve parce qu'il pleut tout le temps"):

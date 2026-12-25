@@ -13,9 +13,9 @@ from . import __version__, adresse, tools
 from .config import load_config
 from .core import QUIT, Channel, Core, plain
 
-SUITE = re.compile(r"^(la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
+SUITE = re.compile(r"^((?:donne-moi |lis-moi |dis-moi )?la suite|dis la suite|continue|continuez|vas-y|vas-y continue|et ensuite|ensuite|termine)( jarvis)?[ .!]*$")
 LONG = re.compile(r"\b(expliqu\w*|detaill\w*|en detail|racont\w*|lis|lire|lecture|resum\w*|developp\w*|dict\w*|"
-                  r"rapport|recit\w*|histoire|complet\w*|en entier|tout dire|dis-moi tout)\b")
+                  r"rapport|la suite|recit\w*|histoire|complet\w*|en entier|tout dire|dis-moi tout)\b")
 def _lettres(text: str) -> str:
     import unicodedata
     t = unicodedata.normalize("NFKD", str(text or "").lower())

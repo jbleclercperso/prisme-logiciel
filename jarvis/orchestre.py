@@ -281,41 +281,14 @@ def _json(text: str):
 def chercher(requete: str, n: int = 6) -> list[dict]:
     if "chercher" in WEB:
         return WEB["chercher"](requete, n)
-    from .tools import extras
-    for engine in (extras._search_brave, extras._search_ddg, extras._search_bing):  # sans les cartes de l'aperçu
-        try:
-            results, _ = engine(requete, n)
-        except Exception:
-            results = []
-        out = []
-        for r in results:
-            lines = [x.strip() for x in r.strip().lstrip("- ").split("\n")]
-            url = next((x for x in lines if x.startswith("http")), "")
-            if url:
-                out.append({"titre": lines[0], "url": vraie_url(url), "extrait": " ".join(x for x in lines[1:] if x != url)})
-        if out:
-            return out
-    return []
+    from .tools import repondre_web as rw                   # sans les cartes de l'aperçu
+    bruts, _ = rw.moteurs(requete, n, delai=8.0, fond=True)
+    return [f for f in map(rw.fiche, bruts) if f["url"]]
 
 
 def vraie_url(url: str) -> str:
-    """Les liens de redirection des moteurs (Bing « ck/a?…&u=a1… », DuckDuckGo « l/?uddg= ») vers la vraie page."""
-    import base64
-    from urllib.parse import parse_qs, unquote, urlparse
-    u = urlparse(url)
-    q = parse_qs(u.query)
-    if "bing.com" in u.netloc and u.path.startswith("/ck/") and q.get("u"):
-        code = q["u"][0]
-        code = code[2:] if code.startswith("a1") else code
-        try:
-            real = base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode("utf-8")
-            if real.startswith("http"):
-                return real
-        except (ValueError, UnicodeDecodeError):
-            pass
-    if "duckduckgo.com" in u.netloc and q.get("uddg"):
-        return unquote(q["uddg"][0])
-    return url
+    from .tools import extras
+    return extras.vraie_url(url)
 
 
 def lire(url: str) -> str:
@@ -323,6 +296,37 @@ def lire(url: str) -> str:
         return WEB["lire"](url)
     from .tools import extras
     return extras.lire_page_web(url)
+
+
+def lire_ensemble(urls: list[str], sujet: str, taille: int = 7000) -> dict[str, str]:
+    """0.45 : plusieurs pages lues en même temps ; d'une page longue, les passages qui parlent du sujet (dans leur ordre)."""
+    if "lire" in WEB:
+        out = {}
+        for u in urls:
+            try:
+                out[u] = WEB["lire"](u)
+            except Exception:
+                pass
+        return out
+    from . import web_texte as wt
+    from .tools import repondre_web as rw
+    out = {}
+    for u, page in rw.lire_plusieurs(urls, len(urls), delai=12.0).items():
+        if not isinstance(page, wt.Page):
+            continue
+        texte = page.texte()
+        if len(texte) > taille:
+            docs = [{"texte": x, "mou": m, "titre": page.titre, "ordre": i} for i, (x, m) in enumerate(wt.passages(page))]
+            gardes, long = [], 0
+            for d in wt.classer(sujet, docs):
+                if long + len(d["texte"]) > taille:
+                    break
+                gardes.append(d)
+                long += len(d["texte"])
+            debut = texte[:taille - long] if long < 2500 else ""        # peu de passages : le début de la page en plus
+            texte = "\n".join([d["texte"] for d in sorted(gardes, key=lambda d: d["ordre"])] + [debut]).strip()
+        out[u] = texte
+    return out
 
 
 def images_libres(requete: str, n: int = 4) -> list[dict]:
@@ -641,6 +645,28 @@ def _source(t: dict, url: str, titre: str) -> int:
     return n
 
 
+def _trier_page(t: dict, e: dict, sec: dict, r: dict, page: str) -> dict | None:
+    """Les faits utiles d'une page, triés par le modèle ; None si elle ne sert à rien."""
+    url = r["url"]
+    if len(page) < 400:
+        return None
+    prompt = (f"Sujet du dossier : {t['sujet']}\nSection : {sec['titre']} — {sec['objectif']}\n"
+              f"Page « {r['titre']} » ({url}) :\n{page[:9000]}\n\n"
+              "Relève les faits utiles à cette section (précis, vérifiables, chiffres et noms compris), en "
+              'français. Rends UNIQUEMENT ce JSON : {"pertinent": true ou false, "points": ["fait 1", "fait 2"]} '
+              "(8 points au plus ; pertinent false si la page ne parle pas du sujet).")
+    try:
+        text, moteur = appeler("tri", t, prompt, SYSTEME, json_mode=True)
+        got = _json(text)
+        e["moteur"] = moteur
+    except Exception:
+        got = {"pertinent": True, "points": [page[:1200]]}     # sans moteur : l'extrait brut, trié plus tard
+    points = [str(p).strip() for p in (got.get("points") or []) if str(p).strip()][:8]
+    if got.get("pertinent") is False or not points:
+        return None
+    return {"n": _source(t, url, r["titre"]), "titre": r["titre"], "url": url, "points": points}
+
+
 def etape_recherche(t: dict, e: dict) -> str:
     sec = t["plan"]["sections"][e["section"]]
     folder = Path(t["dossier"]) / "notes"
@@ -652,35 +678,23 @@ def etape_recherche(t: dict, e: dict) -> str:
         queries.append(f"{t['sujet']} {sec['titre']}")
     notes, lus = [], 0
     for q in dict.fromkeys(queries):
+        bons = []
         for r in chercher(q, 8):
-            if len(notes) >= want or lus >= want * 3:
-                break
             url = r["url"]
             if any(b in url for b in ECARTES) or url in seen or url.lower().endswith(".pdf"):
                 continue
             seen.add(url)
-            lus += 1
-            try:
-                page = lire(url)
-            except Exception:
-                continue
-            if not page or len(page) < 400:
-                continue
-            prompt = (f"Sujet du dossier : {t['sujet']}\nSection : {sec['titre']} — {sec['objectif']}\n"
-                      f"Page « {r['titre']} » ({url}) :\n{page[:9000]}\n\n"
-                      "Relève les faits utiles à cette section (précis, vérifiables, chiffres et noms compris), en "
-                      'français. Rends UNIQUEMENT ce JSON : {"pertinent": true ou false, "points": ["fait 1", "fait 2"]} '
-                      "(8 points au plus ; pertinent false si la page ne parle pas du sujet).")
-            try:
-                text, moteur = appeler("tri", t, prompt, SYSTEME, json_mode=True)
-                got = _json(text)
-                e["moteur"] = moteur
-            except Exception:
-                got = {"pertinent": True, "points": [page[:1200]]}     # sans moteur : l'extrait brut, trié plus tard
-            points = [str(p).strip() for p in (got.get("points") or []) if str(p).strip()][:8]
-            if got.get("pertinent") is False or not points:
-                continue
-            notes.append({"n": _source(t, url, r["titre"]), "titre": r["titre"], "url": url, "points": points})
+            bons.append(r)
+        while bons and len(notes) < want and lus < want * 3:
+            lot, bons = bons[:want - len(notes) + 1], bons[want - len(notes) + 1:]     # une page d'avance
+            pages = lire_ensemble([r["url"] for r in lot], f"{t['sujet']} {sec['titre']} {sec['objectif']}")
+            lus += len(lot)
+            for r in lot:
+                if len(notes) >= want:
+                    break
+                note = _trier_page(t, e, sec, r, pages.get(r["url"]) or "")
+                if note:
+                    notes.append(note)
         if len(notes) >= want:
             break
     if not notes:

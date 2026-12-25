@@ -45,6 +45,9 @@ def meteo(ville: str) -> str:
     return "\n".join(lines)
 
 
+DELAI_MOTEUR = (2, 4)           # connexion, lecture ; la borne d'ensemble est dans repondre_web.moteurs
+
+
 def _search_brave(query: str, limit: int) -> tuple[list[str], str]:
     """Recherche par l'API Brave (clé dans .env : JARVIS_BRAVE_CLE). Sans clé : moteur ignoré."""
     import html
@@ -52,30 +55,50 @@ def _search_brave(query: str, limit: int) -> tuple[list[str], str]:
     key = os.environ.get("JARVIS_BRAVE_CLE", "").strip()
     if not key:
         return [], "Brave : pas de clé"
-    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=20,
+    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=DELAI_MOTEUR,
                      params={"q": query, "count": min(limit, 20), "country": "fr", "search_lang": "fr"},
                      headers={"X-Subscription-Token": key, "Accept": "application/json"})
     if r.status_code != 200:
         return [], f"Brave : code {r.status_code}"
     clean = lambda t: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(t or ""))).strip()  # noqa: E731
     items = ((r.json().get("web") or {}).get("results") or [])[:limit]
-    return ([f"- {clean(i.get('title'))}\n  {i.get('url', '')}\n  {clean(i.get('description'))}" for i in items],
+    return ([f"- {clean(i.get('title'))}\n  {i.get('url', '')}\n  "
+             + " ".join(x for x in (f"({i['page_age'][:10]})" if i.get("page_age") else "", clean(i.get("description"))) if x)
+             for i in items],
             f"Brave : code 200, {len(items)} résultats")
+
+
+def vraie_url(url: str) -> str:
+    """Les liens de redirection des moteurs (Bing « ck/a?…&u=a1… », DuckDuckGo « l/?uddg= ») vers la vraie page."""
+    import base64
+    from urllib.parse import parse_qs, urlparse
+    u = urlparse("https:" + url if url.startswith("//") else url)
+    q = parse_qs(u.query)
+    if "bing.com" in u.netloc and u.path.startswith("/ck/") and q.get("u"):
+        code = q["u"][0].removeprefix("a1")
+        try:
+            real = base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode("utf-8")
+            if real.startswith("http"):
+                return real
+        except (ValueError, UnicodeDecodeError):
+            pass
+    if "duckduckgo.com" in u.netloc and q.get("uddg"):
+        return q["uddg"][0]
+    return url
 
 
 def _search_ddg(query: str, limit: int) -> tuple[list[str], str]:
     import html
     import requests
-    from urllib.parse import parse_qs, unquote, urlparse
-    r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "fr-fr"}, timeout=20,
+    r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "fr-fr"}, timeout=DELAI_MOTEUR,
                       headers={"User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9"})
-    clean = lambda s: html.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
+    clean = lambda s: " ".join(html.unescape(re.sub(r"<[^>]+>", "", s)).split())  # noqa: E731
     out = []
     blocks = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>(.*?)(?=class="result__a"|\Z)', r.text, flags=re.S)
     for href, title, rest in blocks:
-        url = html.unescape(href)
-        if "uddg=" in url:                               # lien de redirection : on récupère la vraie adresse
-            url = unquote(parse_qs(urlparse(url).query).get("uddg", [url])[0])
+        url = vraie_url(html.unescape(href))
+        if "duckduckgo.com" in url[:40]:                 # publicité (y.js) : pas un résultat
+            continue
         snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', rest, flags=re.S)
         out.append(f"- {clean(title)}\n  {url}\n  {clean(snippet.group(1)) if snippet else ''}")
         if len(out) >= limit:
@@ -86,16 +109,16 @@ def _search_ddg(query: str, limit: int) -> tuple[list[str], str]:
 def _search_bing(query: str, limit: int) -> tuple[list[str], str]:
     import html
     import requests
-    r = requests.get("https://www.bing.com/search", params={"q": query, "setlang": "fr", "cc": "FR"}, timeout=20,
+    r = requests.get("https://www.bing.com/search", params={"q": query, "setlang": "fr", "cc": "FR"}, timeout=DELAI_MOTEUR,
                      headers={"User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9"})
-    clean = lambda s: html.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
+    clean = lambda s: " ".join(html.unescape(re.sub(r"<[^>]+>", "", s)).split())  # noqa: E731
     out = []
     for block in re.findall(r'<li class="b_algo".*?</li>', r.text, flags=re.S):
         link = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, flags=re.S)
         if not link:
             continue
         snippet = re.search(r'<p[^>]*>(.*?)</p>', block, flags=re.S)
-        out.append(f"- {clean(link.group(2))}\n  {html.unescape(link.group(1))}\n  {clean(snippet.group(1)) if snippet else ''}")
+        out.append(f"- {clean(link.group(2))}\n  {vraie_url(html.unescape(link.group(1)))}\n  {clean(snippet.group(1)) if snippet else ''}")
         if len(out) >= limit:
             break
     return out, f"Bing : code {r.status_code}, {len(r.text)} caractères"
@@ -128,36 +151,29 @@ def _montrer_liens(requete: str, results: list[str]) -> None:
 
 
 @tool("chercher_web",
-      "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait). À enchaîner avec "
-      "lire_page_web pour lire la page la plus prometteuse.",
-      {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"])
+      "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait), sans lire les pages : pour "
+      "trouver une ADRESSE (site, fichier à télécharger). Pour répondre à une question, utilise repondre_web.",
+      {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"],
+      court="Trouve des adresses de sites ou de fichiers sur Internet. Pour répondre à une question : repondre_web.")
 def chercher_web(requete: str, nombre: int = 6) -> str:
-    limit, notes = max(1, int(nombre)), []
-    for engine in (_search_brave, _search_ddg, _search_bing):   # Brave si une clé est fournie, sinon moteurs gratuits
-        try:
-            results, note = engine(requete, limit)
-        except Exception as e:
-            results, note = [], f"{engine.__name__} : {type(e).__name__}"
-        if results:
-            _montrer_liens(requete, results)
-            return "\n".join(results)
-        notes.append(note)
+    from . import repondre_web as rw
+    results, notes = rw.moteurs(requete, max(1, int(nombre)))
+    if results:
+        rw.retenir(requete, [rw.fiche(r) for r in results])
+        _montrer_liens(requete, results)
+        return "\n".join(results)
     return ("ERREUR : aucun résultat. Les moteurs ont répondu sans résultat exploitable (" + " ; ".join(notes)
             + "). Solution de repli : ouvrir la recherche avec l'outil navigateur.")
 
 
-@tool("lire_page_web", "Télécharge une page web et renvoie son texte (pour la lire ou la résumer).",
-      {"url": {"type": "string"}}, ["url"])
-def lire_page_web(url: str) -> str:
-    import html
-    import requests
-    if not re.match(r"^https?://", url, re.I):
-        url = "https://" + url
-    r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (assistant personnel)"})
-    r.raise_for_status()
-    text = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", r.text)
-    text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
-    return " ".join(text.split())[:15000] or "(page vide)"
+@tool("lire_page_web", "Lit une page web et renvoie son texte, sans les menus (pour la lire ou la résumer). Avec "
+      "« question » : seulement les passages qui y répondent.",
+      {"url": {"type": "string"},
+       "question": {"type": "string", "description": "Ce qu'on cherche dans la page (facultatif)."}}, ["url"],
+      court="Lit le texte d'une page web dont on a l'adresse ; « question » : seulement les passages utiles.")
+def lire_page_web(url: str, question: str = "") -> str:
+    from . import repondre_web as rw
+    return rw.texte_page(url, question)
 
 
 # --- mémoire ----------------------------------------------------------------

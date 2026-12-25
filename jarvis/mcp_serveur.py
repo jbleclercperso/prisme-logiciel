@@ -19,7 +19,7 @@ JAMAIS = {"confier_a_hermes", "hermes", "renfort_claude", "lancer_mission", "lan
           "creer_extension", "extensions", "planifier", "regle", "apprendre_procedure", "proposition_procedure",
           "reglages", "oublier", "profil_modele", "liberer_carte_graphique", "alimentation", "projet"}
 DEFAUT = ["ouvrir_application", "fermer_application", "ouvrir_fichier", "ouvrir_url", "volume", "media",
-          "chercher_index", "chercher_fichiers", "chercher_web", "lire_page_web", "meteo", "se_souvenir",
+          "chercher_index", "chercher_fichiers", "chercher_web", "repondre_web", "lire_page_web", "meteo", "se_souvenir",
           "memoriser", "agenda", "contacts", "taches", "lire_emails", "envoyer_email", "capture_ecran",
           "interface", "afficher", "infos_systeme", "refaire", "blender"]
 

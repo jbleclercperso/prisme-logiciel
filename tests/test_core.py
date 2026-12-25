@@ -472,10 +472,10 @@ def test_web_search_parsing():
                     '<div><p class="b_lineclamp2">Extrait bing</p></div></li>')
         requests.post = lambda *a, **k: Vide()
         requests.get = lambda *a, **k: Bing()
-        out = tools.execute("chercher_web", {"requete": "essai"})          # premier moteur vide : le second prend le relais
+        out = tools.execute("chercher_web", {"requete": "essai 2"})          # premier moteur vide : le second prend le relais (0.45 : réponses gardées dix minutes)
         assert "Trois c" in out and "https://c.fr/x" in out and "Extrait bing" in out, out
         requests.get = lambda *a, **k: Vide()
-        out = tools.execute("chercher_web", {"requete": "essai"})
+        out = tools.execute("chercher_web", {"requete": "essai 3"})
         assert out.startswith("ERREUR") and "code 202" in out and "navigateur" in out, out
 
         vus = {}
@@ -488,7 +488,7 @@ def test_web_search_parsing():
             return Brave()
         requests.get = get
         os.environ["JARVIS_BRAVE_CLE"] = "cle-essai"                       # avec une clé : Brave passe en premier
-        out = tools.execute("chercher_web", {"requete": "essai"})
+        out = tools.execute("chercher_web", {"requete": "essai 4"})
         assert "Quatre d" in out and "https://d.fr/" in out and "Extrait & brave" in out, out
         assert "brave.com" in vus["url"] and vus["cle"] == "cle-essai"
     finally:
