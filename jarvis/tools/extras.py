@@ -171,7 +171,8 @@ def _plain(text: str) -> str:
 
 
 def load_facts() -> list[dict]:
-    """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »).
+    """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »). En plus, s'il y a
+    lieu (0.45) : appui « suppose » (Jarvis l'a déduit, il ne l'a pas dit) et avant (versions remplacées, datées).
     Les anciennes mémoires, de simples textes, sont lues telles quelles."""
     try:
         raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
@@ -183,12 +184,13 @@ def load_facts() -> list[dict]:
             facts.append({"texte": item.strip(), "categorie": "", "date": "", "source": "dit"})
         elif isinstance(item, dict) and str(item.get("texte", "")).strip():
             facts.append({"texte": str(item["texte"]).strip(), "categorie": str(item.get("categorie", "")),
-                          "date": str(item.get("date", "")), "source": str(item.get("source", "dit"))})
+                          "date": str(item.get("date", "")), "source": str(item.get("source", "dit")),
+                          **{k: item[k] for k in ("appui", "avant") if item.get(k)}})
     return facts
 
 
 def load_memory() -> list[str]:
-    return [f["texte"] for f in load_facts()]
+    return [f["texte"] + (" (supposé, à vérifier)" if f.get("appui") == "suppose" else "") for f in load_facts()]
 
 
 def _save_memory(items: list) -> None:
@@ -200,23 +202,69 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9@]+(?:[.-][a-z0-9]+)*", _plain(text)) if len(w) > 1}
 
 
+_VIDES = set("les des une que qui est sur pas par son ses ces cet aux ils mes ton tes nos vos leur leurs elle elles nous "
+             "vous dans avec pour sont etre cette plus tout tous fait ont ete ici donc mais bien tres aussi jour".split())
+
+
+def racines(text: str) -> set[str]:
+    """Les mots qui portent le sens, réduits à leur début (« habite », « habitait » → « habit »), et les nombres."""
+    return {w[:5] for w in re.findall(r"[a-z0-9]+", _plain(text))
+            if w.isdigit() or (len(w) > 2 and w not in _VIDES)}
+
+
 def known(text: str, facts: list[dict] | None = None) -> bool:
     """Vrai si ce fait est déjà en mémoire, mot pour mot ou presque."""
-    mine = _words(text)
-    for f in load_facts() if facts is None else facts:
-        other = _words(f["texte"])
-        if mine == other or (mine and other and len(mine & other) / len(mine | other) >= 0.8):
-            return True
-    return False
+    return fait_connu(text, load_facts() if facts is None else facts) is not None
 
 
-def add_fact(text: str, categorie: str = "", source: str = "dit") -> bool:
-    """Ajoute un fait daté à la mémoire, sauf s'il y est déjà. Renvoie vrai s'il a été ajouté."""
+def fait_connu(text: str, facts: list[dict]) -> dict | None:
+    """Le fait qui dit déjà la même chose. « n'aime plus » et « aime », « le 3 mai » et « le 5 mai », « habite
+    Rennes » et « habite Caen » se ressemblent mais ne disent PAS la même chose (0.45)."""
+    mine, sens = _words(text), racines(text)
+    nie = bool(re.search(r"\bn(?:e |'|’)", str(text).lower()))
+    for f in facts:
+        other, autre = _words(f["texte"]), racines(f["texte"])
+        if mine == other and sens == autre:
+            return f
+        if nie != bool(re.search(r"\bn(?:e |'|’)", f["texte"].lower())) or sens - autre or not sens:
+            continue                                # il apporte un mot, un nom ou un nombre : ce n'est pas le même
+        if len(sens) >= 2 or len(mine & other) / len(mine | other) >= 0.8:
+            return f
+    return None
+
+
+def add_fact(text: str, categorie: str = "", source: str = "dit", appui: str = "") -> bool:
+    """Ajoute un fait daté à la mémoire, sauf s'il y est déjà. Renvoie vrai s'il a été ajouté (ou confirmé : un
+    fait supposé qu'il dit lui-même devient sûr)."""
     text = " ".join(str(text).split())
     facts = load_facts()
-    if not text or known(text, facts):
+    if not text:
         return False
-    facts.append({"texte": text, "categorie": categorie, "date": dt.date.today().isoformat(), "source": source})
+    old = fait_connu(text, facts)
+    if old is not None:
+        if old.get("appui") != "suppose" or appui == "suppose":
+            return False
+        old.pop("appui")
+        old.update(texte=text, date=dt.date.today().isoformat(), source=source)
+        _save_memory(facts)
+        return True
+    facts.append({"texte": text, "categorie": categorie, "date": dt.date.today().isoformat(), "source": source,
+                  **({"appui": appui} if appui else {})})
+    _save_memory(facts)
+    return True
+
+
+def replace_fact(ancien: str, nouveau: str, categorie: str = "", source: str = "dit") -> bool:
+    """Un fait contredit : la nouvelle version prend sa place, l'ancienne est gardée à côté avec ses dates."""
+    nouveau = " ".join(str(nouveau).split())
+    facts = load_facts()
+    f = next((x for x in facts if x["texte"] == ancien), None)
+    if f is None or not nouveau or nouveau == ancien:
+        return False
+    f["avant"] = (list(f.get("avant") or []) + [{"texte": ancien, "date": f["date"],
+                                                 "jusqu": dt.date.today().isoformat()}])[-5:]
+    f.pop("appui", None)
+    f.update(texte=nouveau, date=dt.date.today().isoformat(), source=source, categorie=categorie or f["categorie"])
     _save_memory(facts)
     return True
 
@@ -230,28 +278,35 @@ def forget_exact(text: str) -> None:
       "habitude, projet, décision...). Elle sera connue aux prochains démarrages.",
       {"information": {"type": "string"},
        "categorie": {"type": "string", "enum": ["personne", "projet", "preference", "decision", "autre"]}},
-      ["information"])
+      ["information"], court="Retient pour toujours une information sur lui (goût, proche, projet, décision).")
 def memoriser(information: str, categorie: str = "") -> str:
+    from . import annulation, souvenirs
     text = " ".join(information.split())
-    if not add_fact(text, categorie):
+    added = add_fact(text, categorie)
+    souvenirs.citer([text])                         # « oublie ça », « c'est faux, c'est… » juste après
+    if not added:
         return "Je le savais déjà."
-    from . import annulation
+    souvenirs.lever_oubli(text)
     annulation.record(f"mémorisation « {text[:50]} »", lambda: forget_exact(text))
     return "Mémorisé."
 
 
-@tool("oublier", "Supprime de la mémoire les informations contenant un texte donné.",
-      {"texte": {"type": "string"}}, ["texte"])
+@tool("oublier", "Supprime de la mémoire les informations sur un sujet. Vide ou « ça » = ce dont on vient de parler.",
+      {"texte": {"type": "string"}}, ["texte"],
+      court="Oublie ce qui est retenu sur un sujet ; « ça » = ce dont on vient de parler.")
 def oublier(texte: str) -> str:
-    items = load_facts()
-    kept = [f for f in items if texte.lower() not in f["texte"].lower()]
-    _save_memory(kept)
-    return f"{len(items) - len(kept)} information(s) oubliée(s)."
+    from . import souvenirs
+    return souvenirs.oublier(texte)
 
 
-@tool("lire_memoire", "Relit tout ce que Jarvis a mémorisé.")
-def lire_memoire() -> str:
-    return "\n".join(f"- {i}" for i in load_memory()) or "Mémoire vide."
+@tool("lire_memoire", "Dit ce que Jarvis sait de lui (sujet « moi » ou vide), d'une personne ou d'un projet, avec les "
+      "dates. Pour « qu'est-ce que tu sais sur moi », « sur Paul ».",
+      {"sujet": {"type": "string"}}, court="Ce que tu sais de lui (« moi »), d'une personne ou d'un projet, daté.")
+def lire_memoire(sujet: str = "") -> str:
+    if not sujet.strip():
+        return "\n".join(f"- {i}" for i in load_memory()) or "Mémoire vide."
+    from . import souvenirs
+    return souvenirs.ce_que_je_sais(sujet)
 
 
 # --- minuteurs et rappels ---------------------------------------------------

@@ -106,6 +106,7 @@ SOCLE_LOCAL = ("ouvrir_fichier", "ouvrir_application", "fermer_application", "en
 def familles(text: str) -> list[str]:
     """Les outils des familles que la demande évoque (sans limite de place), dans l'ordre des familles."""
     import unicodedata
+    text = re.sub(r"^(?:\[[\s\S]*?\]\n)+", "", str(text))      # souvenirs et texte de l'écran glissés devant : pas sa demande
     f = unicodedata.normalize("NFKD", str(text).lower()).encode("ascii", "ignore").decode()
     out: list[str] = []
     for pattern, names in FAMILLES:

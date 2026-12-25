@@ -29,7 +29,8 @@ FICHES: Path | None = None
 MAJ_S = 120                         # au plus une relecture des sources toutes les deux minutes
 SENS_MIN = 0.60                     # ressemblance minimale (cosinus) pour un souvenir « par le sens »
 _lock = threading.RLock()
-_etat = {"maj": 0.0, "sens": None, "fond": False}
+_etat = {"maj": 0.0, "sens": None, "fond": False, "matrice": None}
+_reveil = threading.Event()         # un échange vient d'avoir lieu : l'index sera relu au calme
 
 
 def _plain(text: str) -> str:
@@ -49,6 +50,8 @@ def _open() -> sqlite3.Connection:
     p = _db()
     p.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(str(p), timeout=10, check_same_thread=False)
+    with contextlib.suppress(sqlite3.Error):
+        c.execute("PRAGMA journal_mode=WAL")            # 0.45 : lire pendant que le fil de fond écrit
     c.execute("CREATE TABLE IF NOT EXISTS docs (id INTEGER PRIMARY KEY, source TEXT, ref TEXT UNIQUE, jour TEXT, "
               "texte TEXT, empreinte TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS vecteurs (id INTEGER PRIMARY KEY, modele TEXT, v BLOB)")
@@ -143,6 +146,7 @@ def mettre_a_jour(force: bool = False) -> int:
                 n += 1
         c.commit()
     if n:
+        _etat["matrice"] = None
         try:
             construire_fiches()
         except Exception as e:
@@ -166,7 +170,7 @@ def plein_texte(q: str, limite: int = 10) -> list[dict]:
     if not ts:
         return []
     quoted = [f'"{t}" *' for t in ts]
-    with _lock, contextlib.closing(_open()) as c:
+    with contextlib.closing(_open()) as c:
         for expr in dict.fromkeys((" AND ".join(quoted), " OR ".join(quoted))):
             try:
                 rows = c.execute("SELECT d.id, d.source, d.jour, d.texte, bm25(plein) FROM plein JOIN docs d ON d.id = plein.rowid "
@@ -235,6 +239,7 @@ def calculer_vecteurs(lot: int = 32, budget: float = 120.0, pause=lambda: None) 
                           [(i, MODELE, _pack(v)) for (i, _), v in zip(rows, vs)])
             c.commit()
         fait += len(rows)
+        _etat["matrice"] = None
         pause()
     return fait
 
@@ -258,17 +263,30 @@ def par_le_sens(q: str, limite: int = 10, timeout: float = 1.5) -> list[dict]:
     if not vq:
         return []
     import numpy as np
-    with _lock, contextlib.closing(_open()) as c:
-        rows = c.execute("SELECT d.id, d.source, d.jour, d.texte, v.v FROM vecteurs v JOIN docs d ON d.id = v.id "
-                         "WHERE v.modele = ?", (MODELE,)).fetchall()
+    rows, m = _matrice()
     if not rows:
         return []
-    m = np.frombuffer(b"".join(r[4] for r in rows), dtype=np.float32).reshape(len(rows), -1)
     qv = np.asarray(vq[0], dtype=np.float32)
-    sims = (m @ qv) / (np.linalg.norm(m, axis=1) * np.linalg.norm(qv) + 1e-9)
+    if m.shape[1] != qv.shape[0]:
+        return []
+    sims = (m @ qv) / (np.linalg.norm(qv) + 1e-9)
     best = np.argsort(-sims)[:limite]
     return [{"id": rows[i][0], "source": rows[i][1], "jour": rows[i][2], "texte": rows[i][3], "score": float(sims[i])}
             for i in best]
+
+
+def _matrice() -> tuple[list, object]:
+    """Tous les vecteurs, gardés en mémoire (0.45 : relus de la base à chaque question avant). Refaits si l'index bouge."""
+    if _etat["matrice"] is None:
+        import numpy as np
+        with contextlib.closing(_open()) as c:
+            rows = c.execute("SELECT d.id, d.source, d.jour, d.texte, v.v FROM vecteurs v JOIN docs d ON d.id = v.id "
+                             "WHERE v.modele = ?", (MODELE,)).fetchall()
+        m = (np.frombuffer(b"".join(r[4] for r in rows), dtype=np.float32).reshape(len(rows), -1).copy() if rows
+             else np.zeros((0, 1), dtype=np.float32))
+        m /= np.linalg.norm(m, axis=1, keepdims=True) + 1e-9
+        _etat["matrice"] = ([r[:4] for r in rows], m)
+    return _etat["matrice"]
 
 
 def chercher(q: str, limite: int = 8, sens: bool = True, timeout: float = 1.5) -> list[dict]:
@@ -320,7 +338,8 @@ def construire_fiches() -> dict:
         pass
     for f in load_facts():
         texte, cat = f["texte"], f.get("categorie", "")
-        noms = set(re.findall(r"\b([A-ZÉÈ][a-zéèêëàâîïôûüç]+(?:[ -][A-ZÉÈ][a-zéèêëàâîïôûüç]+)?)", texte))
+        noms = {m[2] for m in re.finditer(r"(?:([\w']+)[ '’])?\b([A-ZÉÈ][a-zéèêëàâîïôûüç]+(?:[ -][A-ZÉÈ][a-zéèêëàâîïôûüç]+)?)", texte)
+                if _plain(m[1] or "") not in _LIEU}          # « habite à Caen » : un lieu, pas une personne (0.45)
         for nom in fiches:
             if re.search(rf"\b{re.escape(_plain(nom))}\b", _plain(texte)):
                 noms.add(nom)
@@ -375,39 +394,165 @@ def demarrer(core=None, delai: float = 60.0) -> None:
         time.sleep(0.2)
         while core is not None and getattr(core, "channel", None) is not None:
             time.sleep(2)
+        try:                                            # jamais pendant une génération ComfyUI (mémoire, processeur)
+            from . import ressources
+            from .tools.registry import runtime
+            while core is not None and ressources.comfy_genere(runtime.config):
+                time.sleep(20)
+        except Exception:
+            pass
 
     def loop() -> None:
         time.sleep(delai)
         while True:
             try:
+                sens_disponible(rafraichir=not _etat["sens"])
                 mettre_a_jour(force=True)
-                calculer_vecteurs(pause=pause)
+                if calculer_vecteurs(pause=pause) or _etat["matrice"] is None:
+                    if _etat["sens"]:
+                        _matrice()                      # prêt d'avance : la question suivante n'attend pas
             except Exception as e:
                 print(f"[second cerveau] {type(e).__name__}: {e}")
-            time.sleep(600)
+            _reveil.wait(600)                       # un échange a eu lieu : relu au calme, au plus toutes les 2 minutes
+            _reveil.clear()
+            time.sleep(max(20.0, MAJ_S - (time.time() - _etat["maj"])))
+            pause()
     threading.Thread(target=loop, daemon=True, name="second-cerveau").start()
 
 
-def rappel(texte: str, deja: str = "", limite: int = 2, seuil: float = 0.62) -> list[str]:
-    """Pour le rappel automatique avant chaque demande : fiches des personnes ou projets nommés, puis au plus
-    `limite` souvenirs trouvés par le sens (exigeant : seuil élevé, faits et résumés d'abord). Rapide (< 1 s)."""
-    out = fiches_pour(texte)
+def signaler() -> None:
+    """Un échange vient d'être noté : l'index sera mis à jour en fond."""
+    _reveil.set()
+
+
+# --------------------------------------------------------------------------- de quoi parle-t-il ? (0.45)
+# Rien n'est rappelé pour une question générale : seulement pour un renvoi au passé, une question sur lui ou les siens,
+# ou un nom connu. Reconnu par la phrase seule, en moins d'une milliseconde.
+_MOI = r"(?:je|j'|on|nous|tu|t'|m'|me|moi|nos|notre|mon|ma|mes)"
+PASSE = re.compile(
+    r"\bt'(?:ai|avais) (?:deja )?(?:\w+ )?(?:dit|parle|demande|raconte|explique|montre|donne|confie|promis)|"
+    r"\b(?:je|j'ai|j'avais) (?:deja )?(?:dit|raconte)|"
+    r"\btu (?:m'(?:as|avais)|avais|as) (?:deja )?(?:dit|raconte|propose|conseille|explique|trouve|recommande)|"
+    r"\b(?:on|nous) (?:s'est |s'etait |a|avait|avons|avions|en a|en avait) ?(?:deja )?(?:dit|parle|decide|convenu|prevu|"
+    r"choisi|fait|vu|discute)|"
+    r"\b(?:dont|de quoi) (?:on|je|tu|nous) (?:\w+ )?(?:parl|discut|a parle|avait parle|ai parle)\w*|"
+    r"\bqu'?(?:est ce )?qu'on (?:avait|a) (?:dit|decide|fait|prevu|choisi)|"
+    r"\btu (?:te |t'en )(?:souviens|rappelles)|\bsouviens toi|\brappelle toi\b|\b(?:on|j'|nous) en (?:etait|etais|etions)\b|"
+    rf"\b(?:la derniere fois|l'autre (?:jour|fois|soir))\b(?=.*\b{_MOI}\b)|"
+    r"\bqu'est ce que (?:j'ai|on a|tu as) (?:fait|dit|demande|decide|regarde|cherche) (?:hier|avant hier|lundi|mardi|"
+    r"mercredi|jeudi|vendredi|samedi|dimanche|la semaine derniere|cette semaine|ce matin)")
+# « c'était quand… », « c'est quoi déjà… » : seulement si la mémoire a vraiment de quoi répondre
+PASSE_LEGER = re.compile(r"\bc'etait (?:quand|quoi|qui|ou|combien)\b|\bdeja\W*$|\bquand est ce qu(?:e j'|'on |e je )|"
+                         r"\bquand (?:j'ai|on a|ai je|avons nous)\b")
+PERSO = re.compile(r"\b(?:mon|ma|mes|notre|nos)\b (?!dieu\b|avis\b|foi\b)\w|\b(?:sur|de|pour|chez|a|avec) moi\b|"
+                   r"\b(?:j'habite|je m'appelle|je suis ne|j'ai prefere|je prefere|j'aime|je bosse|je travaille)\b")
+_ARTICLES = {"un", "une", "des", "le", "la", "les", "du", "ce", "cet", "cette", "ces", "l", "d", "quel", "quelle"}
+_LIEU = {"a", "au", "aux", "en", "vers", "sur", "dans", "entre", "jusqu"}
+_noms: dict = {"cle": None, "noms": {}}
+
+
+def noms_connus() -> dict[str, str]:
+    """{nom replié: genre} des personnes et projets de la mémoire (faits, contacts, fiches). Gardé tant que rien ne bouge."""
+    from .tools import extras
+    faits = extras.load_facts()
+    fi = fiches()
+    cle = (tuple((f["texte"], f.get("categorie")) for f in faits), tuple(fi))
+    if _noms["cle"] == cle:
+        return _noms["noms"]
+    noms: dict[str, str] = {_plain(n): f.get("genre", "personne") for n, f in fi.items() if len(n) > 2}
     try:
-        mettre_a_jour()
-        flat = _plain(deja)
-        hits = [x for x in par_le_sens(texte, 30, timeout=0.5) if x["score"] >= seuil
-                and x["source"] in ("fait", "resume", "bilan")]     # l'historique brut est trop bavard ici
-        hits.sort(key=lambda x: -x["score"])
-        for x in hits:
-            if _plain(x["texte"])[:80] in flat:
+        for c in json.loads((_config.DATA / "contacts.json").read_text(encoding="utf-8")):
+            noms.setdefault(_plain(c.get("nom") or ""), "personne")
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    for f in faits:
+        if f.get("categorie") not in ("personne", "projet"):
+            continue
+        genre = "projet" if f["categorie"] == "projet" else "personne"
+        for m in re.finditer(r"(?:(?P<avant>[\w']+)[ '’])?\b(?P<nom>[A-ZÉÈ][\w-]+(?: [A-ZÉÈ][\w-]+)?)", f["texte"]):
+            av, nom = _plain(m["avant"] or ""), m["nom"]
+            if nom.split()[0] in NON_NOMS or av in _LIEU or av in ("du", "l") or len(nom) < 3:
                 continue
-            out.append(f"[{ {'fait': 'retenu', 'resume': 'résumé du', 'bilan': 'bilan du'}.get(x['source'], x['source'])} "
-                       f"{x['jour']}, par le sens] {x['texte'][:220]}")
-            if len(out) >= limite + len(fiches_pour(texte)):
-                break
+            if not m.start() and f["texte"].split()[0] in ("Son", "Sa", "Ses", "Il", "Elle", "Le", "La", "Les"):
+                continue
+            noms.setdefault(_plain(nom), genre)
+    noms.pop("", None)
+    _noms.update(cle=cle, noms=noms)
+    return noms
+
+
+def noms_dits(texte: str) -> list[str]:
+    """Les personnes et projets connus que la phrase nomme vraiment : pas « Paul Verlaine » pour Paul, ni « un prisme »
+    pour le projet Prisme, ni « à Martin-Église » pour un lieu."""
+    mots = re.findall(r"[\w-]+", texte)
+    plats = [_plain(m) for m in mots]
+    noms = noms_connus()
+    out = []
+    morceaux = {p for n in noms for p in n.split()}
+    for nom, genre in noms.items():
+        ps = re.findall(r"[a-z0-9-]+", nom)
+        court = [ps] + ([ps[:1], ps[-1:]] if genre == "personne" and len(ps) > 1 else [])   # « Paul » pour « Paul Martin »
+        for ref in court:
+            for i in range(len(mots) - len(ref) + 1):
+                if plats[i:i + len(ref)] != ref or nom in out:
+                    continue
+                j = i + len(ref)
+                avant = plats[i - 1] if i else ""
+                if mots[i][0].islower() and avant in _ARTICLES:
+                    continue                                # « un prisme », « la pierre » : le nom commun
+                if genre == "projet" and avant in ("un", "une", "des"):
+                    continue
+                if avant in _LIEU and genre == "personne" and avant not in ("a", "sur", "vers"):
+                    continue
+                if j < len(mots) and mots[j][0].isupper() and plats[j] not in morceaux:
+                    continue                                # « Paul Verlaine »
+                if i > 1 and mots[i - 1][0].isupper() and plats[i - 1] not in morceaux and len(plats[i - 1]) > 2:
+                    continue
+                out.append(nom)
+    return out
+
+
+_GENERAL = re.compile(r"\b(?:qui (?:etait|est|sont|a invente|a ecrit|a peint|a gagne)|c'est quoi (?:un|une|des|la difference)|"
+                      r"qu'est ce qu'(?:un|une)|c'est qui|definition|que veut dire|ca veut dire quoi|comment (?:marche|fonctionne|"
+                      r"on fait|fait on)|pourquoi (?:le|la|les|on|l'))\b")
+
+
+def nature(texte: str) -> str:
+    """« passe » (renvoi à un échange ou un fait passé), « leger » (peut-être), « nom » (personne ou projet connu),
+    « perso » (lui, ses affaires), ou « » : question générale ou ordre, rien à rappeler."""
+    f = _plain(str(texte).replace("’", "'")).replace("-", " ")
+    f = re.sub(r"\s+", " ", f)
+    if PASSE.search(f):
+        return "passe"
+    if noms_dits(texte):
+        return "nom"
+    if PASSE_LEGER.search(f):
+        return "leger"
+    if PERSO.search(f) and not _GENERAL.search(f):
+        return "perso"
+    return ""
+
+
+def proches(texte: str, deja: str = "", limite: int = 2, seuil: float = 0.62) -> list[dict]:
+    """Au plus `limite` faits, résumés ou bilans trouvés par le sens (exigeant). Vide tant que le modèle de sens n'a pas
+    été vu en fond : jamais d'attente ici (0.45)."""
+    if not _etat["sens"]:
+        return []
+    out, flat = [], _plain(deja)
+    try:                                                # l'historique brut est trop bavard : pas de conversation ici
+        for x in par_le_sens(texte, 30, timeout=0.5):
+            if x["score"] >= seuil and x["source"] in ("fait", "resume", "bilan") and _plain(x["texte"])[:80] not in flat:
+                out.append(x)
     except Exception:
         pass
-    return out
+    return out[:limite]
+
+
+def rappel(texte: str, deja: str = "", limite: int = 2, seuil: float = 0.62) -> list[str]:
+    """Fiches des personnes ou projets nommés, puis souvenirs trouvés par le sens."""
+    noms = {"fait": "retenu", "resume": "résumé du", "bilan": "bilan du"}
+    return fiches_pour(texte) + [f"[{noms[x['source']]} {x['jour']}, par le sens] {x['texte'][:220]}"
+                                 for x in proches(texte, deja, limite, seuil)]
 
 
 def stats() -> dict:

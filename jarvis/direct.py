@@ -413,7 +413,7 @@ def mode_order(text: str) -> str | None:
     return "mixte" if mixte else ("ollama" if local else "forfait")
 
 
-MODULES_VOIX = ("gestes_voix", "composes_voix")             # chacun : match(phrase, phrase repliée, config) -> Order | None
+MODULES_VOIX = ("gestes_voix", "composes_voix", "memoire_voix")             # chacun : match(phrase, phrase repliée, config) -> Order | None
 _voix_charges: list | None = None
 
 

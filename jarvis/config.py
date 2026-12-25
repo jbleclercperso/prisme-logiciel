@@ -81,6 +81,7 @@ DEFAULTS = {
     "surveillance": True,
     "bilan_automatique": True,
     "memoire_automatique": True,
+    "rappels_proposes": True,           # 0.45 : « je dois rappeler le couvreur jeudi » → propose une fois un rappel
     "competences_automatiques": False,
     "ordres_directs": True,
     "rappel_automatique": True,
