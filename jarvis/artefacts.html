@@ -589,6 +589,7 @@ function recevoir(liste) {
   const montre = dernier && change.has(dernier.ident) && (nouveau || premier || auBout) && !(connus[dernier.ident] && (dernier.donnees || {}).vivant !== undefined);
   if (nouveau || premier || (auBout && avant && !items.some(x => x.ident === avant.ident))) pos = items.length - 1;
   else pos = dernier && avant && dernier.ident !== avant.ident && change.has(dernier.ident) && !PAGE(dernier) && auBout ? items.length - 1 : ici();
+  if (!$("neuf").hidden && !items.some(x => x.ident === $("neuf").dataset.i)) $("neuf").hidden = true;      // annoncé puis retiré
   if (!$("visio").hidden && nouveau) fermerVisio();
   if (nouveau) $("passage").hidden = true;
   afficherSi(change, items[pos]);
@@ -600,7 +601,7 @@ function boutons() {
   $("pos").textContent = items.length > 1 ? `${pos + 1}/${items.length}` : "";
   for (const id of ["prec", "suiv", "trait"]) $(id).hidden = items.length < 2;
 }
-function proposer(a) { const n = $("neuf"); n.textContent = `Nouveau : ${a.titre}`; n.hidden = false; n.onclick = () => { n.hidden = true; aller(a.ident); }; }
+function proposer(a) { const n = $("neuf"); n.textContent = `Nouveau : ${a.titre}`; n.dataset.i = a.ident; n.hidden = false; n.onclick = () => { n.hidden = true; aller(a.ident); }; }
 let passT = 0;
 function glisser(a) {
   const p = $("passage");

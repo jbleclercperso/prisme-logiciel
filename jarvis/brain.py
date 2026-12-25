@@ -845,7 +845,7 @@ class OllamaBrain(Brain):
                 pense += part.get("thinking") or ""
                 chunk = part.get("content") or ""
                 if chunk:
-                    msg["content"] += chunk
+                    msg["content"] = document.sans_date(msg["content"] + chunk)
                 if self._stop:
                     break
                 if chunk or part.get("thinking"):
@@ -854,7 +854,7 @@ class OllamaBrain(Brain):
                     if mal in ("langue", "boucle"):
                         last = {"done": True, "done_reason": mal}
                         break
-                    if chunk:
+                    if chunk and not document.date_en_route(msg["content"]):
                         porte.recoit(msg["content"])
                 if ev.get("done"):
                     last = ev

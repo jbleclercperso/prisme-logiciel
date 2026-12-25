@@ -30,7 +30,8 @@ _PC = re.compile(
     r"ecran|pc|ordinateur|ordi|musique|playlists?)\b|"
     r"\b(?:liste|listes) (?:de |des )?(?:courses|taches|choses a faire|achats|lecture spotify)\b|\bplaylists?\b|"
     r"\b(?:fichiers?|dossiers?|programmes?|processus|applis?|applications?|logiciels?|onglets?|fenetres?) "
-    r"(?:du|de la|de mon|sur le|ouverts?|ouvertes?|installes?|installees?|en cours|qui)\b|"
+    r"(?:(?:du|de mon|de la|de ce|sur le|sur mon|sur la) (?:pc|ordi\w*|bureau|disque|machine|dossier|cle|carte)|ouverts?|ouvertes?|installes?|installees?|en cours|"
+    r"qui (?:tourne\w*|sont|prenne\w*|consomme\w*|rame\w*))\b|"
     r"\btableau de bord\b|\b(?:excel|powerpoint|word|google (?:doc|sheet)s?|bloc notes|notepad)\b|"
     r"\b(?:programme|chaine|soiree)s? tele\b|\ba la tele\b|\bprogrammes? (?:de |du )?(?:tf1|france \d|m6|canal|arte|w9|ce soir|cinema|la chaine)\b|"
     r"\bsur (?:youtube|google|amazon|leboncoin|le bon coin|netflix|spotify|deezer|facebook|instagram|tiktok|twitch)\b|"
@@ -46,7 +47,7 @@ _ACTION = re.compile(
     r"imprime|clique|tape|appuie|scrolle|descends|remonte|zoome|agrandis|reduis|verrouille|eteins|allume|redemarre|"
     r"rappelle|programme (?:un|une|le|la|l'|ca)|note|retiens|memorise|oublie|annule|cherche (?:sur|dans)|trouve (?:le|la|mon|ma|mes)|"
     r"regarde|active|desactive|connecte|deconnecte|branche|va |vas |affiche (?:le|la|les|mes|mon|ma|l')|montre (?:moi )?(?:le|la|les|mes|mon|ma|l')|"
-    r"enregistre|sauvegarde|lis\b|lire\b|dicte|chante|genere|calcule|combien|quand|ou est|ou se|qui (?:est|a|etait)|quelle heure)")
+    r"enregistre|sauvegarde|lis\b|lire\b|dicte|chante|calcule|combien|quand|ou est|ou se|qui (?:est|a|etait)|quelle heure)")
 _COURT = re.compile(r"\b(?:en (?:une|deux|1|2|quelques) (?:phrases?|mots?|lignes?)|en un mot|juste a l'oral|a l'oral|de vive voix|"
                     r"sans (?:document|artefact|encadre|fenetre|rien afficher)|(?:tres )?brievement|vite fait|en bref|en gros)\b")
 _FORCE = re.compile(r"\b(?:dans|sous forme d'|avec|en|fais(?: moi)?|cree(?: moi)?|prepare(?: moi)?|ecris(?: moi)?|redige(?: moi)?|ouvre(?: moi)?|affiche(?: moi)?|montre(?: moi)?)"
@@ -72,7 +73,7 @@ _NOMS = (
 )
 _CREE = (r"(?:fais|fait|faire|ecris|ecrire|redige|rediger|prepare|preparer|donne|donner|propose|proposer|cree|creer|dresse|dresser|etablis|trouve|trouver|"
          r"construis|elabore|me faire|m'ecrire|m'ecrives|me fasses|me donnes|me donner|me rediger|me prepares|me trouver|compose|composer|invente|inventer|montre|sors|organise|organiser|imagine|affiche|concocte|bricole|pond|ponds|planifie|suggere|"
-         r"conseille|avoir)")
+         r"conseille|avoir|genere|generer|cherche|chercher|recherche)")
 _AMORCE = re.compile(rf"^(?:{_CREE}(?: moi| nous)? )?(?:{_LECON})?{_QUALIF}")
 _VERBE_CREE = re.compile(rf"^{_CREE}\b")
 _CONSTAT = re.compile(r"\b(?:est|sont|etait|etaient|c'est|sera|seront|se trouve|marche|manque|existe|vient|arrive|plait|commence|a ete|ont ete|ou)\b")
@@ -86,7 +87,8 @@ _VERBES = (
                                r"\b(?:les )?pour et (?:les )?contre\b")),
     ("explication", re.compile(r"^(?:explique|expliquer|m'explique[rs]?|detaille|developpe|decris|decrypte|vulgarise|analyse|presente|parle(?: moi| nous)? (?:de|du|des|d')|me parler (?:de|du|des|d')|"
                                r"(?:dis |raconte )?(?:moi )?tout (?:ce que tu sais |savoir )?sur|apprends(?: moi)?|fais moi comprendre|comprendre|en savoir plus sur|savoir plus sur)")),
-    ("chronologie", re.compile(r"^(?:raconte|retrace)(?: moi| nous)? (?:l'histoire (?:de|du|des|d')|la vie|les grandes)")),
+    ("biographie", re.compile(r"^(?:raconte|retrace)(?: moi| nous)? la vie\b")),
+    ("chronologie", re.compile(r"^(?:raconte|retrace)(?: moi| nous)? (?:l'histoire (?:de|du|des|d')|les grandes)")),
     ("texte", re.compile(r"^(?:redige|rediger|me rediger)\b")),
     ("traduction", re.compile(r"^(?:traduis|traduire)(?: moi)? (?:ce|cet|cette|le) (?:texte|document|article|paragraphe|lettre)\b")),
     ("methode", re.compile(r"^aide(?: moi| nous)? a (?:preparer|organiser|rediger|choisir|reviser|comprendre|trouver des|planifier|ecrire|apprendre|progresser)")),
@@ -124,7 +126,7 @@ def _nettoyer(phrase: str) -> str:
 def type_demande(phrase: str) -> str:
     """Le genre de document que cette phrase appelle (resume, comparaison, tutoriel…), ou « » : pas un document."""
     brut = str(phrase or "").strip()
-    if not brut or len(brut) > 600 or brut.startswith(("[", "(")):       # consignes internes, étapes de travaux
+    if not brut or len(brut) > 1200 or brut.startswith(("[", "(")):       # consignes internes, étapes de travaux
         return ""
     f = _nettoyer(brut)
     mots = f.split()
@@ -147,7 +149,7 @@ def type_demande(phrase: str) -> str:
             break
     if not trouve:
         for nom, regle in _QUESTIONS:
-            if regle.search(f):
+            if regle.search(f) and not re.search(r"\b(?:tu|toi|ton|ta|tes|jarvis)\b", f):      # « comment marche ta mémoire ? » : on en parle
                 trouve = nom
                 break
     if trouve == "explication" and _PANNE.match(f):
@@ -221,6 +223,10 @@ _FIN = "]]"
 _SQUELETTES = {
     "resume": "# Titre de l'œuvre\n*Auteur, année, genre*\n## En bref\nun court paragraphe\n## Personnages\n- **Nom** : son rôle\n"
               "## L'histoire\nle récit, dans l'ordre, en trois ou quatre paragraphes\n## Thèmes\n- **Thème** : une phrase\n> À retenir : une phrase",
+    "synthese": "# Titre\n*le sujet en une ligne*\n## En bref\nun court paragraphe\n## Les points clés\n- **Point** : une phrase\n(cinq à huit points)\n"
+                "## Ce qu'il faut comprendre\nun ou deux paragraphes\n> À retenir : une phrase",
+    "presentation": "# Titre\n*le sujet en une ligne*\n## En bref\nun court paragraphe\n(puis trois ou quatre parties, chacune avec un titre ## précis et un paragraphe)\n"
+                    "## Repères\n- **Chiffre, date ou nom** : une phrase\n> À retenir : une phrase",
     "comparaison": "# Les noms de ce que tu compares\n*le point de vue choisi, en une ligne*\n| Critère | Nom 1 | Nom 2 |\n|---|---|---|\n| … | … | … |\n(six à neuf lignes)\n"
                    "## Pour qui ?\n- **Nom 1** : une phrase\n- **Nom 2** : une phrase\n> À retenir : le verdict en une phrase",
     "tutoriel": "# Titre\n*niveau et durée*\n## Ce qu'il faut\n- [ ] matériel ou préalable\n## Étapes\n1. **Action** : comment la faire\n2. …\n"
@@ -240,6 +246,23 @@ _SQUELETTES = {
 _LETTRE = "# Lettre de …\nton nom et la date en une ligne\n**Objet :** …\nla formule d'appel, le corps en trois paragraphes, la formule de politesse, sans commentaire autour"
 
 
+def _forme(phrase: str, genre: str) -> str:
+    """Le modèle de page qui convient : un livre a des personnages, un article a des points clés, une lettre un objet."""
+    f = _nettoyer(phrase)
+    if genre == "texte" and re.search(r"\b(?:lettre|courrier)\b", f):
+        return _LETTRE
+    if genre == "resume":
+        if re.search(r"https?|\b(?:article|document|pdf|page|texte|mail|rapport|video|reunion|cours|chapitre|site|conference|discours|loi|debat|fichier|podcast|emission)\b", f):
+            return _SQUELETTES["synthese"]
+        sujet = re.sub(r"^.*?\b(?:r[ée]sum\w*|synth\w*)(?:[- ]moi)?\s*(?:de |du |des |d'|sur )?", "", str(phrase).replace("’", "'"), flags=re.I).strip()
+        oeuvre = re.search(r"\b(?:livre|roman|film|serie|piece|bd|manga|conte|nouvelle|saison|episode|tome|auteur)\b", f)
+        if not oeuvre and re.match(r"(?:la |les |le |l'|un |une )[a-zà-ÿ]", sujet):        # « la révolution française » : un sujet, pas une œuvre
+            return _SQUELETTES["synthese"]
+    if genre == "explication" and re.match(r"(?:parle|presente|raconte|dis|tout|decris)\b", f):
+        return _SQUELETTES["presentation"]
+    return _SQUELETTES.get(genre, _SQUELETTES["explication"])
+
+
 def _longueur(f: str, genre: str) -> str:
     if re.search(r"\b(?:court|courte|petit|petite|rapide|rapidement|simple|bref|breve)\b", f):
         return "150 à 250 mots"
@@ -252,8 +275,10 @@ def consigne(phrase: str, genre: str = "", modif: tuple = ("", "")) -> str:
     """La forme attendue. Placée en fin de demande ; aucun mot n'y appelle un outil ni ne la fait passer pour un
     ordre compliqué (vérifié par les essais)."""
     f = _nettoyer(phrase)
+    dire = ("ce que contient le texte, en deux mots" if genre == "texte" and not modif[0] else "ce que tu as changé" if modif[0] else
+            "l'essentiel de la réponse, comme à un ami")
     tete = (MARQUE + ". Ta réponse a deux morceaux, séparés par une ligne qui porte seulement trois tirets.\n"
-            "D'abord une ou deux phrases à voix haute : l'essentiel de la réponse, comme à un ami, sans la date et sans annoncer la suite.\n"
+            f"D'abord une ou deux phrases à voix haute : {dire}, sans recopier la date, sans dire « je vais » ni « voici ».\n"
             "---\n")
     if modif[0] == "ajouter":
         corps = ("Puis seulement le morceau à ajouter, sans répéter le reste : un titre « ## », puis son texte, dans le même style.")
@@ -267,7 +292,7 @@ def consigne(phrase: str, genre: str = "", modif: tuple = ("", "")) -> str:
                 "forme": "sous la forme qu'il demande"}.get(modif[0], "modifié comme il le demande")
         corps = f"Puis le texte entier, {quoi}, en commençant par « # titre »."
     else:
-        modele = _LETTRE if genre == "texte" and re.search(r"\b(?:lettre|courrier)\b", f) else _SQUELETTES.get(genre, _SQUELETTES["explication"])
+        modele = _forme(phrase, genre)
         corps = (f"Puis la réponse complète, bien présentée, {_longueur(f, genre)}, dans cette forme (adapte les titres au sujet) :\n{modele}")
     return ("\n\n" + tete + corps + "\nAprès les trois tirets, le markdown est voulu : seulement #, ##, **gras**, listes, tableaux, « > ». "
             "Français soigné, faits exacts : si tu ignores quelque chose, dis-le au lieu de l'imaginer. "
@@ -291,7 +316,7 @@ _SEP = re.compile(r"^[ \t>]*(?:[-=_~—–]{3,}|\*{3,}|(?:\* ){2,}\*|(?:[-=*#\[<
 _SEP_COLLE = re.compile(r"(?<=[.!?…»\")])[ \t]*(?:-{3,}|={3,}|—{2,})[ \t]*(?=#|\*|\n|[A-ZÉÈÀ])")
 _BLOC = re.compile(r"^(?:#{1,6}[ \t]*\S|\|.*\S|[-*•+][ \t]+\S|\d{1,2}[.)][ \t]+\S|```|>[ \t]*\S|\*\*[^*\n]{3,90}\*\*[ \t]*:?[ \t]*(?=\n))", re.M)
 _DOUTE = re.compile(r"(?:^|\n)[ \t]*(?:[-=_~*#>|`<\[—–•+]|\d{1,2}[.)]?|D(?:o(?:c(?:u(?:m(?:e(?:n(?:t)?)?)?)?)?)?)?|P(?:a(?:r(?:t(?:i(?:e)?)?)?)?)?)?[^\n]{0,14}$")
-_HORODATE = re.compile(r"^\s*\[?(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+)?\d{1,2}/\d{1,2}/\d{4}(?:\s+(?:à\s+)?\d{1,2}[:h]\d{2})?\]?\s*[:.–—-]?\s*", re.I)
+_HORODATE = re.compile(r"^\s*\[?(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+)?\d{1,2}/\d{1,2}/\d{4}\s+(?:à\s+)?\d{1,2}[:h]\d{2}\]?\s*[:.–—-]?\s*", re.I)
 _DATE_EN_ROUTE = re.compile(r"^\s*\[?(?:l(?:u(?:n(?:d(?:i)?)?)?)?|m(?:a(?:r(?:d(?:i)?)?)?)?|m(?:e(?:r(?:c(?:r(?:e(?:d(?:i)?)?)?)?)?)?)?|j(?:e(?:u(?:d(?:i)?)?)?)?|"
                             r"v(?:e(?:n(?:d(?:r(?:e(?:d(?:i)?)?)?)?)?)?)?|s(?:a(?:m(?:e(?:d(?:i)?)?)?)?)?|d(?:i(?:m(?:a(?:n(?:c(?:h(?:e)?)?)?)?)?)?)?)?"
                             r"(?:\s+\d[\d/: h]*|\s*|\d[\d/: h]*)\]?\s*$", re.I)       # « Vendredi 25/12… » en train de s'écrire : attendre
@@ -602,6 +627,16 @@ def prose(texte: str) -> str:
     return "\n".join(x for x in texte.split("\n") if "|" not in x and not re.match(r"\s*[-*+] \[[ x]\]", x))
 
 
+def sans_date(texte: str) -> str:
+    """« [vendredi 25/12/2026 10:12] Dune… » → « Dune… » : certains modèles recopient l'heure glissée devant la demande."""
+    return _HORODATE.sub("", texte, count=1)
+
+
+def date_en_route(texte: str) -> bool:
+    """La réponse commence peut-être par cette date, pas encore finie d'écrire : la voix attend trois mots."""
+    return bool(_DATE_EN_ROUTE.match(texte))
+
+
 def reglage(config: dict) -> str:
     v = str(((config or {}).get("artefacts") or {}).get("reponses", "auto")).strip().lower()
     return v if v in ("auto", "documents", "jamais") else "auto"
@@ -616,6 +651,7 @@ class Seance:
         self.relais = None                  # fonction(morceau) : la voix et la fenêtre
         self.coupe = Decoupeur(self._dire, self._ecrire)
         self.fini = False
+        self.contenu, self._avant = False, True     # quelque chose y est écrit ; l'encadré était-il déjà ouvert ?
         self.tronque = False                # le modèle s'est arrêté avant la fin
         self.prete = False                  # la forme attendue est déjà dans la demande gardée par le cerveau
 
@@ -642,6 +678,19 @@ class Seance:
             joint = f"{JOINT}, celui dont il parle :\n{md}\n{_FIN}\n"
         return joint + texte + consigne(self.phrase, self.genre, self.modif)
 
+    def ouvrir(self) -> None:
+        """L'encadré s'ouvre à l'instant où il demande, avec le titre : il voit que c'est parti. (Une retouche laisse le
+        document d'avant sous ses yeux jusqu'aux premiers mots du nouveau.)"""
+        from . import artefacts
+        self._avant = artefacts.visible()
+        try:
+            if self.base is None:
+                self._publier("", True)
+            else:
+                artefacts.commande("message", texte="Je reprends le document…")
+        except Exception as e:
+            print(f"[document] {type(e).__name__}: {e}")
+
     # --- le flux
     def _dire(self, morceau: str) -> None:
         if self.relais is not None:
@@ -658,13 +707,13 @@ class Seance:
         return md
 
     def _ecrire(self, md: str) -> None:
-        if len(md) < 12 or (self._carte_riche() and len(md) < 500):       # la fiche d'un outil est déjà ouverte
-            return
         now = time.time()
-        if self.ident and now - self._t < self.CADENCE:
+        if len(md) < 12 or (self.ident and now - self._t < self.CADENCE):
             return
-        if not self.ident and not (titre_de(md) and "\n" in md) and len(md) < 60:
-            return                                                        # le titre arrive : pas de fenêtre vide
+        if not (titre_de(md) and "\n" in md) and len(md) < 60:
+            return                                                        # le titre n'est pas fini d'écrire
+        if self._carte_riche() and len(md) < 500:                         # la fiche d'un outil est déjà ouverte
+            return
         self._t = now
         self._publier(self._entier(md), True)
 
@@ -674,6 +723,7 @@ class Seance:
 
     def _publier(self, md: str, vivant: bool, note: str = "") -> None:
         from . import artefacts
+        self.contenu = self.contenu or bool(md)
         titre = titre_de(md)
         if fold(titre).strip(" ?!.…:") in _CREUX:            # le modèle a recopié l'exemple au lieu de nommer le sujet
             nom = titre_question(self.phrase)
@@ -708,21 +758,24 @@ class Seance:
                 dit = dit2 or dit
             elif not md2 and reponse not in flux.brut:      # une panne dite après un début de document
                 dit = (dit + " " + reponse).strip()
-        if self.ident and not md:
+        if self.contenu and not md:
             md = flux.md
         if md and not (self._carte_riche() and len(md) < 500):
             tronque = coupee or self.tronque or _tronque(md)
             self._publier(self._entier(md), False, "Écriture interrompue : dis « continue le document »." if tronque else "")
-        elif self.ident:                                    # commencé puis rien : on n'y laisse pas un document vide
-            from . import artefacts
-            artefacts.maj(self.ident, {"vivant": False}, garder=True)
-        elif md:
-            dit = dit or oral(md)
-        return dit or reponse or ("C'est affiché." if self.ident else "")
+        else:
+            if self.ident:                                  # ouvert puis rien à y mettre (réponse courte, panne) : il s'en va
+                from . import artefacts
+                artefacts.retirer(self.ident, cacher=not self._avant and not self._carte_riche())
+                self.ident, self.contenu = "", False
+            if md:
+                dit = dit or oral(md)
+        return dit or reponse or ("C'est affiché." if self.contenu else "")
 
     @property
     def montre(self) -> bool:
-        return bool(self.ident)
+        """Un document est affiché, avec quelque chose dedans."""
+        return bool(self.ident) and self.contenu
 
 
 def _tronque(md: str) -> bool:
@@ -730,8 +783,10 @@ def _tronque(md: str) -> bool:
     der = md.rstrip().split("\n")[-1].strip()
     if not der or der.startswith("|") and der.endswith("|") or der == "```":
         return False
+    if re.match(r"[-*•+>#|\[]|\d+[.)] ", der):
+        return False
     t = oral(der)
-    return len(md) > 1500 and len(t) > 40 and not re.search(r"[.!?…:»\")]$", t)
+    return len(md) > 1500 and len(t) > 60 and not re.search(r"[.!?…:»\")\]]$", t)
 
 
 def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | None:
@@ -747,7 +802,8 @@ def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | No
     from . import artefacts
     modif = modification(phrase)
     if modif[0]:
-        base = artefacts.document_courant(FRAIS)
+        nomme = re.search(r"\b(?:document|texte|resume|artefact|encadre|lettre|article|tutoriel|guide|comparatif|fiche|poeme|plan)\b", fold(phrase))
+        base = artefacts.document_courant(FRAIS if nomme else 300.0)
         if base is not None and (artefacts.au_premier_plan(900) or not _autre_travail(phrase, config)):   # un projet ouvert garde ses « corrige… »
             return Seance(phrase, str(base["donnees"].get("type") or ""), modif, base)
     genre = type_demande(phrase)
@@ -767,13 +823,8 @@ def _autre_travail(phrase: str, config: dict) -> bool:
 
 
 def commencer(seance: Seance, relais) -> None:
-    from . import artefacts
     seance.relais = relais
     _encours["seance"] = seance
-    try:
-        artefacts.preparer()                # la fenêtre se prépare pendant que le modèle lit la question
-    except Exception as e:
-        print(f"[document] fenêtre : {type(e).__name__}: {e}")
 
 
 def conclure(seance: Seance, reponse: str, coupee: bool = False, cerveau=None) -> str:

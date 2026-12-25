@@ -390,6 +390,7 @@ class Core:
             self.erreurs = []
             self.voie = ""                                      # « direct » si un ordre simple a suffi (écoute après)
             self.interrupted = False
+            doc = None
             debut = time.time()                                 # ce qu'un outil (ou la recherche d'office) montre dès maintenant
             try:
                 if not self._en_suite:              # la fin d'une phrase déjà affichée : pas une deuxième fois
@@ -413,6 +414,7 @@ class Core:
                 from .brain import agace
                 if doc is not None:
                     note_routes = False             # un texte à écrire : ni projet ni Hermes
+                    doc.ouvrir()                    # l'encadré est là tout de suite
                 elif note and hasattr(self.brain, "set_renfort") and agace(text):
                     note_routes = False             # il s'agace : droit au cerveau mixte (excuse, Claude reprend)
                 else:
@@ -527,6 +529,8 @@ class Core:
                     pass
                 return answer
             finally:
+                if doc is not None and not doc.fini:            # arrêtée avant le modèle : pas d'encadré « en cours » pour toujours
+                    document.conclure(doc, "", True)
                 tools.runtime.suivi = None
                 self.last = time.time()
                 self.work("repos")

@@ -228,6 +228,69 @@ def test_document_en_direct():
     assert not D.en_cours()
 
 
+def test_ouvert_tout_de_suite_referme_si_rien():
+    """L'encadré s'ouvre dès la demande, avec le titre ; si la réponse n'a pas de document, il s'en va sans laisser de trace."""
+    c, faux = coeur()
+    vus, vrai = [], c.brain.ask
+    n, idents = A._etat["ncmd"], [x["ident"] for x in A._etat["items"]]
+    c.brain.ask = lambda t: (vus.append(dict(A._etat["items"][-1])), vrai(t))[1]
+    faux.reponses = ["Je ne connais pas ce livre."]
+    try:
+        assert c.ask("résume-moi le livre Zorglub et la mouette") == "Je ne connais pas ce livre."
+    finally:
+        c.brain.ask = vrai
+    assert vus[0]["genre"] == "document" and vus[0]["titre"] == "Résumé : le livre Zorglub et la mouette" and vus[0]["donnees"]["vivant"]
+    assert [x["ident"] for x in A._etat["items"]] == idents, "aucun document vide ne reste"
+    assert A._etat["ncmd"] == n + 1 and A._etat["cmds"][-1]["nom"] == "fermer"
+    # le cerveau en panne : même ménage
+    def panne(t):
+        raise RuntimeError("coupé")
+    c.brain.ask = panne
+    try:
+        c.ask("résume-moi Dune")
+    except RuntimeError:
+        pass
+    finally:
+        c.brain.ask = vrai
+    assert [x["ident"] for x in A._etat["items"]] == idents and not D.en_cours()
+    # coupé en route : ce qui est écrit reste, et le dit
+    def coupee(t):
+        for x in (DIT, "\n---\n", DOC[:150]):
+            c.brain.on_text(x)
+        c.interrupted = True
+        return "(interrompu)"
+    c.brain.ask = coupee
+    try:
+        c.ask("résume-moi Dune")
+    finally:
+        c.brain.ask = vrai
+    it = A._etat["items"][-1]
+    assert it["donnees"]["md"].startswith("# Dune") and not it["donnees"]["vivant"] and "interrompue" in it["donnees"]["note"]
+
+
+def test_date_recopiee():
+    """« [vendredi 25/12/2026 10:12] … » : la date glissée devant la demande n'est ni dite, ni un frein pour la voix."""
+    c, faux = coeur()
+    faux.reponses = ["[vendredi 25/12/2026 10:12] La capitale est Canberra, pas Sydney."]
+    dits = []
+    assert c.ask("Quelle est la capitale de l'Australie ?", stream=dits.append) == "La capitale est Canberra, pas Sydney."
+    assert "".join(dits).strip().startswith("La capitale") and len(dits) > 1, dits
+    assert D.sans_date("25/12/2026 est un vendredi.") == "25/12/2026 est un vendredi."
+    for t in ("[", "[vend", "Vendredi", "vendredi 25/12", "25/12/2026 10:"):
+        assert D.date_en_route(t), t
+    for t in ("Mardi soir", "Dune raconte", "J'aime", "1789, c'est", "12 % des"):
+        assert not D.date_en_route(t), t
+
+
+def test_forme_selon_le_sujet():
+    f = lambda p: D._forme(p, D.type_demande(p))
+    assert "Personnages" in f("résume-moi Dune") and "Personnages" in f("fais-moi le résumé du Comte de Monte-Cristo")
+    for p in ("résume-moi la révolution française", "résume l'article https://exemple.fr", "résume ce document"):
+        assert "Points clés" in f(p).replace("points", "Points") and "Personnages" not in f(p), p
+    assert "Objet" in f("écris-moi une lettre de résiliation") and "Repères" in f("parle-moi du Portugal")
+    assert "Dates clés" in f("raconte-moi la vie de Napoléon") and "| Critère |" in f("compare le café et le thé")
+
+
 def test_pas_de_controle_sur_un_texte():
     """« La lettre est envoyée », « J'ai ouvert » dans un texte à lire ne sont pas des actions de Jarvis."""
     c, faux = coeur()

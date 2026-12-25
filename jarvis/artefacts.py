@@ -105,6 +105,16 @@ def maj(ident: str, donnees: dict, titre: str = "", sous_titre: str | None = Non
     return True
 
 
+def retirer(ident: str, cacher: bool = False) -> None:
+    """Enlève un artefact qui n'a rien donné. cacher : la fenêtre ne s'était ouverte que pour lui, elle se referme."""
+    with _lock:
+        _etat["items"] = [x for x in _etat["items"] if x["ident"] != ident]
+        _etat["seq"] += 1
+        _lock.notify_all()
+    if cacher:
+        commande("fermer")
+
+
 def trouver(ident: str) -> dict | None:
     with _lock:
         return next((x for x in _etat["items"] if x["ident"] == ident), None)
