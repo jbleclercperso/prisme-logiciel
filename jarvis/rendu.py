@@ -11,6 +11,7 @@ import re
 
 from . import artefacts
 from .direct import fold
+from .gardes import LECTURE as _LECTURE
 
 PUCE = re.compile(r"^\s*[-•*–]\s+(.+)$")
 NUMERO = re.compile(r"^\s*(?:\d{1,2}|[a-h])[.)]\s+(.+)$", re.I)
@@ -74,13 +75,11 @@ def _titre(question: str) -> str:
 
 # --------------------------------------------------------------------------- petites cartes (0.45)
 # Outils qui renseignent : la réponse qui les suit est une vraie réponse. Tout autre outil réussi : un ordre exécuté.
-LECTURE = {"chercher_web", "repondre_web", "lire_page_web", "chercher_index", "se_souvenir", "calculer", "historique", "lire_fichier",
-           "lister_dossier", "chercher_fichiers", "infos_systeme", "taille_dossiers", "lire_memoire", "WebSearch", "WebFetch", "contacts",
-           "marees", "index_pc", "meteo", "voir_ecran", "capture_ecran", "renfort_claude"}
+LECTURE = _LECTURE | {"WebSearch", "WebFetch", "contacts", "index_pc", "capture_ecran", "renfort_claude", "lire_media"}
 _QUESTION = re.compile(
     r"^(?:\W|jarvis|dis(?: moi)?|et|mais|alors|au fait|sinon|tu sais|tu peux me dire|tu pourrais me dire|peux tu me dire|est ce que tu sais|j'aimerais savoir|je voudrais savoir|je veux savoir)*"
     r"(?:quel(?:le)?s?\b|qui\b|que\b|qu'|quoi\b|quand\b|ou\b|comment\b|combien\b|pourquoi\b|c'est (?:quoi|qui|quand|ou|combien)\b|en quelle\b|a quelle\b|a quoi\b|de quoi\b|"
-    r"dans quel|depuis quand\b|il y a combien\b|ca (?:veut dire|fait combien|coute)|la definition\b|definition\b|donne(?: moi)? (?:la definition|la date|le nom|la capitale|le prix|le nombre)|"
+    r"dans quel|depuis quand\b|il y a combien\b|ca (?:veut dire|fait combien|coute)|la definition\b|definition\b|calcule\b|donne(?: moi)? (?:la definition|la date|le nom|la capitale|le prix|le nombre)|"
     r"dis(?: moi)? (?:qui|quand|ou|combien|quel))")
 _INTERRO = re.compile(r"\b(?:quel(?:le)?s?|combien|quand|qui|quoi|ou est|ou se|c'est quoi|veut dire|signifie)\b")
 _PERSO = re.compile(r"\b(?:tu (?:es|vas|fais|m'|penses|as|peux|sais|dors|t'|aimes|veux|crois|parles)|vas tu|es tu|as tu|fais tu|peux tu|penses tu|ca va|t'appelles|ton (?:nom|avis)|quoi de neuf|"
@@ -170,7 +169,12 @@ def auto(question: str, reponse: str, depuis: float, trace=None, config: dict | 
             artefacts.maj(it["ident"], {"reponse": reponse[:900], "cle": cle(question, reponse)}, garder=True)
             return True
         return False
-    d = analyser(reponse)
+    from .document import phrases, titre_de, titre_question
+    d, long = analyser(reponse), len(reponse) > 900 or bool(re.search(r"^#{1,3} \S", reponse, re.M))
+    if d is not None and long and ecran:                    # structurée et longue : une vraie page
+        artefacts.montrer("document", titre_de(reponse) or titre_question(question),
+                          {"md": nettoyer_md(reponse), "vivant": False, "type": "", "question": question})
+        return True
     if d is not None:
         titre = d.pop("titre") or _titre(question)
         nb = len(d.get("items") or d.get("lignes") or [])
@@ -181,8 +185,7 @@ def auto(question: str, reponse: str, depuis: float, trace=None, config: dict | 
     if trace is None or not ecran:                          # voix coupée : l'encadré de lecture montre déjà la réponse
         return False
     c = carte(question, reponse, trace)
-    if len(reponse) > 700 and (c is not None or not trace):
-        from .document import titre_question
+    if (len(reponse) > 600 or (len(reponse) > 350 and len(phrases(reponse)) > 5)) and (c is not None or not trace):   # plus que ce qui se dit
         artefacts.montrer("document", titre_question(question), {"md": nettoyer_md(reponse), "vivant": False, "type": "", "question": question})
         return True
     if c is None or mode != "auto":

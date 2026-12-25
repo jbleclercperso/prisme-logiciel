@@ -713,6 +713,13 @@ class Core:
         if chrono.current is not None:
             chrono.current.voie = "direct"
         self.voie = "direct"
+        if [o.kind for o in suite.ordres] == ["calcul"]:    # 0.45 : un résultat se lit aussi, dans une petite carte
+            try:
+                from . import rendu
+                rendu.auto(text, answer, time.time(), [], self.config,
+                           ecran=not (self.muted() or getattr(self.channel, "sans_ecran", False)))
+            except Exception as e:
+                print(f"[rendu] {type(e).__name__}: {e}")
         return answer
 
     def _suite_au_cerveau(self, channel, stream) -> str:

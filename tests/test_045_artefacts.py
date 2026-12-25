@@ -278,6 +278,7 @@ def test_cartes_de_reponse():
     assert c.ask("quelle est la hauteur de la tour Eiffel ?").startswith("La tour")
     it = A._etat["items"][-1]
     assert len(A._etat["items"]) in (n + 1, A.GARDER) and it["genre"] == "reponse" and it["donnees"]["cle"] == "330 mètres"
+    assert c.ask("combien font 17 fois 23 ?") == "Ça fait 391." and A._etat["items"][-1]["donnees"]["cle"] == "391"     # sans modèle
     for q, r in (("bonjour", "Bonjour JB."), ("tu es là ?", "Oui, je suis là."), ("comment ça va ?", "Très bien, merci."),
                  ("quel est le prix du pétrole ?", "Je n'ai pas trouvé."), ("tu m'entends ?", "Oui.")):
         assert rendu.carte(q, r, []) is None, q
@@ -452,6 +453,42 @@ def test_enregistrer():
     if hud.find_browser():
         r = E.enregistrer(it, "pdf")
         assert r["ok"] and Path(r["chemin"]).read_bytes()[:4] == b"%PDF", r
+
+
+def test_fenetre_arguments_reels():
+    """apercu.main avec le vrai pywebview (sans l'ouvrir) : arguments acceptés, adresse et jeton, place demandée au serveur."""
+    try:
+        import inspect
+        import webview
+    except ImportError:
+        return print("   (pywebview absent : non essayé)")
+    signature, vus = inspect.signature(webview.create_window), {}
+
+    class Evenement:
+        def __iadd__(self, f):
+            vus.setdefault("suivis", []).append(f)
+            return self
+
+    class Fenetre:
+        events = type("E", (), {"shown": Evenement(), "loaded": Evenement()})()
+        resize = lambda self, *a: vus.update(resize=a)
+        move = lambda self, *a: vus.update(move=a)
+        show = hide = toggle_fullscreen = lambda self, *a: None
+    creer, demarrer = webview.create_window, webview.start
+    webview.create_window = lambda *a, **k: (signature.bind(*a, **k), vus.update(a=a, k=k), Fenetre())[-1]
+    webview.start = lambda *a, **k: vus.update(start=k)
+    try:
+        apercu.main(A._serveur(), 0, True)
+    finally:
+        webview.create_window, webview.start = creer, demarrer
+    assert vus["k"]["frameless"] and vus["k"]["hidden"] and not vus["k"]["focus"] and vus["a"][1].endswith("#cachee")
+    api = vus["k"]["js_api"]
+    api.taille(0, "doc", "x")
+    if sys.platform != "win32":                     # sans la fenêtre de Windows : repli propre, rien ne plante
+        assert vus["resize"][0] >= 520 and api.saisir("se") == api.agrandir() == api.caler("place") == "normal"
+        api.montrer(), api.fermer(), api.clavier()
+    for m in ("taille", "montrer", "fermer", "saisir", "agrandir", "caler", "clavier"):
+        assert f"api().{m}(" in A.PAGE.read_text(encoding="utf-8"), m
 
 
 def _node():

@@ -2089,6 +2089,8 @@ def run(config: dict, audio: bool = True) -> int:
     step("Générations du Studio (barre au-dessus de la forme)", t_generations)
     step("Interface : page, conversations, travail, paramètres", t_interface)
     step("Fenêtre de Jarvis (trois niveaux, premier plan, zone de notification, raccourci)", t_fenetre)
+    from .autotest_artefacts import t_artefacts     # 0.45
+    step("Encadré : déplacé, redimensionné, aimanté, sans prendre le clavier ; PDF et Word", t_artefacts, optional=True)
     step("Coffre des clés et API ajoutées", t_coffre)
     step("Navigateur piloté (formulaire)", t_navigateur)
     step("Synthèse vocale (fichier)", t_tts_fichier)

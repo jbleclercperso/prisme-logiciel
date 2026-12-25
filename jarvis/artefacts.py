@@ -618,10 +618,10 @@ def preparer() -> None:
     _fenetre(cachee=True)
 
 
-def _fenetre(cachee: bool = False) -> str:
+def _fenetre(cachee: bool = False, essai: bool = False) -> str:
     """Montre l'encadré. Lancé une fois (processus jarvis.apercu, fenêtre sans bord) ; ensuite la page reçoit
     chaque nouveau résultat, se remontre et s'ajuste toute seule."""
-    if _sans_fenetre():
+    if _sans_fenetre() and not essai:
         return "non ouverte (mode test)"           # jamais de fenêtre sur l'écran de JB pendant les essais
     url = _serveur()
     p = _proc["p"]
