@@ -707,6 +707,175 @@ def test_descriptions_courtes():
         assert 20 < len(registry.TOOLS[n].court) <= 140, n
 
 
+# --------------------------------------------------------------------------- contre-essais : défauts trouvés à la relecture
+def test_memoire_ecrite_par_plusieurs_fils():
+    """Avant : la lecture tombait sur un fichier à moitié écrit, et l'écriture suivante vidait toute la mémoire."""
+    poser_memoire()
+    n = len(extras.load_facts())
+    ts = [threading.Thread(target=lambda i=i: [extras.add_fact(f"Objet{i}x{k} se trouve au casier {i * 100 + k}") for k in range(12)])
+          for i in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(extras.load_facts()) == n + 72
+    extras.MEMORY_FILE.write_text('[{"texte": "coupé en plein', encoding="utf-8")
+    assert extras.load_facts() == [] and "coupé" in (C.DATA / "memoire.abime.json").read_text(encoding="utf-8")
+
+
+def test_oublier_ne_vise_que_le_bon():
+    poser_memoire()
+    demandes = []
+    registry.runtime.confirm = lambda q, *a: demandes.append(q) or False
+    try:
+        n = len(extras.load_facts())
+        assert "0 information" in tools.execute("oublier", {"texte": "an"}) and len(extras.load_facts()) == n     # pas « anniversaire »
+        for t in ("moi", "JB", "tout"):
+            assert "n'efface rien" in tools.execute("oublier", {"texte": t}) and "TOUT" in demandes[-1], t
+        # « oublie ça » après une réponse ordinaire qui citait un souvenir : elle demande avant d'effacer
+        registry.runtime.demande += 1
+        souvenirs.note("il habite où Paul ?", "Paul habite à Caen.")
+        k = len(demandes)
+        assert dire("Oublie ça") == "D'accord, je n'efface rien." and len(demandes) == k + 1 and len(extras.load_facts()) == n
+        registry.runtime.demande += 5                       # « supprime ça » : le fichier ou le texte qu'il regarde, pas la mémoire
+        for p in ("Supprime ça", "Efface ça", "Enlève ça"):
+            assert dire(p) is None, p
+    finally:
+        registry.runtime.confirm = lambda q: True
+
+
+def test_non_c_est_super_ne_corrige_rien():
+    poser_memoire()
+    avant = extras.load_facts()
+    for p in ("Non, c'est super", "Non c'est demain", "Non, c'est la fin", "Non c'est ouvert", "Non c'est Paul", "C'est faux, c'est nul",
+              "Non, c'est gentil", "Non c'est trop tard"):
+        registry.runtime.demande += 1
+        souvenirs.note("il habite où Paul ?", "Paul habite à Caen.")
+        assert dire(p) is None, p
+    assert extras.load_facts() == avant
+    # « c'est faux » → « c'est quoi, la bonne information ? » → la réponse est bien prise
+    registry.runtime.demande += 1
+    souvenirs.note("il habite où Paul ?", "Paul habite à Caen.")
+    assert "bonne information" in dire("C'est faux")
+    registry.runtime.demande += 1
+    assert memoire_voix.match("Il est quelle heure", "il est quelle heure", CFG) is None
+    registry.runtime.demande -= 1
+    assert dire("Il habite à Granville") == "Corrigé : Paul habite à Granville."
+    for fait, vrai, attendu in (("JB est né le 3 mai 1980", "le 4 mai", "JB est né le 4 mai 1980"), ("Rendez-vous à 14h30", "15h", "Rendez-vous à 15h"),
+                                ("Paul habite à Caen.", "Léa", ""), ("Sa Clio est de 2015", "il y en a 3", ""),
+                                ("Paul habite à Caen.", "pas Caen mais Rennes", "Paul habite à Rennes.")):
+        assert souvenirs._echange(fait, vrai) == attendu, (fait, vrai, souvenirs._echange(fait, vrai))
+
+
+def test_memoire_ne_deforme_pas():
+    poser_memoire()
+    for fait, paroles, attendu in (
+            ("Rex est le chien de JB.", "mon chien est malade", ""), ("Tom aime le foot.", "Tom n'aime pas le foot", ""),
+            ("Tom aime le foot.", "Tom il aime plus le foot", ""), ("JB aime le poisson.", "j'aime pas le poisson", ""),
+            ("Paul habite à Rennes.", "Paul n'habite plus à Caen, il habite à Rennes", "dit"), ("Paul habite à Caen.", "est-ce que Paul habite à Caen ?", ""),
+            ("Anne est la voisine de JB.", "ma voiture est en panne et ma voisine râle", ""), ("JB a 3 enfants.", "j'ai trois enfants", "dit"),
+            ("JB habite Blainville-sur-Mer.", "j'habite à Blainville sur mer", "dit"), ("JB n'aime pas le poisson.", "j'aime pas le poisson", "dit")):
+        assert souvenirs.appui(fait, paroles) == attendu, (fait, paroles, souvenirs.appui(fait, paroles))
+    # le modèle désigne le mauvais fait à remplacer : le métier de Paul n'est pas perdu
+    connus = extras.load_facts()
+    assert souvenirs.retenir({"texte": "Paul habite à Granville.", "categorie": "personne", "remplace": 1}, "Paul habite à Granville", connus) == "ajoute"
+    assert souvenirs.retenir({"texte": "JB aime le jazz.", "categorie": "preference", "remplace": 8}, "j'aime le jazz", connus) == "ajoute"
+    assert all(extras.known(f["texte"]) for f in connus)
+    # « retiens que Paul habite à Granville », puis la relecture qui remplace Caen : un seul fait, l'ancien daté
+    extras._save_memory([f for f in extras.load_facts() if "Granville" not in f["texte"]])
+    tools.execute("memoriser", {"information": "Paul habite à Granville"})
+    connus = extras.load_facts()
+    assert souvenirs.retenir({"texte": "Paul habite à Granville.", "categorie": "personne", "remplace": 2}, "retiens que Paul habite à Granville",
+                             connus) == "remplace"
+    assert [f["texte"] for f in extras.load_facts() if "Paul habite" in f["texte"]] == ["Paul habite à Granville."]
+    for s in ("le digicode c'est 4512", "le code de l'immeuble 45 12 A", "mon pin est 1234", "mes identifiants Free c'est jb50", "le wifi c'est Soleil2024"):
+        assert souvenirs.secret(s), s
+    for s in ("le code Python fait 2000 lignes", "le code de la route a changé en 2024", "j'ai 4512 photos"):
+        assert not souvenirs.secret(s), s
+    for t, attendu in (("JB et Léa vivent ensemble", "JB et Léa vivent ensemble"), ("L'anniversaire de JB est le 3 mai", "ton anniversaire est le 3 mai"),
+                       ("La petite sœur de JB s'appelle Zoé", "ta petite sœur s'appelle Zoé")):
+        assert souvenirs.a_toi(t) == attendu, souvenirs.a_toi(t)
+
+
+def test_general_ou_personnel():
+    poser_memoire()
+    for p in ("Qu'est-ce que tu sais sur le café ?", "Qu'est-ce que tu sais sur le thé", "Qu'est-ce que tu sais des projets"):
+        assert dire(p) is None, p
+    assert "Clio" in dire("Qu'est-ce que tu sais sur ma voiture ?")
+    for p in ("Comment on dit voilier en anglais", "Saint Paul, c'est en Provence ?", "Quand est-ce qu'on change d'heure", "Range mes photos",
+              "Trouve-moi un resto à côté de chez moi", "Pourquoi le thé vert est amer", "C'est qui Paul McCartney"):
+        assert not souvenirs.recall(p, documents=False), p
+    for p, x in (("Tu te rappelles du couvreur", "Lebreton"), ("Rappelle-moi le nom du couvreur", "Lebreton"), ("J'ai quoi comme voiture", "Clio"),
+                 ("Qu'est-ce que j'avais décidé pour la chaudière", "printemps")):
+        assert x in souvenirs.recall_block(p), p
+
+
+def test_dates_et_engagements_tordus():
+    now = dt.datetime(2026, 12, 23, 10, 0)
+    for t, j, h in (("demain soir à 8 heures", 24, "20:00"), ("ce soir à 9 heures", 23, "21:00"), ("dimanche à minuit", 28, "00:00"),
+                    ("samedi matin à 8 heures", 26, "08:00"), ("à midi moins le quart", 23, "11:45")):
+        d = dates_fr.trouver(t, now)
+        assert (d["jour"].day, f"{d['heure']:%H:%M}") == (j, h), (t, d)
+    assert dates_fr.trouver("dans 99999999 jours", now) is None
+    for p in ("Il faut attendre lundi", "Je dois dire que demain ça m'arrange pas", "Je dois rappeler le couvreur, il est venu lundi",
+              "Je dois rappeler le couvreur jeudi ou vendredi", "Je dois avoir fini lundi", "Il faut voir demain", "Il faut qu'on parle demain"):
+        assert engagements.reperer(p, now) is None, p
+    e = engagements.reperer("J'ai rendez-vous demain à 9 heures et je suis en retard", now)
+    assert e["quoi"] == "J'ai rendez-vous", e
+    assert engagements.reperer("Il faudrait que je fasse la vidange samedi", now)["quoi"] == "faire la vidange"
+    assert engagements.reperer("Je dois lui envoyer le devis vendredi", now)["quoi"] == "lui envoyer le devis"
+    assert not engagements._meme_chose("rappeler la banque", "rappeler le couvreur") and engagements._meme_chose("rappeler le couvreur", "couvreur")
+    (C.DATA / "engagements.json").write_text('[null, 3, {"etat": "propose"}]', encoding="utf-8")
+    assert engagements.lire() == [] and engagements.tour(faux_core()) is None and dire("oui") is None
+
+
+def test_menus_retires_mais_pas_les_listes():
+    mail = ("Bonjour,\nPeux-tu acheter tout ça pour samedi soir avant de venir chez nous s'il te plaît ?\nPain\nLait\nBeurre\nOeufs\nMerci, à samedi")
+    assert V.passages(mail, "réponds à ce message") == mail
+    t = V.passages("Facture du mois de décembre pour les travaux réalisés à la maison de Blainville\nChaise\n45\nTable\n120\nLampe\n45", "combien la table")
+    assert "Table\n120" in t and t.count("45") == 2
+    f = {"titre": "x", "appli": "chrome", "selection": "navire", "visible": "", "texte": PAGE}
+    r = V.rendre(f, "résume cette page")[0]
+    assert "rouvrira" in r and "aussi sélectionné : « navire »" in r and len(r) < 2900           # un mot cliqué n'est pas la page
+    assert "a sélectionné :\nnavire" in V.rendre(f, "explique ce mot")[0]
+    for p in ("C'est quoi ce truc que tu m'as dit hier", "J'ai passé la journée sur l'écran", "Ferme ce qui est à l'écran", "Explique-moi ça autrement",
+              "C'est quoi cette chose dans le jardin", "Mon écran est cassé"):
+        assert not V.concerne(p), p
+    for p in ("Regarde mon écran", "Que penses-tu de cet article", "Quel est le prix sur cette page ?", "Donne-moi l'essentiel de cette page"):
+        assert V.concerne(p), p
+
+
+def test_bonne_fenetre_derriere_jarvis():
+    """Jarvis est devant : on saute aussi le calque NVIDIA et les applis du Store en veille, et sa sélection ne compte pas."""
+    import ctypes
+    from jarvis import cartes_applis
+    plein = (0, 0, 1900, 1000)                              # poignée, titre, classe, pid, style étendu, masquée
+    pile = [(1, "Jarvis", "Chrome_WidgetWin_1", 10, 0, 0), (2, "NVIDIA GeForce Overlay", "CEF-OSC-WIDGET", 11, 0x08000020, 0),
+            (3, "Paramètres", "ApplicationFrameWindow", 12, 0, 2), (4, "Jarvis - Wikipédia", "Chrome_WidgetWin_1", 13, 0, 0)]
+    par = {x[0]: x for x in pile}
+
+    def rect(h, r):
+        for k, v in enumerate(plein):
+            r[k] = v
+        return 1
+    u = types_ns(GetForegroundWindow=lambda: 1, GetWindowRect=rect, IsWindowVisible=lambda h: 1, IsIconic=lambda h: 0,
+                 GetWindowTextW=lambda h, b, n: setattr(b, "value", par[h][1]), GetClassNameW=lambda h, b, n: setattr(b, "value", par[h][2]),
+                 GetWindowThreadProcessId=lambda h, r: setattr(r._obj, "value", par[h][3]), GetWindowLongW=lambda h, i: par[h][4],
+                 GetWindow=lambda h, c: h + 1 if h < 4 else 0)
+    dwm = types_ns(DwmGetWindowAttribute=lambda h, a, r, n: setattr(r._obj, "value", par[h.value][5]))
+    vrais = getattr(ctypes, "windll", None), cartes_applis._exe_de
+    try:
+        ctypes.windll = types_ns(user32=u, dwmapi=dwm)
+        cartes_applis._exe_de = lambda pid: {10: "msedge.exe", 11: "nvidia overlay.exe", 12: "ApplicationFrameHost.exe", 13: "chrome.exe"}[pid]
+        assert V._fenetre()[0] == 4 and V._devant(1) and not V._devant(4)
+    finally:
+        cartes_applis._exe_de = vrais[1]
+        if vrais[0] is None:
+            del ctypes.windll
+        else:
+            ctypes.windll = vrais[0]
+    adresse = types_ns(GetSelection=lambda: types_ns(Length=1, GetElement=lambda i: types_ns(GetText=lambda n: "https://www.ouest-france.fr/x")))
+    assert V._choix(adresse) == ""
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted((k, v) for k, v in globals().items() if k.startswith("test_") and callable(v)):

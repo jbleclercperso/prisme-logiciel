@@ -65,7 +65,10 @@ _SECRET = re.compile(
     r"\bmots? de passe\b|\bmdp\b|\bpassword\b|\bcode (?:pin|secret|confidentiel|d'acces|d'entree|de la porte|du coffre|de (?:ma|la) "
     r"(?:carte|cb|banque)|de l'alarme|wifi|puk|sms|de securite|de verification|a usage unique)|\bcryptogramme\b|\bcvv\b|"
     r"\b(?:numero de |ma |la )?(?:carte bancaire|carte bleue|cb)\b.{0,30}\d{4}|\bcle (?:api|wifi|privee|de recuperation)\b|"
-    r"\bphrase de recuperation\b|\bnumero de securite sociale\b|\bcode\b(?! (?:postal|source|erreur|ape|naf)).{0,25}\b\d{4,8}\b|\biban\b")
+    r"\bphrase de recuperation\b|\bnumero de secu(?:rite sociale)?\b|\biban\b|\bidentifiants?\b.{0,30}\b(?:c'est|sont|est|:)|"
+    r"\b(?:digi)?codes?\b(?! (?:postal|source|erreur|ape|naf|python|java|html|css|de la route|barres?|civil|penal|du travail)).{0,25}?"
+    r"(?:\b[a-z]?|[ -])\d(?:[ -]?\d){3,7}(?:[ -]?[a-z])?\b(?! (?:lignes|euros|photos|fichiers|caracteres))|\bpin\b.{0,12}\d{4}|"
+    r"\b(?:pass|cle|code|mot) (?:du |de |d'acces )?wi ?-?fi\b|\bwi ?-?fi c'est\b")
 _FORME = re.compile(r"\b(?:\d[ -]?){13,19}\b|\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}\b|"
                     r"\b(?:sk|pk|ghp|xox[bp]|AKIA|hf)[-_]?[A-Za-z0-9_-]{16,}\b")
 
@@ -85,14 +88,15 @@ def _summaries():
 def _pending() -> list[dict]:
     try:
         data = json.loads(_pending_file().read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
+        return [i for i in data if isinstance(i, dict) and isinstance(i.get("lui"), str) and isinstance(i.get("elle", ""), str)
+                and isinstance(i.get("quand"), (int, float))] if isinstance(data, list) else []
     except (OSError, ValueError):
         return []
 
 
 def _write_pending(items: list[dict]) -> None:
     _config.DATA.mkdir(exist_ok=True)
-    _pending_file().write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    extras.ecrire_json(_pending_file(), items)
 
 
 def note(question: str, answer: str) -> None:
@@ -107,7 +111,10 @@ def note(question: str, answer: str) -> None:
     if secret(question):                    # un code, un mot de passe : ne passe même pas par la relecture
         return
     from .. import engagements
-    engagements.noter(question, answer)
+    try:
+        engagements.noter(question, answer)
+    except Exception as e:                  # une date tordue ne fait pas perdre l'échange
+        print(f"[engagements] {type(e).__name__}: {e}")
     with _lock:
         items = _pending()
         items.append({"quand": time.time(), "lui": question[:1500], "elle": " ".join(str(answer).split())[:400]})
@@ -169,20 +176,44 @@ _PASSAGER = re.compile(r"\b(?:demain|ce soir|aujourd'hui|hier|tout a l'heure|la 
                        r"(?<!le )(?<!les )(?<!chaque )\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b(?! \d)")
 
 
+_QUESTION = re.compile(r"\?\s*$|^\W*(?:jarvis\W+)?(?:est ce que?|est-ce que?|qu'est|qui |quel|quand |comment |pourquoi |combien |ou (?:est|sont|habite))")
+_DEBUTS = set("le la les un une des son sa ses il elle ils elles ce cette ces leur leurs l d mon ma mes notre nos en au aux chez "
+              "tous toutes tout pour depuis chaque quand".split())
+_NIE = re.compile(r"\bn(?:e |')|\b(?:pas|jamais|aucune?)\b|\bplus\b(?=\W*$| (?:a|au|en|chez|le|la|les|l'|du|son|sa|ses|mon|ma|mes)\b)")
+
+
+def _contredit(fait: str, paroles: str) -> bool:
+    """« Tom n'aime pas le foot » ne dit pas « Tom aime le foot » : le bout de phrase le plus proche doit nier, ou
+    affirmer, comme le fait."""
+    sens, nie = extras.racines(fait), bool(_NIE.search(fait))
+    bouts = [(len(sens & extras.racines(b)), bool(_NIE.search(b)))
+             for b in re.split(r"[,;:.!?\n]+| (?:et|mais|donc|car|puis|parce que) ", paroles) if b.strip()]
+    mieux = max((n for n, _ in bouts), default=0)
+    return mieux > 0 and all(x != nie for n, x in bouts if n == mieux)
+
+
 def appui(fait: str, paroles: str) -> str:
     """D'où vient ce fait : « dit » (ses mots à lui y sont), « suppose » (déduit), « » (inventé : un nom ou un nombre
     qu'il n'a jamais prononcé). Vérifié sur ses phrases, jamais sur la parole du modèle."""
     plat = extras._plain(paroles.replace("’", "'"))
-    siens = extras.racines(plat)
+    affirme = " ".join(b for b in re.split(r"(?<=[.!?])\s+|\n", plat) if not _QUESTION.search(b))
+    siens = extras.racines(affirme)                 # « est-ce que Paul habite à Caen ? » ne l'affirme pas
+    mots_dits = set(re.findall(r"[a-z0-9]+", plat))
     nom = extras._plain((runtime.config.get("assistant") or {}).get("appellation", "") or "jb")
     sans_dates = re.sub(rf"\b(?:le )?(?:\d{{1,2}}|1er)(?:[/.]\d{{1,2}}(?:[/.]\d{{2,4}})?| {_MOIS}(?: \d{{4}})?)", " ",
                         extras._plain(fait)) if _RELATIF.search(plat) else extras._plain(fait)
-    if any(n not in re.findall(r"\d+", plat) for n in re.findall(r"\d+", sans_dates)):
+    from ..direct import NUM, number
+    nombres = set(re.findall(r"\d+", plat)) | {str(number(x)) for x in re.findall(rf"\b{NUM}\b", plat)}    # « trois enfants »
+    if any(n not in nombres for n in re.findall(r"\d+", sans_dates)):
         return ""
-    for i, m in enumerate(re.finditer(r"\b[A-ZÉÈ][\w-]+", fait)):
+    for m in re.finditer(r"\b[A-ZÉÈ][\w-]+", fait):
         w = extras._plain(m[0])
-        if m.start() and w != nom and w not in ("jarvis",) and w not in plat:
+        if not m.start() and (w in _DEBUTS or w[:5] in extras.racines(plat)):
+            continue                                # « Rex est le chien de JB » : un nom inventé, même en tête
+        if w not in (nom, "jarvis") and not set(re.findall(r"[a-z0-9]+", w)) <= mots_dits:
             return ""
+    if _contredit(extras._plain(fait.replace("’", "'")), affirme):
+        return ""
     mots = {r for r in extras.racines(sans_dates) if r != nom[:5] and not r.isdigit()}
     if not mots:
         return "dit"
@@ -192,8 +223,11 @@ def appui(fait: str, paroles: str) -> str:
 
 def _voisin(nouveau: str, ancien: dict | None) -> bool:
     """Le nouveau fait parle-t-il bien de la même chose que celui qu'il dit remplacer ?"""
-    nom = extras._plain((runtime.config.get("assistant") or {}).get("appellation", "") or "jb")[:5]
-    return ancien is not None and bool((extras.racines(nouveau) & extras.racines(ancien["texte"])) - {nom})
+    if ancien is None:                              # « Paul » en commun ne suffit pas : son métier et son adresse
+        return False                                # sont deux faits ; « aime » non plus : on aime plusieurs choses
+    communs = extras.racines(nouveau) & extras.racines(ancien["texte"])
+    noms = {extras._plain(m)[:5] for t in (nouveau, ancien["texte"]) for m in re.findall(r"\b[A-ZÉÈ][\wà-ÿ]+", t)}
+    return bool(communs - noms - {"aime", "aimen", "adore", "detes", "veut", "possed"})
 
 
 def retenir(f: dict, paroles: str, connus: list[dict]) -> str:
@@ -253,7 +287,7 @@ def run(core) -> list[str]:
     prompt = PROMPT.format(
         nom=a.get("appellation", "l'utilisateur"), jour=dt.date.today().strftime("%d/%m/%Y"),
         echanges="\n".join(f"[{time.strftime('%d/%m %H:%M', time.localtime(i['quand']))}] lui : {i['lui']}\n"
-                           f"        elle : {i['elle']}" for i in items),
+                           f"        elle : {i.get('elle', '')}" for i in items),
         memoire="\n".join(f"{n}. {f['texte']}" for n, f in enumerate(connus, 1)) or "(rien)")
     try:
         reply = _a_part(core, prompt, SYSTEM, SCHEMA)
@@ -284,7 +318,9 @@ def run(core) -> list[str]:
     for e in lu["engagements"]:
         engagements.du_modele(e, paroles)
     second_cerveau.signaler()
-    _drop(len(items))
+    with _lock:                                 # ceux qu'on vient de lire, pas ceux arrivés ou effacés entre-temps
+        lus_ = {(i["quand"], i["lui"]) for i in items}
+        _write_pending([i for i in _pending() if (i["quand"], i["lui"]) not in lus_])
     return added
 
 
@@ -535,7 +571,8 @@ GENERIC = set("fais faire peux veux voudrais besoin truc chose choses aujourd de
               "ecris ecrire prends prendre rappelle raconte combien pourquoi souviens souvenir derniere dernier fois "
               "parle parlait parlais parlions parler avions avons avait etait c'etait dont deja semaine autre jour "
               "lundi mardi mercredi jeudi vendredi samedi dimanche mois passe demande raconte explique decide prevu "
-              "fait faits travaille travaillait vu choisi convenu aime prefere sais connais projet".split())
+              "fait faits travaille travaillait vu choisi convenu aime prefere sais connais projet comme nom habitude rappelles "
+              "decidee prevue quels quelles".split())
 RAPPEL_MAX = 600                    # caractères joints au plus, en-tête compris : le petit modèle lit ça à chaque demande
 RAPPEL_DELAI = 0.15                 # secondes au plus sur le chemin de la réponse ; ce qui n'est pas prêt n'est pas joint
 _rappel = {"fil": None}
@@ -703,12 +740,18 @@ def recall_block(text: str, known: str = "") -> str:
 
 
 # --- « oublie ça », « c'est faux, c'est… », « qu'est-ce que tu sais sur Paul » (0.45) -----------------------------
-_cites: dict = {"textes": [], "demande": -9, "t": 0.0}
+_cites: dict = {"textes": [], "demande": -9, "t": 0.0, "sur": True, "attend": False}
 
 
-def citer(textes: list[str]) -> None:
-    """Les faits dont il vient d'être question : « ça », dans « oublie ça » ou « c'est faux »."""
-    _cites.update(textes=[t for t in dict.fromkeys(textes) if t], demande=int(runtime.demande or 0), t=time.time())
+def citer(textes: list[str], sur: bool = True, attend: bool = False) -> None:
+    """Les faits dont il vient d'être question : « ça », dans « oublie ça » ou « c'est faux ». sur=False : deviné d'après
+    la réponse (« oublie ça » demandera). attend : Jarvis vient de demander la bonne information."""
+    _cites.update(textes=[t for t in dict.fromkeys(textes) if t], demande=int(runtime.demande or 0), t=time.time(),
+                  sur=sur, attend=attend)
+
+
+def attend_correction() -> bool:
+    return bool(_cites["attend"] and int(runtime.demande or 0) - _cites["demande"] == 1 and cites())
 
 
 def cites() -> list[dict]:
@@ -728,7 +771,7 @@ def _cites_de(answer: str) -> None:
         if len(sens) >= 2 and len(sens & dits) / len(sens) >= 0.6:
             out.append(f["texte"])
     if out or int(runtime.demande or 0) != _cites["demande"]:       # rien d'affirmé : « ça » ne vise pas la mémoire
-        citer(out[:5])
+        citer(out[:5], sur=False)
 
 
 def _oublis_file():
@@ -761,9 +804,7 @@ def oublie(texte: str) -> bool:
 
 def _noter_oubli(textes: list[str]) -> None:
     items = [t for t in _read_json("oublis.json") if isinstance(t, str)]
-    _config.DATA.mkdir(exist_ok=True)
-    _oublis_file().write_text(json.dumps((items + [t for t in textes if t not in items])[-300:], ensure_ascii=False,
-                                         indent=1), encoding="utf-8")
+    extras.ecrire_json(_oublis_file(), (items + [t for t in textes if t not in items])[-300:])
 
 
 def lever_oubli(texte: str) -> None:
@@ -772,7 +813,7 @@ def lever_oubli(texte: str) -> None:
     items = [t for t in _read_json("oublis.json") if isinstance(t, str)]
     garde = [t for t in items if not (extras.racines(t) and extras.racines(t) <= sens)]
     if len(garde) != len(items):
-        _oublis_file().write_text(json.dumps(garde, ensure_ascii=False, indent=1), encoding="utf-8")
+        extras.ecrire_json(_oublis_file(), garde)
 
 
 CA = re.compile(r"\W*(?:ca|cela|tout ca|celui la|celle la|ce souvenir|cette info(?:rmation)?|le|la)?\W*")
@@ -784,13 +825,16 @@ def trouver_faits(sujet: str) -> list[dict]:
     if not terms:
         return []
     return [f for f in extras.load_facts()
-            if all(re.search(rf"\b{re.escape(t[:max(4, len(t) - 2)])}", extras._plain(f["texte"])) for t in terms)]
+            if all(re.search(rf"\b{re.escape(t)}\b" if len(t) < 4 else rf"\b{re.escape(t[:max(4, len(t) - 2)])}",
+                             extras._plain(f["texte"])) for t in terms)]
 
 
 def oublier(texte: str = "") -> str:
     """Vraiment oublier : le fait part, et ce qui en reste dans les résumés et vieux échanges n'est plus rappelé."""
+    devine = tout = False
+    nom = extras._plain((runtime.config.get("assistant") or {}).get("appellation", "") or "jb")
     if CA.fullmatch(extras._plain(texte)):
-        vises = cites()
+        vises, devine = cites(), not _cites["sur"]
         with _lock:                                 # ce qu'il vient de dire n'est pas encore relu : ne le sera pas
             items = _pending()
             recent = bool(items) and time.time() - float(items[-1].get("quand", 0)) < 600
@@ -799,23 +843,30 @@ def oublier(texte: str = "") -> str:
         if not vises:
             return "D'accord, j'oublie ça." if recent else "D'accord. Je n'avais rien retenu là-dessus."
     else:
-        plat = extras._plain(texte)
-        vises = [f for f in extras.load_facts() if plat in extras._plain(f["texte"])] or trouver_faits(texte)
+        plat = extras._plain(texte).strip(" .!?,")
+        tout = plat in ("moi", "tout", "tout sur moi", nom)         # mots entiers : « Léa » n'est pas dans « cléa »
+        vises = extras.load_facts() if tout else [f for f in extras.load_facts() if re.search(
+            rf"(?<![a-z0-9]){re.escape(plat)}(?![a-z0-9])", extras._plain(f["texte"]))] if len(plat) > 2 else []
+        vises = vises or trouver_faits(texte)
         if not vises:
             return "0 information oubliée : je n'ai rien retenu à ce sujet."
-    if len(vises) > 1 and not runtime.confirm(
+    if (len(vises) > 1 or devine) and not runtime.confirm(
+            "J'efface TOUT ce que je sais sur toi ?" if tout else
+            f"J'oublie ce souvenir : {a_toi(vises[0]['texte']).rstrip('.')} ?" if len(vises) == 1 else
             f"J'efface ces {len(vises)} souvenirs : " + " ; ".join(f["texte"][:60] for f in vises[:4])
             + (" ; et d'autres" if len(vises) > 4 else "") + " ?"):
         return "D'accord, je n'efface rien."
-    avant = extras.load_facts()
     textes = [f["texte"] for f in vises]
-    extras._save_memory([f for f in avant if f["texte"] not in textes])
+    with extras._mem:
+        extras._save_memory([f for f in extras.load_facts() if f["texte"] not in textes])
     _noter_oubli(textes)
     citer([])
     from . import annulation
 
     def defaire() -> None:
-        extras._save_memory(extras.load_facts() + vises)
+        with extras._mem:
+            deja = [f["texte"] for f in extras.load_facts()]
+            extras._save_memory(extras.load_facts() + [f for f in vises if f["texte"] not in deja])
         for t in textes:
             lever_oubli(t)
     annulation.record(f"oubli de « {textes[0][:50]} »", defaire)
@@ -842,7 +893,7 @@ def a_toi(texte: str) -> str:
         return t
     m = None if re.match(r"[Ii]l (?:y a|n'y a|faut|existe|s'agit|pleut)\b", t) else re.match(
         rf"(?:{nom}|[Ii]l) (?P<nie>ne |n')?(?P<se>se |s'|l'|le |la |les |y |en )?(?P<v>[\wà-ÿ]+)(?P<r>.*)$", t, re.S)
-    if m:
+    if m and m["v"] not in ("et", "ou", "lui"):
         v = m["v"]
         v2 = _VERBES.get(v) or (v + "s" if v.endswith(("e", "d", "et", "at", "ra")) else v[:-1] + "s" if v.endswith("t") else "")
         if v2:
@@ -854,8 +905,9 @@ def a_toi(texte: str) -> str:
             t = f"tu {m['nie'] or ''}{se}{v2}{r}"
     else:
         t = re.sub(r"^(Son|Sa|Ses)\b", lambda x: {"Son": "ton", "Sa": "ta", "Ses": "tes"}[x[1]], t)
-    t = re.sub(rf"\b(le|la|les) ([\wà-ÿ]+) de {nom}\b", lambda x: {"le": "ton", "la": "ta", "les": "tes"}[x[1].lower()] + " " + x[2],
-               t, flags=re.I)
+    t = re.sub(rf"\b(?:(le|la|les) |(l)['’])((?!(?:le|la|les|un|une|des|du|de|et)\b)[\wà-ÿ-]+(?: (?!(?:le|la|les|un|une|des|du|de|et)\b)"
+               rf"[\wà-ÿ-]+)?) de {nom}\b",
+               lambda x: {"le": "ton", "la": "ta", "les": "tes", "l": "ton"}[(x[1] or x[2]).lower()] + " " + x[3], t, flags=re.I)
     t = re.sub(rf"\b(?:de|d') ?{nom}\b", "de toi", t)
     return t
 
@@ -923,7 +975,7 @@ Réponds par cet objet JSON : {{"numero": 1, "texte": "..."}}
 - texte : ce même fait réécrit avec la correction, une phrase à la troisième personne, sans rien ajouter d'autre."""
 _CORRIGE_SCHEMA = {"type": "object", "required": ["numero", "texte"], "properties": {
     "numero": {"type": "integer"}, "texte": {"type": "string"}}}
-_NOMBRE = r"\d[\d .:/hH]*\d|\d+"
+_NOMBRE = r"(?:\d[\d .:/hH]*\d|\d+)(?: ?h\b)?"
 _DATE = rf"(?:le )?(?:\d{{1,2}}|1er) (?:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)(?: \d{{4}})?"
 
 
@@ -933,17 +985,32 @@ def _echange(fait: str, vrai: str) -> str:
         a, b = re.findall(motif, fait), re.findall(motif, vrai)
         if len(a) == 1 and len(b) == 1:
             reste = extras.racines(re.sub(motif, " ", vrai))
-            if reste <= extras.racines(fait):
-                return fait.replace(a[0], b[0])
-            return ""
+            annee = re.search(r" \d{4}$", a[0])
+            if motif == _DATE and annee and not re.search(r"\d{4}$", b[0]):
+                b = [b[0] + annee[0]]                               # « non, le 4 mai » : l'année ne change pas
+            memes = motif == _DATE or not re.fullmatch(r"(?:19|20)\d\d", a[0]) or re.fullmatch(r"(?:19|20)\d\d", b[0])
+            return fait.replace(a[0], b[0]) if reste <= extras.racines(fait) and memes else ""
         if a and b:
             return ""
-    m = re.fullmatch(r"(?:(?:a|à|en|au|chez|de|d'|pas .+ mais) ?)?(?P<n>[A-ZÉÈ][\w-]+(?:[ -][A-ZÉÈ][\w-]+)*)\W*", vrai.strip())
+    vrai = re.sub(r"^\W*pas .+? mais ", "", vrai.strip())
+    m = re.search(r"(?<!^)(?P<n>\b[A-ZÉÈ][\w-]+(?:[ -][A-ZÉÈ][\w-]+)*)\W*$|^(?P<seul>[A-ZÉÈ][\w-]+(?:[ -][A-ZÉÈ][\w-]+)*)\W*$", vrai)
     noms = [x for x in re.finditer(r"\b[A-ZÉÈ][\w-]+(?:[ -][A-ZÉÈ][\w-]+)*", fait) if x.start()]
     noms = [x for x in noms if extras._plain(x[0]) != extras._plain((runtime.config.get("assistant") or {}).get("appellation") or "JB")]
-    if m and len(noms) == 1:
-        return fait[:noms[0].start()] + m["n"] + fait[noms[0].end():]
+    if m and len(noms) == 1:                                        # « à Rennes », « il habite à Rennes » : le reste était déjà su
+        n = m["n"] or m["seul"]
+        if extras._plain(n) in extras._plain(fait) or not extras.racines(vrai[:m.start()]) <= extras.racines(fait):
+            return ""
+        from .. import second_cerveau                               # « il habite à Marie » : quelqu'un n'est pas un lieu
+        if re.search(r"(?:\b(?:à|en|au|vers)) $", fait[:noms[0].start()]) and any(
+                extras._plain(n) in k.split() and g == "personne" for k, g in second_cerveau.noms_connus().items()):
+            return ""
+        return fait[:noms[0].start()] + n + fait[noms[0].end():]
     return ""
+
+
+def correction_sure(vrai: str) -> bool:
+    """« non, c'est Granville » : une seule chose à changer, sans modèle, dans ce qui vient d'être dit."""
+    return len([1 for f in cites() if _echange(f["texte"], vrai) not in ("", f["texte"])]) == 1
 
 
 @tool("corriger_souvenir",
@@ -988,7 +1055,8 @@ def corriger_souvenir(vrai: str, faux: str = "") -> str:
     from . import annulation
 
     def defaire() -> None:
-        extras._save_memory([vieux if f["texte"] == texte else f for f in extras.load_facts()])
+        with extras._mem:
+            extras._save_memory([vieux if f["texte"] == texte else f for f in extras.load_facts()])
         lever_oubli(vieux["texte"])
     annulation.record(f"correction « {texte[:50]} »", defaire)
     from .. import second_cerveau
@@ -1014,7 +1082,7 @@ def rappel_propose(decision: str, heure: str = "") -> str:
 
 def _evoque(f: str) -> list[str]:
     """Outils de la mémoire à donner au modèle local quand la phrase les évoque."""
-    if re.search(r"\b(?:faux|pas vrai|tu te trompes|plus vrai|erreur)\b|\bnon\b.{0,12}\bc'est\b", f) and cites():
+    if re.search(r"\b(?:faux|pas vrai|tu te trompes|plus vrai|erreur)\b|\bnon\b.{0,12}\bc'est\b", f) and cites() or attend_correction():
         return ["corriger_souvenir"]
     if re.search(r"\btu (?:sais|connais)\b.*\b(?:sur|de|a propos)\b|\boublie", f):
         return ["lire_memoire", "oublier"]

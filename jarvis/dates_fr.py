@@ -14,7 +14,7 @@ _NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", 
               "novembre", "décembre"]
 _J, _M = "|".join(JOURS), "|".join(MOIS)
 _HEURE = (rf"(?:(?:a|vers|avant|des|pour) )?(?:(?P<h>\d{{1,2}}|{NUM}) ?(?:h(?![a-z])|heures?\b|:)(?: ?(?P<m>\d{{2}}|{NUM}|et demie?|"
-          r"et quart|moins le quart))?(?: (?P<ap>du soir|de l'apres midi))?|(?P<midi>midi|minuit)(?P<demi> et demie?)?)")
+          r"et quart|moins le quart))?(?: (?P<ap>du soir|de l'apres midi))?|(?P<midi>midi|minuit)(?P<demi> et demie?| et quart| moins le quart)?)")
 
 
 def dire(jour: dt.date, aujourd_hui: dt.date | None = None, semaine: bool = False) -> str:
@@ -45,7 +45,8 @@ def heure(texte: str) -> tuple[dt.time, tuple[int, int]] | None:
         if re.search(r"\b(?:dans|pendant|depuis|en|toutes les|il y a|durant) $", f[:m.start()]):
             continue
         if m["midi"]:
-            return dt.time(12 if m["midi"] == "midi" else 0, 30 if m["demi"] else 0), m.span()
+            t = (720 if m["midi"] == "midi" else 0) + {" et quart": 15, " moins le quart": -15}.get(m["demi"], 30 if m["demi"] else 0)
+            return dt.time(t % 1440 // 60, t % 60), m.span()
         h, reste = number(m["h"]), m["m"] or ""
         if h is None or h > 23:
             continue
@@ -105,7 +106,7 @@ def trouver(texte: str, maintenant: dt.datetime | None = None) -> dict | None:
             defaut = {"soir": dt.time(18), "apres midi": dt.time(14), "midi": dt.time(12)}.get(m["q"] or "")
     if jour is None:
         m = re.search(rf"\bdans (?P<n>\d+|{NUM}) (?P<u>jours?|semaines?|mois)\b", f)
-        if m and number(m["n"]):
+        if m and 0 < (number(m["n"]) or 0) <= 400:
             k = {"j": 1, "s": 7, "m": 30}[m["u"][0]]
             jour, place = auj + dt.timedelta(days=number(m["n"]) * k), m.span()
     if jour is None:
@@ -116,6 +117,15 @@ def trouver(texte: str, maintenant: dt.datetime | None = None) -> dict | None:
         jour, place = auj, h[1]
     if jour is None or jour < auj:
         return None
+    if h:
+        t = h[0]
+        if 5 <= t.hour < 12 and re.search(r"\bsoir\b", f) and "matin" not in f:                 # « demain soir à 8 heures » : 20 h
+            t = t.replace(hour=t.hour + 12)
+        elif 1 <= t.hour < 8 and re.search(r"\bapres midi\b", f) and "matin" not in f:
+            t = t.replace(hour=t.hour + 12)
+        elif t.hour == 0 and "minuit" in f and (place != h[1]):                                # « dimanche à minuit » : la fin
+            jour += dt.timedelta(days=1)                                                       # du dimanche
+        h = (t, h[1])
     quand = h[0] if h else defaut
     if quand and dt.datetime.combine(jour, quand) <= now:
         return None

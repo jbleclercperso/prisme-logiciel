@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import threading
 import time
 
 from . import config as _config
@@ -19,7 +20,14 @@ PERIME = 6 * 3600
 REPONSE = 300                       # secondes pendant lesquelles « oui » répond à la proposition
 HEURE_DEFAUT = dt.time(9)
 
-_VERBE = r"[a-z']*(?:er|ir|re|oir)"
+_VERBE = r"(?:(?:me|te|se|le|la|les|lui|leur|nous|vous|y|en) |[mtsl]')*[a-z']*(?:er|ir|re|oir)"
+_verrou = threading.RLock()         # la voix note et répond pendant que le fil de fond propose
+# ni une chose à faire, ni une date sûre : « il faut attendre lundi », « je dois dire que demain… », « jeudi ou vendredi »
+_VAGUE = re.compile(r"(?:(?:me |se |nous |y )?(?:attendre|voir|dormir|parler?|partir|reposer|avouer|admettre|reconnaitre|etre|avoir|"
+                    r"faire|penser|aller|lever|coucher)|avoir fini|(?:le|la|l'|ca) ?(?:faire|finir)|faire ca|y aller|(?:dire|avouer|admettre|reconnaitre|avoir|supposer|croire) (?:que|qu'|du|raison)\b.*)")
+_AUTRE = re.compile(r"[,;] ?(?:il|elle|on|ils|elles|c'|je|j'|tu|mais|car|parce)|\b(?:il|elle|ils|elles|on) (?:est|a|sont|ont|m'a|s'est|etait|vient|doit)\b")
+_INFINITIF = {"fasse": "faire", "aille": "aller", "sois": "être", "prenne": "prendre", "aie": "avoir", "vienne": "venir",
+              "mette": "mettre", "rende": "rendre", "finisse": "finir", "parte": "partir", "ecrive": "écrire", "dise": "dire"}
 DOIT = re.compile(
     r"(?:^|[,.;:!] ?|\b(?:et|mais|car|donc|alors|puis|parce que|bon|ah|oh|tiens|au fait|en fait|aussi|sinon|vrai que|crois que|"
     rf"pense que|oublie pas que|{'|'.join(dates_fr.JOURS)}|demain|matin|midi|soir|prochaine?|apres midi) )(?P<p>(?:(?:il )?faut (?:absolument |vraiment |que je pense a |pas que j'oublie de )?"
@@ -39,14 +47,15 @@ def _file():
 def lire() -> list[dict]:
     try:
         d = json.loads(_file().read_text(encoding="utf-8"))
-        return d if isinstance(d, list) else []
+        return [e for e in d if isinstance(e, dict) and all(k in e for k in ("phrase", "quoi", "jour"))
+                and isinstance(e.get("quand", 0), (int, float))] if isinstance(d, list) else []
     except (OSError, ValueError):
         return []
 
 
 def _ecrire(items: list[dict]) -> None:
-    _config.DATA.mkdir(exist_ok=True)
-    _file().write_text(json.dumps(items[-100:], ensure_ascii=False, indent=1), encoding="utf-8")
+    from .tools.extras import ecrire_json
+    ecrire_json(_file(), items[-100:])
 
 
 def actif() -> bool:
@@ -67,13 +76,22 @@ def reperer(phrase: str, maintenant: dt.datetime | None = None) -> dict | None:
         if date is None:
             continue
         debut = m.start("p")
+        if re.search(rf"\bou (?:\w+ ){{0,2}}(?:{'|'.join(dates_fr.JOURS)}|demain|apres demain|plus tard)\b", f):
+            continue                                                # « jeudi ou vendredi » : pas décidé
+        apres = [a for a, _ in date["places"] if a >= m.end("p")]
+        if apres and _AUTRE.search(f[m.end("p"):min(apres)]):
+            continue                                                # « rappeler le couvreur, il est venu lundi »
         quoi = bout[debut:] if re.match(r"j'ai (?!promis)", m["p"]) else bout[m.end("p"):]
         base = len(bout) - len(quoi)
         for a, b in sorted(date["places"], reverse=True):       # la date retirée : elle est dite à part
             a, b = max(0, a - base), max(0, b - base)
             quoi = quoi[:a] + quoi[b:]
         quoi = re.sub(r"\b(?:et|avant|pour|a|à|vers|le|d'ici)\s*$", "", " ".join(quoi.split()).strip(" ,.;:!")).strip(" ,.")
-        if len(quoi) < 4 or len(quoi.split()) > 18:
+        quoi = re.split(r",? (?:et|mais|car|parce que?|donc|sinon) (?:je|j'|il|elle|on|c'|qu'|que)\b ?", quoi)[0].strip(" ,.")
+        mots = quoi.split(" ", 1)
+        if fold(mots[0]) in _INFINITIF:                             # « il faut que je fasse la vidange » → « faire la vidange »
+            quoi = " ".join([_INFINITIF[fold(mots[0])]] + mots[1:])
+        if len(quoi) < 4 or len(quoi.split()) > 18 or _VAGUE.fullmatch(fold(quoi)):
             continue
         if any(a < debut for a, _ in date["places"]):
             debut = min(a for a, _ in date["places"])               # « demain je dois… »
@@ -85,33 +103,38 @@ def reperer(phrase: str, maintenant: dt.datetime | None = None) -> dict | None:
     return None
 
 
-def _pareil(a: dict, b: dict) -> bool:
+def _meme_chose(a: str, b: str) -> bool:
+    """« rappeler le couvreur » = « le couvreur » ; ≠ « rappeler la banque » : plus de la moitié des mots, pas le verbe seul."""
     from .tools.extras import racines
-    x, y = racines(a["quoi"]), racines(b["quoi"])
-    return a["jour"] == b["jour"] and bool(x & y) and len(x & y) >= 0.5 * min(len(x), len(y))
+    x, y = racines(a), racines(re.sub(r"^rappel : ", "", b, flags=re.I))
+    return bool(x and y) and len(x & y) > 0.5 * min(len(x), len(y))
+
+
+def _pareil(a: dict, b: dict) -> bool:
+    return a["jour"] == b["jour"] and _meme_chose(a["quoi"], b["quoi"])
 
 
 def _deja_prevu(e: dict) -> bool:
     """Un rendez-vous de l'agenda ou un rappel dit déjà la même chose."""
     from .tools import extras
-    sens = extras.racines(e["quoi"])
     try:
         agenda = json.loads((_config.DATA / "agenda.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         agenda = []
     autres = [(str(a.get("date")), str(a.get("titre", ""))) for a in agenda if isinstance(a, dict)]
     autres += [(w.date().isoformat(), msg) for w, msg, _ in extras._timers]
-    return any(j == e["jour"] and sens & extras.racines(t) for j, t in autres)
+    return any(j == e["jour"] and _meme_chose(e["quoi"], t) for j, t in autres)
 
 
 def ajouter(e: dict) -> bool:
     if not actif() or _deja_prevu(e):
         return False
-    items = lire()
-    if any(_pareil(e, x) for x in items):                   # déjà proposé, accepté ou refusé : plus jamais
-        return False
-    items.append({**e, "etat": "a_proposer", "quand": time.time()})
-    _ecrire(items)
+    with _verrou:
+        items = lire()
+        if any(_pareil(e, x) for x in items):               # déjà proposé, accepté ou refusé : plus jamais
+            return False
+        items.append({**e, "etat": "a_proposer", "quand": time.time()})
+        _ecrire(items)
     return True
 
 
@@ -175,28 +198,30 @@ def _a_toi(quoi: str) -> str:
 
 
 def question(e: dict) -> str:
-    t = quand(e)
-    return f"Au fait, tu as dit : « {e['phrase']} ». Je te le rappelle {_moment(t)} ?"
+    # le micro ne s'ouvre pas tout seul après une annonce ; son nom n'est pas prononcé, pour qu'elle ne se réveille pas elle-même
+    return f"Au fait, tu as dit : « {e['phrase']} ». Je te le rappelle {_moment(quand(e))} ? Dis mon nom, puis oui ou non."
 
 
 def tour(core) -> dict | None:
     """Au calme : pose la question, une seule fois. Renvoie l'engagement proposé."""
     from .tools.registry import runtime
     from .tools import souvenirs
-    items = lire()
-    attente = [e for e in items if e.get("etat") == "a_proposer"]
-    if not attente:
-        return None
-    now = time.time()
-    for e in attente:
-        if not actif() or now - e["quand"] > PERIME or quand(e) is None:
-            e["etat"] = "perime"
-    attente = [e for e in attente if e["etat"] == "a_proposer"]
-    choisi = None
-    if attente and now - max((e.get("propose", 0) for e in items), default=0) >= ECART and _calme(core):
-        choisi = attente[-1]
-        choisi.update(etat="propose", propose=now, demande=int(runtime.demande or 0))
-    _ecrire(items)                                          # noté AVANT de parler : jamais deux fois
+    with _verrou:
+        items = lire()
+        attente = [e for e in items if e.get("etat") == "a_proposer"]
+        if not attente:
+            return None
+        now, change = time.time(), False
+        for e in attente:
+            if not actif() or now - e.get("quand", 0) > PERIME or quand(e) is None or _deja_prevu(e):    # mis à l'agenda entre-temps
+                e["etat"], change = "perime", True
+        attente = [e for e in attente if e["etat"] == "a_proposer"]
+        choisi = None
+        if attente and now - max((e.get("propose", 0) for e in items), default=0) >= ECART and _calme(core):
+            choisi, change = attente[-1], True
+            choisi.update(etat="propose", propose=now, demande=int(runtime.demande or 0))
+        if change:
+            _ecrire(items)                                  # noté AVANT de parler : jamais deux fois
     if choisi:
         souvenirs.runtime.log("rappel", f"proposé : {choisi['phrase']}")
         core.notify(question(choisi))
@@ -223,11 +248,15 @@ def repondre(decision: str, heure: str = "", veille: bool = False) -> str:
     e = en_attente()
     if e is None:
         return "ERREUR : aucun rappel proposé en attente."
-    items = lire()
-    mien = next(x for x in reversed(items) if x.get("etat") == "propose" and x["phrase"] == e["phrase"])
+    def noter_etat(etat: str) -> None:
+        with _verrou:
+            items = lire()
+            for x in items:
+                if x.get("etat") == "propose" and x["phrase"] == e["phrase"]:
+                    x["etat"] = etat
+            _ecrire(items)
     if decision != "oui":
-        mien["etat"] = "refuse"
-        _ecrire(items)
+        noter_etat("refuse")
         return "D'accord, pas de rappel."
     t = quand(e)
     h = dates_fr.heure(heure) if heure else None
@@ -241,7 +270,9 @@ def repondre(decision: str, heure: str = "", veille: bool = False) -> str:
     secondes = (t - dt.datetime.now()).total_seconds()
     if secondes > 40 * 86400:                               # au-delà, une minuterie ne tient pas : l'agenda s'en charge
         from .tools.perso import agenda
-        agenda("ajouter", titre=_a_toi(e["quoi"]), date=t.date().isoformat(), heure=f"{t:%H:%M}", rappel_minutes=0)
+        fait = str(agenda("ajouter", titre=_a_toi(e["quoi"]), date=t.date().isoformat(), heure=f"{t:%H:%M}", rappel_minutes=0))
+        if fait.startswith("ERREUR"):
+            return fait
     else:
         extras._schedule(secondes, message)
 
@@ -251,6 +282,5 @@ def repondre(decision: str, heure: str = "", veille: bool = False) -> str:
                 extras._timers.remove(x)
             extras._save_reminders()
         annulation.record(f"rappel « {e['quoi'][:50]} »", defaire)
-    mien["etat"] = "accepte"
-    _ecrire(items)
+    noter_etat("accepte")
     return f"C'est noté, je te le rappelle {_moment(t)}."

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import mimetypes
 import os
 import re
+import shutil
 import threading
+import time
 import webbrowser
 from email.message import EmailMessage
 from pathlib import Path
@@ -170,13 +173,47 @@ def _plain(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 
 
+_mem = threading.RLock()            # la voix, la fenêtre et la relecture de fond écrivent la même mémoire
+
+
+def ecrire_json(path, data) -> None:
+    """Jamais de fichier à moitié écrit : à côté, puis à sa place d'un coup (Windows refuse si quelqu'un le lit : réessayé)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    for essai in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if essai == 19:
+                raise
+            time.sleep(0.02)
+
+
+def _seul(f):
+    """Lire, changer, réécrire la mémoire d'un seul tenant : sans cela un fait ajouté au même moment était perdu."""
+    @functools.wraps(f)
+    def tenu(*a, **k):
+        with _mem:
+            return f(*a, **k)
+    return tenu
+
+
 def load_facts() -> list[dict]:
     """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »). En plus, s'il y a
     lieu (0.45) : appui « suppose » (Jarvis l'a déduit, il ne l'a pas dit) et avant (versions remplacées, datées).
     Les anciennes mémoires, de simples textes, sont lues telles quelles."""
     try:
-        raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        with _mem:
+            raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+    except OSError:
+        return []
+    except ValueError:                              # fichier abîmé : mis de côté, jamais écrasé par une mémoire vide
+        try:
+            shutil.copy2(MEMORY_FILE, MEMORY_FILE.with_suffix(".abime.json"))
+        except OSError:
+            pass
         return []
     facts = []
     for item in raw if isinstance(raw, list) else []:
@@ -194,8 +231,8 @@ def load_memory() -> list[str]:
 
 
 def _save_memory(items: list) -> None:
-    MEMORY_FILE.parent.mkdir(exist_ok=True)
-    MEMORY_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    with _mem:
+        ecrire_json(MEMORY_FILE, items)
 
 
 def _words(text: str) -> set[str]:
@@ -233,6 +270,7 @@ def fait_connu(text: str, facts: list[dict]) -> dict | None:
     return None
 
 
+@_seul
 def add_fact(text: str, categorie: str = "", source: str = "dit", appui: str = "") -> bool:
     """Ajoute un fait daté à la mémoire, sauf s'il y est déjà. Renvoie vrai s'il a été ajouté (ou confirmé : un
     fait supposé qu'il dit lui-même devient sûr)."""
@@ -254,6 +292,7 @@ def add_fact(text: str, categorie: str = "", source: str = "dit", appui: str = "
     return True
 
 
+@_seul
 def replace_fact(ancien: str, nouveau: str, categorie: str = "", source: str = "dit") -> bool:
     """Un fait contredit : la nouvelle version prend sa place, l'ancienne est gardée à côté avec ses dates."""
     nouveau = " ".join(str(nouveau).split())
@@ -264,13 +303,17 @@ def replace_fact(ancien: str, nouveau: str, categorie: str = "", source: str = "
     f["avant"] = (list(f.get("avant") or []) + [{"texte": ancien, "date": f["date"],
                                                  "jusqu": dt.date.today().isoformat()}])[-5:]
     f.pop("appui", None)
+    jumeau = fait_connu(nouveau, [x for x in facts if x is not f])      # « retiens que… » l'avait déjà ajouté : un seul reste
+    if jumeau is not None:
+        facts.remove(jumeau)
     f.update(texte=nouveau, date=dt.date.today().isoformat(), source=source, categorie=categorie or f["categorie"])
     _save_memory(facts)
     return True
 
 
 def forget_exact(text: str) -> None:
-    _save_memory([f for f in load_facts() if f["texte"] != text])
+    with _mem:
+        _save_memory([f for f in load_facts() if f["texte"] != text])
     from . import souvenirs
     souvenirs._noter_oubli([text])                  # effacé par lui : la relecture de fond ne le réapprend pas
 

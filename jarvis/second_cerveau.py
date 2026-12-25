@@ -441,7 +441,7 @@ def perime() -> None:
 _MOI = r"(?:je|j'|on|nous|tu|t'|m'|me|moi|nos|notre|mon|ma|mes)"
 PASSE = re.compile(
     r"\bt'(?:ai|avais) (?:deja )?(?:\w+ )?(?:dit|parle|demande|raconte|explique|montre|donne|confie|promis)|"
-    r"\b(?:je|j'ai|j'avais) (?:deja )?(?:dit|raconte)|"
+    r"\b(?:je|j'ai|j'avais) (?:deja )?(?:dit|raconte)|\bj'avais (?:deja )?(?:decide|choisi|prevu|note)|"
     r"\btu (?:m'(?:as|avais)|avais|as) (?:deja )?(?:dit|raconte|propose|conseille|explique|trouve|recommande)|"
     r"\b(?:on|nous) (?:s'est |s'etait |a|avait|avons|avions|en a|en avait) ?(?:deja )?(?:dit|parle|decide|convenu|prevu|"
     r"choisi|fait|vu|discute)|"
@@ -452,10 +452,11 @@ PASSE = re.compile(
     r"\bqu'est ce que (?:j'ai|on a|tu as) (?:fait|dit|demande|decide|regarde|cherche) (?:hier|avant hier|lundi|mardi|"
     r"mercredi|jeudi|vendredi|samedi|dimanche|la semaine derniere|cette semaine|ce matin)")
 # « c'était quand… », « c'est quoi déjà… » : seulement si la mémoire a vraiment de quoi répondre
-PASSE_LEGER = re.compile(r"\bc'etait (?:quand|quoi|qui|ou|combien)\b|\bdeja\W*$|\bquand est ce qu(?:e j'|'on |e je )|"
+PASSE_LEGER = re.compile(r"\brappelle moi (?:le|la|les|l'|ce|qui|quel|quelle|comment|ou)\b|\bc'etait (?:quand|quoi|qui|ou|combien)\b|\bdeja\W*$|\bquand est ce qu(?:e j'|'on |e je )|"
                          r"\bquand (?:j'ai|on a|ai je|avons nous)\b")
 PERSO = re.compile(r"\b(?:mon|ma|mes|notre|nos)\b (?!dieu\b|avis\b|foi\b)\w|\b(?:sur|de|pour|chez|a|avec) moi\b|"
-                   r"\b(?:j'habite|je m'appelle|je suis ne|j'ai prefere|je prefere|j'aime|je bosse|je travaille)\b")
+                   r"\b(?:j'habite|je m'appelle|je suis ne|j'ai prefere|je prefere|j'aime|je bosse|je travaille)\b|"
+                   r"\b(?:je |j')\w+ (?:quoi|quel(?:le)?s?|combien)\b(?! (?:faire|dire|si))")
 _ARTICLES = {"un", "une", "des", "le", "la", "les", "du", "ce", "cet", "cette", "ces", "l", "d", "quel", "quelle"}
 _LIEU = {"a", "au", "aux", "en", "vers", "sur", "dans", "entre", "jusqu"}
 _noms: dict = {"cle": None, "noms": {}}
@@ -508,6 +509,8 @@ def noms_dits(texte: str) -> list[str]:
                     continue
                 j = i + len(ref)
                 avant = plats[i - 1] if i else ""
+                if avant in ("saint", "sainte", "dit", "dire", "mot"):
+                    continue                                # « Saint Paul », « comment on dit voilier en anglais »
                 if mots[i][0].islower() and avant in _ARTICLES:
                     continue                                # « un prisme », « la pierre » : le nom commun
                 if genre == "projet" and avant in ("un", "une", "des"):

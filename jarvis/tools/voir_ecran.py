@@ -26,6 +26,27 @@ _fil = threading.local()
 
 
 # --------------------------------------------------------------------------- lecture de la fenêtre (Windows)
+def _invisible(u, h) -> bool:
+    """Fenêtre que Windows dit ouverte mais que JB ne voit pas : appli du Store en veille (masquée par Windows), calque
+    par-dessus tout (NVIDIA, Discord), palette. Regardé seulement pour celles qui sont derrière la première."""
+    import ctypes
+    from ctypes import wintypes
+    if u.GetWindowLongW(h, -20) & (0x20 | 0x80 | 0x08000000):       # GWL_EXSTYLE : TRANSPARENT, TOOLWINDOW, NOACTIVATE
+        return True
+    masquee = wintypes.DWORD(0)
+    try:                                                            # 14 = DWMWA_CLOAKED
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(h), 14, ctypes.byref(masquee), 4)
+    except (OSError, AttributeError):
+        pass
+    return bool(masquee.value)
+
+
+def _la_mienne(titre: str) -> bool:
+    """La fenêtre de Jarvis (Edge en mode application, son titre est son nom) ; pas une page « Jarvis - Wikipédia »."""
+    nom = str((runtime.config.get("assistant") or {}).get("nom") or "Jarvis")
+    return titre.strip().lower() in ("jarvis", nom.strip().lower())
+
+
 def _fenetre() -> tuple[int, str, str] | None:
     """La fenêtre qu'il regarde : (poignée, titre, programme). Celles de Jarvis sont sautées (il vient peut-être de
     cliquer dessus) : la suivante dans l'ordre d'empilement est la bonne."""
@@ -33,7 +54,8 @@ def _fenetre() -> tuple[int, str, str] | None:
     from .. import cartes_applis
     u = ctypes.windll.user32
     h, titre, pid, cls = cartes_applis._fenetre_avant()
-    for _ in range(60):
+    premiere = h
+    for _ in range(200):                            # beaucoup de fenêtres cachées dans la pile
         if not h:
             return None
         exe = cartes_applis._exe_de(pid)
@@ -43,7 +65,8 @@ def _fenetre() -> tuple[int, str, str] | None:
         if (u.IsWindowVisible(h) and not u.IsIconic(h) and titre.strip() and pid != os.getpid()
                 and cls.lower() not in cartes_applis.SHELL_CLASSES and appli not in cartes_applis.IGNORES
                 and rect[2] - rect[0] > 200 and rect[3] - rect[1] > 120
-                and not (appli in ("msedgewebview2", "msedge", "chrome") and titre.strip().lower().startswith("jarvis"))):
+                and not (appli in ("msedgewebview2", "msedge", "chrome") and _la_mienne(titre))
+                and (h == premiere or not _invisible(u, h))):
             return h, cartes_applis.propre(titre), appli
         h = u.GetWindow(h, 2)                       # GW_HWNDNEXT
         buf, c, p = ctypes.create_unicode_buffer(512), ctypes.create_unicode_buffer(256), ctypes.c_ulong()
@@ -52,6 +75,23 @@ def _fenetre() -> tuple[int, str, str] | None:
         u.GetWindowThreadProcessId(h, ctypes.byref(p))
         titre, pid, cls = buf.value, p.value, c.value
     return None
+
+
+def _devant(hwnd: int) -> bool:
+    """La fenêtre lue est-elle celle qui a le clavier ? Sinon le curseur est chez Jarvis : sa sélection n'est pas la bonne."""
+    try:
+        import ctypes
+        h = ctypes.windll.user32.GetForegroundWindow()
+        return not h or (int(h) & 0xFFFFFFFF) == (int(hwnd) & 0xFFFFFFFF)
+    except (AttributeError, OSError):
+        return True
+
+
+def _choix(tp) -> str:
+    """Le texte sélectionné dans cette zone. Une adresse web (barre d'adresse après un clic) n'en est pas un."""
+    rs = tp.GetSelection()
+    t = "\n".join(rs.GetElement(i).GetText(8000) for i in range(min(rs.Length, 5))) if rs else ""
+    return "" if re.fullmatch(r"\s*(?:https?://\S+|[\w.-]+\.[a-z]{2,}(?:/\S*)?)\s*", t) else t.strip()
 
 
 def _uia():
@@ -80,10 +120,9 @@ def _selection(ui) -> str:
                 break
             tp = _motif_texte(ui, e)
             if tp is not None:
-                rs = tp.GetSelection()
-                t = "\n".join(rs.GetElement(i).GetText(8000) for i in range(min(rs.Length, 5))) if rs else ""
-                if t.strip():
-                    return t.strip()
+                t = _choix(tp)
+                if t:
+                    return t
             e = walker.GetParentElement(e)
     except Exception:
         pass
@@ -119,7 +158,7 @@ def lire_fenetre() -> dict:
         raise LookupError("aucune fenêtre ouverte devant toi")
     hwnd, titre, appli = fen
     ui = _uia()
-    out = {"titre": titre, "appli": appli, "hwnd": hwnd, "selection": _selection(ui), "visible": "", "texte": ""}
+    out = {"titre": titre, "appli": appli, "hwnd": hwnd, "selection": _selection(ui) if _devant(hwnd) else "", "visible": "", "texte": ""}
     el = ui.uia.ElementFromHandle(hwnd)
     nav = appli in NAVIGATEURS
     champs = ui.uia.CreatePropertyCondition(ui.UIA.UIA_ControlTypePropertyId, ui.ids["Edit"])
@@ -141,6 +180,11 @@ def lire_fenetre() -> dict:
                 continue
             if len(t.strip()) > len(out["texte"]):
                 out["texte"], out["visible"] = t.strip(), ""
+                if not out["selection"]:
+                    try:
+                        out["selection"] = _choix(tp)
+                    except Exception:
+                        pass
                 try:
                     vs = tp.GetVisibleRanges()
                     out["visible"] = "\n".join(vs.GetElement(i).GetText(6000) for i in range(min(vs.Length, 60)))[:12000]
@@ -188,7 +232,7 @@ _BRUIT = re.compile(
     r"en savoir plus|accepter|tout accepter|refuser|tout refuser|parametrer|gerer (?:mes|les) (?:choix|cookies)|cookies?|"
     r"mentions legales|plan du site|contact|publicite|annonce|sponsorise|newsletter|s'abonner|abonnez vous|repondre|transferer|"
     r"archiver|supprimer|repondre a tous|facebook|twitter|instagram|linkedin|pinterest|whatsapp|haut de page|retour|"
-    r"like|j'aime|commenter|partages?|\W*|\d{1,4})\W*$")
+    r"like|j'aime|commenter|partages?|\W*)\W*$")
 _COOKIE = re.compile(r"\bcookies?\b.*\b(?:accept|consent|partenaires|traceurs|refus|personnalis)|nos partenaires (?:stockent|et nous)|"
                      r"politique de confidentialite|tous droits reserves|^©")
 
@@ -200,7 +244,7 @@ def nettoyer(texte: str) -> list[str]:
     vus, propres = set(), []                        # (ligne, bruit)
     for ln in lignes:
         plat = " ".join(extras._plain(ln.replace("’", "'")).replace("-", " ").split())
-        if plat in vus and len(ln) > 3:
+        if plat in vus and len(ln) > 3 and not re.search(r"\d", ln):        # deux fois « 45 € » : deux lignes d'un tableau
             continue
         vus.add(plat)
         propres.append((ln, bool(_BRUIT.match(plat) or _COOKIE.search(plat))))
@@ -214,7 +258,9 @@ def nettoyer(texte: str) -> list[str]:
         j = i
         while j < len(propres) and courte(propres[j]):
             j += 1
-        if j - i >= 4 and article:                              # quatre étiquettes de suite : un menu. La dernière, juste
+        # quatre étiquettes de suite, dont un vrai bouton de site : un menu. Sans bouton (« Pain, Lait, Beurre, Œufs »,
+        # un tableau, une signature) : le contenu, gardé. La dernière, juste
+        if j - i >= 4 and article and any(b for _, b in propres[i:j]) or j - i > 25 and article:
             if j < len(propres) and len(propres[j][0]) > 60 and not propres[j - 1][1]:      # avant un paragraphe : son titre
                 out.append(propres[j - 1][0])
         else:
@@ -319,6 +365,12 @@ def rendre(f: dict, question: str) -> tuple[str, bool]:
     """(texte pour le modèle, vrai s'il y a de quoi répondre sans l'image)."""
     sel = "\n".join(nettoyer(f.get("selection", ""))) or f.get("selection", "").strip()
     tete = f"Fenêtre active : « {f.get('titre', '')[:120]} »" + (f" ({f['appli']})" if f.get("appli") else "") + "."
+    q = extras._plain(question.replace("’", "'"))
+    if (len(sel) >= 2 and len(sel) < 400 and len(f.get("texte", "")) > 2 * len(sel) and re.search(
+            r"\b(?:page|article|site|document|doc|pdf|mail|courriel|message|contrat|facture|tableau|fenetre|ecran|discussion|conversation)\b", q)
+            and not re.search(r"selection|surlign|\b(?:passage|paragraphe|phrase|mot|ca|ceci)\b", q)):
+        t = passages(f["texte"], question, MAX - len(sel), f.get("visible", ""))     # « résume cette page » : la page, pas
+        return f"{tete}\nTexte affiché :\n{t}\n(Il a aussi sélectionné : « {sel} ».)", True    # le mot cliqué tout à l'heure
     if len(sel) >= 2:
         corps = f"Texte qu'il a sélectionné :\n{sel[:MAX]}"
         if len(sel.split()) <= 3 and f.get("texte"):                    # un mot sélectionné : la phrase autour aide
@@ -370,17 +422,24 @@ _ECRAN = re.compile(
     r"logiciel|icone|image|mail|document|fichier|alerte)\b|"
     r"\b(?:que|qu'est ce que|qu'est ce qu'il) (?:dit|raconte|me dit|me veut|me demande|y a (?:d'ecrit )?(?:sur|a|dans)) ?(?:cette|ce|cet|l'|mon) ?"
     rf"{_OBJET}|"
-    r"\b(?:sur|a) (?:mon |l')ecran\b|\bsous (?:mes|les) yeux\b|\bce que (?:je regarde|j'ai selectionne|j'ai devant moi|je vois)\b|"
+    r"\b(?:qu'|que|c'est quoi|il y a quoi|lis|regarde|decris|explique|dis|vois|quel(?:le)?s?|combien|comment|resume|traduis)\b.*\b(?:sur|a) "
+    r"(?:mon |l')ecran\b|\bregarde (?:mon|l') ?ecran\b|"
+    r"\b(?:quel(?:le)?s?|combien|que|qui|quand|quoi|est ce que|l'essentiel|en gros|resume)\b.{0,40}\b(?:cette page|cet article|ce document|ce site|"
+    r"ce mail|ce texte|ce contrat|cette facture|cette annonce|ce pdf|ce tableau)\b|\bsous (?:mes|les) yeux\b|\bce que (?:je regarde|j'ai selectionne|j'ai devant moi|je vois)\b|"
     r"\b(?:le texte|la phrase|le passage) (?:que j'ai )?(?:selectionnee?|surligne)|\bde quoi (?:ca )?parle (?:cette|ce|cet) ?" + _OBJET +
     r"|\bje (?:lui |leur )?reponds quoi a (?:ce|cette|ca)|\bquoi repondre a (?:ce|cette|ca)")
 _PAS_ECRAN = re.compile(r"\b(?:capture|luminosite|resolution|fond d'ecran|economiseur|deuxieme ecran|plein ecran|partage)|\bfait clair|"
-                        r"\b(?:mets|affiche|montre|ouvre|baisse|eteins|allume|clique|ecris|tape|deplace)\b")
+                        r"\b(?:mets|affiche|montre|ouvre|baisse|eteins|allume|clique|ecris|tape|deplace|ferme|enleve|supprime|efface|"
+                        r"envoie|transfere|copie|colle|enregistre|imprime|nettoie|cherche|autrement|plus (?:simplement|court|clairement))\b")
 
 
 def concerne(phrase: str) -> bool:
     """La phrase parle-t-elle, sans doute possible, de ce qui est affiché ?"""
     f = " ".join(extras._plain(str(phrase).replace("’", "'")).replace("-", " ").split())
-    if len(f.split()) > 30 or _PAS_ECRAN.search(f) or not _ECRAN.search(f):
+    from .. import second_cerveau
+    if (len(f.split()) > 30 or _PAS_ECRAN.search(f) or not _ECRAN.search(f) or second_cerveau.PASSE.search(f)     # « … que tu
+            or re.search(r"\b(?:dans|sur|chez|derriere|devant) (?:le|la|ma|mon|notre) (?!page|ecran|site|fenetre|barre|texte|document)"
+                         r"(?:jardin|maison|cuisine|salon|garage|rue|table|voiture|toit|mur|porte|bureau de)", f)):   # m'as dit hier »
         return False
     # le texte à traiter est dans la phrase : « traduis ça en anglais : bonjour à tous »
     return not re.search(r"[:«\"]\s*\w+(?:\s+\w+)+", phrase)
