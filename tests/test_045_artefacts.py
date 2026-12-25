@@ -476,7 +476,20 @@ def test_ordres_a_la_voix():
     assert "Paul : l'héritier." in lu and not re.search(r"[#*>|]", lu)
     for p in ("baisse le volume", "ouvre Chrome", "mets en pause", "quelle heure est-il", "ferme Chrome", "raccourcis-le", "suivant"):
         assert _dire(p) is None, p
+    # « reviens à la version d'avant » : celle du document retouché ; sinon, la mise à jour de Jarvis (services)
+    avant = ("reviens à la version d'avant", "remets l'ancienne version", "annule la modification", "remets-le comme avant", "c'était mieux avant")
+    assert not any((_dire(p) or ("",))[0] == "precedent" for p in avant), "pas de retouche : rien à reprendre ici"
+    A.montrer("document", "Dune, court", {"md": "# Dune\nCourt.", "type": "resume", "version": 2, "parent": "voix-0"}, ident="voix-2")
+    A._ecouter_page({"visible": True, "ident": "voix-2", "deborde": True})
+    for p in avant:
+        assert _dire(p) == ("precedent", "version"), (p, _dire(p))
+    from jarvis.tools import TOOLS
+    assert TOOLS["encadre"].func(action="precedent", valeur="version") == "Voilà la version d'avant."
+    assert A._etat["cmds"][-1]["nom"] == "montrer" and A._etat["cmds"][-1]["donnees"] == {"ident": "voix-0"}
+    A.retirer("voix-0")                                                # sortie de la mémoire vive : reprise sur le disque
+    assert "version d'avant" in TOOLS["encadre"].func(action="precedent", valeur="version") and A._etat["items"][-1]["ident"] == "voix-0"
     A._etat["montre_a"] = A._etat["touche_a"] = time.time() - 900      # affiché depuis un quart d'heure, souris ailleurs
+    assert (_dire("reviens à la version d'avant") or ("",))[0] != "precedent"
     assert _dire("descends") is None and _dire("descends dans l'encadré") is None
     A._etat["page"] = {}
 

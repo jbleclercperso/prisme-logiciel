@@ -62,6 +62,10 @@ _NUES = [(a, v, re.compile(r)) for a, v, r in _NUES]
 _POLI = re.compile(r"^(?:(?:ok|bon|alors|et|jarvis|s'il te plait|maintenant|voila|attends|non)[ ,]+)*|[ ,]*(?:s'il te plait|stp|jarvis|merci)?[ .!?]*$")
 _LIRE = re.compile(rf"(?:lis|lire|relis)(?: (?:{_LE}|moi {_NOM}|{_NOM}))(?: (?:a voix haute|en entier|a haute voix|jusqu'au bout|entierement|tout))?|fais (?:moi )?la lecture(?: d(?:u|e la) (?:document|resume|fiche))?|lis tout")
 _REMONTRE = re.compile(r"(?:remontre|remontrer|retrouve|rouvre|reaffiche|ressors|re montre|reouvre)(?: moi)? (?P<x>.{3,120})|(?:montre|affiche|ouvre)(?: moi)? (?:a nouveau|de nouveau|encore) (?P<y>.{3,120})")
+# Devant un document retouché : sa version d'avant (ailleurs, « reviens à la version d'avant » parle de la mise à jour de Jarvis)
+_VERSION = re.compile(rf"(?:reviens|retourne|repasse|remets|redonne|rends|reprends|montre|remontre)(?: moi)?(?: a| sur)?(?: la| l')? ?(?:version (?:d'avant|precedente|d'origine|initiale)|(?:ancienne|premiere) version)|"
+                      rf"(?:remets|refais|remettre)(?: (?:{_LE}|{_NOM})) comme (?:avant|(?:c'|il |elle |ca )etait(?: avant)?)|(?:c'est|c'etait) mieux avant|"
+                      r"annule (?:la |ta |cette |les |tes |ces )?(?:dernieres? )?(?:modifs?|modifications?|retouches?|changements?)|annule ce que tu (?:viens de (?:faire|changer)|as (?:fait|change|modifie))")
 _REPONSES = re.compile(r"(?:(?P<jamais>(?:arrete|n'ouvre plus|ne montre plus|plus) (?:d'ouvrir |de montrer |d'afficher )?(?:jamais )?(?:d'|des |les |tes )?(?:encadres|artefacts|cartes|fenetres de reponse))|"
                        r"(?P<documents>(?:n'ouvre|ouvre|affiche|montre) (?:des |les )?(?:encadres|artefacts) (?:seulement|que|uniquement) (?:pour )?(?:les )?documents|plus de petites cartes|arrete les petites cartes)|"
                        r"(?P<auto>(?:remets|rouvre|reactive|affiche (?:toujours|encore)|ouvre toujours) (?:tes reponses (?:dans|en) |les |tes |des )?(?:encadres|artefacts|cartes)|reponds (?:toujours )?(?:en|dans des) (?:artefacts|encadres)))")
@@ -158,6 +162,8 @@ def match(phrase: str, f: str, config: dict) -> Order | None:
         return Order("encadre_reponses", "encadre", {"action": "reponses", "valeur": v}, dire=True)
     devant = artefacts.au_premier_plan()
     genre = (artefacts.courant() or {}).get("genre", "")
+    if devant and genre == "document" and ((artefacts.courant() or {}).get("donnees") or {}).get("parent") and _VERSION.fullmatch(q):
+        return _ordre("precedent", "version")
     nomme_sur = re.search(rf"\b{_NOM_S}\b", q)
     for action, valeur, large, sur in _COMPILEES:
         if (nomme_sur and sur.fullmatch(q)) or (devant and large.fullmatch(q)):

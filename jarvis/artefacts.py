@@ -190,15 +190,12 @@ def retenir(item: dict) -> None:
         return
     try:
         d = _dossier()
-        d.mkdir(parents=True, exist_ok=True)
         nom = re.sub(r"[^A-Za-z0-9_-]+", "-", str(item["ident"]))[:80]
         f = d / f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(item.get('t') or time.time()))}_{item['genre']}_{nom}.json"
         for vieux in d.glob(f"*_{item['genre']}_{nom}.json"):
             if vieux != f:
                 vieux.unlink(missing_ok=True)
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps({k: v for k, v in item.items() if k != "seq"}, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(f)
+        _config.ecrire_texte(f, json.dumps({k: v for k, v in item.items() if k != "seq"}, ensure_ascii=False))
         tous = sorted(d.glob("*_*_*.json"))
         for vieux in [x for x in tous if "_reponse_" in x.name][:-60]:
             vieux.unlink(missing_ok=True)
@@ -287,8 +284,7 @@ def noter(**valeurs) -> dict:
         else:
             d[k] = v
     try:
-        _dossier().mkdir(parents=True, exist_ok=True)
-        (_dossier() / "fenetre.json").write_text(json.dumps(d), encoding="utf-8")
+        _config.ecrire_texte(_dossier() / "fenetre.json", json.dumps(d))
     except OSError as e:
         print(f"[artefacts] réglages non gardés : {e}")
     return d

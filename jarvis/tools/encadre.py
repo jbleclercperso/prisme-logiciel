@@ -11,7 +11,7 @@ _ACTIONS = ["montrer", "fermer", "agrandir", "caler", "defiler", "zoom", "theme"
 @tool("encadre",
       "Pilote l'encadré où Jarvis affiche ses documents et ses réponses. Actions : montrer, fermer, agrandir (valeur plus, moins, plein, "
       "retablir), caler (gauche, droite, haut, bas, milieu, place), defiler (bas, haut, debut, fin), zoom du texte (1 ou -1), theme (clair, "
-      "sombre), epingler (oui, non), precedent, suivant, copier, enregistrer (pdf, docx, md : dans Documents\\Jarvis), imprimer, retrouver un "
+      "sombre), epingler (oui, non), precedent (valeur version : celle d'avant la retouche), suivant, copier, enregistrer (pdf, docx, md : dans Documents\\Jarvis), imprimer, retrouver un "
       "ancien document (valeur : ce qu'il en dit), reponses (auto, documents, jamais : quand l'encadré s'ouvre).",
       {"action": {"type": "string", "enum": _ACTIONS}, "valeur": {"type": "string"}}, ["action"],
       court="L'encadré affiché : montrer, fermer, agrandir, caler, copier, enregistrer (pdf, docx), imprimer, retrouver un ancien document.")
@@ -54,6 +54,13 @@ def encadre(action: str, valeur: str = "") -> str:
     if action == "fermer":
         artefacts.commande("fermer")
         return "Fermé."
+    if action == "precedent" and v == "version":            # celle que la retouche a remplacée, où qu'elle soit
+        parent = str(it["donnees"].get("parent") or "")
+        if artefacts.trouver(parent):
+            artefacts.commande("montrer", ident=parent)
+            return "Voilà la version d'avant."
+        cle = next((x["cle"] for x in artefacts.historique(artefacts.GARDER_DISQUE) if x["ident"] == parent), "")
+        return "Voilà la version d'avant." if cle and artefacts.remontrer(cle) else "Je n'ai pas gardé la version d'avant."
     if action in ("precedent", "suivant"):
         artefacts.commande(action)
         return "Voilà."
