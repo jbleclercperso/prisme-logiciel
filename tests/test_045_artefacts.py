@@ -471,6 +471,35 @@ def test_geometrie_de_la_fenetre():
     assert g[0] <= 960 <= g[2] and g[2] - g[0] == 600 and g[1] <= 10 <= g[3]
 
 
+def test_suivre_la_souris():
+    """La boucle qui déplace la fenêtre, avec une souris simulée : relâchée, clic trop court, état caché par Windows."""
+    def cadre(positions, etats):
+        c = object.__new__(apercu.Cadre)
+        c.r, c.notes, c._prise, c._lachee, c.etat, c.avant, c.profil, c.tenu, c.k = [100, 100, 500, 400], [], threading.Lock(), 0, "normal", None, "doc", False, 0
+        ecran = {"tout": (0, 0, 1920, 1080), "utile": (0, 0, 1920, 1040), "dpi": 96}
+        c.rect, c.ecrans, c.echelle, c.arrondir, c.noter = lambda: tuple(c.r), lambda: [ecran], lambda: 1.0, lambda: None, c.notes.append
+        c.poser = lambda r: c.r.__setitem__(slice(None), [int(v) for v in r])
+        def souris():
+            c.k = min(c.k + 1, len(positions) - 1)
+            return positions[c.k]
+        c.souris = souris
+        c.appuyee = lambda: etats(c)
+        return c
+    pas = [(200, 110)] * 3 + [(200 + 10 * i, 110 + 5 * i) for i in range(1, 11)]
+    c = cadre(pas, lambda c: c.k < 12)
+    assert c.saisir("deplacer", 1, 0) == "normal" and c.r[:2] == [200, 150] and c.notes[-1]["pos"] == [200, 150] and "l" not in c.notes[-1]
+    c = cadre(pas, lambda c: c.k < 12)
+    c.saisir("se", 1, 0)
+    assert c.r == [100, 100, 600, 450] and (c.notes[-1]["l"], c.notes[-1]["h"], c.notes[-1]["profil"]) == (500, 350, "doc") and c.tenu
+    c = cadre([(200, 110)] * 3, lambda c: False)
+    c._lachee = 1                                   # le bouton est déjà relâché quand l'ordre arrive : rien ne bouge
+    assert c.saisir("deplacer", 1, 0) == "normal" and c.r == [100, 100, 500, 400] and not c.notes
+    c = cadre(pas, lambda c: False)                 # Windows cache la souris (programme administrateur devant) : la page dit quand c'est fini
+    threading.Timer(0.3, lambda: c.lacher(7)).start()
+    c.saisir("deplacer", 7, 0.001)
+    assert c.r[:2] == [200, 150]
+
+
 def test_historique_sur_disque():
     from jarvis.artefacts_voix import retrouver
     for f in (C.DATA / "artefacts").glob("*_*.json"):
@@ -582,7 +611,7 @@ def test_fenetre_arguments_reels():
     if sys.platform != "win32":                     # sans la fenêtre de Windows : repli propre, rien ne plante
         assert vus["resize"][0] >= 520 and api.saisir("se") == api.agrandir() == api.caler("place") == "normal"
         api.montrer(), api.fermer(), api.clavier()
-    for m in ("taille", "montrer", "fermer", "saisir", "agrandir", "caler", "clavier"):
+    for m in ("taille", "montrer", "fermer", "saisir", "lacher", "agrandir", "caler", "clavier"):
         assert f"api().{m}(" in A.PAGE.read_text(encoding="utf-8"), m
 
 

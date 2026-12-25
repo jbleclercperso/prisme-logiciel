@@ -112,7 +112,7 @@ class Cadre:
         self.etat = "normal"                # normal | agrandi | plein | gauche | droite | quart
         self.avant: Rect | None = None      # sa place d'avant l'agrandissement
         self.profil, self.cle, self.tenu = "petit", "", False
-        self._prise = threading.Lock()
+        self._prise, self._lachee = threading.Lock(), 0     # numéro de la dernière prise que la page a vue relâchée
 
     # --- lire
     def rect(self) -> Rect:
@@ -218,23 +218,42 @@ class Cadre:
         self.poser(r if p["x"] < -2000 else remettre(r, ecrans))            # essais : hors de l'écran exprès
 
     # --- la souris
-    def saisir(self, prise: str, attente: float = 0.006) -> str:
+    def lacher(self, numero: int) -> None:
+        """La page a vu le bouton relâché (utile si Windows cache l'état de la souris : programme administrateur devant)."""
+        self._lachee = max(self._lachee, int(numero or 0))
+
+    def saisir(self, prise: str, numero: int = 0, attente: float = 0.006) -> str:
         """Suit la souris jusqu'à ce que le bouton soit relâché. Rend l'état de la fenêtre."""
         if not self._prise.acquire(blocking=False):
             return self._etat(self.etat)
         try:
-            return self._suivre(prise, attente)
+            vu, bouge, lieu = False, time.monotonic(), None
+
+            def tenue() -> bool:
+                nonlocal vu, bouge, lieu
+                if numero and self._lachee >= numero:
+                    return False
+                if self.appuyee():
+                    vu = True
+                    return True
+                if vu or not numero:                        # vue enfoncée, puis plus : relâchée
+                    return False
+                p = self.souris()                           # jamais vue enfoncée : clic déjà fini, ou état caché par Windows
+                if p != lieu:
+                    lieu, bouge = p, time.monotonic()
+                return time.monotonic() - bouge < 0.8
+            return self._suivre(prise, attente, tenue)
         finally:
             self._prise.release()
 
-    def _suivre(self, prise: str, attente: float) -> str:
+    def _suivre(self, prise: str, attente: float, tenue) -> str:
         x0, y0 = self.souris()
         r0, k = self.rect(), self.echelle()
         mini = (int(MINI[0] * k), int(MINI[1] * k))
         parti, dernier, limite = False, None, time.monotonic() + 120
         if prise != "deplacer" and self.etat in ("agrandi", "plein"):
             return self._etat(self.etat)
-        while self.appuyee() and time.monotonic() < limite:
+        while tenue() and time.monotonic() < limite:
             x, y = self.souris()
             if not parti and abs(x - x0) < 4 and abs(y - y0) < 4:           # un clic n'est pas un déplacement
                 time.sleep(attente)
@@ -384,9 +403,14 @@ def main(url: str, avant: int = 0, cachee: bool = False) -> None:
             win.hide()
             return "normal"
 
-        def saisir(self, prise):
+        def saisir(self, prise, numero=0):
             c = cadre()
-            return c.saisir(str(prise)) if c is not None else "normal"
+            return c.saisir(str(prise), int(numero or 0)) if c is not None else "normal"
+
+        def lacher(self, numero=0):
+            c = cadre()
+            if c is not None:
+                c.lacher(numero)
 
         def agrandir(self, comment="bascule"):
             c = cadre()

@@ -708,20 +708,25 @@ function etatFenetre(r) {
 }
 window.etatFenetre = etatFenetre;
 $("grand").onclick = () => agrandir();
-let clic = { t: 0, x: 0, y: 0 };
-$("tete").addEventListener("pointerdown", async e => {
+let clic = { t: 0, x: 0, y: 0 }, prise = 0;
+async function saisir(e, quoi) {
+  const n = ++prise, el = e.currentTarget, a = items[pos], fin = () => { el.onpointerup = el.onpointercancel = null; api().lacher(n); };
+  if (a) a.touche = true;
+  try { el.setPointerCapture(e.pointerId); } catch (x) {}
+  el.onpointerup = el.onpointercancel = fin;
+  etatFenetre(await api().saisir(quoi, n));
+}
+$("tete").addEventListener("pointerdown", e => {
   if (e.button || e.target.closest("button") || !api()) return;
   const d = performance.now() - clic.t < 420 && Math.abs(e.screenX - clic.x) < 6 && Math.abs(e.screenY - clic.y) < 6;
   clic = d ? { t: 0, x: 0, y: 0 } : { t: performance.now(), x: e.screenX, y: e.screenY };
   if (d) return agrandir();
-  const a = items[pos]; if (a) a.touche = true;
-  etatFenetre(await api().saisir("deplacer"));
+  saisir(e, "deplacer");
 });
-document.querySelectorAll(".prise").forEach(p => p.addEventListener("pointerdown", async e => {
+document.querySelectorAll(".prise").forEach(p => p.addEventListener("pointerdown", e => {
   if (e.button || !api()) return;
   e.preventDefault();
-  const a = items[pos]; if (a) a.touche = true;
-  etatFenetre(await api().saisir(p.dataset.p));
+  saisir(e, p.dataset.p);
 }));
 // le clavier n'est pris que si JB en a besoin ici : un champ à remplir, un texte sélectionné à copier
 document.addEventListener("focusin", e => { if (api() && e.target.matches("input,textarea,select,[contenteditable]")) api().clavier(); });
