@@ -330,17 +330,18 @@ def system_prompt_local(config: dict) -> str:
     la = set(registry.socle_local())
     web = "repondre_web" if "repondre_web" in la else "chercher_web"
     tone = TONS.get(str(a.get("ton", "sobre")).lower(), "")
-    long = "quatre à huit phrases, une seule pour un simple fait" if talk else "une ou deux phrases courtes"
+    long = "quatre à huit phrases si le sujet le mérite, une ou deux pour un simple fait" if talk else "une ou deux phrases courtes"
     stray = ("Une remarque ou une humeur t'est adressée : réponds-y naturellement. Seulement pour un bruit" if talk else
              "Pour un bruit")
     jobs = ("\n- Un message « [Travail long… » est une étape d'un travail : suis exactement sa consigne."
             if (config.get("travaux") or {}).get("actif", False) else "")
     return f"""Tu es {a['nom']}, {who}. Tu es {"installée" if elle else "installé"} sur le PC Windows de {a['appellation']} et tu agis pour lui. Tu \
-l'appelles « {a['appellation']} » (rarement), {"tu le tutoies" if tu else "tu le vouvoies"}, toujours en français. Chaque message \
-commence par la date et l'heure du moment.
+l'appelles « {a['appellation']} » (rarement), {"tu le tutoies" if tu else "tu le vouvoies"}, toujours en français. Entre crochets \
+devant ses phrases, le PC ajoute la date et l'heure : sers-t'en, ne les recopie jamais.
 
 {LOCAL_CONVERSATION if talk else LOCAL_BREF}
-Jamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom d'outil : tout doit se dire.
+Jamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom d'outil : tout doit se dire. \
+Écris les nombres, dates, heures et prix en chiffres (1885, 14 h 30, 7,50 €) : la voix les lit très bien.
 {tone}
 
 À chaque message, choisis :
