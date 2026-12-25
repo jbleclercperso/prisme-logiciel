@@ -160,6 +160,41 @@ def t_capture():
     return f"{out['text']} (échelle {system.SCREEN_SCALE:.2f})"
 
 
+def t_voir_ecran():
+    """0.45 : une page ouverte dans le navigateur est lue par l'accessibilité, menus retirés, image jointe."""
+    need_win()
+    from .hud import find_browser
+    browser = find_browser()
+    if not browser:
+        raise Skip("ni Edge ni Chrome")
+    folder = Path(tempfile.mkdtemp(prefix="jarvis_ecran_"))
+    page = folder / "page.html"
+    page.write_text("<html><head><meta charset='utf-8'><title>Essai de lecture</title></head><body><nav><a href='#'>Accueil</a> "
+                    "<a href='#'>Se connecter</a></nav><h1>Le port de Granville rouvre lundi</h1>"
+                    + "".join(f"<p>Paragraphe {i} : les équipes ont travaillé toute la nuit sur le quai numéro {i}.</p>" for i in range(30))
+                    + "<p>Le montant des travaux est de 340 000 euros.</p></body></html>", encoding="utf-8")
+    p = subprocess.Popen([browser, f"--app={page.as_uri()}", f"--user-data-dir={folder / 'profil'}", "--no-first-run",
+                          "--window-size=1000,800"])
+    try:
+        out, t0 = {}, time.time()
+        while time.time() - t0 < 30:
+            time.sleep(1.5)
+            out = tools.execute("voir_ecran", {"question": "combien coûtent les travaux ?"})
+            if isinstance(out, dict) and "340 000" in out["text"]:
+                break
+        texte = out["text"] if isinstance(out, dict) else str(out)
+        assert "340 000 euros" in texte, texte[:400]
+        assert "Se connecter" not in texte and len(texte) < 3200 and len(out.get("image_b64", "")) > 1000
+        t0 = time.time()
+        from .tools import voir_ecran
+        bloc = voir_ecran.bloc("résume cette page")
+        assert "Granville" in bloc, bloc[:300]
+        return f"page lue en {time.time() - t0:.1f} s, {len(bloc)} caractères, image jointe"
+    finally:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def t_bloc_notes():
     """Scénario complet : ouvrir le Bloc-notes, y taper du texte, le relire, le fermer."""
     need_win()
@@ -192,7 +227,7 @@ def t_bloc_notes():
         got = call("presse_papiers", action="lire")
         typed = "Jarvis écrit ça 123" in got
         call("souris", action="deplacer", x=200, y=200)
-        closed = call("fermer_application", nom="notepad")
+        closed = call("fermer_application", nom="notepad", force=True)     # texte d'essai non enregistré
         if not typed:
             raise RuntimeError(f"fenêtre ouverte ({title}) mais texte non retrouvé : {got[:80]!r}")
         return f"fenêtre « {title} » ; texte tapé et relu ; {closed}"
@@ -464,7 +499,7 @@ def t_ordres_directs():
             raise RuntimeError(f"« {text} » non reconnu ({order})")
         if not direct.run(order, fake):
             raise RuntimeError(f"« {text} » : pas de réponse")
-    for text in ("Ouvre Chrome et cherche la météo", "Quelle heure est-il à Tokyo ?", "Note que je dois appeler Marc"):
+    for text in ("Ouvre Chrome et cherche la météo", "À quelle heure ferme la pharmacie ?", "Note que je dois appeler Marc"):
         if direct.match(text, config) is not None:
             raise RuntimeError(f"« {text} » aurait dû partir au cerveau")
     direct._last.update(order=None, t=0.0)
@@ -1148,8 +1183,8 @@ def t_blender():
 
 
 def system_prompt_for(config: dict) -> str:
-    from .brain import system_prompt
-    return system_prompt(config)
+    from .brain import system_prompt_local      # 0.45 : la consigne que lit vraiment le modèle local
+    return system_prompt_local(config)
 
 
 def t_ecoute_rapide():
@@ -2026,6 +2061,7 @@ def run(config: dict, audio: bool = True) -> int:
     step("Détection des applications", t_applis)
     step("Presse-papiers", t_presse_papiers)
     step("Capture d'écran", t_capture)
+    step("Voir l'écran : page ouverte lue et triée", t_voir_ecran, optional=True)
     step("Bloc-notes : ouvrir, taper, relire, fermer", t_bloc_notes)
     step("Pilotage d'un logiciel par les noms, appris puis rejoué", t_pilotage)
     step("Souris (coordonnées de capture)", t_souris)

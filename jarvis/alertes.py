@@ -545,6 +545,9 @@ def ordre_direct(kind: str, g: dict, orig: str):
         what = g.get("x", "").strip()
         if not what or len(what) > 90:
             return None
+        from .direct import fold                        # 0.45 : « mets un rappel sur mon téléphone » n'envoie pas de fichier
+        if re.search(r"\b(?:rappels?|appels?|messages?|sms|coups? de fil|alarme|reveil|sonnerie|musique|appli\w*)\b", fold(what)):
+            return None
         return Order(kind, "envoyer_fichier_telephone", {"designation": what}, "", verbatim=True)
     if kind == "integ_mails":
         return Order(kind, "mails_suivis", {}, "", verbatim=True)

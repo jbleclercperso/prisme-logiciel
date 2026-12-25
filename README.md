@@ -188,9 +188,14 @@ une heure avant. C'est en lecture seule : ce que tu ajoutes par Jarvis va dans s
 **Les documents.** « Résume-moi ce PDF », « compare ces deux devis », « que dit ce tableau Excel ? » : elle
 lit les PDF, Word, Excel et fichiers texte en entier, même longs, puis répond ou affiche une fiche.
 
-**La dictée.** « Prends en dictée » (ou « prends en dictée, un mail pour Sophie ») : tu parles librement,
-avec des pauses, et tu termines par « fin de dictée ». Elle met le texte au propre, puis en fait ce que tu as
-demandé ; sans consigne, elle l'affiche et le copie dans le presse-papiers.
+**La dictée.** « Prends la dictée », « écris ce que je dis », « dicte dans Word », « mode clavier » : ce que tu dis est
+tapé au fur et à mesure là où est ton curseur, dans n'importe quelle application. Tu dis la ponctuation si tu veux
+(« virgule », « point », « point d'interrogation », « à la ligne », « nouveau paragraphe », « ouvrez les guillemets »,
+« puce », « arobase »…) et tu corriges à la voix : « efface ça », « efface le dernier mot », « efface la dernière
+phrase », « remplace Paul par Pierre », « en majuscules », « mets Paul en majuscules », « annule », « relis », « mets au propre ». « Fin de dictée »
+(ou 60 s de silence) arrête. Pour un petit texte : « tape bonjour Paul ».
+**La note dictée.** « Prends une note », « note ce que je dis », ou « prends en dictée, un mail pour Sophie » : elle met le texte au propre à la
+fin, puis en fait ce que tu as demandé ; sans consigne, elle l'affiche et le copie dans le presse-papiers.
 
 **Colis, factures, veille.** Le rapport du matin relève dans tes mails de la semaine les colis en cours de
 livraison et les factures à payer. Ajoute des sujets à la ligne `veille` de `config.yaml` et il y joint les
@@ -549,11 +554,16 @@ Ctrl+Alt+M lui rend la voix. Le réglage est gardé d'un lancement à l'autre (`
   trentaine d'outils plus ceux que la demande évoque ; la conversation et les résultats d'outils sont tenus dans
   la fenêtre.
 - **Télécharger** : l'outil accepte l'adresse d'une page et renvoie les fichiers qu'elle propose.
-- **Profil « gros »** (27 milliards) : « installe le gros modèle » (ou `Installer-gros-modele.bat`) télécharge trois
-  candidats (≈ 42 Go), les mesure sur ce PC avec la vraie consigne de Jarvis et garde le premier qui appelle les
-  outils et tient 12 jetons par seconde ; « passe en mode gros », « passe en mode généraliste ». Sur une carte
-  de 16 Go, un 27 milliards en 4 bits (18 Go) déborde sur le processeur : attendre 4 à 10 jetons par seconde,
-  contre plusieurs dizaines pour un modèle qui tient en entier (estimation, à lire dans `data/local-rapport.txt`).
+- **Profil « gros »** (26 milliards) : « installe le gros modèle » (ou `Installer-gros-modele.bat`) télécharge deux
+  candidats (≈ 24 Go), les mesure sur ce PC avec la vraie consigne de Jarvis et garde le premier qui appelle les
+  outils et tient 12 jetons par seconde ; « passe en mode gros », « passe en mode généraliste ». Gemma 4 26B
+  n'a que 4 milliards de poids actifs à la fois : il reste vif même en débordant un peu d'une carte de 16 Go, ce
+  qu'un 27 milliards dense ne fait pas (à lire dans `data/local-rapport.txt`).
+- **Tes modèles, mesurés chez toi (0.45)** : « teste mes modèles » (ou double-clic sur `Essai-modeles.bat`) pose à
+  chaque modèle déjà installé les mêmes questions et des ordres simulés (rien n'est ouvert ni envoyé), sans rien
+  télécharger, en 25 minutes au plus. Tableau dans `data/essai-modeles.txt` ; Jarvis propose le meilleur principal
+  et le meilleur petit modèle, et ne change rien sans ton oui. Refusé pendant une génération de ComfyUI ; « arrête
+  l'essai des modèles » l'arrête et remet les modèles qui étaient chargés.
 
 ### Lancement, démarrage automatique, mise à jour
 

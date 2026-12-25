@@ -423,19 +423,13 @@ def test_mixed_brain_and_release():
     local, strong = Local(), FakeBrain()
     seen = []
     brain = MixteBrain(CONFIG, on_tool=lambda n, a: seen.append(n), local=local, strong_factory=lambda: strong)
-    assert "DELEGUER" in local.system
-    local.replies = ["Chrome est ouvert.", "DELEGUER", "DELEGUER."]
+    # 0.45 : renfort coupé = 100 % local : pas de règle « DELEGUER », un second essai sur place, jamais « veux-tu Claude »
+    assert "DELEGUER" not in local.system
+    local.replies = ["Chrome est ouvert.", "DELEGUER", "Trois clauses à revoir.", "DELEGUER", "DELEGUER."]
     assert brain.ask("ouvre chrome") == "Chrome est ouvert." and brain.last_route == "local" and strong.asked == []
-    out = brain.ask("analyse ce contrat")                     # le local cale : il DEMANDE, rien ne part
-    assert "Veux-tu que je passe par Claude" in out and strong.asked == [] and brain.last_route == "local"
-    out = brain.ask("oui vas-y")                              # son oui vaut pour cette demande seulement
-    assert brain.last_route == "claude" and seen == ["renfort_claude"]
-    assert "analyse ce contrat" in strong.asked[0] and "ouvre chrome" in strong.asked[0], strong.asked
-    assert "Veux-tu" in brain.ask("autre chose") and len(strong.asked) == 1      # redemande à chaque fois
-    assert brain.ask("non merci") == "D'accord, je reste en local." and len(strong.asked) == 1
-    local.replies = ["DELEGUER", "Il est midi."]
-    assert "Veux-tu" in brain.ask("encore autre chose")
-    assert brain.ask("quelle heure est-il") == "Il est midi." and len(strong.asked) == 1   # ni oui ni non : demande suivante
+    assert brain.ask("analyse ce contrat") == "Trois clauses à revoir." and brain.last_route == "local"
+    out = brain.ask("autre chose")
+    assert "Claude" not in out and "DELEGUER" not in out and strong.asked == [] and seen == []
     core = make_core()
     core.brain = brain
     assert brain.renfort() is False                           # coupé d'origine
@@ -443,9 +437,10 @@ def test_mixed_brain_and_release():
     assert tools.execute("renfort_claude", {"actif": True}).startswith("ERREUR") and brain.renfort() is False
     tools.runtime.phrase = "tu peux repasser par Claude"
     assert "autorisé" in tools.execute("renfort_claude", {"actif": True}) and brain.renfort() is True
+    assert "DELEGUER" in local.system                         # la règle revient avec le renfort
     local.replies = ["DELEGUER"]
     brain.ask("range ça")                                     # autorisé une fois pour toutes : relais sans question
-    assert brain.last_route == "claude" and len(strong.asked) == 2
+    assert brain.last_route == "claude" and len(strong.asked) == 1 and seen == ["renfort_claude"]
     assert "coupé" in tools.execute("renfort_claude", {"actif": "false"}) and brain.renfort() is False
     brain.set_renfort(True)
     assert "libérée" in tools.execute("liberer_carte_graphique", {}) and local.released == 1
@@ -477,10 +472,10 @@ def test_web_search_parsing():
                     '<div><p class="b_lineclamp2">Extrait bing</p></div></li>')
         requests.post = lambda *a, **k: Vide()
         requests.get = lambda *a, **k: Bing()
-        out = tools.execute("chercher_web", {"requete": "essai"})          # premier moteur vide : le second prend le relais
+        out = tools.execute("chercher_web", {"requete": "essai 2"})          # premier moteur vide : le second prend le relais (0.45 : réponses gardées dix minutes)
         assert "Trois c" in out and "https://c.fr/x" in out and "Extrait bing" in out, out
         requests.get = lambda *a, **k: Vide()
-        out = tools.execute("chercher_web", {"requete": "essai"})
+        out = tools.execute("chercher_web", {"requete": "essai 3"})
         assert out.startswith("ERREUR") and "code 202" in out and "navigateur" in out, out
 
         vus = {}
@@ -493,7 +488,7 @@ def test_web_search_parsing():
             return Brave()
         requests.get = get
         os.environ["JARVIS_BRAVE_CLE"] = "cle-essai"                       # avec une clé : Brave passe en premier
-        out = tools.execute("chercher_web", {"requete": "essai"})
+        out = tools.execute("chercher_web", {"requete": "essai 4"})
         assert "Quatre d" in out and "https://d.fr/" in out and "Extrait & brave" in out, out
         assert "brave.com" in vus["url"] and vus["cle"] == "cle-essai"
     finally:
@@ -936,12 +931,12 @@ def test_online_calendar_documents_and_report_extras():
 
 
 def test_dictation_helpers():
-    from jarvis.__main__ import DICTEE
+    from jarvis.dictee import depart
     from jarvis.core import plain
     from jarvis.voice import DICT_END, dictation_prompt
-    m = DICTEE.match(plain("Prends en dictée, un mail pour Sophie"))
-    assert m and m.group(2) == "un mail pour sophie"
-    assert DICTEE.match(plain("Dictée")) and not DICTEE.match(plain("ouvre la dictée vocale de word"))
+    d = depart("Prends en dictée, un mail pour Sophie")
+    assert d.genre == "note" and d.consigne == "un mail pour Sophie"
+    assert depart("Dictée").genre == "curseur" and depart("ouvre la dictée vocale de word") is None    # 0.45 : au curseur
     assert DICT_END.search(plain("et voilà, fin de la dictée")) and not DICT_END.search(plain("la fin du mois"))
     p = dictation_prompt("bonjour sophie voici les factures", "envoie-le par mail à Sophie")
     assert "bonjour sophie voici les factures" in p and "envoie-le par mail à Sophie" in p
@@ -957,7 +952,7 @@ def test_wake_by_name_and_two_ports():
     assert find_wake("Jarvis, ouvre Chrome et mets le son à trente") == (True, "ouvre Chrome et mets le son à trente")
     assert find_wake("Et Jarvis !")[0] and find_wake("Hé Jarvis, quelle heure est-il ?")[1] == "quelle heure est-il ?"
     assert find_wake("Dis Jarvis")[0] and find_wake("Djarvis")[0] and find_wake("Jarvice")[0] and find_wake("jervis")[0]
-    assert find_wake("Jarvis merci") == (True, "")                      # un seul mot après : pas une demande
+    assert find_wake("Jarvis merci") == (True, "merci")                 # 0.45 : un seul mot après est une demande
     assert not find_wake("J'arrive dans cinq minutes")[0]
     assert not find_wake("Il a parlé de Jarvis hier soir")[0]            # « Jarvis » au milieu d'une phrase
     assert not find_wake("")[0] and not find_wake("Bonjour tout le monde")[0]
@@ -1666,7 +1661,7 @@ def test_direct_orders_without_brain():
         "Mets le volume à 30 %": ("volume", {"action": "niveau", "niveau": 30}),
         "volume à cinquante": ("volume", {"action": "niveau", "niveau": 50}),
         "Coupe le son": ("volume", {"action": "muet"}),
-        "Mets la musique en pause": ("media", {"action": "lecture_pause"}),
+        "Mets la musique en pause": ("media", {"action": "pause"}),       # 0.45 : plus une bascule
         "Chanson suivante": ("media", {"action": "suivant"}),
         "Quelle heure est-il ?": ("", {}),
         "Jarvis, on est quel jour ?": ("", {}),
@@ -1685,8 +1680,9 @@ def test_direct_orders_without_brain():
         assert o is not None and (o.tool, o.args) == (tool, args), (text, o)
     assert m("Quelle heure est-il ?").reply == "Il est 9 h 05."
     assert m("On est quel jour ?").reply == "Nous sommes le mercredi 16 décembre."
+    assert m("Quelle heure est-il à New York ?").reply == "À New York, il est 3 h 05."      # 0.45 : calculé sur place
     for doubt in ("Ouvre Chrome et cherche la météo", "Ouvre le fichier facture", "Monte le volume et ouvre Chrome",
-                  "Quelle heure est-il à New York ?", "Note que je dois appeler Marc", "Ouvre Photoshop",
+                  "Quelle heure est-il à la gare ?", "Note que je dois appeler Marc", "Ouvre Photoshop",
                   "Mets le volume à 300", "Encore", "Minuteur de 5 minutes pour que je pense au four",
                   "Pourquoi le volume est si bas ?", "Monte le volume de la télé", ""):
         assert m(doubt) is None, doubt
@@ -2423,6 +2419,7 @@ def test_local_first_0_32():
             with FakeOllama(models=[gen, dev]) as fake:
                 assert local.check(c)["ok"]
                 # --- cerveau local : profil changé à chaud, l'ancien modèle quitte la carte
+                c["cerveau"]["profils"]["rapide"]["modele"] = "qwen3.5:4b-q4_K_M"      # 0.45 : ce profil aussi reprend un modèle installé
                 seen = []
                 brain = make_brain(c, on_tool=lambda n, a: seen.append(n))
                 assert type(brain).__name__ == "OllamaBrain" and brain.model == gen
@@ -4107,7 +4104,7 @@ def test_conversation_gros_0_38():
         def json(self): return self.data
     replies = [{"message": {"role": "assistant", "content": "", "tool_calls": [
                    {"function": {"name": "tele", "arguments": {"action": "inconnue"}}}]}, "prompt_eval_count": 9000},
-               {"message": {"role": "assistant", "content": "Voilà."}}]
+               {"message": {"role": "assistant", "content": "Je ne le trouve pas."}}]
     orig = requests.post
     from jarvis import ressources as _res                   # pas de choix de modèle d'après la vraie carte du PC
     real_choice = _res.choix_modele
@@ -4125,12 +4122,12 @@ def test_conversation_gros_0_38():
         huge = "x" * 30000
         ob.messages += [{"role": "user", "content": huge}, {"role": "assistant", "content": "vieux"},
                         {"role": "user", "content": "récent"}, {"role": "assistant", "content": "oui"}]
-        assert ob.ask("télécharge le manuel") == "Voilà."
+        assert ob.ask("télécharge le manuel") == "Je ne le trouve pas."
         names = [t["function"]["name"] for t in sent[0]["tools"]]
         assert "telecharger" in names and "tele" not in names and len(names) < len(tools.TOOLS)
         assert len(json.dumps(sent[0]["tools"], ensure_ascii=False)) < 16384 * 3 * 0.6
         assert all(huge not in str(m.get("content")) for m in sent[0]["messages"])         # le plus vieux est retiré
-        assert sent[0]["messages"][0]["role"] == "system" and sent[0]["messages"][1]["content"] == "récent"
+        assert sent[0]["messages"][0]["role"] == "system" and sent[0]["messages"][1]["content"].endswith("]\nrécent")    # 0.45 : résumé devant
         assert "tele" in [t["function"]["name"] for t in sent[1]["tools"]]      # outil appelé de mémoire : décrit ensuite
         assert sent[0]["stream"] is False and ob.ratio < 3.0                    # estimation corrigée d'après Ollama
         # consigne refaite sans perdre la conversation
@@ -4204,12 +4201,12 @@ def test_conversation_gros_0_38():
 
     # --- profil « gros » : présent, à la demande, choisi d'après les mesures
     gros = cfgmod.profile(CONFIG, "gros")
-    assert (gros["modele"] == "qwen3.8:27b-q4_K_M" or "30b" in gros["modele"]) and gros["delai_max"] == 240   # adopté s'il est installé and pc.find_profile(CONFIG, "le gros modèle") == "gros"
+    assert (gros["modele"] == "gemma4:26b-a4b-it-qat" or "30b" in gros["modele"]) and gros["delai_max"] == 240   # adopté s'il est installé and pc.find_profile(CONFIG, "le gros modèle") == "gros"
     assert pc.find_profile(CONFIG, "puissant") == "gros" and pc.find_profile(CONFIG, "rapide") == "rapide"
     import yaml
     ROOT = Path(__file__).resolve().parent.parent
     plan = yaml.safe_load((ROOT / "outils" / "modeles-candidats.yaml").read_text(encoding="utf-8"))
-    assert [c["modele"] for c in plan["candidats"]["gros"]][0] == "qwen3.8:27b-q4_K_M" and plan["debit_min"] == 12
+    assert [c["modele"] for c in plan["candidats"]["gros"]][0] == "gemma4:26b-a4b-it-qat" and plan["debit_min"] == 12
     sys.path.insert(0, str(ROOT / "outils"))
     import installer_local
     res = [{"profil": "gros", "modele": "a:27b", "ok": True, "outil": True, "debit": 6.0},

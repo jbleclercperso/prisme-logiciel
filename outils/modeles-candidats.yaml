@@ -1,27 +1,29 @@
-# Modeles candidats pour les profils de Jarvis. Noms et tailles releves sur ollama.com le 18/12/2026
+# Modeles candidats pour les profils de Jarvis. Noms et tailles releves sur ollama.com le 25/12/2026
 # (4 bits, appel d'outils indique sur la page). Rien n'est choisi d'avance : Installer-local.bat les
 # telecharge, les mesure sur ce PC et ecrit data/local-rapport.txt. On peut ajouter ou retirer des lignes.
+# Des modeles sont deja la ? « Teste mes modeles » (ou Essai-modeles.bat) les compare sans rien telecharger.
 contexte_hermes: 64000        # Hermes refuse un modele dont la fenetre fait moins de 64 000 jetons
-contexte_jarvis: 16384        # fenetre de Jarvis seul (cerveau.ollama_contexte)
+contexte_jarvis: 8192         # fenetre de Jarvis seul (cerveau.ollama_contexte), fixe depuis la 0.44
 court: ["qwen3:1.7b"]         # essai court (banc d'essai, processeur seul)
 candidats:
   generaliste:
+    - {modele: "gemma4:12b-it-qat", taille_go: 7.2}            # tient en entier sur 16 Go, a cote de Whisper et du resident
     - {modele: "qwen3.5:9b-q4_K_M", taille_go: 6.6}
-    - {modele: "gemma4:12b-it-q4_K_M", taille_go: 8.0}
   abliterated:
     - {modele: "huihui_ai/qwen3.5-abliterated:9b", taille_go: 6.6}
-    - {modele: "huihui_ai/qwen3-abliterated:14b", taille_go: 9.0}    # fenetre annoncee : 40 000 (trop peu pour Hermes)
+    - {modele: "huihui_ai/gemma-4-abliterated:12b-qat", taille_go: 7.6}
   developpement:
     - {modele: "mimo-v2.6:9b-q4_K_M", taille_go: 6.6}
     - {modele: "ornith:9b", taille_go: 5.6}
-  rapide:
+  rapide:                                                       # le meilleur sert aussi de resident
     - {modele: "qwen3.5:4b-q4_K_M", taille_go: 3.3}
-    - {modele: "qwen3:4b-instruct", taille_go: 2.5}
-  # Profil « gros » (0.38). Tailles relevees sur ollama.com le 18/12/2026. Ordre = preference de qualite.
-  # Sur une carte de 16 Go (dont 2 a 3 Go pris par Windows et la reconnaissance vocale), ce qui depasse 12-13 Go
-  # deborde sur le processeur et ralentit : Installer-gros-modele.bat mesure et garde le meilleur qui reste vif.
+    - {modele: "gemma4:e4b-it-qat", taille_go: 6.1}            # « gemma4:e4b » tout court pese 9,5 Go
+  # Profil « gros ». Ordre = preference de qualite. Installer-gros-modele.bat mesure et garde le meilleur qui reste vif.
+  # Sur 16 Go (dont 2 a 3 pris par Windows et la reconnaissance vocale) tous debordent un peu. Un modele a experts
+  # (« a4b », « a3b » : 3 ou 4 milliards actifs) le supporte ; un 27 milliards DENSE comme qwen3.8:27b (18 Go) non : tous
+  # ses poids servent a chaque mot, il attend la memoire vive a chaque jeton. Il est donc retire de la liste.
+  # qwen4:35b-a3b n'est pas propose non plus : 37 Go dans Ollama, et il glisse des mots chinois dans le francais.
   gros:
-    - {modele: "qwen3.8:27b-q4_K_M", taille_go: 18}            # 27 milliards, le plus recent ; deborde sur 16 Go
-    - {modele: "gemma4:26b-a4b-it-qat", taille_go: 16}         # 26 milliards dont 4 actifs a la fois : supporte mieux le debordement
+    - {modele: "gemma4:26b-a4b-it-qat", taille_go: 16}         # 26 milliards dont 4 actifs
     - {modele: "bonsai-2:27b", taille_go: 8.3}                 # 27 milliards a poids ternaires : tient en entier sur la carte
 debit_min: 12                 # jetons par seconde en dessous desquels une conversation a la voix devient penible

@@ -56,10 +56,23 @@ def _looks_like_jarvis(letters: str) -> bool:
         and difflib.SequenceMatcher(None, letters, "jarvis").ratio() >= 0.7
 
 
+# après « Jarvis », un mot seul est une demande (« pause », « météo ») sauf s'il ne veut rien dire
+SUITE_VIDE = set("euh heu hein hum hmm bah ben eh oh ah quoi alors donc bon et ou mais ce c est ca la le les un une de tu je il "
+                 "elle on toi voila".split())
+# « il a parlé de Jarvis », « comme Jarvis » : on parle d'elle, on ne l'appelle pas
+_CITEE = re.compile(r"(?:^|[\s'’])(?:de|du|avec|sur|chez|par|comme|que|ce|le|un|mon|ton|son|notre|c'est|s'appelle)\s*$", re.I)
+
+
 def find_wake(text: str, partout: bool = False) -> tuple[bool, str]:
     """Le texte commence-t-il par « Jarvis » (ou « hé Jarvis », « dis Jarvis »…), même mal transcrit ?
     partout=True : « Jarvis » n'importe où dans la phrase (« bon, Jarvis, ouvre… », bruit de la télé avant).
-    Renvoie aussi la suite de la phrase, qui sert de demande si elle fait au moins deux mots."""
+    Renvoie aussi la suite de la phrase, qui sert de demande (0.45 : même d'un seul mot, « Jarvis, pause »)."""
+    found, rest, _ = _cherche_nom(text, partout)
+    return found, rest
+
+
+def _cherche_nom(text: str, partout: bool = False) -> tuple[bool, str, str]:
+    """(nom trouvé, ce qui suit, ce qui précède)."""
     text = text or ""
     start = LEAD.match(text).end()
     words = list(re.finditer(r"[^\s,.;:!?…]+", text[start:]))
@@ -72,9 +85,35 @@ def find_wake(text: str, partout: bool = False) -> tuple[bool, str]:
             letters = re.sub(r"[^a-zà-ÿ]", "", chunk.lower())
             letters = letters.translate(str.maketrans("àâäéèêëîïôöùûüç", "aaaeeeeiioouuuc"))
             if _looks_like_jarvis(letters):
+                before = text[:start + words[i].start()]
+                if i and _CITEE.search(before):
+                    continue
                 rest = text[start + words[i + n - 1].end():].lstrip(" ,.;:!?…-").strip()
-                return True, rest if len(rest.split()) >= 2 else ""
-    return False, ""
+                encore = _cherche_nom(rest) if rest else (False, "", "")       # « Jarvis ! Jarvis ! » : il l'appelle deux fois
+                if encore[0]:
+                    rest = encore[1]
+                if len(rest.split()) == 1 and re.sub(r"[^a-z]", "", _plain(rest)) in SUITE_VIDE | {""}:
+                    rest = ""
+                return True, rest, before.strip(" ,;:-")
+    return False, "", ""
+
+
+def demande_avant(text: str, config: dict | None = None) -> str:
+    """« Ouvre Chrome, Jarvis. » : la demande dite AVANT le nom, ou "". Seulement si le nom finit la phrase et si ce
+    qui précède est bien une demande (ordre direct, verbe d'action, question) : « il a parlé de Jarvis » n'en est pas une."""
+    found, rest, before = _cherche_nom(text, partout=True)
+    if not found or rest or not before:
+        return ""
+    before = re.split(r"(?<=[.!?…])\s+", before)[-1].strip()    # la télé avant, puis « Ouvre Chrome, Jarvis »
+    from . import adresse
+    if len(before.split()) < 1 or adresse.pour_quelqu_un(before):
+        return ""
+    p = _plain(before).strip()
+    premier = (adresse._tete(adresse._p(before)).split() or [""])[0].strip(" ,.!?")
+    if premier in _ACTIONS or premier in adresse.VERBES or _QUESTION.match(p) or _DEMANDE.search(p) \
+            or adresse.ordre_direct(before, config) is not None:
+        return before
+    return ""
 
 
 def plancher(noise: float, cfg: dict | None = None) -> float:
@@ -88,9 +127,12 @@ def plancher(noise: float, cfg: dict | None = None) -> float:
     return max(mini, noise * 4.0)
 
 
+SEUIL_MAX = 350.0       # avec le détecteur de voix, le plancher ne monte jamais plus haut : sinon elle devient sourde de loin
+
+
 # mots seuls acceptés en conversation ouverte (sans mot de réveil) : réponses et ordres courants
 SHORT_OK = set("oui non merci ok d'accord daccord stop arrete annule continue ensuite suivant precedent pause "
-               "encore exactement parfait voila bien super vas-y".split())
+               "encore exactement parfait voila bien super vas-y envoie change".split())
 DICT_END = re.compile(r"\b(fin de (la )?dictee|dictee terminee|fin de dictee jarvis)\b")
 
 
@@ -198,7 +240,18 @@ class SentenceFeed:
             yield piece
 
 
+# accusés courants préparés d'avance avec la voix choisie : ils partent sans attendre Internet
+ACCUSES = ("C'est fait.", "D'accord.", "Très bien.", "Je t'écoute.", "Oui ou non ?", "Je n'ai rien entendu.", "C'est noté.",
+           "Volume monté.", "Volume baissé.", "Suivant.", "Sourdine.", "Musique arrêtée.", "Je verrouille.", "Ajouté à ta liste.",
+           "Capture d'écran enregistrée dans Images.", "J'ouvre Chrome.", "J'ouvre YouTube.")
+EDGE_REPOS = 300.0      # secondes sans essayer Edge après un échec ou une lenteur (0.45)
+EDGE_LENT = 2.0         # premier son plus lent que cela : voix locale, si Piper est installé
+EDGE_LENT_SANS_PIPER = 4.0      # sans Piper il ne reste que la voix Windows : on lui laisse plus de temps
+
+
 class Speaker:
+    _edge_repos = 0.0                        # jusqu'à quand Edge est laissé de côté (time.monotonic)
+
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.talk = threading.RLock()        # une seule voix à la fois (réponse en flux, question, notification)
@@ -312,28 +365,105 @@ class Speaker:
             except Exception as e:
                 self._piper_broken = True
                 print(f"[voix] voix locale Piper indisponible ({type(e).__name__}: {e}) : repli sur Edge.")
-        return self._edge_clip(text)
+        if time.monotonic() >= self._edge_repos:
+            try:
+                return self._edge_clip(text)
+            except Exception as e:                      # 0.45 : retenu, au lieu de reperdre 6 s à chaque phrase
+                self._edge_repos = time.monotonic() + EDGE_REPOS
+                relais = "Piper" if self.piper_pret() else "la voix Windows"
+                print(f"[voix] Edge ne suit pas ({type(e).__name__}: {e}) : {relais} pendant {EDGE_REPOS / 60:.0f} min.")
+        else:
+            path = self._cache_edge(text)               # déjà dit : sa vraie voix, sans Internet
+            if path and self._son_pret(path):
+                return path, False
+        if self.piper_pret():
+            return self._piper_clip(text)
+        raise ConnectionError("Edge au repos après un échec")
+
+    def piper_pret(self) -> bool:
+        """Piper est-il installé avec sa voix déjà sur le disque ? (Rien n'est téléchargé au milieu d'une réponse.)"""
+        if getattr(self, "_piper_broken", False):
+            return False
+        import importlib.util
+        try:
+            if not (importlib.util.find_spec("piper") or importlib.util.find_spec("piper_tts")):
+                return False
+            model, conf = piper_files(str(self.cfg.get("tts_voix_locale", PIPER_VOICE)))
+            return model.exists() and conf.exists()
+        except Exception:
+            return False
+
+    def _cache_edge(self, text: str) -> str:
+        """Où est rangée cette phrase dite par la voix choisie ("" si elle est trop longue pour être gardée)."""
+        if len(text) > 60:
+            return ""
+        from . import config as _config
+        voice, rate = self.cfg.get("tts_voix", ""), self.cfg.get("tts_vitesse", "+0%")
+        return str(_config.DATA / "voix_cache" / (hashlib.sha1(f"{voice}|{rate}|{text}".encode()).hexdigest()[:20] + ".mp3"))
+
+    @staticmethod
+    def _son_pret(path: str) -> bool:
+        return os.path.exists(path) and os.path.getsize(path) > 500
+
+    def preparer_accuses(self, attente: float = 20.0, phrases=ACCUSES) -> threading.Thread | None:
+        """Prépare en fond les accusés courants qui manquent au cache (une fois par voix et par vitesse)."""
+        if self._engine() != "edge":
+            return None
+
+        def travail() -> None:
+            time.sleep(attente)                         # le démarrage d'abord
+            for phrase in phrases:
+                if self._son_pret(self._cache_edge(phrase)):
+                    continue
+                if time.monotonic() < self._edge_repos or self.speaking.is_set():
+                    return                              # la suite au prochain lancement
+                try:
+                    self._edge_clip(phrase)
+                except Exception:
+                    return                              # pas d'Internet : tant pis, rien à annoncer
+        fil = threading.Thread(target=travail, daemon=True, name="accuses")
+        fil.start()
+        return fil
 
     def _edge_clip(self, text: str) -> tuple[str, bool]:
         """Fichier son d'une phrase. Les phrases courtes (« C'est fait. ») sont gardées sur le disque : la
         fois suivante elles partent tout de suite, sans passer par Internet. Renvoie (chemin, à effacer)."""
         import edge_tts
         voice, rate = self.cfg["tts_voix"], self.cfg.get("tts_vitesse", "+0%")
-        keep = len(text) <= 60
+        final = self._cache_edge(text)
+        keep = bool(final)
         if keep:
-            from . import config as _config
-            folder = _config.DATA / "voix_cache"
-            folder.mkdir(parents=True, exist_ok=True)
-            path = str(folder / (hashlib.sha1(f"{voice}|{rate}|{text}".encode()).hexdigest()[:20] + ".mp3"))
-            if os.path.exists(path) and os.path.getsize(path) > 500:
-                return path, False
-        else:
-            fd, path = tempfile.mkstemp(suffix=".mp3")
-            os.close(fd)
+            if self._son_pret(final):
+                return final, False
+            os.makedirs(os.path.dirname(final), exist_ok=True)
+        fd, path = tempfile.mkstemp(suffix=".mp3", dir=os.path.dirname(final) if keep else None)
+        os.close(fd)
+        lent = EDGE_LENT if self.piper_pret() else EDGE_LENT_SANS_PIPER
         try:
-            async def synth() -> None:              # 0.44 : jamais plus de 6 s (12 s vus chez JB), sinon voix Windows
-                await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate).save(path), 6.0)
+            async def synth() -> None:              # 0.44 : jamais plus de 6 s (12 s vus chez JB), sinon voix locale
+                source = edge_tts.Communicate(text, voice, rate=rate).stream().__aiter__()
+                debut, recu = time.monotonic(), False
+                with open(path, "wb") as f:         # 0.45 : l'attente ne porte que sur le premier son, pas la phrase entière
+                    while True:
+                        reste = (6.0 if recu else lent) - (time.monotonic() - debut)
+                        try:
+                            morceau = await asyncio.wait_for(source.__anext__(), max(0.05, reste))
+                        except StopAsyncIteration:
+                            break
+                        except asyncio.TimeoutError:
+                            raise TimeoutError("trop long à finir" if recu else f"pas de son après {lent:.0f} s") from None
+                        if morceau.get("type") == "audio":
+                            f.write(morceau["data"])
+                            recu = True
+                if not recu:
+                    raise ConnectionError("aucun son reçu")
             asyncio.run(synth())
+            if keep:
+                try:
+                    os.replace(path, final)         # rangé seulement une fois complet
+                    path = final
+                except OSError:                     # Windows : le même accusé est en train d'être dit (fichier ouvert)
+                    keep = False
         except BaseException:
             try:
                 os.remove(path)
@@ -520,6 +650,13 @@ class Listener:
     prefix = ""
     keys = None
     _fin_parole = 0.0                       # dernier instant où elle parlait (time.monotonic) : filtre « adressé »
+    config: dict | None = None              # configuration entière (run_voice la donne) : reconnaître un ordre direct
+    device = "cpu"
+    vad = None
+    noise = 30.0
+    avance = None                           # transcription anticipée de la phrase en cours (ecoute.Avance)
+    garde = None                            # ce que le micro entend pendant qu'elle réfléchit (reprise())
+    _strict = False                         # écoute sans mot de réveil en cours
 
     def __init__(self, cfg: dict, speaker: Speaker):
         import numpy as np
@@ -559,7 +696,8 @@ class Listener:
             except Exception as e:
                 print(f"[voix] modèle de réveil rapide '{quick}' indisponible ({e}) : réveil par le modèle principal.")
         if cfg.get("coupure", True):        # écoute pendant qu'elle parle : un mot suffit à la couper
-            self.barge = BargeIn(cfg, self.cut_text, self._cut, said=speaker.said)
+            self.barge = BargeIn(cfg, self.cut_text, self._cut, said=speaker.said, phrase=self._phrase_coupe)
+        self.garde = collections.deque(maxlen=int(25 * SR / FRAME))
         self.vad = EndDetector.create(cfg)  # détecteur de voix : fin de phrase sans attendre 1,3 s de silence
         from . import ecoute
         self.live = ecoute.Live(self.live_text, self._partial)     # ce qu'elle comprend, affiché pendant qu'il parle
@@ -630,6 +768,8 @@ class Listener:
         barge = self.barge
         if barge is not None and (speaking or (self.watch and not self._recording)):
             frame = indata[:, 0].copy()
+            if not speaking and self.garde is not None:
+                self.garde.append(frame)            # 0.45 : dit pendant qu'elle réfléchit, relu après sa réponse
             barge.feed(frame, self._rms(frame), speaking, self.noise)
             return
         if not speaking:                            # Jarvis ne s'écoute pas parler
@@ -662,6 +802,35 @@ class Listener:
             except Exception as e:
                 print(f"[coupure] {type(e).__name__}: {e}")
 
+    def _phrase_coupe(self, text: str) -> bool:
+        from . import adresse
+        return adresse.interrompt(text, self.speaker.said(), self.config, self.cfg.get("noms_tiers") or ())
+
+    def reprise(self) -> str:
+        """Ce qu'il a dit pendant qu'elle réfléchissait, si c'était pour elle (« à Lyon, pour samedi ») ; "" sinon.
+        Rien n'est transcrit s'il n'y a pas eu de parole."""
+        frames, self.garde = list(self.garde or ()), collections.deque(maxlen=int(25 * SR / FRAME))
+        seuil = self._seuil()
+        if sum(1 for f in frames if self._rms(f) > seuil) < 4:
+            return ""
+        if self.vad is not None and not self.vad.parole(frames):
+            return ""
+        self._flush()                               # le micro est rouvert : ce qu'il dit pendant ce calcul est gardé
+        self._keep = True
+        text = self.transcribe(self.np.concatenate(frames).astype("float32") / 32768.0, True, hotwords="Jarvis")
+        if not text:
+            return ""
+        from . import adresse
+        # jugé comme une phrase entendue 10 s après, sans la réponse qu'il n'avait pas encore entendue
+        ok, why = adresse.pour_elle(text, "", 10.0, self.cfg.get("noms_tiers") or (), self.config) \
+            if self.cfg.get("filtre_adresse", True) else (True, "")
+        if not ok:
+            self._ignore(text, why)
+            return ""
+        self._keep = False                          # la suite sera écoutée après la réponse à ceci
+        self.last = {}                              # pas de « délai ressenti » : il a parlé il y a longtemps
+        return text
+
     def take_cut(self):
         """La coupure en attente, s'il y en a une ; l'écoute qui suit reprend là où il a commencé à parler."""
         cut, self.cut = self.cut, None
@@ -681,8 +850,16 @@ class Listener:
     def _rms(self, frame) -> float:
         return float(self.np.sqrt(self.np.mean(frame.astype("float32") ** 2)))
 
-    def _woken(self, how: str) -> str:
-        self._keep = True
+    def _seuil(self) -> float:
+        """Niveau à partir duquel quelqu'un parle peut-être. Le détecteur de voix tranche ensuite : le plancher n'a
+        donc pas besoin de suivre un ventilateur ou la télé au-delà de SEUIL_MAX."""
+        seuil = plancher(self.noise, self.cfg)
+        if self.vad is None or self.vad.failed:
+            return seuil
+        return min(seuil, max(SEUIL_MAX, plancher(0.0, self.cfg)))
+
+    def _annonce(self, how: str) -> None:
+        """Prévient l'interface. how : appui | suite (il enchaîne sa demande : pas de bip par-dessus) | mot | raccourci."""
         if self.on_wake is not None:
             try:
                 try:
@@ -691,7 +868,26 @@ class Listener:
                     self.on_wake()
             except Exception:
                 pass
+
+    def _woken(self, how: str) -> str:
+        self._keep = True
+        self._annonce("suite" if how == "mot" and self._enchaine() else how)
         return how
+
+    def _enchaine(self, secondes: float = 0.32) -> bool:
+        """Après « Hey Jarvis » (détecteur dédié) : continue-t-il à parler ? Les trames lues sont remises en file."""
+        lues, fin = [], time.monotonic() + secondes + 0.3
+        while len(lues) < int(secondes * SR / FRAME) and time.monotonic() < fin:
+            try:
+                lues.append(self.q.get(timeout=0.1))
+            except queue.Empty:
+                continue
+        if lues:
+            with self.q.mutex:
+                self.q.queue.extendleft(reversed(lues))
+                self.q.not_empty.notify()
+        seuil = self._seuil()
+        return sum(1 for f in lues[1:] if self._rms(f) > seuil) >= 2
 
     def quick_text(self, audio, hotwords: str = "Jarvis", model=None) -> str:
         """Transcription éclair pour le réveil : petit modèle, sans recherche ni filtrage."""
@@ -712,38 +908,49 @@ class Listener:
         big = which != "reveil"                     # banc : le modèle principal entend 8 mots sur 10, le petit 5
         return self.quick_text(audio, hotwords="", model=self.whisper if big else None)
 
-    def spot_wake(self, audio) -> tuple[bool, str]:
-        """Le mot de réveil est-il au début de ce qui vient d'être dit ? Essai éclair d'abord ; si le petit
-        modèle ne l'a pas entendu, le modèle principal réécoute le début (2,5 s au plus)."""
+    def spot_wake(self, audio, texte: str | None = None) -> tuple[bool, str]:
+        """Le mot de réveil est-il dans ce qui vient d'être dit ? Sur la carte, dès qu'une demande peut suivre
+        (plus de 1,4 s), le grand modèle transcrit une seule fois. Sinon essai éclair du petit modèle, et le grand
+        réécoute le début (6 s au plus) s'il ne l'a pas entendu. texte : transcription anticipée du grand modèle."""
         t0 = time.time()
-        found, rest = find_wake(self.quick_text(audio), partout=True) if self.fast else (False, "")
-        how = "rapide"
-        if not found:
-            how = "principal"
-            found, rest = find_wake(self.transcribe(audio[:int(SR * 6)], hotwords="Jarvis"), partout=True)
-            if found and len(audio) > SR * 6:
-                rest = "?"                                      # la suite n'a pas été transcrite
+        court = len(audio) <= SR * 1.4
+        une_fois = texte is not None or (self.device == "cuda" and not court)
+        if une_fois:
+            how, entendu = "principal", texte if texte is not None else self.transcribe(audio, hotwords="Jarvis")
+            found, rest = find_wake(entendu, partout=True)
+        else:
+            entendu = self.quick_text(audio) if self.fast else ""
+            found, rest = find_wake(entendu, partout=True)
+            how = "rapide"
+            if not found:
+                how, entendu = "principal", self.transcribe(audio[:int(SR * 6)], hotwords="Jarvis")
+                found, rest = find_wake(entendu, partout=True)
+                if found and len(audio) > SR * 6:
+                    rest = "?"                                  # la suite n'a pas été transcrite
         if not found:
             return False, ""
+        avant = demande_avant(entendu, self.config) if not rest and len(audio) <= SR * 6 else ""
         print(f"[voix] réveil reconnu en {(time.time() - t0) * 1000:.0f} ms (modèle {how}).")
-        if self.on_wake is not None:                            # l'interface réagit tout de suite
-            try:
-                self.on_wake()
-            except Exception:
-                pass
-        if how == "principal" and len(audio) <= SR * 6:        # le principal a déjà tout entendu
+        self._annonce("suite" if rest or avant else "mot")      # l'interface réagit tout de suite
+        if avant:                                               # « ouvre Chrome, Jarvis »
+            if how == "rapide" and not court:
+                avant = demande_avant(self.transcribe(audio, hotwords="Jarvis"), self.config) or avant
+            return True, avant
+        if une_fois or (how == "principal" and len(audio) <= SR * 6):   # le principal a déjà tout entendu
             pass
-        elif rest and len(audio) > SR * 1.4:                    # une demande suit : le modèle principal la relit
+        elif rest and (not court or self.device == "cuda"):     # une demande suit : le modèle principal la relit
             again, better = find_wake(self.transcribe(audio, hotwords="Jarvis"), partout=True)
-            rest = better if again else ("" if rest == "?" else rest)
+            rest = better if again and (better or not court) else ("" if rest == "?" else rest)
         elif rest == "?":
             rest = ""
         return True, rest
 
     def wait_for_wake(self) -> str:
-        """Bloque jusqu'au réveil. Trois façons de la réveiller, en même temps : dire « Jarvis » (seul ou en
-        tête de phrase, reconnu par Whisper), dire « Hey Jarvis » (détecteur dédié), ou le raccourci / le clic
-        sur la forme. Renvoie 'mot' ou 'raccourci'."""
+        """Bloque jusqu'au réveil. Trois façons de la réveiller, en même temps : dire « Jarvis » (seul, en tête ou en
+        fin de phrase, reconnu par Whisper), dire « Hey Jarvis » (détecteur dédié), ou le raccourci / le clic sur la
+        forme. Renvoie 'mot' ou 'raccourci'.
+        0.45 : le détecteur de voix est consulté ici aussi. Un bruit constant (ventilateur, hotte) n'est plus
+        découpé en tranches de 12 s, et Whisper n'est jamais lancé sur un son sans parole."""
         np = self.np
         self._flush()
         self.hotkey.clear()
@@ -753,7 +960,8 @@ class Listener:
         threshold = float(self.cfg.get("seuil_reveil", 0.5))
         by_name = str(self.cfg.get("mot_reveil", "jarvis")).lower() != "hey_jarvis"     # « Jarvis » tout court
         pre = collections.deque(maxlen=4)
-        chunks, quiet, speaking = [], 0, False
+        chunks, quiet, speaking, parole = [], 0, False, False
+        avance = self._nouvelle_avance(lambda audio: self.transcribe(audio, hotwords="Jarvis"), jetees_max=1)
         while True:
             if self.ptt.is_set():                               # appui-pour-parler : le début de sa phrase est déjà là
                 self._flush()
@@ -776,11 +984,13 @@ class Listener:
             if not by_name:
                 self.noise = 0.97 * self.noise + 0.03 * level
                 continue
-            limit = plancher(self.noise, self.cfg)
+            limit = self._seuil()
             if not speaking:
                 pre.append(frame)
                 if level > limit:
-                    speaking, quiet, chunks = True, 0, list(pre)
+                    speaking, quiet, chunks, parole = True, 0, list(pre), False
+                    if avance is not None:
+                        avance.debut()
                 else:
                     self.noise = 0.97 * self.noise + 0.03 * level
                 continue
@@ -789,20 +999,45 @@ class Listener:
             seconds = len(chunks) * FRAME / SR
             spoken = seconds - quiet * FRAME / SR
             enough = 4 if spoken < 1.3 else 8                   # « Jarvis » seul : 0,3 s de silence suffisent
-            if quiet < enough and seconds < 12:                 # sinon on attend la fin de la phrase (0,6 s)
+            fini = False
+            vad = self.vad if self.vad is not None and not self.vad.failed else None
+            if vad is not None and quiet < enough and len(chunks) % 4 == 0 and len(chunks) >= 8:
+                if not parole:
+                    parole = vad.parole(chunks[-24:])
+                if parole:                                      # il parle dans le bruit : la fin est dans la voix
+                    fini = seconds > 1.0 and vad.ended(chunks, 0.4)
+                elif len(chunks) >= 24:                         # 2 s de bruit sans un mot : on s'y habitue, sans Whisper
+                    niveaux = sorted(self._rms(f) for f in chunks[-24:])
+                    self.noise = max(self.noise, min(niveaux[len(niveaux) // 2], SEUIL_MAX / 4))
+                    del chunks[:-10]
+            if avance is not None:
+                if quiet == 0:
+                    avance.jeter()
+                elif quiet >= avance.SILENCE and spoken >= 1.3 and (vad is None or parole or vad.parole(chunks)):
+                    avance.lancer(chunks)
+            if not fini and quiet < enough and seconds < 12:    # sinon on attend la fin de la phrase (0,6 s)
                 continue
             speaking = False
-            if seconds < 0.4:
-                continue
+            if seconds < 0.4 or (vad is not None and not parole and not vad.parole(chunks)):
+                continue                                        # porte, clavier, chaise : personne n'a parlé
             audio = np.concatenate(chunks).astype("float32") / 32768.0
             t_end = time.monotonic()
-            found, rest = self.spot_wake(audio)
+            silence = vad.silence if fini else quiet * FRAME / SR
+            texte = avance.prendre(len(chunks)) if avance is not None else None
+            found, rest = self.spot_wake(audio, texte) if texte is not None else self.spot_wake(audio)
             if found:
-                self.last = {"parole": spoken, "fin": quiet * FRAME / SR, "fin_par": "silence", "t_fin": t_end,
-                             "transcription": time.monotonic() - t_end, "modele": f"{self.model_name}, {self.device}"}
+                self.last = {"parole": max(0.0, seconds - silence), "fin": silence, "fin_par": "détecteur (bruit)" if fini else "silence",
+                             "t_fin": t_end, "transcription": time.monotonic() - t_end, "modele": f"{self.model_name}, {self.device}"}
                 self.pending = rest
                 self._keep = True
                 return "mot"
+
+    def _nouvelle_avance(self, transcribe, jetees_max: int = 3):
+        """Transcription anticipée : seulement sur la carte (sur le processeur, un calcul jeté coûte trop cher)."""
+        if self.device != "cuda" or not self.cfg.get("transcription_anticipee", True):
+            return None
+        from . import ecoute
+        return ecoute.Avance(transcribe, jetees_max=jetees_max)
 
     def record(self, start_timeout: float = 6.0, max_seconds: float | None = None, silence: float | None = None):
         """Enregistre une phrase. Renvoie l'audio (float32) ou None si personne n'a parlé.
@@ -820,10 +1055,11 @@ class Listener:
             self._keep = False
         else:
             self._flush()
-        threshold = plancher(self.noise, self.cfg)
+        threshold = self._seuil()
         silence_frames = int(float(silence if silence else self.cfg.get("silence_fin", 1.0)) * SR / FRAME)
-        vad = self.vad if silence is None else None             # dictée : on tolère les pauses
-        vad_frames = max(2, int(round(vad.tail * SR / FRAME))) if vad else 0
+        vad = self.vad if self.vad is not None and not self.vad.failed else None
+        # dictée : on tolère les pauses, mais le détecteur de voix reste consulté (120 s bloquées dans le bruit avant la 0.45)
+        pause = float(silence) if silence else None
         t0 = time.time()
         self._recording = True                                  # une question oui / non passe avant le guet de « stop »
         if self.live is not None:
@@ -831,17 +1067,20 @@ class Listener:
             self.live.prefix = self.prefix
             self.live.off = not self.cfg.get("transcription_directe", True)
         try:
-            return self._record(np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, vad_frames)
+            return self._record(np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, pause)
         finally:
             self._recording = False
             if self.live is not None:
                 self.live.stop()
 
-    def _record(self, np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, vad_frames):
+    def _record(self, np, t0, start_timeout, max_seconds, threshold, silence_frames, vad, pause=None):
         from . import ecoute
         pre = collections.deque(maxlen=5)
         chunks, started, quiet, loud, by = [], False, 0, 0, "silence"
         held = False
+        parole, avance = False, self.avance                     # le détecteur a-t-il entendu quelqu'un ?
+        if avance is not None:
+            avance.debut()
         while True:
             if self.cancel.is_set():
                 return None
@@ -864,26 +1103,37 @@ class Listener:
                 if loud >= 2 or held:
                     started = True
                     chunks.extend(pre)
-                elif time.time() - t0 > start_timeout:
-                    return None
+                elif time.time() - t0 > start_timeout and not loud and self.q.empty():
+                    return None                                 # (tout ce qui attendait dans la file a été écouté)
             else:
                 chunks.append(frame)
                 quiet = quiet + 1 if level < threshold else 0
-                if self.live is not None:
+                if avance is not None and not held:             # transcrire dès le premier silence, jeter s'il reprend
+                    if quiet == 0:
+                        avance.jeter()
+                    elif quiet >= avance.SILENCE and 0.4 < (len(chunks) - quiet) * FRAME / SR <= 8.0:
+                        avance.lancer(chunks)
+                if self.live is not None and not (avance is not None and avance.n):
                     self.live.feed(chunks, quiet)
                 if len(chunks) * FRAME / SR > max_seconds:
                     break
                 if held:
                     continue
+                if vad and not parole and len(chunks) >= 8 and len(chunks) % 4 == 0:
+                    parole = vad.parole(chunks[-24:])
+                    if not parole and len(chunks) >= 19 and time.time() - t0 > start_timeout:
+                        return None                             # du bruit, personne ne parle : on n'enregistre pas 300 s
+                if self._strict and len(chunks) >= 250 and len(chunks) % 62 == 0 and self._piece(len(chunks)):
+                    return None                                 # 20 s et plus de parole qui n'est pas pour elle (télé)
                 if vad:                                         # plus il parle longtemps, plus ses pauses sont tolérées
-                    wait = ecoute.patience((len(chunks) - quiet) * FRAME / SR, self.cfg, vad.tail)
+                    wait = pause or ecoute.patience((len(chunks) - quiet) * FRAME / SR, self.cfg, vad.tail)
                     need = max(2, int(round(wait * SR / FRAME)))
                     limit = max(silence_frames, need + int(0.6 * SR / FRAME))
                 else:
                     wait, need, limit = 0.0, 0, silence_frames
                 if quiet >= limit:
                     break
-                if vad and len(chunks) >= 8 and need <= quiet < limit and quiet % 2 == 0:
+                if vad and len(chunks) >= 8 and need <= quiet < limit and (quiet - need) % 2 == 0:
                     if vad.ended(chunks, wait):
                         by = "détecteur"
                         break
@@ -895,10 +1145,38 @@ class Listener:
                         break
         if not chunks:
             return None
-        end = quiet * FRAME / SR
+        end = vad.silence if vad and by.startswith("détecteur (") else quiet * FRAME / SR
         self.last = {"parole": max(0.0, len(chunks) * FRAME / SR - end), "fin": end, "fin_par": by,
                      "t_fin": time.monotonic()}
+        self._trames = len(chunks)
         return np.concatenate(chunks).astype("float32") / 32768.0
+
+    def _piece(self, trames: int = 0) -> bool:
+        """Longue parole sans mot de réveil : ce qui est déjà compris est-il manifestement pour quelqu'un d'autre ?
+        Une vraie explication à Jarvis continue (duree_max : 300 s) ; la télé ne tient plus le micro ouvert. Un récit à
+        la première personne (« j'ai reçu un devis… ») a jusqu'à 60 s : la demande vient souvent à la fin."""
+        texte = str(getattr(self.live, "last", "") or "")
+        if len(texte.split()) < 20 or not self.cfg.get("filtre_adresse", True):
+            return False
+        from . import adresse
+        if len(re.findall(r"\bj'|\b(?:je|mon|ma|mes|moi)\b", _plain(texte))) >= 3 and trames * FRAME / SR < 60 \
+                and not adresse.pour_quelqu_un(texte, self.cfg.get("noms_tiers") or ()).startswith(("prénom", "téléphone")):
+            return False
+        ok, why = self._juge(texte)
+        if not ok:
+            self._ignore(texte[:200] + "…", why)
+        return not ok
+
+    def _texte(self, audio, strict: bool, hotwords: str) -> str:
+        """Texte de la phrase qui vient d'être enregistrée : la transcription anticipée si elle la couvre."""
+        if self.avance is not None and self.last.get("fin_par") != "appui":
+            vad = self.vad if self.vad is not None and not self.vad.failed else None
+            par_vad = str(self.last.get("fin_par", "")).startswith("détecteur")
+            text = self.avance.prendre(self._trames, vad.silence if vad and par_vad else 0.0 if vad else None)
+            if text is not None:
+                self.last["anticipee"] = True
+                return text
+        return self.transcribe(audio, strict, hotwords=hotwords)
 
     def transcribe(self, audio, strict: bool = False, hotwords: str | None = None) -> str:
         """Texte reconnu, ou "" si ce n'est pas de la parole nette. strict = écoute sans mot de réveil
@@ -914,8 +1192,12 @@ class Listener:
         except TypeError:                                       # version de Whisper sans l'option hotwords
             segments, _ = self.whisper.transcribe(audio, **options)
         floor = -0.75 if strict else -1.1
-        kept = [s for s in segments if s.no_speech_prob < 0.5 and s.avg_logprob > floor
-                and s.compression_ratio < 2.4]
+        segments = [s for s in segments if s.no_speech_prob < 0.5 and s.compression_ratio < 2.4]
+        kept = [s for s in segments if s.avg_logprob > floor]
+        if kept and len(kept) < len(segments):      # un bout douteux au milieu d'une phrase comprise : « mais pas la
+            doute = [s for s in segments if s.avg_logprob <= floor]     # facture » perdu sans bruit inversait le sens
+            print("[voix] passage peu sûr : " + " ".join(s.text.strip() for s in doute))
+            kept = [s for s in segments if s.avg_logprob > floor - 0.35]
         text = " ".join(s.text.strip() for s in kept).strip()
         # phrases que Whisper invente sur du silence ou de la musique
         if re.search(r"sous-titr|merci d'avoir regard|abonnez-vous|amara\.org|^\W*$", text, flags=re.I):
@@ -923,25 +1205,66 @@ class Listener:
         if strict and len(text.split()) < 2:        # un mot isolé sans mot de réveil : seulement une réponse courante
             from .core import plain
             if re.sub(r"[^a-z' -]", "", plain(text)).strip() not in SHORT_OK:
-                return ""
+                from . import adresse               # 0.45 : « développe », « copie », ou la réponse à sa question
+                if not adresse.mot_seul(text, self.config, question=self._question_en_attente()):
+                    return ""
+        return text
+
+    def _question_en_attente(self) -> bool:
+        """Vient-elle de finir une réponse par une question (moins de 15 s) ? Alors un mot suffit (« Paris », « deux »)."""
+        from . import core as _core
+        last = _core.DERNIERE
+        fin = max(self._fin_parole, float(last.get("t") or 0.0))
+        return bool(str(last.get("texte") or "").rstrip(" »\"')").endswith("?") and fin and time.monotonic() - fin < 15 + 3)
+
+    def _suite(self, text: str) -> str:
+        """Demande dite avec « Jarvis, … » : finie (ordre direct, question), elle part tout de suite ; en suspens
+        (« … et », « euh »), on attend 1,5 s ; sinon jusqu'à 1,1 s après sa dernière parole (« cherche un hôtel… à
+        Lyon pour samedi »), le temps de reconnaissance étant déjà compté."""
+        from . import adresse, ecoute
+        first, reprises = dict(self.last), 0
+        for _ in range(3):
+            suspens = ecoute.unfinished(text)
+            if self.cancel.is_set() or (not suspens and (reprises or adresse.complete(text, self.config))):
+                break
+            attente = 1.5
+            if not suspens:
+                ecoule = time.monotonic() - first["t_fin"] + first.get("fin", 0.0) if first.get("t_fin") else 0.0
+                attente = max(0.05, 1.1 - ecoule)
+            self._keep = True                       # ce qui est dit pendant la reconnaissance est dans la file
+            more = self.record(start_timeout=attente)
+            if more is None:
+                break
+            rest = self.transcribe(more)
+            if not rest:                            # le bip, une chaise : la première phrase reste la bonne
+                break
+            reprises += 1
+            text = ecoute.join(text if suspens else text.rstrip(" .!?…"), rest)
+            first.update(parole=first.get("parole", 0.0) + self.last.get("parole", 0.0),
+                         t_fin=self.last.get("t_fin"), fin=self.last.get("fin", 0.0), reprises=reprises)
+        self._keep = False
+        self.last = first
         return text
 
     def listen(self, start_timeout: float = 6.0, strict: bool = False) -> str:
         if self.pending:
             text, self.pending = self.pending, ""
-            more = self.record(start_timeout=0.6)   # il a marqué une pause et continue sa phrase : on la prend entière
-            if more is not None:
-                rest = self.transcribe(more)
-                if rest:
-                    text = f"{text.rstrip(' .!?…')} {rest}"
-            return text
+            self.prefix = ""
+            return self._suite(text)
         self.prefix = ""
-        audio = self.record(start_timeout=start_timeout)
-        if audio is None:
-            return ""
-        t0 = time.monotonic()
-        held = self.last.get("fin_par") == "appui"
-        text = self.transcribe(audio, strict and not held, hotwords="Jarvis")
+        self.avance = self._nouvelle_avance(lambda audio: self.transcribe(audio, strict, hotwords="Jarvis"))
+        self._strict = strict
+        for _ in range(min(25, len(self.garde or ()))):     # question en pleine demande : le « oui » parti avant le bip
+            self.garde.pop()                                # n'est pas une nouvelle demande à relire après la réponse
+        try:
+            audio = self.record(start_timeout=start_timeout)
+            if audio is None:
+                return ""
+            t0 = time.monotonic()
+            held = self.last.get("fin_par") == "appui"
+            text = self._texte(audio, strict and not held, "Jarvis")
+        finally:
+            self.avance, self._strict = None, False
         self.last.update(transcription=time.monotonic() - t0, modele=f"{self.model_name}, {self.device}")
         first = dict(self.last)
         from . import ecoute
@@ -966,7 +1289,7 @@ class Listener:
                 text = ecoute.join(text, rest)
                 first["parole"] = first.get("parole", 0.0) + self.last.get("parole", 0.0)
         self.prefix = ""
-        first.update(t_fin=self.last.get("t_fin", first.get("t_fin")), reprises=again)
+        first.update(t_fin=self.last.get("t_fin", first.get("t_fin")), fin=self.last.get("fin", first.get("fin")), reprises=again)
         self.last = first
         if text and strict and not held and not self.for_me(text):
             text = ""                               # conversation de la pièce : elle se tait
@@ -979,6 +1302,18 @@ class Listener:
         note (« [écoute] ignoré : … » dans la console et data/journal.log). voix.filtre_adresse: false = tout passe."""
         if not self.cfg.get("filtre_adresse", True):
             return True
+        try:                                            # 0.45 : numéros affichés ou défilement en cours : « 12 », « stop »
+            from .gestes_voix import attendu
+            if attendu(text):
+                return True
+        except Exception:
+            pass
+        ok, why = self._juge(text)
+        if not ok:
+            self._ignore(text, why)
+        return ok
+
+    def _juge(self, text: str) -> tuple[bool, str]:
         try:
             from . import core as _core
             last = dict(_core.DERNIERE)
@@ -987,15 +1322,16 @@ class Listener:
         spoken = float(self.last.get("parole") or 0.0)
         end = max(self._fin_parole, float(last.get("t") or 0.0))
         since = max(0.0, time.monotonic() - spoken - end) if end else None
-        ok, why = adressee(text, str(last.get("texte") or ""), since, self.cfg.get("noms_tiers") or ())
-        if not ok:
-            print(f"[écoute] ignoré : {text}  ({why})")
-            try:
-                from .core import journal
-                journal("écoute", f"ignoré : {text} ({why})")
-            except Exception:
-                pass
-        return ok
+        from . import adresse
+        return adresse.pour_elle(text, str(last.get("texte") or ""), since, self.cfg.get("noms_tiers") or (), self.config)
+
+    def _ignore(self, text: str, why: str) -> None:
+        print(f"[écoute] ignoré : {text}  ({why})")
+        try:
+            from .core import journal
+            journal("écoute", f"ignoré : {text} ({why})")
+        except Exception:
+            pass
 
     def dictate(self, end_words=None, idle: float = 20.0) -> str:
         """Dictée longue : écoute phrase après phrase, en tolérant les pauses, jusqu'à « fin de dictée »
@@ -1044,10 +1380,18 @@ CUTS = [
     ("stop", ("pas", "la", "peine"), False), ("stop", ("mauvaise", "route"), False), ("stop", ("non",), True),
     ("tais", ("tais", "toi"), False), ("tais", ("silence",), False), ("tais", ("chut",), False),
     ("tais", ("ca", "suffit"), False), ("tais", ("jarvis",), False), ("tais", ("j", "ai", "compris"), False),
-    ("tais", ("c", "est", "bon"), True),
+    ("tais", ("c", "est", "bon"), True), ("tais", ("attends",), True), ("tais", ("merci",), True), ("tais", ("pause",), True),
 ]
+# ordres qui la coupent et restent des ordres (« moins fort » baisse le son) : rien n'est retiré de la phrase
+CUT_ORDRES = [("moins", "fort"), ("plus", "fort"), ("plus", "court"), ("moins", "vite"), ("plus", "vite"), ("plus", "lentement"),
+              ("parle", "moins"), ("parle", "plus")]
+# « annule le rendez-vous », « arrête Spotify » : le verbe fait partie de l'ordre… sauf s'il vise ce qu'elle dit
+_VERBES_COUPE = {"arrete", "arretes", "arretez", "annule", "stoppe", "stop"}
+_DETERMINANTS = set("le la les l mon ma mes un une du des ce cet cette ton ta tes".split())
+_SA_PAROLE = set("peu instant moment reponse demande recherche lecture discours phrase blabla explication explications voix histoire truc".split())
 CUT_FILLER = frozenset("avec ca cela c est bon merci s il te plait maintenant tout de suite oui ok d accord jarvis "
-                       "non mais la pas peine ne t j ai compris ce que tu dis fais une hein voila".split())
+                       "non mais la pas peine ne t j ai compris ce que tu dis fais une hein voila beaucoup bien "
+                       "je reflechis deux trois un seconde secondes minute minutes instant peu".split())
 WORD = re.compile(r"[^\W_]+")
 
 
@@ -1069,10 +1413,11 @@ def _cut_at(words: list[str], i: int, cuts: list):
     return None
 
 
-def spot_cut(text: str, said: str = "", loud: bool = True, extra=(), strict: bool = False) -> str | None:
+def spot_cut(text: str, said: str = "", loud: bool = True, extra=(), strict: bool = False, parle: bool = True) -> str | None:
     """Y a-t-il un mot de coupure dans ce que le micro vient d'entendre ? said = ce que Jarvis est en train
     de dire : un mot qu'elle prononce elle-même ne compte pas (écho des enceintes). strict = tous les mots
-    doivent être dits plus fort que l'écho (réglage coupure: fort). Renvoie 'stop', 'tais' ou None."""
+    doivent être dits plus fort que l'écho (réglage coupure: fort). parle = elle parle vraiment : sinon (elle
+    réfléchit), « merci » ou « attends » dits dans la pièce ne font pas perdre sa réponse. Renvoie 'stop', 'tais' ou None."""
     words = [t for t, _ in _tokens(text)]
     own = {t for t, _ in _tokens(said)}
     cuts = _cut_list(extra)
@@ -1086,10 +1431,34 @@ def spot_cut(text: str, said: str = "", loud: bool = True, extra=(), strict: boo
         kind, n, weak = found
         if all(w in own for w in words[i:i + n]):
             continue
+        if words[i] in ("attends", "merci", "pause") and (not parle or (words[i] == "merci" and any(
+                w not in CUT_FILLER for w in words[i + 1:]))):
+            continue                                        # « merci papa » : à quelqu'un d'autre
         if (weak and (i != first or not loud)) or (strict and not loud):
             continue
         return kind
+    if loud and parle and any(tuple(words[first:first + len(o)]) == o for o in CUT_ORDRES):
+        return "tais"
     return None
+
+
+def _ordre_entier(text: str, toks: list, i: int) -> bool:
+    """« annule le rendez-vous de demain », « arrête Spotify » : au mot i commence un ordre, pas une coupure.
+    Une ponctuation juste après (« Arrête, la météo de Caen ») en fait une coupure."""
+    if toks[i][0] not in _VERBES_COUPE or i + 1 >= len(toks):
+        return False
+    mot, place = toks[i + 1]
+    entre = text[toks[i][1]:place]
+    if re.search(r"[,.;:!?…]", entre):
+        return False
+    brut = WORD.match(text, place).group()
+    if brut.lower() == "là":
+        return False
+    if [t for t, _ in toks[i + 1:i + 3]] == ["un", "peu"]:                  # « arrête un peu la musique », mais « arrête un peu »
+        return i + 3 < len(toks) and toks[i + 3][0] in _DETERMINANTS
+    if mot in _DETERMINANTS:
+        return i + 2 < len(toks) and toks[i + 2][0] not in _SA_PAROLE
+    return brut[:1].isupper() and len(brut) > 2 and mot != "jarvis"         # « arrête Spotify »
 
 
 def follow_up(text: str, said: str = "", extra=()) -> str:
@@ -1106,16 +1475,27 @@ def follow_up(text: str, said: str = "", extra=()) -> str:
         return text.strip() if len(mine) >= 2 and len(mine) * 2 >= len(words) else ""
     i = last = start
     while i < len(words):                                   # « stop, non, tu fais une mauvaise route, … »
+        if _ordre_entier(text, toks, i):
+            return text[toks[i][1]:].strip()
         found = _cut_at(words, i, cuts)
         if found:
             i += found[1]
             last = i
+            if i + 1 < len(words) and words[i - 1] in _VERBES_COUPE and words[i] in _DETERMINANTS and words[i + 1] in _SA_PAROLE \
+                    and not re.search(r"[,.;:!?…]", text[toks[i - 1][1]:toks[i + 1][1]]):
+                i += 2                                      # « arrête ta réponse » : il la fait taire, rien de plus
+                last = i
+            elif i + 1 < len(words) and words[i - 1] in _VERBES_COUPE and words[i] == "de" and re.search(r"(?:er|ir|re)$", words[i + 1]):
+                i += 2                                      # « arrête de parler », « arrête de chercher et ouvre Chrome »
+                last = i
         elif words[i] in CUT_FILLER:
             i += 1
         else:
             break
     if i >= len(words):                                     # « t'embête pas avec ça », « c'est bon merci »
         return ""
+    if last > start and words[last] in ("et", "puis") and last + 1 < len(words) and words[last - 1] not in _VERBES_COUPE:
+        last += 1
     return text[toks[last][1]:].strip()
 
 
@@ -1181,7 +1561,7 @@ def adressee(text: str, derniere: str = "", depuis: float | None = None, tiers=(
     if not p:
         return False, "vide"
     words = re.findall(r"[a-z']+", p)
-    if any(_looks_like_jarvis(re.sub(r"[^a-z]", "", w)) for w in words) or find_wake(raw)[0]:
+    if find_wake(raw, partout=True)[0]:         # « il a parlé de Jarvis » ne l'appelle pas (0.45)
         return True, "nommée"
     score, why = 0, []
 
@@ -1242,7 +1622,10 @@ class BargeIn:
     on_cut(genre, texte, trames) au premier mot reconnu. Contre l'écho : les mots qu'elle dit elle-même sont
     écartés, et le niveau habituel du micro pendant qu'elle parle sert de repère (plus fort = c'est lui)."""
 
-    def __init__(self, cfg: dict, transcribe, on_cut, said=None, threaded: bool = True):
+    def __init__(self, cfg: dict, transcribe, on_cut, said=None, threaded: bool = True, phrase=None):
+        # phrase(texte) -> bool : phrase ordinaire qui la coupe (« non, à Marseille ») ; voix.coupure_phrase: false = jamais
+        self.phrase = phrase if cfg.get("coupure_phrase", True) else None
+        self._vues = 0
         self.transcribe, self.on_cut, self.said, self.threaded = transcribe, on_cut, said or (lambda: ""), threaded
         self.strict = str(cfg.get("coupure", True)).lower() == "fort"
         self.sens = float(cfg.get("coupure_sensibilite", 1.8))
@@ -1309,16 +1692,21 @@ class BargeIn:
             self.busy, self.fresh, self.since = True, 0, 0
             frames, loud = self._segment(speaking, noise), self.loud(speaking, noise)
         if self.threaded:
-            threading.Thread(target=self._check, args=(frames, loud), daemon=True).start()
+            threading.Thread(target=self._check, args=(frames, loud, speaking), daemon=True).start()
         else:
-            self._check(frames, loud)
+            self._check(frames, loud, speaking)
 
-    def _check(self, frames, loud: bool) -> None:
+    def _check(self, frames, loud: bool, speaking: bool = False) -> None:
         try:
             import numpy as np
             text = self.transcribe(np.concatenate(frames).astype("float32") / 32768.0)
-            kind = spot_cut(text, self.said(), loud, self.extra, self.strict) if text else None
+            kind = spot_cut(text, self.said(), loud, self.extra, self.strict, parle=speaking) if text else None
+            if not kind and self.phrase is not None:        # phrase ordinaire : plus fort que l'écho, comprise deux fois
+                net = bool(speaking and loud and text and self.phrase(text))        # de suite (un écho mal entendu, non)
+                self._vues = self._vues + 1 if net else 0
+                kind = "tais" if self._vues >= 2 else None
             if kind:
+                self._vues = 0
                 with self._lock:
                     frames = list(self.window)
                 self.on_cut(kind, text, frames)
@@ -1507,6 +1895,7 @@ class EndDetector:
     def __init__(self, tail: float, detect):
         self.tail, self.detect = tail, detect        # detect(audio float32) -> [(début, fin) en échantillons]
         self.failed = False
+        self.silence = 0.0                           # secondes sans parole à la fin, au dernier « ended » vrai
 
     @classmethod
     def create(cls, cfg: dict, detect=None) -> "EndDetector | None":
@@ -1544,7 +1933,26 @@ class EndDetector:
             return False
         if not spans:
             return False                                    # rien reconnu comme parole : prudence, on attend
-        return max(end for _, end in spans) <= len(window) - int(tail * SR)
+        fin = max(end for _, end in spans)
+        self.silence = (len(window) - fin) / SR
+        return fin <= len(window) - int(tail * SR)
+
+    def parole(self, chunks) -> bool:
+        """Y a-t-il de la parole dans ces trames ? Une voix lointaine est d'abord ramenée à un niveau normal. Au moindre
+        souci, vrai : mieux vaut transcrire pour rien que ne pas entendre."""
+        if self.failed:
+            return True
+        import numpy as np
+        window = np.concatenate(chunks).astype("float32") / 32768.0
+        haut = float(np.percentile(np.abs(window), 99.5)) if len(window) else 0.0
+        if 0.0 < haut < 0.2:
+            window = np.clip(window * min(10.0, 0.2 / haut), -1.0, 1.0)
+        try:
+            return bool(self.detect(window))
+        except Exception as e:
+            self.failed = True
+            print(f"[voix] détecteur de voix en panne ({type(e).__name__}: {e}) : fin de phrase au silence.")
+            return True
 
 
 def load_wake_model(name: str, loader=None, downloader=None, folder=None):

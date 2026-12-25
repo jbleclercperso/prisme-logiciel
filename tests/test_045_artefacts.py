@@ -76,16 +76,16 @@ def test_quand_un_document():
 
 
 def test_consigne_neutre():
-    """La consigne ajoutée ne doit ni appeler des outils, ni passer pour un ordre compliqué, et s'enlève sans trace."""
+    """La consigne ajoutée s'enlève sans trace : le choix des outils et la réflexion ne voient que la phrase de JB."""
     from jarvis import brain
-    from jarvis.tools import registry
+    from jarvis.tools import runtime
     for genre in list(D._SQUELETTES) + [""]:
         c = D.consigne("résume-moi Dune", genre)
-        assert not brain.ordre_complexe(c) and not brain.agace(c) and c.count("\n---\n") == 1
+        assert not brain.agace(c) and c.count("\n---\n") == 1 and len(c) < 1100, (genre, len(c))
         t = "[Rappels]\nrésume-moi Dune"
         assert D.sans_consigne(t + c) == t
-        if genre not in ("tutoriel", "programme", "traduction"):
-            assert not registry.familles(c), (genre, registry.familles(c))
+        runtime.phrase = "résume-moi Dune"
+        assert brain.OllamaBrain._phrase(t + c) == "résume-moi Dune"
     s = D.Seance("raccourcis-le", "resume", ("raccourcir", ""), {"ident": "x", "titre": "Dune", "donnees": {"md": DOC}})
     d = s.demande("raccourcis-le")
     assert DOC in d and D.sans_consigne(d).strip() == "raccourcis-le"
@@ -252,6 +252,13 @@ def test_modifier_le_document():
     faux.reponses = ["Plus court.\n---\n# Dune\nUn désert, une épice, un messie."]
     c.ask("raccourcis-le")
     assert A._etat["items"][-1]["donnees"]["md"].endswith("un messie.") and A._etat["items"][-1]["donnees"]["version"] == 3
+    A._etat["items"][-1]["donnees"]["md"] = "# Long\n" + "Une phrase assez longue pour compter dans la fenêtre. " * 80
+    faux.recus.clear()
+    faux.reponses = ["Voilà.\n---\n# Long\nTexte."]
+    c.ask("traduis-le en anglais")                  # long document réécrit : toute la fenêtre du modèle pour la réponse
+    assert faux.recus[0]["tools"] == [] and faux.recus[0]["options"]["num_predict"] > 2000
+    s = D.Seance("continue le document", "", ("suite", ""), {"ident": "x", "titre": "T", "donnees": {"md": "# T\ndébut\n" + "a\n" * 4000 + "la fin"}})
+    assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000
     for p, g in (("refais-le en tableau", "tableau"), ("traduis-le en anglais", "traduire"), ("fais plus court", "raccourcir"),
                  ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
                  ("agrandis la photo", ""), ("corrige le bug du site", "")):

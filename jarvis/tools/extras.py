@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import mimetypes
 import os
 import re
+import shutil
 import threading
+import time
 import webbrowser
 from email.message import EmailMessage
 from pathlib import Path
@@ -45,6 +48,9 @@ def meteo(ville: str) -> str:
     return "\n".join(lines)
 
 
+DELAI_MOTEUR = (2, 4)           # connexion, lecture ; la borne d'ensemble est dans repondre_web.moteurs
+
+
 def _search_brave(query: str, limit: int) -> tuple[list[str], str]:
     """Recherche par l'API Brave (clé dans .env : JARVIS_BRAVE_CLE). Sans clé : moteur ignoré."""
     import html
@@ -52,30 +58,50 @@ def _search_brave(query: str, limit: int) -> tuple[list[str], str]:
     key = os.environ.get("JARVIS_BRAVE_CLE", "").strip()
     if not key:
         return [], "Brave : pas de clé"
-    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=20,
+    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=DELAI_MOTEUR,
                      params={"q": query, "count": min(limit, 20), "country": "fr", "search_lang": "fr"},
                      headers={"X-Subscription-Token": key, "Accept": "application/json"})
     if r.status_code != 200:
         return [], f"Brave : code {r.status_code}"
     clean = lambda t: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(t or ""))).strip()  # noqa: E731
     items = ((r.json().get("web") or {}).get("results") or [])[:limit]
-    return ([f"- {clean(i.get('title'))}\n  {i.get('url', '')}\n  {clean(i.get('description'))}" for i in items],
+    return ([f"- {clean(i.get('title'))}\n  {i.get('url', '')}\n  "
+             + " ".join(x for x in (f"({i['page_age'][:10]})" if i.get("page_age") else "", clean(i.get("description"))) if x)
+             for i in items],
             f"Brave : code 200, {len(items)} résultats")
+
+
+def vraie_url(url: str) -> str:
+    """Les liens de redirection des moteurs (Bing « ck/a?…&u=a1… », DuckDuckGo « l/?uddg= ») vers la vraie page."""
+    import base64
+    from urllib.parse import parse_qs, urlparse
+    u = urlparse("https:" + url if url.startswith("//") else url)
+    q = parse_qs(u.query)
+    if "bing.com" in u.netloc and u.path.startswith("/ck/") and q.get("u"):
+        code = q["u"][0].removeprefix("a1")
+        try:
+            real = base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode("utf-8")
+            if real.startswith("http"):
+                return real
+        except (ValueError, UnicodeDecodeError):
+            pass
+    if "duckduckgo.com" in u.netloc and q.get("uddg"):
+        return q["uddg"][0]
+    return url
 
 
 def _search_ddg(query: str, limit: int) -> tuple[list[str], str]:
     import html
     import requests
-    from urllib.parse import parse_qs, unquote, urlparse
-    r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "fr-fr"}, timeout=20,
+    r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "fr-fr"}, timeout=DELAI_MOTEUR,
                       headers={"User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9"})
-    clean = lambda s: html.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
+    clean = lambda s: " ".join(html.unescape(re.sub(r"<[^>]+>", "", s)).split())  # noqa: E731
     out = []
     blocks = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>(.*?)(?=class="result__a"|\Z)', r.text, flags=re.S)
     for href, title, rest in blocks:
-        url = html.unescape(href)
-        if "uddg=" in url:                               # lien de redirection : on récupère la vraie adresse
-            url = unquote(parse_qs(urlparse(url).query).get("uddg", [url])[0])
+        url = vraie_url(html.unescape(href))
+        if "duckduckgo.com" in url[:40]:                 # publicité (y.js) : pas un résultat
+            continue
         snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', rest, flags=re.S)
         out.append(f"- {clean(title)}\n  {url}\n  {clean(snippet.group(1)) if snippet else ''}")
         if len(out) >= limit:
@@ -86,16 +112,16 @@ def _search_ddg(query: str, limit: int) -> tuple[list[str], str]:
 def _search_bing(query: str, limit: int) -> tuple[list[str], str]:
     import html
     import requests
-    r = requests.get("https://www.bing.com/search", params={"q": query, "setlang": "fr", "cc": "FR"}, timeout=20,
+    r = requests.get("https://www.bing.com/search", params={"q": query, "setlang": "fr", "cc": "FR"}, timeout=DELAI_MOTEUR,
                      headers={"User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9"})
-    clean = lambda s: html.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
+    clean = lambda s: " ".join(html.unescape(re.sub(r"<[^>]+>", "", s)).split())  # noqa: E731
     out = []
     for block in re.findall(r'<li class="b_algo".*?</li>', r.text, flags=re.S):
         link = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, flags=re.S)
         if not link:
             continue
         snippet = re.search(r'<p[^>]*>(.*?)</p>', block, flags=re.S)
-        out.append(f"- {clean(link.group(2))}\n  {html.unescape(link.group(1))}\n  {clean(snippet.group(1)) if snippet else ''}")
+        out.append(f"- {clean(link.group(2))}\n  {vraie_url(html.unescape(link.group(1)))}\n  {clean(snippet.group(1)) if snippet else ''}")
         if len(out) >= limit:
             break
     return out, f"Bing : code {r.status_code}, {len(r.text)} caractères"
@@ -128,36 +154,29 @@ def _montrer_liens(requete: str, results: list[str]) -> None:
 
 
 @tool("chercher_web",
-      "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait). À enchaîner avec "
-      "lire_page_web pour lire la page la plus prometteuse.",
-      {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"])
+      "Cherche sur Internet et renvoie les premiers résultats (titre, adresse, extrait), sans lire les pages : pour "
+      "trouver une ADRESSE (site, fichier à télécharger). Pour répondre à une question, utilise repondre_web.",
+      {"requete": {"type": "string"}, "nombre": {"type": "integer", "description": "Défaut 6."}}, ["requete"],
+      court="Trouve des adresses de sites ou de fichiers sur Internet. Pour répondre à une question : repondre_web.")
 def chercher_web(requete: str, nombre: int = 6) -> str:
-    limit, notes = max(1, int(nombre)), []
-    for engine in (_search_brave, _search_ddg, _search_bing):   # Brave si une clé est fournie, sinon moteurs gratuits
-        try:
-            results, note = engine(requete, limit)
-        except Exception as e:
-            results, note = [], f"{engine.__name__} : {type(e).__name__}"
-        if results:
-            _montrer_liens(requete, results)
-            return "\n".join(results)
-        notes.append(note)
+    from . import repondre_web as rw
+    results, notes = rw.moteurs(requete, max(1, int(nombre)))
+    if results:
+        rw.retenir(requete, [rw.fiche(r) for r in results])
+        _montrer_liens(requete, results)
+        return "\n".join(results)
     return ("ERREUR : aucun résultat. Les moteurs ont répondu sans résultat exploitable (" + " ; ".join(notes)
             + "). Solution de repli : ouvrir la recherche avec l'outil navigateur.")
 
 
-@tool("lire_page_web", "Télécharge une page web et renvoie son texte (pour la lire ou la résumer).",
-      {"url": {"type": "string"}}, ["url"])
-def lire_page_web(url: str) -> str:
-    import html
-    import requests
-    if not re.match(r"^https?://", url, re.I):
-        url = "https://" + url
-    r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (assistant personnel)"})
-    r.raise_for_status()
-    text = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", r.text)
-    text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
-    return " ".join(text.split())[:15000] or "(page vide)"
+@tool("lire_page_web", "Lit une page web et renvoie son texte, sans les menus (pour la lire ou la résumer). Avec "
+      "« question » : seulement les passages qui y répondent.",
+      {"url": {"type": "string"},
+       "question": {"type": "string", "description": "Ce qu'on cherche dans la page (facultatif)."}}, ["url"],
+      court="Lit le texte d'une page web dont on a l'adresse ; « question » : seulement les passages utiles.")
+def lire_page_web(url: str, question: str = "") -> str:
+    from . import repondre_web as rw
+    return rw.texte_page(url, question)
 
 
 # --- mémoire ----------------------------------------------------------------
@@ -170,12 +189,47 @@ def _plain(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 
 
+_mem = threading.RLock()            # la voix, la fenêtre et la relecture de fond écrivent la même mémoire
+
+
+def ecrire_json(path, data) -> None:
+    """Jamais de fichier à moitié écrit : à côté, puis à sa place d'un coup (Windows refuse si quelqu'un le lit : réessayé)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    for essai in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if essai == 19:
+                raise
+            time.sleep(0.02)
+
+
+def _seul(f):
+    """Lire, changer, réécrire la mémoire d'un seul tenant : sans cela un fait ajouté au même moment était perdu."""
+    @functools.wraps(f)
+    def tenu(*a, **k):
+        with _mem:
+            return f(*a, **k)
+    return tenu
+
+
 def load_facts() -> list[dict]:
-    """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »).
+    """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »). En plus, s'il y a
+    lieu (0.45) : appui « suppose » (Jarvis l'a déduit, il ne l'a pas dit) et avant (versions remplacées, datées).
     Les anciennes mémoires, de simples textes, sont lues telles quelles."""
     try:
-        raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        with _mem:
+            raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+    except OSError:
+        return []
+    except ValueError:                              # fichier abîmé : mis de côté, jamais écrasé par une mémoire vide
+        try:
+            shutil.copy2(MEMORY_FILE, MEMORY_FILE.with_suffix(".abime.json"))
+        except OSError:
+            pass
         return []
     facts = []
     for item in raw if isinstance(raw, list) else []:
@@ -183,46 +237,101 @@ def load_facts() -> list[dict]:
             facts.append({"texte": item.strip(), "categorie": "", "date": "", "source": "dit"})
         elif isinstance(item, dict) and str(item.get("texte", "")).strip():
             facts.append({"texte": str(item["texte"]).strip(), "categorie": str(item.get("categorie", "")),
-                          "date": str(item.get("date", "")), "source": str(item.get("source", "dit"))})
+                          "date": str(item.get("date", "")), "source": str(item.get("source", "dit")),
+                          **{k: item[k] for k in ("appui", "avant") if item.get(k)}})
     return facts
 
 
 def load_memory() -> list[str]:
-    return [f["texte"] for f in load_facts()]
+    return [f["texte"] + (" (supposé, à vérifier)" if f.get("appui") == "suppose" else "") for f in load_facts()]
 
 
 def _save_memory(items: list) -> None:
-    MEMORY_FILE.parent.mkdir(exist_ok=True)
-    MEMORY_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    with _mem:
+        ecrire_json(MEMORY_FILE, items)
 
 
 def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9@]+(?:[.-][a-z0-9]+)*", _plain(text)) if len(w) > 1}
 
 
+_VIDES = set("les des une que qui est sur pas par son ses ces cet aux ils mes ton tes nos vos leur leurs elle elles nous "
+             "vous dans avec pour sont etre cette plus tout tous fait ont ete ici donc mais bien tres aussi jour".split())
+
+
+def racines(text: str) -> set[str]:
+    """Les mots qui portent le sens, réduits à leur début (« habite », « habitait » → « habit »), et les nombres."""
+    return {w[:5] for w in re.findall(r"[a-z0-9]+", _plain(text))
+            if w.isdigit() or (len(w) > 2 and w not in _VIDES)}
+
+
 def known(text: str, facts: list[dict] | None = None) -> bool:
     """Vrai si ce fait est déjà en mémoire, mot pour mot ou presque."""
-    mine = _words(text)
-    for f in load_facts() if facts is None else facts:
-        other = _words(f["texte"])
-        if mine == other or (mine and other and len(mine & other) / len(mine | other) >= 0.8):
-            return True
-    return False
+    return fait_connu(text, load_facts() if facts is None else facts) is not None
 
 
-def add_fact(text: str, categorie: str = "", source: str = "dit") -> bool:
-    """Ajoute un fait daté à la mémoire, sauf s'il y est déjà. Renvoie vrai s'il a été ajouté."""
+def fait_connu(text: str, facts: list[dict]) -> dict | None:
+    """Le fait qui dit déjà la même chose. « n'aime plus » et « aime », « le 3 mai » et « le 5 mai », « habite
+    Rennes » et « habite Caen » se ressemblent mais ne disent PAS la même chose (0.45)."""
+    mine, sens = _words(text), racines(text)
+    nie = bool(re.search(r"\bn(?:e |'|’)", str(text).lower()))
+    for f in facts:
+        other, autre = _words(f["texte"]), racines(f["texte"])
+        if mine == other and sens == autre:
+            return f
+        if nie != bool(re.search(r"\bn(?:e |'|’)", f["texte"].lower())) or sens - autre or not sens:
+            continue                                # il apporte un mot, un nom ou un nombre : ce n'est pas le même
+        if len(sens) >= 2 or len(mine & other) / len(mine | other) >= 0.8:
+            return f
+    return None
+
+
+@_seul
+def add_fact(text: str, categorie: str = "", source: str = "dit", appui: str = "") -> bool:
+    """Ajoute un fait daté à la mémoire, sauf s'il y est déjà. Renvoie vrai s'il a été ajouté (ou confirmé : un
+    fait supposé qu'il dit lui-même devient sûr)."""
     text = " ".join(str(text).split())
     facts = load_facts()
-    if not text or known(text, facts):
+    if not text:
         return False
-    facts.append({"texte": text, "categorie": categorie, "date": dt.date.today().isoformat(), "source": source})
+    old = fait_connu(text, facts)
+    if old is not None:
+        if old.get("appui") != "suppose" or appui == "suppose":
+            return False
+        old.pop("appui")
+        old.update(texte=text, date=dt.date.today().isoformat(), source=source)
+        _save_memory(facts)
+        return True
+    facts.append({"texte": text, "categorie": categorie, "date": dt.date.today().isoformat(), "source": source,
+                  **({"appui": appui} if appui else {})})
+    _save_memory(facts)
+    return True
+
+
+@_seul
+def replace_fact(ancien: str, nouveau: str, categorie: str = "", source: str = "dit") -> bool:
+    """Un fait contredit : la nouvelle version prend sa place, l'ancienne est gardée à côté avec ses dates."""
+    nouveau = " ".join(str(nouveau).split())
+    facts = load_facts()
+    f = next((x for x in facts if x["texte"] == ancien), None)
+    if f is None or not nouveau or nouveau == ancien:
+        return False
+    f["avant"] = (list(f.get("avant") or []) + [{"texte": ancien, "date": f["date"],
+                                                 "jusqu": dt.date.today().isoformat()}])[-5:]
+    f.pop("appui", None)
+    jumeau = fait_connu(nouveau, [x for x in facts if x is not f])      # « retiens que… » l'avait déjà ajouté : un seul reste
+    if jumeau is not None:
+        facts.remove(jumeau)
+    f.update(texte=nouveau, date=dt.date.today().isoformat(), source=source, categorie=categorie or f["categorie"])
     _save_memory(facts)
     return True
 
 
 def forget_exact(text: str) -> None:
-    _save_memory([f for f in load_facts() if f["texte"] != text])
+    with _mem:
+        _save_memory([f for f in load_facts() if f["texte"] != text])
+    from . import souvenirs
+    souvenirs._noter_oubli([text])                  # effacé par lui : la relecture de fond ne le réapprend pas
 
 
 @tool("memoriser",
@@ -230,28 +339,42 @@ def forget_exact(text: str) -> None:
       "habitude, projet, décision...). Elle sera connue aux prochains démarrages.",
       {"information": {"type": "string"},
        "categorie": {"type": "string", "enum": ["personne", "projet", "preference", "decision", "autre"]}},
-      ["information"])
+      ["information"], court="Retient pour toujours une information sur lui (goût, proche, projet, décision).")
 def memoriser(information: str, categorie: str = "") -> str:
+    from . import annulation, souvenirs
     text = " ".join(information.split())
-    if not add_fact(text, categorie):
+    interne = runtime.suivi is not None and str(runtime.phrase or "").startswith("[Bilan automatique]")
+    if interne and not text.startswith("Leçon"):    # 0.45 : la relecture du soir, pas lui : mêmes contrôles que la mémoire
+        dits = "\n".join(re.findall(r"\[vous\] (.*)", runtime.phrase))                          # automatique
+        appui = souvenirs.appui(text, dits)
+        if not appui or souvenirs.secret(text) or souvenirs.oublie(text):
+            return "Non retenu : il ne l'a pas dit, ou il l'a fait oublier. N'insiste pas."
+        return "Mémorisé." if add_fact(text, categorie, "auto", "suppose" if appui == "suppose" else "") else "Je le savais déjà."
+    added = add_fact(text, categorie)
+    souvenirs.citer([text])                         # « oublie ça », « c'est faux, c'est… » juste après
+    if not added:
         return "Je le savais déjà."
-    from . import annulation
+    souvenirs.lever_oubli(text)
     annulation.record(f"mémorisation « {text[:50]} »", lambda: forget_exact(text))
     return "Mémorisé."
 
 
-@tool("oublier", "Supprime de la mémoire les informations contenant un texte donné.",
-      {"texte": {"type": "string"}}, ["texte"])
+@tool("oublier", "Supprime de la mémoire les informations sur un sujet. Vide ou « ça » = ce dont on vient de parler.",
+      {"texte": {"type": "string"}}, ["texte"],
+      court="Oublie ce qui est retenu sur un sujet ; « ça » = ce dont on vient de parler.")
 def oublier(texte: str) -> str:
-    items = load_facts()
-    kept = [f for f in items if texte.lower() not in f["texte"].lower()]
-    _save_memory(kept)
-    return f"{len(items) - len(kept)} information(s) oubliée(s)."
+    from . import souvenirs
+    return souvenirs.oublier(texte)
 
 
-@tool("lire_memoire", "Relit tout ce que Jarvis a mémorisé.")
-def lire_memoire() -> str:
-    return "\n".join(f"- {i}" for i in load_memory()) or "Mémoire vide."
+@tool("lire_memoire", "Dit ce que Jarvis sait de lui (sujet « moi » ou vide), d'une personne ou d'un projet, avec les "
+      "dates. Pour « qu'est-ce que tu sais sur moi », « sur Paul ».",
+      {"sujet": {"type": "string"}}, court="Ce que tu sais de lui (« moi »), d'une personne ou d'un projet, daté.")
+def lire_memoire(sujet: str = "") -> str:
+    if not sujet.strip():
+        return "\n".join(f"- {i}" for i in load_memory()) or "Mémoire vide."
+    from . import souvenirs
+    return souvenirs.ce_que_je_sais(sujet)
 
 
 # --- minuteurs et rappels ---------------------------------------------------
@@ -261,7 +384,7 @@ REMINDERS_FILE = DATA / "rappels.json"
 
 def _save_reminders() -> None:
     now = dt.datetime.now()
-    data = [[w.isoformat(), msg] for w, msg, _ in _timers if w > now]
+    data = [[w.isoformat(), msg] + ([g] if (g := getattr(t, "genre", "")) else []) for w, msg, t in _timers if w > now]
     try:
         REMINDERS_FILE.parent.mkdir(exist_ok=True)
         REMINDERS_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -269,15 +392,21 @@ def _save_reminders() -> None:
         pass
 
 
-def _fire(message: str) -> None:
+def _fire(message: str, when: dt.datetime | None = None) -> None:
+    if when is not None and (reste := (when - dt.datetime.now()).total_seconds()) > 60:
+        moi = threading.current_thread()            # plus de 20 jours : une minuterie ne va pas si loin, on repart
+        _timers[:] = [x for x in _timers if x[2] is not moi]    # sinon le même rappel serait enregistré deux fois
+        _schedule(reste, message, genre=getattr(moi, "genre", ""))
+        return
     runtime.notify(message)
     _save_reminders()
 
 
-def _schedule(seconds: float, message: str, save: bool = True) -> dt.datetime:
+def _schedule(seconds: float, message: str, save: bool = True, genre: str = "") -> dt.datetime:
     when = dt.datetime.now() + dt.timedelta(seconds=seconds)
-    t = threading.Timer(seconds, _fire, args=[message])
+    t = threading.Timer(min(seconds, 20 * 86400), _fire, args=[message, when])
     t.daemon = True
+    t.genre = genre                                 # « minuteur » : retrouvé même si son message ne le dit pas
     t.start()
     _timers.append((when, message, t))
     if save:
@@ -292,10 +421,10 @@ def restore_reminders() -> list[str]:
     except (OSError, ValueError):
         return []
     now, missed = dt.datetime.now(), []
-    for iso, msg in data:
+    for iso, msg, *genre in data:
         when = dt.datetime.fromisoformat(iso)
         if when > now:
-            _schedule((when - now).total_seconds(), msg, save=False)
+            _schedule((when - now).total_seconds(), msg, save=False, genre=genre[0] if genre else "")
         else:
             missed.append(f"{msg} (prévu le {when:%d/%m à %H:%M})")
     _save_reminders()
@@ -318,21 +447,24 @@ def attendre(secondes: float) -> str:
       {"secondes": {"type": "integer"}, "message": {"type": "string", "description": "Ce qu'il faut annoncer."}},
       ["secondes"])
 def minuteur(secondes: int, message: str = "Le minuteur est terminé.") -> str:
-    when = _schedule(max(1, int(secondes)), message)
+    when = _schedule(max(1, int(secondes)), message, genre="minuteur")
     return f"Minuteur lancé, fin à {when:%H:%M:%S}."
 
 
-@tool("rappel", "Programme un rappel vocal à une heure donnée aujourd'hui (ou demain si l'heure est passée). "
-      "Le rappel est conservé même si Jarvis est relancé entre-temps.",
-      {"heure": {"type": "string", "description": "Format HH:MM (24 h)."}, "message": {"type": "string"}},
-      ["heure", "message"])
-def rappel(heure: str, message: str) -> str:
-    h, m = (int(x) for x in re.split(r"[:h]", heure.strip())[:2])
+@tool("rappel", "Programme un rappel vocal à une heure donnée aujourd'hui (ou demain si l'heure est passée), ou un "
+      "autre jour. Le rappel est conservé même si Jarvis est relancé entre-temps.",
+      {"heure": {"type": "string", "description": "Format HH:MM (24 h)."}, "message": {"type": "string"},
+       "jour": {"type": "string", "description": "demain, lundi, 2026-12-28… Vide : le prochain passage de l'heure."}},
+      ["heure", "message"], court="Rappel vocal à une heure donnée, aujourd'hui ou un autre jour (jour).")
+def rappel(heure: str, message: str, jour: str = "") -> str:
+    from .horloge import quand                      # 0.45 : jour dit (« demain », « lundi »)
     now = dt.datetime.now()
-    when = now.replace(hour=h, minute=m, second=0, microsecond=0)
-    if when <= now:
-        when += dt.timedelta(days=1)
-    _schedule((when - now).total_seconds(), f"Rappel : {message}")
+    try:
+        when = quand(heure, jour, now)
+    except ValueError as e:
+        return f"ERREUR : {e}."
+    prefixe = "" if message.startswith(("Rappel", "Réveil")) else "Rappel : "
+    _schedule((when - now).total_seconds(), prefixe + message)
     return f"Rappel programmé pour {when:%d/%m à %H:%M}."
 
 

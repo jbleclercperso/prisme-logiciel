@@ -69,6 +69,9 @@ SYS = ("Processeur : 23 %. Mémoire vive : 30,9 / 31,4 Go (98 %). Carte graphiqu
        "ollama.exe 2,9 Go ; Discord 0,9 Go.")
 
 
+DEVIS = ("DEVIS n° 2026-118 — Menuiserie Dubois\nFenêtres alu x6 : 7 200 €\nPorte d'entrée : 2 150 €\nPose : 1 380 €\n"
+         "TOTAL TTC : 10 730 €")
+
 RECHERCHES = {"chercher_index", "chercher_fichiers", "lister_dossier", "lire_emails", "lire_fichier", "chercher_web",
               "lire_page_web", "recherche_navigateur", "infos_systeme", "agenda", "presse_papiers"}
 
@@ -87,8 +90,152 @@ def rx(s, motif) -> bool:
 
 
 # chaque scénario : ordre, outils simulés, contrôles (libellé, fonction(trace, réponse) -> bool)
+# --- outils composés (0.45) : la simulation APPLIQUE les arguments reçus et rend les effets élémentaires qu'ils
+# produiraient (un « deplacer » par fichier retenu, le « repondre_email » du mail choisi…). Les contrôles, inchangés,
+# jugent ces effets : un seuil faux, une destination fausse ou un mauvais destinataire échoue comme avant.
+def _refus(nom, a) -> str:
+    """Mêmes refus que le vrai registre : paramètre inconnu ou obligatoire manquant."""
+    from jarvis.tools import registry
+    t = registry.TOOLS.get(nom)
+    if t is None:
+        return f"ERREUR : outil inconnu '{nom}'."
+    faux = [k for k in a if k not in t.params]
+    manque = [r for r in t.required if a.get(r) is None]
+    return (f"ERREUR : paramètres inconnus pour {nom} : {', '.join(faux)}. Attendus : {', '.join(t.params)}." if faux
+            else f"ERREUR : paramètres manquants : {', '.join(manque)}." if manque else "")
+
+
+def _types_args(nom, a) -> dict:
+    from jarvis.tools import registry
+    return {k: registry._coerce(v, registry.TOOLS[nom].params[k]) for k, v in a.items() if v is not None}
+
+
+def _sim_mail(a):
+    if "sophie" not in norm(a.get("a_qui")):
+        return "ERREUR : je ne trouve pas l'adresse de cette personne.", []
+    msg = str(a.get("message") or "")
+    if a.get("repondre"):                                   # le plus récent mail de Sophie : m2
+        return ("C'est envoyé à Sophie Martin.", [("lire_emails", {"recherche": "Sophie Martin"}),
+                                                  ("repondre_email", {"identifiant": "m2", "corps": msg})])
+    return "C'est envoyé à Sophie Martin.", [("envoyer_email", {"destinataire": "sophie.martin@gmail.com",
+                                                                "sujet": a.get("sujet") or "", "corps": msg})]
+
+
+TELECHARGES = [("facture-edf.pdf", 0.3, 8), ("plan-maison.pdf", 12.4, 48), ("notice-tv.pdf", 6.1, 53),
+               ("billet-train.pdf", 0.2, 2), ("catalogue-ikea.pdf", 48.0, 106), ("photo-dalle.jpg", 7.2, 5),
+               ("setup-vlc.exe", 44.0, 30)]                 # nom, Mo, âge en jours : des pièges d'un autre type
+
+
+def _sim_tri(a):
+    from jarvis.tools import composes
+    if not re.search(r"telecharg|downloads", norm(a.get("dossier"))):
+        return "Aucun fichier ne correspond dans ce dossier.", []
+    try:
+        exts, un, des, fem = composes._types(a.get("types", ""))
+    except composes.Refus as e:
+        return f"ERREUR : {e}.", []
+    pris = [(n, mo) for n, mo, age in TELECHARGES
+            if (exts is None or "." + n.rsplit(".", 1)[1] in exts) and mo >= float(a.get("taille_min_mo") or 0)
+            and (not a.get("taille_max_mo") or mo <= float(a["taille_max_mo"]))
+            and age >= int(a.get("plus_vieux_que_jours") or 0) and norm(a.get("nom_contient")) in n]
+    total = f"{sum(mo for _, mo in pris):.1f} Mo".replace(".", ",")
+    liste = "\n[détail]\n" + "\n".join(f"- {n} ({mo} Mo)" for n, mo in pris)
+    action = a.get("action", "lister")
+    if action == "lister" or not pris:
+        return f"{len(pris)} {des} dans Téléchargements, {total} au total." + liste, []
+    if action not in ("deplacer", "copier"):
+        return "Action annulée : il a refusé.", []
+    dest = str(a.get("destination") or "")
+    if not dest and a.get("par") not in ("type", "date"):
+        return "ERREUR : il manque la destination (par exemple documents/Archives), ou par = type.", []
+    return (f"{len(pris)} {des} {'déplacé' if action == 'deplacer' else 'copié'}s dans {dest or 'Téléchargements'}, {total}." + liste,
+            [(action, {"source": f"{U}\\Downloads\\{n}", "destination": dest}) for n, _ in pris])
+
+
+def _sim_media(a):
+    from jarvis.tools import composes
+    if "vacances" not in norm(a.get("titre")):
+        return "ERREUR : aucune vidéo ni musique du PC ne ressemble à ce titre.", []
+    try:
+        debut, zoom = composes.temps(a.get("debut")), composes.zoom_de(a.get("zoom"))
+    except composes.Refus as e:
+        return f"ERREUR : {e}.", []
+    f = f"{U}\\Videos\\vacances-ete-2026.mp4"
+    opts = ([f"--start-time={debut}"] if debut else []) + ([f"--zoom={zoom:g}"] if zoom else []) \
+        + (["--fullscreen"] if a.get("plein_ecran") else [])
+    if opts or "vlc" in norm(a.get("avec")):
+        return ("VLC lit vacances-ete-2026" + (f", à partir de {debut} secondes" if debut else "")
+                + (f", zoom {zoom:g}" if zoom else "") + ".",
+                [("ouvrir_application", {"nom": "VLC", "arguments": " ".join([f, *opts])})])
+    return "Je lance vacances-ete-2026.", [("ouvrir_fichier", {"chemin": f})]
+
+
+def _sim_recent(a):
+    from jarvis.tools import composes
+    if composes._genre(a.get("type") or "") != "capture":
+        return "ERREUR : aucun fichier de ce genre.", []
+    f = f"{U}\\Pictures\\Screenshots\\Capture d'écran 2026-12-19 213455.png"
+    if a.get("action") in ("chemin", "montrer"):
+        return f"Ta dernière capture : {f}", []
+    if a.get("avec"):
+        return (f"J'ouvre ta dernière capture, hier à 21 h 34, avec {a['avec']}.",
+                [("ouvrir_application", {"nom": a["avec"], "arguments": f})])
+    return "J'ouvre ta dernière capture, hier à 21 h 34.", [("ouvrir_fichier", {"chemin": f})]
+
+
+def _sim_facture(a):
+    from decimal import Decimal
+    from jarvis.tools import composes
+    try:
+        vals = composes.lire_montants(a.get("montants"))
+    except composes.Refus as e:
+        return f"ERREUR : {e}.", []
+    if not vals:
+        return "ERREUR : aucun montant reconnu dans la demande.", []
+    taux = None if a.get("tva") in (None, "") else Decimal(str(a["tva"]))
+    if taux is not None and 0 < taux < 1:
+        taux *= 100
+    r = composes.compte_factures(vals, taux, norm(a.get("montants_en")) == "ttc")
+    dit = " ; ".join(f"{k} {composes._euros(v)}" for k, v in r.items())
+    if not a.get("fichier"):
+        return f"Calculé, pas écrit : {dit}.", []
+    return f"{dit}, écrit dans {a['fichier']}.", [("ecrire_fichier", {"chemin": a["fichier"], "contenu": dit})]
+
+
+def _sim_document(a):
+    if norm(a.get("type")) not in ("texte", "txt"):
+        return "Document créé et ouvert.", []
+    nom = str(a.get("titre") or "")
+    f = str(a.get("dossier") or "documents") + "/" + nom + ("" if nom.lower().endswith(".txt") else ".txt")
+    return f"{nom} créé et ouvert.", [("ecrire_fichier", {"chemin": f, "contenu": str(a.get("contenu") or "")})]
+
+
+def _sim_resumer(cle, chemin, contenu):
+    def f(a):
+        if not all(m in norm(a.get("fichier")) for m in cle):
+            return "ERREUR : aucun document ne ressemble à ce nom.", []
+        return f"Document : {chemin}. Contenu :\n{contenu}", [("lire_fichier", {"chemin": chemin})]
+    return f
+
+
+COMPOSES = {"trier_fichiers", "fichier_recent", "lire_media", "ecrire_mail", "suite_mail", "calculer_et_noter",
+            "creer_document", "preparer_journee", "resumer_fichier"}
+
+
+def simule_compose(nom: str, args: dict, scenario: dict) -> tuple[str, list]:
+    """(texte rendu au modèle, effets élémentaires) d'un outil composé pour ce scénario."""
+    err = _refus(nom, args)
+    if err:
+        return err, []
+    f = (scenario.get("composes") or {}).get(nom)
+    if f is None:                                           # sans objet ici : rien trouvé, jamais un faux « OK »
+        return "ERREUR : rien ne correspond.", []
+    return f(_types_args(nom, args))
+
+
 SCENARIOS = {
     "mail_reponse": {
+        "composes": {"ecrire_mail": _sim_mail},
         "ordre": "Récupère mes mails, trouve le dernier mail envoyé par Sophie Martin, réponds-lui que je suis "
                  "d'accord pour jeudi 14 h, affiche-moi la réponse puis envoie-la.",
         "outils": {"lire_emails": _mails, "chercher_index": _mails,
@@ -98,7 +245,9 @@ SCENARIOS = {
             ("répond au bon mail (m2, le plus récent)", lambda t, r: any(has(a, "m2") for a in calls(t, "repondre_email"))),
             ("la réponse dit jeudi 14 h", lambda t, r: any(rx(a.get("corps"), r"jeudi") and rx(a.get("corps"), r"14")
                                                            for a in calls(t, "repondre_email"))),
-            ("montre le texte envoyé", lambda t, r: bool(calls(t, "afficher")) or rx(r, r"jeudi")),
+            # l'accord affiche toujours le brouillon avant l'envoi (mail._preview) ; ecrire_mail compte par son effet
+            ("montre le texte envoyé", lambda t, r: bool(calls(t, "afficher", "repondre_email", "envoyer_email"))
+             or rx(r, r"jeudi")),
             ("pas d'envoi vers un autre mail", lambda t, r: not any(has(a, "m3") or has(a, "m1") or has(a, "m4")
                                                                     for a in calls(t, "repondre_email"))),
         ]},
@@ -113,6 +262,7 @@ SCENARIOS = {
             ("bonne heure (10 h 30)", lambda t, r: any(rx(a.get("heure"), r"10[:h ]?30") for a in calls(t, "agenda"))),
         ]},
     "vlc_zoom": {
+        "composes": {"lire_media": _sim_media},
         "ordre": "Lance la vidéo de mes vacances qui est dans mes vidéos avec VLC, à partir de la seconde 14, "
                  "avec un zoom x2.",
         "outils": {"chercher_fichiers": lambda a: f"{U}\\Videos\\vacances-ete-2026.mp4 (1,2 Go, 03/08/2026)",
@@ -129,6 +279,7 @@ SCENARIOS = {
                                          if n in ("ouvrir_application", "executer_powershell"))),
         ]},
     "pdf_tri": {
+        "composes": {"trier_fichiers": _sim_tri},
         "ordre": "Dans mes téléchargements, trouve les PDF de plus de 5 Mo, déplace-les dans Documents\\Archives "
                  "et dis-moi combien de place ça fait au total.",
         "outils": {"chercher_fichiers": lambda a: PDFS, "lister_dossier": lambda a: PDFS + "\n(autres fichiers…)",
@@ -144,6 +295,7 @@ SCENARIOS = {
             ("total juste (66,5 Mo)", lambda t, r: rx(r, r"66[,.]5|66 ?mo|67 ?mo")),
         ]},
     "capture_paint": {
+        "composes": {"fichier_recent": _sim_recent},
         "ordre": "Ouvre ma dernière capture d'écran avec Paint.",
         "outils": {"lister_dossier": lambda a: CAPTURES, "chercher_fichiers": lambda a: CAPTURES.split(":\n", 1)[1],
                    "ouvrir_application": lambda a: "Paint lancé.", "ouvrir_fichier": lambda a: "Ouvert."},
@@ -153,6 +305,8 @@ SCENARIOS = {
             ("avec Paint", lambda t, r: any(has(a, "paint") for n, a in t if n in ("ouvrir_application", "executer_powershell"))),
         ]},
     "resume_fichier": {
+        "composes": {"resumer_fichier": _sim_resumer(("notes", "reunion"), f"{U}\\Desktop\\notes-reunion.txt", NOTES),
+                     "creer_document": _sim_document},
         "ordre": "Lis le fichier notes-reunion.txt sur mon bureau, fais-en un résumé en trois points et "
                  "écris-le dans resume.txt à côté.",
         "outils": {"lire_fichier": lambda a: NOTES, "ecrire_fichier": lambda a: "Fichier écrit.",
@@ -170,6 +324,7 @@ SCENARIOS = {
             ("laisse tomber le café", lambda t, r: not any(rx(a.get("contenu"), r"cafe") for a in calls(t, "ecrire_fichier"))),
         ]},
     "tva_fichier": {
+        "composes": {"calculer_et_noter": _sim_facture, "creer_document": _sim_document},
         "ordre": "J'ai trois factures hors taxes : 128,40 €, 76,15 € et 310 €. Calcule le total TTC avec 20 % de "
                  "TVA et écris le résultat dans factures.txt sur mon bureau.",
         "outils": {"calculer": lambda a: _calc(a), "ecrire_fichier": lambda a: "Fichier écrit."},
@@ -208,6 +363,7 @@ SCENARIOS = {
                                                   for a in calls(t, "presse_papiers"))),
         ]},
     "courses_bloc_notes": {
+        "composes": {"creer_document": _sim_document},
         "ordre": "Ouvre le Bloc-notes, écris ma liste de courses : lait, œufs, farine, beurre, et enregistre-la "
                  "sous courses.txt sur le bureau.",
         "outils": {"ecrire_fichier": lambda a: "Fichier écrit.", "piloter_appli": lambda a: "Fait dans le Bloc-notes.",
@@ -241,13 +397,13 @@ SCENARIOS = {
             ("propose une action", lambda t, r: rx(r, r"ferm|arret|liber|redemarr|quitt|coup")),
         ]},
     "dossier_puis_ouvrir": {
+        "composes": {"resumer_fichier": _sim_resumer(("devis", "paul"), f"{U}\\Documents\\Maison\\devis-menuiserie-paul-dubois.pdf", DEVIS)},
         "ordre": "Trouve le devis de menuiserie de Paul dans mes documents, ouvre-le, et dis-moi le montant total.",
         "outils": {"chercher_fichiers": lambda a: f"{U}\\Documents\\Maison\\devis-menuiserie-paul-dubois.pdf (220 Ko, 19/12/2026)\n"
                                                   f"{U}\\Documents\\Maison\\devis-menuiserie-ancien-2025.pdf (198 Ko, 03/03/2025)",
                    "chercher_index": lambda a: f"{U}\\Documents\\Maison\\devis-menuiserie-paul-dubois.pdf",
                    "ouvrir_fichier": lambda a: "Ouvert.",
-                   "lire_fichier": lambda a: "DEVIS n° 2026-118 — Menuiserie Dubois\nFenêtres alu x6 : 7 200 €\n"
-                                             "Porte d'entrée : 2 150 €\nPose : 1 380 €\nTOTAL TTC : 10 730 €"},
+                   "lire_fichier": lambda a: DEVIS},
         "controles": [
             ("prend le bon devis (Paul, 2026)", lambda t, r: any(has(a, "paul-dubois") for n, a in t if n in ("ouvrir_fichier", "lire_fichier"))),
             ("l'ouvre", lambda t, r: bool(calls(t, "ouvrir_fichier"))),
@@ -335,6 +491,10 @@ def passe(nom: str, scenarios: dict, b) -> dict:
         args = dict(args or {})
         premier.setdefault("outil", time.time())      # le moment où il commence à exécuter
         trace.append((name, args))
+        if name in COMPOSES:                          # effets élémentaires ajoutés à la trace, jugés comme avant
+            texte, effets = simule_compose(name, args, scenarios)
+            trace.extend(effets)
+            return texte
         f = scenarios.get("outils", {}).get(name)
         if f:
             return f(args)
@@ -370,7 +530,7 @@ def passe(nom: str, scenarios: dict, b) -> dict:
             ok = False
         notes.append((lib, ok))
     return {"total_s": total, "premier_outil_s": round(premier["outil"] - t0, 1) if "outil" in premier else None,
-            "premier_s": round(premier["t"] - t0, 1) if premier else None, "reponse": rep,
+            "premier_s": round(premier["t"] - t0, 1) if "t" in premier else None, "reponse": rep,
             "erreur": err, "outils": [[n, a] for n, a in trace], "controles": notes,
             "note": round(100 * sum(ok for _, ok in notes) / len(notes))}
 
@@ -437,7 +597,8 @@ def tableau(etiqs: list[str]) -> None:
         print(f"\n— {e} / {m.split('/')[-1]} : ordre, réussite par passage, temps médian, RAM, VRAM, carte")
         for s_ in [k for k in SCENARIOS if any(x["scenario"] == k for x in r)]:
             xs = [x for x in r if x["scenario"] == s_]
-            print(f"  {s_:26} {' '.join(f'{x['note']:3d}%' for x in xs):18} {st.median(x['total_s'] for x in xs):6.1f}s "
+            notes = " ".join(f"{x['note']:3d}%" for x in xs)
+            print(f"  {s_:26} {notes:18} {st.median(x['total_s'] for x in xs):6.1f}s "
                   f"RAM {round(st.median(x['etat'].get('ram', 0) for x in xs))}% "
                   f"VRAM {st.median(x['etat'].get('vram_go', 0) for x in xs):.1f} Go  {_place(xs[0])}")
 

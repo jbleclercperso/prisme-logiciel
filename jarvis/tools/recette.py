@@ -24,7 +24,7 @@ from .registry import runtime, tool
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
-UA_API = "JarvisAssistantLocal/0.44 (assistant personnel sur un PC ; python-requests)"   # demandé par Wikimedia
+UA_API = "JarvisAssistantLocal/0.45 (assistant personnel sur un PC ; python-requests)"   # demandé par Wikimedia
 QUANTITE = re.compile(
     r"^\s*((?:\d+(?:[.,/]\d+)?|[½¼¾]|une?|deux|trois|quatre|cinq|six|quelques)\s*"
     r"(?:kg|g|mg|ml|cl|dl|l|c\.\s*à\s*[sc]\.?|cs|cc|cuill(?:è|e)res?\s+à\s+(?:soupe|café)|pincées?|tranches?|gousses?|"

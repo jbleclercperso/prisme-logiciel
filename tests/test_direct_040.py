@@ -141,12 +141,14 @@ def test_direct_carte_negatifs():
     for text in ("lance la musique", "ouvre une image", "lance une vidéo", "j'ouvre la porte", "tu peux ouvrir la fenêtre ?",
                  "ouvre la porte", "il faut que je le règle encore le jeu de dos", "Ta gueule toi, ta gueule",
                  "Raconte moi une blague de cul", "Mets une veste en cuir rouge.", "ferme ta gueule", "ferme la porte",
-                 "ferme la fenêtre", "je cherche mes clés", "j'aime pas les documents", "ouvre ton cœur",
+                 "je cherche mes clés", "j'aime pas les documents", "ouvre ton cœur",
                  "le dossier documents est plein", "ouvre le dossier de la commission d'enquête sur les impôts"):
         assert m(text) is None, text
 
 
 def test_direct_fermer():
+    o = m("ferme la fenêtre")                               # 0.45 : la fenêtre active, fermée comme avec sa croix
+    assert o is not None and (o.tool, o.args) == ("geste", {"action": "fermer_fenetre"})
     o = m("ferme Word")
     assert o is not None and o.tool == "fermer_application" and o.reply == "Je ferme Word."
     o = m("ferme le dossier téléchargements")
@@ -188,7 +190,9 @@ def test_direct_nouveaux_ordres_positifs():
            "lis-moi le presse-papiers": ("presse_papiers", {"action": "lire"}),
            "qu'est-ce qu'il y a dans le presse-papiers ?": ("presse_papiers", {"action": "lire"}),
            "cherche des recettes de crêpes sur youtube": ("recherche_navigateur", {"requete": "des recettes de crêpes", "site": "youtube"}),
-           "recherche le prix du cuivre sur internet": ("recherche_navigateur", {"requete": "le prix du cuivre", "site": "google"}),
+           "ouvre la recherche google sur le prix du cuivre": ("recherche_navigateur", {"requete": "le prix du cuivre", "site": "google"}),
+           "rappelle-moi de sortir mon linge à 18h": ("rappel", {"heure": "18:00", "message": "Rappel : sortir ton linge."}),
+           "rappelle-moi demain à 9 h d'appeler Paul": ("rappel", {"heure": "09:00", "message": "Rappel : appeler Paul.", "jour": "2026-12-20"}),
            "rappelle-moi d'appeler le garagiste à 15h30": ("rappel", {"heure": "15:30", "message": "Rappel : appeler le garagiste."}),
            "rappelle-moi à 18 heures de sortir le chien": ("rappel", {"heure": "18:00", "message": "Rappel : sortir le chien."}),
            "rappelle-moi de sortir les poubelles à 3 heures": ("rappel", {"heure": "15:00", "message": "Rappel : sortir les poubelles."}),
@@ -210,8 +214,9 @@ def test_direct_nouveaux_ordres_positifs():
 
 def test_direct_nouveaux_ordres_negatifs():
     for text in ("quel temps fait-il", "il fait beau aujourd'hui", "la veille de Noël", "je suis en veille",
-                 "rappelle-moi de sortir mon linge à 18h", "rappelle-moi demain à 9 h d'appeler Paul",
+                 "recherche le prix du cuivre sur internet",        # 0.45 : la réponse, pas un onglet Google
                  "rappelle-moi pourquoi on a fait ça", "cherche mes factures", "cherche un restaurant",
+                 "recherche le prix du cuivre sur internet",         # 0.45 : Jarvis cherche et répond (web_voix)
                  "ma capture a raté", "j'ai verrouillé la porte", "le presse-papiers est vide ?",
                  "mes tâches sont trop longues à faire, tu comprends", "l'agenda de Paul est plein",
                  "la machine à laver fuit", "comment va ta mère", "c'est la météo qui m'énerve parce qu'il pleut tout le temps"):

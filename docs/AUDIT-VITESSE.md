@@ -10,7 +10,7 @@ PC : RTX 5080 Laptop 16 Go, 32 Go de RAM, NVMe (0,9 Go/s), Ollama 0.40, ComfyUI 
 | Repli 4b sur processeur | 47-88 s | relire 5 600 jetons de consigne sur le processeur | supprimé |
 | Fenêtre qui change | 8192 ↔ 16384 | chaque changement fait recharger le modèle par Ollama | fixe à 8192 partout |
 | Prompt local | 8 000 jetons | tous les outils décrits | outils choisis par demande (fenêtre 8192) : ~1 700-3 000 jetons |
-| Enregistrement | 30 à 101 s | bruit de pièce au-dessus du seuil : le détecteur de fin n'était jamais consulté ; plafond 300 s | détecteur consulté dans le bruit, plafond 30 s |
+| Enregistrement | 30 à 101 s | bruit de pièce au-dessus du seuil : le détecteur de fin n'était jamais consulté ; plafond 300 s | détecteur consulté dans le bruit, plafond de 30 s annoncé mais jamais actif (config.yaml garde 300 s, voulu pour les longues explications) ; en 0.45, le bruit seul et la télé en conversation ouverte ne tiennent plus le micro |
 | Annuler | ~10 s et plus | simple drapeau, lu seulement quand du texte arrive ; Ollama continuait | connexion fermée : 0,4 s mesuré, Ollama arrête |
 | Phrase « en suspens » | jusqu'à 6 × 2,5 s | relances trop patientes | 2 × 1,5 s |
 | Voix edge-tts | 1,5-12 s au 1er mot | appel Internet sans délai | 6 s au plus, puis voix Windows |

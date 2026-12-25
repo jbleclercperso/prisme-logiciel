@@ -67,7 +67,7 @@ def meteo_donnees(ville: str, quand: str = "aujourd'hui") -> dict:
             raise LookupError(f"ville introuvable : {ville}")
         g = geo["results"][0]
         raw = requests.get("https://api.open-meteo.com/v1/forecast", timeout=6, params={
-            "latitude": g["latitude"], "longitude": g["longitude"], "timezone": "auto", "forecast_days": 5,
+            "latitude": g["latitude"], "longitude": g["longitude"], "timezone": "auto", "forecast_days": 14,
             "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day",
             "hourly": "temperature_2m,weather_code,precipitation_probability",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"}).json()
@@ -75,21 +75,41 @@ def meteo_donnees(ville: str, quand: str = "aujourd'hui") -> dict:
     return meteo_depuis(raw, g, quand)
 
 
+def jour_vise(quand: str, auj: dt.date) -> int:
+    """0.45 : « demain », « après-demain », « samedi », « week-end » → nombre de jours d'ici là (0 : aujourd'hui)."""
+    from ..direct import key
+    q = key(quand)
+    jour = next((i for i, j in enumerate(JOURS) if j in q.split()), None)
+    n = (2 if "apres demain" in q else 1 if "demain" in q
+         else max(0, 5 - auj.weekday()) if "week" in q      # déjà dedans : aujourd'hui
+         else (jour - auj.weekday()) % 7 if jour is not None else None)
+    if n is None:
+        if q and not re.search(r"\b(?:aujourd hui|semaine|maintenant|matin|midi|soir|nuit|ce|cet)\b", q):
+            try:                                            # « 2026-12-28 », donné par le modèle
+                n = (dt.date.fromisoformat(quand.strip()) - auj).days
+            except ValueError:
+                n = -1
+            if n < 0:
+                raise LookupError(f"jour incompris : {quand}")
+        return n or 0
+    return n + 7 if "prochain" in q and n <= 1 else n       # « samedi prochain » dit un vendredi ou un samedi : l'autre
+
+
 def meteo_depuis(raw: dict, g: dict, quand: str = "aujourd'hui", maintenant: dt.datetime | None = None) -> dict:
     cur, hourly, daily = raw.get("current") or {}, raw.get("hourly") or {}, raw.get("daily") or {}
     now = maintenant or dt.datetime.now()
-    jour0 = 1 if quand == "demain" else 0
+    jour0 = jour_vise(quand, now.date())
     heures = []
     times = hourly.get("time") or []
     debut = (now.replace(minute=0, second=0, microsecond=0) if jour0 == 0
-             else dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(6)))
+             else dt.datetime.combine(now.date() + dt.timedelta(days=jour0), dt.time(6)))
     for i, t in enumerate(times):
         when = dt.datetime.fromisoformat(t)
         if when < debut:
             continue
         if len(heures) >= 12:
             break
-        if jour0 == 1 and when.hour % 2:
+        if jour0 and when.hour % 2:
             continue
         lib, ico = ciel((hourly.get("weather_code") or [None])[i])
         heures.append({"h": f"{when.hour} h", "temp": round((hourly.get("temperature_2m") or [0])[i]),
@@ -103,6 +123,8 @@ def meteo_depuis(raw: dict, g: dict, quand: str = "aujourd'hui", maintenant: dt.
                       "max": round(daily["temperature_2m_max"][i]), "icone": ico, "libelle": lib,
                       "pluie": (daily.get("precipitation_probability_max") or [None])[i]})
     j = jours[jour0] if len(jours) > jour0 else {}
+    if not j and jour0:
+        raise LookupError(f"pas de prévision pour {quand}")
     lib, ico = ciel(cur.get("weather_code"))
     nom = g.get("name", "")
     if jour0 == 0:
@@ -112,17 +134,27 @@ def meteo_depuis(raw: dict, g: dict, quand: str = "aujourd'hui", maintenant: dt.
     else:
         principal = {"temp": j.get("max"), "ressenti": None, "libelle": j.get("libelle", ""), "icone": j.get("icone", "nuage"),
                      "vent": None, "humidite": None, "nuit": False}
-    return {"ville": nom, "region": g.get("admin1", ""), "quand": "demain" if jour0 else "aujourd'hui",
+    nb = 2 if "week" in quand.lower() and (now.weekday() + jour0) % 7 == 5 else 1           # samedi et dimanche
+    return {"ville": nom, "region": g.get("admin1", ""), "quand": j.get("jour", quand).lower() if jour0 else "aujourd'hui",
             "principal": principal, "min": j.get("min"), "max": j.get("max"), "pluie": j.get("pluie"),
-            "heures": heures, "jours": jours[:5]}
+            "heures": heures, "jours": jours[:5], "suite": jours[jour0:jour0 + nb]}
+
+
+def a_ville(nom: str) -> str:
+    """« à Lyon », « au Havre », « aux Sables-d'Olonne »."""
+    return "au " + nom[3:] if nom.startswith("Le ") else "aux " + nom[4:] if nom.startswith("Les ") else "à " + nom
 
 
 def phrase_meteo(d: dict) -> str:
-    p = d["principal"]
-    if d["quand"] == "demain":
-        s = f"Demain à {d['ville']} : {p['libelle'].lower()}, de {d['min']} à {d['max']} degrés"
+    p, ici = d["principal"], a_ville(d["ville"])
+    if len(d.get("suite") or []) > 1:                       # week-end : les deux jours
+        return f"{ici[0].upper() + ici[1:]}, " + " ; ".join(
+            f"{x['jour'].lower()} {x['libelle'].lower()}, {x['min']} à {x['max']} degrés"
+            + (f", {x['pluie']} % de risque de pluie" if (x.get("pluie") or 0) >= 40 else "") for x in d["suite"]) + "."
+    if d["quand"] != "aujourd'hui":
+        s = f"{d['quand'][:1].upper() + d['quand'][1:]} {ici} : {p['libelle'].lower()}, de {d['min']} à {d['max']} degrés"
     else:
-        s = f"À {d['ville']}, {p['temp']} degrés, {p['libelle'].lower()} ; entre {d['min']} et {d['max']} aujourd'hui"
+        s = f"{ici[0].upper() + ici[1:]}, {p['temp']} degrés, {p['libelle'].lower()} ; entre {d['min']} et {d['max']} aujourd'hui"
     if d.get("pluie") is not None and d["pluie"] >= 40:
         s += f", {d['pluie']} % de risque de pluie"
     return s + "."
@@ -132,19 +164,21 @@ def phrase_meteo(d: dict) -> str:
       "Météo AFFICHÉE dans la fenêtre d'aperçu (maintenant, heure par heure, jours suivants) et dite en une phrase. "
       "Préfère-la à « meteo » quand il demande le temps qu'il fait.",
       {"ville": {"type": "string", "description": "Vide = sa ville (réglages ou mémoire)."},
-       "quand": {"type": "string", "enum": ["aujourd'hui", "demain", "semaine"]}})
+       "quand": {"type": "string", "description": "aujourd'hui, demain, après-demain, un jour de la semaine, week-end ou semaine."}},
+      court="Météo affichée et dite en une phrase : ville (vide = la sienne), quand (demain, samedi, week-end, semaine).")
 def encadre_meteo(ville: str = "", quand: str = "aujourd'hui") -> str:
     ville = ville.strip() or ville_par_defaut()
     if not ville:
         return "ERREUR : je ne connais pas sa ville (réglage « ville » vide) : demande-la-lui."
     try:
-        d = meteo_donnees(ville, "demain" if quand == "demain" else "aujourd'hui")
+        d = meteo_donnees(ville, quand)
     except LookupError as e:
         return f"ERREUR : {e}"
-    sous = f"{d['region']} · {'demain' if d['quand'] == 'demain' else 'maintenant'}" if d["region"] else ""
+    moment = "maintenant" if d["quand"] == "aujourd'hui" else d["quand"]
+    sous = f"{d['region']} · {moment}" if d["region"] else ""
     artefacts.montrer("meteo", f"Météo · {d['ville']}", d, sous_titre=sous, ident="meteo")
     if quand == "semaine":
-        js = d["jours"][1:4]
+        js = d["jours"][1:5]
         return "Les prochains jours : " + " ; ".join(f"{x['jour'].lower()} {x['libelle'].lower()}, {x['min']} à {x['max']}°"
                                                      for x in js) + "."
     return phrase_meteo(d)

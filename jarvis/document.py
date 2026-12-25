@@ -559,6 +559,29 @@ def en_cours() -> bool:
     return _encours["seance"] is not None
 
 
+def sans_outils() -> bool:
+    s = _encours["seance"]
+    return s is not None and s.sans_outils
+
+
+def tronquer() -> None:
+    """Le modèle s'est arrêté avant la fin (longueur maximale, boucle) : le document le dira."""
+    if _encours["seance"] is not None:
+        _encours["seance"].tronque = True
+
+
+def prose(texte: str) -> str:
+    """Le texte sans ses tableaux ni ses blocs de code, pour y chercher une boucle : « 8h-12h » cinq fois de suite dans un
+    planning n'en est pas une. Une même ligne quatre fois de suite, si : elle est rendue telle quelle."""
+    if not en_cours():
+        return texte
+    lignes = [x.strip() for x in texte.split("\n") if x.strip()]
+    n = 9 if lignes and lignes[-1].startswith("|") else 4       # un tableau vide à remplir a des lignes pareilles
+    if len(lignes) >= n and len(set(lignes[-n:])) == 1 and len(lignes[-1]) > 3:
+        return texte + (" boucle" * 9)
+    return "\n".join(x for x in texte.split("\n") if "|" not in x and not re.match(r"\s*[-*+] \[[ x]\]", x))
+
+
 def reglage(config: dict) -> str:
     v = str(((config or {}).get("artefacts") or {}).get("reponses", "auto")).strip().lower()
     return v if v in ("auto", "documents", "jamais") else "auto"
@@ -573,17 +596,28 @@ class Seance:
         self.relais = None                  # fonction(morceau) : la voix et la fenêtre
         self.coupe = Decoupeur(self._dire, self._ecrire)
         self.fini = False
+        self.tronque = False                # le modèle s'est arrêté avant la fin
         self.prete = False                  # la forme attendue est déjà dans la demande gardée par le cerveau
 
     # --- la demande
-    def demande(self, texte: str, place: int = 6500) -> str:
+    LONG = 3000                             # caractères : au-delà, réécrire le document demande toute la fenêtre du modèle
+
+    @property
+    def sans_outils(self) -> bool:
+        """Réécrire en entier un long document : les outils (la moitié de la fenêtre du modèle local) ne servent à rien et
+        prendraient la place de la réponse."""
+        return self.base is not None and self.modif[0] not in ("ajouter", "suite") and len(self.base["donnees"].get("md") or "") > self.LONG
+
+    def demande(self, texte: str) -> str:
         """La demande telle que le cerveau la reçoit : le document à reprendre devant, la forme attendue derrière."""
         if self.prete:
             return texte
         joint = ""
         if self.base is not None:
-            md = str(self.base["donnees"].get("md") or "")
-            if len(md) > place:
+            md, place = str(self.base["donnees"].get("md") or ""), 12000 if self.sans_outils else 6500
+            if self.modif[0] == "suite" and len(md) > 5000:     # pour continuer, c'est la fin qui compte
+                md = md.split("\n", 1)[0] + "\n…\n" + md[-4500:].split("\n", 1)[-1]
+            elif len(md) > place:
                 md = md[:place].rsplit("\n", 1)[0] + "\n…"
             joint = f"{JOINT}, celui dont il parle :\n{md}\n{_FIN}\n"
         return joint + texte + consigne(self.phrase, self.genre, self.modif)
@@ -657,7 +691,7 @@ class Seance:
         if self.ident and not md:
             md = flux.md
         if md and not (self._carte_riche() and len(md) < 500):
-            tronque = coupee or _tronque(md)
+            tronque = coupee or self.tronque or _tronque(md)
             self._publier(self._entier(md), False, "Écriture interrompue : dis « continue le document »." if tronque else "")
         elif self.ident:                                    # commencé puis rien : on n'y laisse pas un document vide
             from . import artefacts

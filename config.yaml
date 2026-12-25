@@ -23,6 +23,7 @@ cerveau:
   modele_forfait: sonnet       # sonnet (equilibre) | haiku (rapide, consomme peu) | opus (le plus fort, consomme plus)
   effort: medium               # low | medium | high  (low = plus rapide mais comprend moins bien)
   delai_max: 90                # secondes au plus par demande : au-dela Jarvis s'arrete et le dit (« prends ton temps » = 5 minutes ; 0 = sans limite)
+  recherche_doffice: true      # 0.45 : prix, horaires, scores, actualite : elle cherche sur Internet avant meme de reflechir
   recherche_web: true          # Jarvis peut chercher sur Internet
   # Uniquement si fournisseur: api (facturation a l'usage, cle ANTHROPIC_API_KEY dans .env)
   modele: claude-opus-5-5
@@ -37,8 +38,14 @@ cerveau:
     abliterated:   {modele: "huihui_ai/qwen3.5-abliterated:9b"}   # conversation ouverte, sans filtre
     developpement: {modele: "mimo-v2.6:9b-q4_K_M"}                # programmation
     rapide:        {modele: "qwen3.5:4b-q4_K_M"}                  # reponses simples, tres faible delai
-    gros:          {modele: "qwen3.8:27b-q4_K_M"}                 # 27 milliards : plus fin, plus lent (18 Go : deborde d'une carte de 16 Go). « installe le gros modele » le telecharge, le mesure et garde le meilleur candidat ; puis « passe en mode gros »
+    gros:          {modele: "gemma4:26b-a4b-it-qat"}              # 26 milliards dont 4 actifs a la fois (16 Go) : plus fin, reste vif meme en debordant un peu. « installe le gros modele » le telecharge, le mesure et garde le meilleur candidat ; puis « passe en mode gros »
     # par profil, au besoin : contexte: 32768   reflexion: true   alias: [mot, autre mot]
+    #                         carte_min: 0.6 = s'en servir des que 60 % du modele tient sur la carte
+    # Un modele absent d'Ollama est remplace tout seul par le meilleur deja installe (un Gemma 4 convient). Jamais de
+    # telechargement sans ton accord. « Teste mes modeles » (ou Essai-modeles.bat) mesure ceux que tu as et propose.
+  resident: ""                 # 0.45 : petit modele toujours pret sur la carte (repond quand ComfyUI genere) ; vide = le meilleur petit deja installe ; non = aucun
+  debit_min: 12                # 0.45 : un modele qui deborde de la carte est garde s'il ecrit au moins 12 jetons par seconde (mesure en service, data/debits.json)
+  essai_minutes: 25            # 0.45 : duree maximale de « teste mes modeles »
   ollama_demarrage: true       # lancer Ollama s'il est installe mais arrete
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
@@ -104,6 +111,8 @@ voix:
   pause_longue: 2.5            # plus tu parles longtemps, plus tes pauses sont tolerees, jusqu'a ce silence apres 12 s de parole (0 = aucune patience) ; une phrase laissee en suspens (« ... et », « euh ») est attendue aussi
   pause_dictee: 2.5            # silence qui separe deux passages d'une dictee ou d'une longue demande (« ecoute-moi jusqu'au bout » ... « a toi »)
   duree_max: 300               # duree maximale d'une seule prise de parole, en secondes
+  transcription_anticipee: true   # 0.45 : elle transcrit des qu'un court silence arrive, sans attendre la fin (reponse plus rapide)
+  coupure_phrase: true         # 0.45 : une phrase ordinaire (« non, a Marseille ») la coupe aussi, pas seulement « stop »
   transcription_directe: true  # ce qu'elle comprend s'ecrit dans la fenetre pendant que tu parles
   appui_parler: "ctrl droite"  # appui-pour-parler : tenir cette touche, parler, relacher (vide = aucune) ; ex. f9, ctrl+alt+espace. Le bouton micro de la fenetre, tenu, fait pareil
   silence_fin: 1.3             # secondes de silence qui terminent votre phrase (si le detecteur de voix n'a pas tranche)
@@ -167,6 +176,7 @@ veille: []                     # sujets a suivre dans le rapport du matin, ex. [
 port: ["Saint-Malo", "Pointe d'Agon"]   # tes ports habituels, pour la maree du rapport du matin
 bilan_automatique: true        # une fois par jour, Jarvis relit sa journee et en tire des lecons (memoire, procedures)
 memoire_automatique: true      # apres chaque discussion, Jarvis retient seule les faits durables et resume la journee
+rappels_proposes: true         # « je dois rappeler le couvreur jeudi » : propose une seule fois un rappel (se coupe a la voix)
 competences_automatiques: false # apres une manipulation reussie en plusieurs etapes, propose de la garder comme procedure
 ordres_directs: true             # ordres simples (volume, pause, heure, minuteur, ouvrir un logiciel connu, procedure apprise) executes sur place, sans IA
 rappel_automatique: true         # avant chaque demande, Jarvis retrouve seule ce qu'elle sait deja du sujet (memoire, resumes, documents)

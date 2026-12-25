@@ -76,3 +76,28 @@ def services(action: str, nom: str = "", actif: bool | None = None) -> str:
             return "ERREUR : Jarvis n'est pas lancé."
         return S.reprendre(runtime.core)
     return "ERREUR : action inconnue."
+
+
+def _accord_modeles(args: dict) -> str:
+    """« Oui » ou « applique les modèles » vaut accord ; si c'est le cerveau qui y pense seul, on demande."""
+    from .. import modeles_voix
+    if args.get("action") != "appliquer" or modeles_voix.accord(runtime.phrase):
+        return ""
+    return "Je remplace mes modèles par ceux que l'essai conseille ?"
+
+
+@tool("essai_modeles",
+      "Compare sur ce PC les modèles d'IA locaux déjà installés dans Ollama, sans rien télécharger (« teste mes modèles », "
+      "« quel est mon meilleur modèle »). Action 'lancer' : l'essai, 25 minutes au plus, en fond ; 'arreter' ; "
+      "'resultat' : où il en est ou ce qu'il a donné ; 'appliquer' : prend les modèles conseillés, seulement s'il le demande.",
+      {"action": {"type": "string", "enum": ["lancer", "arreter", "resultat", "appliquer"]}}, ["action"],
+      confirm=_accord_modeles, always=True, court="Teste et compare les modèles d'IA installés sur ce PC (« teste mes modèles »), donne le résultat.")
+def essai_modeles(action: str) -> str:
+    from .. import modeles_voix
+    if action == "lancer":
+        return modeles_voix.lancer(runtime.config, runtime.core)
+    if action == "arreter":
+        return modeles_voix.arreter()
+    if action == "appliquer":
+        return modeles_voix.appliquer(runtime.config, runtime.core)
+    return modeles_voix.resultat()

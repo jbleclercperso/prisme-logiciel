@@ -39,6 +39,15 @@ class Chrono:
         if self.voix_debut is None:
             self.voix_debut = time.monotonic()
 
+    def ressenti(self) -> float | None:
+        """0.45 : ce que JB attend vraiment, de la fin de sa parole au premier son (fin de phrase, transcription et
+        attentes comprises). None si la demande n'est pas venue par la voix. t0 ne bouge pas : les anciennes séries
+        (« premiers mots à ») restent comparables."""
+        fin = self.ecoute.get("t_fin")
+        if fin is None or self.voix_debut is None:
+            return None
+        return max(0.0, self.voix_debut - (fin - float(self.ecoute.get("fin") or 0.0)))
+
     def ligne(self) -> str:
         e, parts = self.ecoute, []
         if e.get("parole") is not None:
@@ -58,6 +67,9 @@ class Chrono:
             parts.append(f"premiers mots à {self.voix_debut - self.t0:.2f} s")
             if self.voix_fin is not None:
                 parts.append(f"voix {self.voix_fin - self.voix_debut:.1f} s")
+        ressenti = self.ressenti()
+        if ressenti is not None:
+            parts.append(f"délai ressenti {ressenti:.2f} s")
         return "[chrono] " + " | ".join(parts)
 
 

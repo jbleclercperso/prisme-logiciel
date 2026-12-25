@@ -346,6 +346,7 @@ def p_mode(core):
     start = core.mode()
     steps = []
     try:
+        core.confirm = lambda *a, **k: True         # 0.45 : passer sur Claude demande un oui
         for phrase, want in (("passe en mode local", "ollama"), ("reviens sur Claude", "forfait"),
                              ("passe en local", "ollama")):
             answer, trace, took = ask(core, phrase)
@@ -354,6 +355,7 @@ def p_mode(core):
                 a, _, t = ask(core, "Réponds juste OK.")
                 steps.append(bool(a.strip()) and not a.startswith("Je n'arrive"))
     finally:
+        core.confirm = lambda *a, **k: False
         if core.mode() != start:
             core.set_mode(start)
     log(f"   mode remis comme au départ : {core.mode()}")
