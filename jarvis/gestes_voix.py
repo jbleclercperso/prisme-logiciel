@@ -366,7 +366,7 @@ def _noms(orig: str, f: str) -> Order | None:
         fx = fold(x)
         if PAS_NOM.match(fx) or SUITE.search(fx) or len(fx.split()) > 7:
             return None
-        if re.match(r"\W*(?:active|coche|decoche)", f) and not re.match(r"(?:la |le )?(?:case|option|bouton)", fx):
+        if re.match(r"\W*(?:(?:dis |hey |ok )?jarvis\W+)?(?:active|coche|decoche)", f) and not re.match(r"(?:la |le |l')?(?:case|option|bouton)", fx):
             return None                                         # « active le mode sombre » : pas un clic
         o = re.search(r" dans ([^ ]+(?: [^ ]+)?)$", x)
         if o and _ouverte(o.group(1)):                          # « … dans Word » : seulement si Word est devant

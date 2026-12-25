@@ -195,6 +195,35 @@ def test_non_puis_la_bonne():
         assert e.dis("File-moi la calculette", "calc")["faits"] == ["app:Calculatrice"]
 
 
+def test_non_puis_autre_chose():
+    """« Non ! », puis une demande sans rapport : elle ne prend pas la place de la bonne."""
+    with essai() as e:
+        for suite, veut in (("Mets pause", "pause"), ("Ouvre Chrome", "chrome"), ("Allume le salon", "salonon")):
+            H.donnees()["appris"].clear(); H.donnees()["attente"].clear(); H.donnees()["bloques"].clear(); H._change()
+            e.dis("File-moi la calculette", "calc", faux=True)
+            e.dis("Non !", apres=5)
+            e.dis(suite, veut, apres=12)
+            e.dis("Baisse le son", "volbas", apres=70)
+            x = e.dis("File-moi la calculette", "calc")
+            assert x["voie"] == "modele" and x["juste"], (suite, x)
+        # la bonne, même après un détour
+        e.dis("Dégage Word", [("fermer_application", {"nom": "excel"})]); e.dis("Non !", apres=5); e.dis("Mets pause", "pause", apres=10)
+        e.dis("Ferme Word", "fermeword", apres=10); e.dis("Baisse le son", "volbas")
+        x = e.dis("Dégage Word", "fermeword")
+        assert x["voie"] == "appris" and x["juste"], x
+
+
+def test_tu_voulais_quoi():
+    """« Non ! », « Tu voulais quoi ? », « la calculatrice » : ouverte, et retenue à la place de l'autre."""
+    with essai() as e:
+        e.dis("File-moi la calculette", "calc", faux=True); e.dis("Mets pause", "pause"); e.dis("File-moi la calculette", "calc")
+        assert "Tu voulais quoi ?" in e.dis("Non !", apres=5)["reponse"]
+        x = e.dis("La calculatrice", "calc", apres=6)
+        assert x["voie"] != "modele" and x["juste"], x
+        assert e.dis("File-moi la calculette", "calc")["faits"] == ["app:Calculatrice"]
+        assert e.dis("La calculatrice", "calc")["voie"] == "modele"      # hors de propos : un nom seul n'est pas un ordre
+
+
 def test_les_facons_de_dire_non():
     for x in ("Non, pas ça", "Non !", "C'est pas ce que je voulais.", "Mais non, pas ça", "C'est pas le bon", "Non non", "Tu t'es trompée", "Pas celui-là", "Mauvais dossier",
               "Ah non, c'est pas ça", "C'est pas ce que je t'ai demandé"):
@@ -319,6 +348,42 @@ def test_ses_mots():
         assert H.bloc("le machin rouge numéro 3 et le machin rouge numéro 4").count("\n- ") <= 5
 
 
+def test_les_appareils():
+    """« le sapin », c'est la guirlande : dit une fois, compris dans toutes les phrases, et par le modèle aussi."""
+    with essai() as e:
+        guir = lambda a: [("maison", {"action": a, "appareil": "Guirlande"})]                                                      # noqa: E731
+        e.dis("Allume le sapin", guir("allumer")); e.dis("Mets pause", "pause")
+        assert "Guirlande" in H.bloc("Éteins le sapin") and [m["vers"] for m in H.donnees()["mots"].values()] == ["Guirlande"]
+        e.dis("Éteins la guirlande", guir("eteindre"))
+        x = e.dis("Éteins le sapin", guir("eteindre"))
+        assert x["voie"] == "appris" and x["juste"], x
+        from jarvis import voice
+        e.dis("Ouvre la caisse", "caisse"); e.dis("Mets pause", "pause"); H.donnees()["mots"]["caisse"]["fois"] = 5
+        assert "la caisse" in voice.vocabulary({}) and len(voice.vocabulary({})) <= 400
+
+
+def test_la_precision_demandee():
+    """« Balance la paperasse », « Laquelle ? », « celle de la maison » : la fois d'après, sans question."""
+    with essai() as e:
+        ask = e.s.coeur.brain.ask
+        e.s.coeur.brain.ask = lambda t: "Laquelle ? Il y a l'administratif et les factures."
+        e.dis("Balance la paperasse", "papiers")
+        e.s.coeur.brain.ask = lambda t: "Je ne suis pas sûre : laquelle veux-tu ?"
+        e.dis("Balance la paperasse", "papiers", apres=30)
+        e.s.coeur.brain.ask = ask
+        assert e.dis("Celle de la maison", "papiers", apres=10)["voie"] == "modele"
+        e.dis("Mets pause", "pause")
+        x = e.dis("Balance la paperasse", "papiers")
+        assert x["voie"] == "appris" and x["juste"], x
+        # une heure donnée en réponse ne se retient pas : elle changera
+        e.s.coeur.brain.ask = lambda t: "À quelle heure ?"
+        e.dis("Cale un rappel pour les poubelles", "rappel")
+        e.s.coeur.brain.ask = ask
+        e.dis("À dix-huit heures", [("rappel", {"heure": "18:00", "message": "Les poubelles."})], apres=8)
+        e.dis("Mets pause", "pause")
+        assert not [a for a in H.donnees()["appris"] if "rappel" in a["phrases"][0]], H.donnees()["appris"]
+
+
 def test_personne():
     with essai() as e:
         e.dis("Écris un message à ma sœur que j'arrive", [("ecrire_mail", {"a_qui": "Léa", "message": "j'arrive"})])
@@ -426,6 +491,12 @@ def test_routine_proposee_une_fois():
         _matins(e, [("Ouvre Outlook", "outlook", (8, 5)), ("Ouvre Chrome", "chrome", ()), ("Ouvre Excel", "excel", ())], 6)
         assert H.proposer(c) and len(dits) == 1 and "Tous les matins, tu ouvres Outlook" in dits[0] and "au boulot" in dits[0], dits
         assert H.proposer(c) is None and len(dits) == 1     # une fois, pas deux
+        assert "sert déjà" in e.dis("Oui, avec le mot pause", apres=15)["reponse"]        # déjà pris : un autre mot, la proposition tient
+        x = e.dis("Oui, avec on y va", apres=20)
+        assert "Dis « on y va »" in x["reponse"], x
+        assert e.dis("On y va", [("ouvrir_application", {"nom": n}) for n in ("outlook", "chrome", "excel")])["juste"]
+        assert "oublié" in H.oublier("on y va")
+        H.donnees()["routines"][-1].update(etat="proposee", mot="au boulot", quand=e.s.quand.timestamp(), demande=registry.runtime.demande)
         x = e.dis("Oui", apres=20)
         assert "Dis « au boulot »" in x["reponse"], x
         x = e.dis("Au boulot", [("ouvrir_application", {"nom": n}) for n in ("outlook", "chrome", "excel")])
@@ -499,6 +570,13 @@ def test_depart_depuis_les_journaux():
         assert e.dis("Sors le tableur", "excel")["voie"] == "appris"
         assert H.donnees()["importe"]
         assert H.importer(Path(tempfile.mkdtemp()))["echanges"] == 0       # pas de journal : rien, sans erreur
+        # un gros journal (40 000 lignes) : quelques secondes au plus, et le verrou est rendu entre deux échanges
+        gros = "".join(f"2026-12-0{1 + n % 6} {8 + n % 12:02d}:{n % 60:02d}:00 [vous] Balance le dossier numéro {n % 700}\n2026-12-0{1 + n % 6} {8 + n % 12:02d}:{n % 60:02d}:02 [outil] "
+                       f"ouvrir_application(nom='truc{n % 700}')\n2026-12-0{1 + n % 6} {8 + n % 12:02d}:{n % 60:02d}:03 [jarvis] Voilà.\n" for n in range(13000))
+        (d / "journal.log").write_text(gros, encoding="utf-8")
+        t0 = time.monotonic()
+        H.importer(d)
+        assert time.monotonic() - t0 < 30 and len(H.donnees()["appris"]) <= 1000, time.monotonic() - t0
 
 
 # --------------------------------------------------------------------------- le fichier

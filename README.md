@@ -224,6 +224,16 @@ d'un coup ? ». « Oui, garde-la » l'enregistre : elle se rejoue ensuite sans r
 d'une proposition toutes les quatre heures. Les étapes gardées sont celles qui ont vraiment été exécutées ; le
 petit modèle (haiku) ne fait que juger si cela vaut la peine. Désactivable avec `competences_automatiques: false`.
 
+**Ce qu'elle apprend toute seule.** Une demande que l'IA a réussie se refait ensuite sans elle, en quelques
+millisecondes : « balance la compta » demande une réflexion la première fois, plus jamais après, même dit autrement.
+Durées, dates et noms sont recalculés (deux exemples suffisent : « compte 10 minutes », « compte 25 minutes », puis
+n'importe quelle durée). Les questions, les envois, les suppressions et les commandes ne sont jamais faits de cette
+façon, et ce qui demande ton accord le demande toujours. « Non, pas ça » l'oublie et retient la bonne action.
+« Quand je dis au boulot, ouvre Word et Excel », « qu'est-ce que tu as appris ? », « oublie ce raccourci »,
+« c'est quoi mes habitudes ? », « arrête d'apprendre » marchent à la voix. Quand tu demandes les mêmes choses tous les
+matins, elle te propose une seule fois de le faire d'un mot. Tout est dans `data/habitudes.json`, une ligne par
+raccourci. Désactivable avec `habitudes: false` (et `routines_proposees: false`).
+
 **L'index du PC.** Jarvis tient un index de tes dossiers (Documents, Bureau, Téléchargements par défaut) et de
 tes e-mails reçus des six derniers mois : le nom de chaque fichier, le début du texte des documents (pdf, Word,
 Excel, texte) et, pour un e-mail, l'expéditeur, l'objet, la date et les premières lignes. « Où est la facture

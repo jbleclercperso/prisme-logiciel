@@ -327,8 +327,9 @@ class Simulation:
             carte_pc._etat.clear()
             carte_pc._etat.update(gardes[12])
             registry.runtime.config = gardes[13]
-            H._etat.clear()
-            H._etat.update({**gardes[14], "d": None, "stat": None, "index": None, "dernier": None, "corrige": None})
+            with H._verrou:                                 # une écriture en attente ne doit pas tomber au milieu
+                H._etat.clear()
+                H._etat.update({**gardes[14], "d": None, "stat": None, "index": None, "dernier": None, "corrige": None, "sale": 0.0})
 
     @staticmethod
     def _signe(vrai, faux):
@@ -447,7 +448,12 @@ class Simulation:
                     self.dire(r.choice(["Non, pas ça.", "C'est pas ce que je voulais.", "Non !", "C'est pas ça.", "Mais non, pas ça."]), rien)
                     self.lignes.pop()
                     self.quand += dt.timedelta(seconds=r.randint(5, 20))
-                    self.dire(self._formuler(d), d)
+                    if r.random() < 0.8:
+                        self.dire(self._formuler(d), d)
+                    else:                                   # il laisse tomber et demande tout autre chose
+                        autre = r.choice([x for x in self.demandes if x["actions"] and x["id"] != d["id"]])
+                        self.valeurs, self.frais = self._valeurs(), {}
+                        self.dire(self._formuler(autre), autre)
                 else:                                       # « non, le salon »
                     self.dire("Non, " + phrase[:1].lower() + phrase[1:], d)
             if r.random() < 0.10:                           # quelqu'un parle dans la pièce

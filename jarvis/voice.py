@@ -1883,7 +1883,13 @@ VOCABULAIRE = ["Jarvis", "ComfyUI", "Claude", "Ollama", "Qwen", "Hermes", "Civit
 def vocabulary(cfg: dict, extra: str | None = None) -> str:
     """Mots que Whisper doit reconnaître en priorité (noms propres, ordres de Jarvis) : voix.vocabulaire
     s'ajoute à la liste de base. Gardé court : c'est un indice donné au modèle, pas un texte à recopier."""
-    words = [w for w in ([extra] if extra else []) + VOCABULAIRE + list(cfg.get("vocabulaire") or []) if w]
+    try:                                    # 0.45 : ses mots à lui, appris (« la compta », « DaVinci Resolve »)
+        from . import habitudes
+        appris = habitudes.vocabulaire()
+    except Exception as e:
+        appris = []
+        print(f"[voix] habitudes : {type(e).__name__}: {e}")
+    words = [w for w in ([extra] if extra else []) + VOCABULAIRE + list(cfg.get("vocabulaire") or []) + appris if w]
     return ", ".join(dict.fromkeys(words))[:400]
 
 
