@@ -122,11 +122,13 @@ def lire_fenetre() -> dict:
     out = {"titre": titre, "appli": appli, "hwnd": hwnd, "selection": _selection(ui), "visible": "", "texte": ""}
     el = ui.uia.ElementFromHandle(hwnd)
     nav = appli in NAVIGATEURS
-    for essai in range(3 if nav else 1):            # Chrome et Edge n'ouvrent leur page à l'accessibilité qu'à la demande
-        docs = el.FindAllBuildCache(ui.UIA.TreeScope_Descendants, ui.cond_doc, ui.cache)
+    champs = ui.uia.CreatePropertyCondition(ui.UIA.UIA_ControlTypePropertyId, ui.ids["Edit"])
+
+    def fouiller(cond) -> None:                     # les plus grandes zones de texte de la fenêtre, la plus fournie gagne
+        trouves = el.FindAllBuildCache(ui.UIA.TreeScope_Descendants, cond, ui.cache)
         zones = []
-        for i in range(min(docs.Length, 12)):
-            d = docs.GetElement(i)
+        for i in range(min(trouves.Length, 12)):
+            d = trouves.GetElement(i)
             r = d.CachedBoundingRectangle
             zones.append(((r.right - r.left) * (r.bottom - r.top), i, d))
         for _, _, d in sorted(zones, key=lambda z: -z[0])[:4]:
@@ -138,15 +140,19 @@ def lire_fenetre() -> dict:
             except Exception:
                 continue
             if len(t.strip()) > len(out["texte"]):
-                out["texte"] = t.strip()
+                out["texte"], out["visible"] = t.strip(), ""
                 try:
                     vs = tp.GetVisibleRanges()
                     out["visible"] = "\n".join(vs.GetElement(i).GetText(6000) for i in range(min(vs.Length, 60)))[:12000]
                 except Exception:
-                    out["visible"] = ""
+                    pass
+    for _ in range(3 if nav else 1):                # Chrome et Edge n'ouvrent leur page à l'accessibilité qu'à la demande
+        fouiller(ui.cond_doc)
         if len(out["texte"]) >= 200 or not nav:
             break
         time.sleep(0.35)
+    if len(out["texte"]) < 80 and not nav:          # Bloc-notes classique et consorts : le texte est dans un champ
+        fouiller(champs)
     if len(out["texte"]) < 80:
         out["texte"] = "\n".join(_textes(ui, el))[:LU_MAX]
     out["texte"], out["visible"] = cartes_applis.propre(out["texte"]), cartes_applis.propre(out["visible"])
@@ -386,6 +392,8 @@ def bloc(phrase: str) -> str:
     if not concerne(phrase) or sys.platform != "win32" and lire_fenetre is _VRAIE:
         return ""
     t0 = time.monotonic()
+    if hasattr(runtime.core, "emit"):
+        runtime.core.emit("action", "Je lis l'écran")
     try:
         texte, assez = rendre(_lire_borne(), phrase)
     except Exception as e:

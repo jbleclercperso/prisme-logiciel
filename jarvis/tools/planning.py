@@ -201,8 +201,8 @@ def start(core) -> None:
                     core.lock.release()
                     brief_done()                          # marqué avant : pas de boucle si la demande échoue
                     core.notify(core.ask(brief_prompt()))
-                from . import bilan
-                if bilan.due() and core.lock.acquire(blocking=False):      # seulement si elle ne fait rien
+                from . import bilan, souvenirs
+                if bilan.due() and souvenirs.libre(core, 60) and core.lock.acquire(blocking=False):      # seulement si elle ne fait rien
                     core.lock.release()
                     core.emit("notification", "Je fais mon bilan de la journée…")
                     core.emit("jarvis", bilan.run(core))

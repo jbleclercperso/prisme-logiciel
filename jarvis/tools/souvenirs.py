@@ -23,6 +23,7 @@ IDLE = 90               # secondes de calme avant de relire les derniers échang
 BATCH = 8               # au-delà de ce nombre d'échanges en attente, on n'attend plus le calme
 MAX_PENDING = 40
 MAX_FACTS = 5           # faits retenus au plus par relecture
+LECTURE = 120           # secondes de silence du modèle au plus, pendant une relecture
 CATEGORIES = ("personne", "projet", "preference", "decision", "autre")
 _lock = threading.Lock()
 
@@ -321,7 +322,7 @@ def _a_part(core, prompt: str, system: str, schema: dict | None = None) -> str:
     conn = http.client.HTTPConnection(u.hostname or "127.0.0.1", u.port or 80, timeout=5)
     conn.connect()
     sock = conn.sock
-    sock.settimeout(120)
+    sock.settimeout(LECTURE)
     fini, coupe = threading.Event(), threading.Event()
 
     def veille() -> None:                           # Ollama se tait tant qu'il lit la consigne : on coupe d'ici
@@ -348,7 +349,7 @@ def _a_part(core, prompt: str, system: str, schema: dict | None = None) -> str:
             if ln.strip():
                 d = json.loads(ln)
                 out.append((d.get("message") or {}).get("content") or "")
-                if d.get("done") or time.monotonic() - t0 > 180:
+                if d.get("done") or time.monotonic() - t0 > 180 + LECTURE:
                     break
     except Exception as e:
         if coupe.is_set():

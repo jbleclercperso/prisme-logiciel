@@ -189,6 +189,15 @@ def test_rappels_personnels_dates_et_courts():
     assert "4512" not in souvenirs.recall_block("qu'est-ce que je t'ai dit sur la porte du garage ?")      # secret
 
 
+def test_noms_connus():
+    poser_memoire()
+    noms = S.noms_connus()
+    assert noms["paul martin"] == "personne" and noms["prisme"] == "projet" and "caen" not in noms and "coutances" not in noms, noms
+    for phrase, attendu in (("Appelle Paul", True), ("appelle paul", True), ("Tu as vu Paul Martin ?", True), ("Qui était Paul Verlaine ?", False),
+                            ("C'est quoi un prisme ?", False), ("Où en est Prisme ?", True), ("Le sommet Léa Seydoux", False)):
+        assert bool(S.noms_dits(phrase)) == attendu, (phrase, S.noms_dits(phrase))
+
+
 def test_rappel_jamais_lent():
     """Une recherche qui traîne (disque, index occupé) ne retient jamais la réponse plus de 150 ms environ."""
     poser_memoire()
@@ -297,6 +306,22 @@ def test_memoire_jamais_de_secret():
     assert souvenirs.run(core) == [] and not any("4512" in t for _, _, t in souvenirs._sources())
     tools.execute("memoriser", {"information": "Le code du portail est 4512"})                 # il le demande : retenu, et rappelé
     assert "4512" in souvenirs.recall_block("C'est quoi le code de mon portail ?")
+
+
+def test_bilan_du_soir_controle():
+    """Le bilan quotidien passe par memoriser : il n'invente rien, ne reprend ni secret ni fait oublié."""
+    poser_memoire()
+    saved = registry.runtime.phrase
+    try:
+        registry.runtime.phrase = ("[Bilan automatique] …\n2026-12-20 10:00:00 [vous] mon fils Tom joue au handball\n"
+                                   "2026-12-20 10:00:05 [jarvis] Le club de Rennes recrute.")
+        assert tools.execute("memoriser", {"information": "Tom, le fils de JB, joue au handball."}) == "Mémorisé."
+        assert extras.load_facts()[-1]["source"] == "auto"
+        for t in ("Tom joue à Rennes.", "Le mot de passe de Tom est handball.", "JB collectionne les timbres."):
+            assert tools.execute("memoriser", {"information": t}).startswith("Non retenu"), t
+        assert tools.execute("memoriser", {"information": "Leçon : ouvrir Edge plutôt que Chrome"}) == "Mémorisé."
+    finally:
+        registry.runtime.phrase = saved
 
 
 def test_relecture_jamais_pendant_une_demande_ni_comfyui():
@@ -560,6 +585,67 @@ def test_nettoyage_et_passages():
     assert "340 000 euros" in t and len(t) < 1500, t
     assert V.passages("Bonjour,\nPeux-tu passer lundi ?\nMerci, Paul", "réponds à ce message") == "Bonjour,\nPeux-tu passer lundi ?\nMerci, Paul"
     assert V.passages("", "x") == ""
+
+
+class FauxUIA:
+    """Une fausse accessibilité de Windows : une page dont le texte n'arrive qu'au deuxième essai (comme Chrome)."""
+    def __init__(self, page, selection="", types=("Document",)):
+        self.essais, self.page, self.sel, self.types = 0, page, selection, types
+        self.ids = {"Text": 1, "Edit": 2, "Hyperlink": 3, "ListItem": 4, "Document": 5}
+        self.cache, self.cond_doc = None, 5
+        rng = lambda t: types_ns(GetText=lambda n: t[:n])                                               # noqa: E731
+        arr = lambda xs: types_ns(Length=len(xs), GetElement=lambda i: xs[i])                           # noqa: E731
+        self.UIA = types_ns(UIA_TextPatternId=9, UIA_ControlTypePropertyId=7, TreeScope_Descendants=4, IUIAutomationTextPattern="tp")
+
+        def motif(texte, sel=""):
+            tp = types_ns(DocumentRange=rng(texte), GetVisibleRanges=lambda: arr([rng(texte[:300])]), GetSelection=lambda: arr([rng(sel)]))
+            return types_ns(QueryInterface=lambda i: tp)
+
+        def element(nom, texte, taille, sel=""):
+            return types_ns(CachedName=nom, CachedBoundingRectangle=types_ns(left=0, top=0, right=taille, bottom=taille),
+                            GetCurrentPattern=lambda i: motif(texte, sel) if texte is not None else None)
+
+        def trouver(portee, cond, cache):
+            if cond == 5:
+                self.essais += 1
+                return arr([element("petit", "Publicité", 50), element("page", self.page if self.essais > 1 else "", 900)]
+                           if "Document" in self.types else [])
+            if cond == 2:
+                return arr([element("Éditeur de texte", self.page, 800)] if "Edit" in self.types else [])
+            return arr([element("Un simple texte affiché dans la fenêtre", None, 100)])
+        self.uia = types_ns(ElementFromHandle=lambda h: types_ns(FindAllBuildCache=trouver), CreatePropertyCondition=lambda p, i: i,
+                            CreateOrCondition=lambda a, b: 99, GetFocusedElement=lambda: element("foyer", "x", 10, self.sel),
+                            ControlViewWalker=types_ns(GetParentElement=lambda e: None))
+
+
+types_ns = types.SimpleNamespace
+
+
+def test_lecture_par_accessibilite_simulee():
+    """Le chemin Windows de lire_fenetre, avec de faux objets : essais répétés, plus grande zone, sélection, replis."""
+    vrais = V.sys, V._fenetre, V._uia
+    try:
+        V.sys = types_ns(platform="win32")
+        V._fenetre = lambda: (42, "Marée noire", "chrome")
+        ui = FauxUIA(PAGE)
+        V._uia = lambda: ui
+        f = V.lire_fenetre()
+        assert ui.essais == 2 and f["texte"].endswith("Mentions légales") and f["visible"].startswith("Aller au contenu") and f["hwnd"] == 42
+        V._uia = lambda: FauxUIA(PAGE, selection="une phrase choisie")
+        assert V.lire_fenetre()["selection"] == "une phrase choisie"
+        V._fenetre = lambda: (42, "notes.txt - Bloc-notes", "notepad")
+        V._uia = lambda: FauxUIA("Liste de courses\n" * 20, types=("Edit",))
+        assert "Liste de courses" in V.lire_fenetre()["texte"]
+        V._uia = lambda: FauxUIA("", types=())
+        assert V.lire_fenetre()["texte"] == "Un simple texte affiché dans la fenêtre"
+        V._fenetre = lambda: None
+        try:
+            V.lire_fenetre()
+            raise AssertionError("aucune fenêtre : doit le dire")
+        except LookupError:
+            pass
+    finally:
+        V.sys, V._fenetre, V._uia = vrais
 
 
 def test_voir_ecran_outil_et_bloc():

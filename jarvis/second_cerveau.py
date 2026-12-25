@@ -338,7 +338,7 @@ def construire_fiches() -> dict:
         pass
     for f in load_facts():
         texte, cat = f["texte"], f.get("categorie", "")
-        noms = {m[2] for m in re.finditer(r"(?:([\w']+)[ '’])?\b([A-ZÉÈ][a-zéèêëàâîïôûüç]+(?:[ -][A-ZÉÈ][a-zéèêëàâîïôûüç]+)?)", texte)
+        noms = {m[2] for m in re.finditer(r"(?:\b([a-zà-ÿ][\w']*)[ '’])?\b([A-ZÉÈ][a-zéèêëàâîïôûüç]+(?:[ -][A-ZÉÈ][a-zéèêëàâîïôûüç]+)?)", texte)
                 if _plain(m[1] or "") not in _LIEU}          # « habite à Caen » : un lieu, pas une personne (0.45)
         for nom in fiches:
             if re.search(rf"\b{re.escape(_plain(nom))}\b", _plain(texte)):
@@ -479,7 +479,7 @@ def noms_connus() -> dict[str, str]:
         if f.get("categorie") not in ("personne", "projet"):
             continue
         genre = "projet" if f["categorie"] == "projet" else "personne"
-        for m in re.finditer(r"(?:(?P<avant>[\w']+)[ '’])?\b(?P<nom>[A-ZÉÈ][\w-]+(?: [A-ZÉÈ][\w-]+)?)", f["texte"]):
+        for m in re.finditer(r"(?:\b(?P<avant>[a-zà-ÿ][\w']*)[ '’])?\b(?P<nom>[A-ZÉÈ][\w-]+(?: [A-ZÉÈ][\w-]+)?)", f["texte"]):
             av, nom = _plain(m["avant"] or ""), m["nom"]
             if nom.split()[0] in NON_NOMS or av in _LIEU or av in ("du", "l") or len(nom) < 3:
                 continue

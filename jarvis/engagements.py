@@ -168,6 +168,12 @@ def _moment(t: dt.datetime) -> str:
     return f"{dates_fr.dire(t.date(), semaine=True)} à {dates_fr.dire_heure(t.time())}"
 
 
+def _a_toi(quoi: str) -> str:
+    """« J'ai rendez-vous avec mon frère » → « tu as rendez-vous avec ton frère »."""
+    quoi = re.sub(r"^[Jj]['’]ai\b", "tu as", quoi)
+    return re.sub(r"\b(mon|ma|mes)\b", lambda m: {"mon": "ton", "ma": "ta", "mes": "tes"}[m[1]], quoi)
+
+
 def question(e: dict) -> str:
     t = quand(e)
     return f"Au fait, tu as dit : « {e['phrase']} ». Je te le rappelle {_moment(t)} ?"
@@ -231,11 +237,11 @@ def repondre(decision: str, heure: str = "", veille: bool = False) -> str:
         t = dt.datetime.combine(t.date(), h[0])
     if t is None or t <= dt.datetime.now():
         return "ERREUR : ce moment est déjà passé."
-    message = f"Rappel : {e['quoi']}."
+    message = f"Rappel : {_a_toi(e['quoi'])}."
     secondes = (t - dt.datetime.now()).total_seconds()
     if secondes > 40 * 86400:                               # au-delà, une minuterie ne tient pas : l'agenda s'en charge
         from .tools.perso import agenda
-        agenda("ajouter", titre=e["quoi"], date=t.date().isoformat(), heure=f"{t:%H:%M}", rappel_minutes=0)
+        agenda("ajouter", titre=_a_toi(e["quoi"]), date=t.date().isoformat(), heure=f"{t:%H:%M}", rappel_minutes=0)
     else:
         extras._schedule(secondes, message)
 

@@ -271,6 +271,8 @@ def replace_fact(ancien: str, nouveau: str, categorie: str = "", source: str = "
 
 def forget_exact(text: str) -> None:
     _save_memory([f for f in load_facts() if f["texte"] != text])
+    from . import souvenirs
+    souvenirs._noter_oubli([text])                  # effacé par lui : la relecture de fond ne le réapprend pas
 
 
 @tool("memoriser",
@@ -282,6 +284,13 @@ def forget_exact(text: str) -> None:
 def memoriser(information: str, categorie: str = "") -> str:
     from . import annulation, souvenirs
     text = " ".join(information.split())
+    interne = str(runtime.phrase or "").startswith("[Bilan automatique]")
+    if interne and not text.startswith("Leçon"):    # 0.45 : la relecture du soir, pas lui : mêmes contrôles que la mémoire
+        dits = "\n".join(re.findall(r"\[vous\] (.*)", runtime.phrase))                          # automatique
+        appui = souvenirs.appui(text, dits)
+        if not appui or souvenirs.secret(text) or souvenirs.oublie(text):
+            return "Non retenu : il ne l'a pas dit, ou il l'a fait oublier. N'insiste pas."
+        return "Mémorisé." if add_fact(text, categorie, "auto", "suppose" if appui == "suppose" else "") else "Je le savais déjà."
     added = add_fact(text, categorie)
     souvenirs.citer([text])                         # « oublie ça », « c'est faux, c'est… » juste après
     if not added:
