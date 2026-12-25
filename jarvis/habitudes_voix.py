@@ -116,7 +116,7 @@ def _corrige(orig: str) -> Order | None:
     if last is None:
         return None
     c = habitudes.correction(orig)
-    if c is None or c[0] == "laisse":
+    if c is None or c[0] == "laisse" or habitudes.attendue(orig):
         return None
     ouvrait = bool(last["actions"]) and last["actions"][0]["outil"] in habitudes.OUVRIR
     if c[0] == "suite":                                     # « non, la compta de 2026 » : le même verbe, avec ce qu'il voulait

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import io
 import os
 import re
 import sys
@@ -157,6 +158,17 @@ def diagnostic(config: dict) -> None:
 
 
 # --------------------------------------------------------------------------- démarrage commun
+def _module(nom: str):
+    return importlib.import_module(f"{__package__}.{nom}")
+
+
+def _service(nom: str, lancer) -> None:
+    try:
+        lancer()
+    except Exception as e:
+        print(f"[{nom}] service non lancé ({type(e).__name__}: {e}).")
+
+
 def boot(config: dict) -> Core:
     """Crée le coeur et lance les services de fond (extensions, rappels, planning, Telegram)."""
     from . import telegram                  # avant le coeur : déclare l'outil envoyer_sur_telephone
@@ -169,32 +181,19 @@ def boot(config: dict) -> Core:
     except Exception as e:
         print(f"[ressources] priorité non posée : {e}")
     core = Core(config)
-    planning.start(core)
-    try:                                    # catalogue des logiciels dressé tout de suite, en arrière-plan
-        from .tools import system
-        system.app_catalog(wait=False)
-    except Exception as e:
-        print(f"[applications] {type(e).__name__}: {e}")
-    from .tools import souvenirs
-    souvenirs.start(core)
-    from .tools import index
-    index.start(core)                       # index du PC : mis à jour au calme
-    from .tools import travaux
-    travaux.start(core)                     # travaux longs : une étape à la fois, au calme
-    from . import orchestre
-    orchestre.start(core)                   # tâches longues orchestrées (0.40) : reprise après un arrêt
-    from . import ressources, services
-    ressources.start(core)                  # mémoire vive et carte graphique : mesure, alertes, partage avec ComfyUI
-    from . import alertes
-    alertes.start(core)                     # 0.40 : alertes à seuils (forfait Claude, disque, mails suivis)
-    try:
-        from . import generations
-        generations.start(core)             # 0.42 : barre « Générations du Studio » (lecture seule du Studio)
-    except Exception as e:
-        print(f"[générations] suivi indisponible ({type(e).__name__}: {e}).")
-    services.start(core)                    # garde des services (relance) et battement de la session
-    from . import maj
-    maj.start(core)                         # version validée plus récente : annoncée, installée sur demande
+    from .tools import system
+    # chaque service à part : une panne de l'un (fichier abîmé, Windows qui refuse) ne doit jamais empêcher le lancement
+    _service("planning", lambda: planning.start(core))
+    _service("applications", lambda: system.app_catalog(wait=False))    # catalogue des logiciels, en arrière-plan
+    _service("mémoire", lambda: _module("tools.souvenirs").start(core))
+    _service("index", lambda: _module("tools.index").start(core))       # index du PC : mis à jour au calme
+    _service("travaux", lambda: _module("tools.travaux").start(core))   # travaux longs : une étape à la fois, au calme
+    _service("orchestre", lambda: _module("orchestre").start(core))     # tâches longues (0.40) : reprise après un arrêt
+    _service("ressources", lambda: _module("ressources").start(core))   # mémoire vive et carte : mesure, partage avec ComfyUI
+    _service("alertes", lambda: _module("alertes").start(core))         # 0.40 : alertes à seuils (forfait, disque, mails suivis)
+    _service("générations", lambda: _module("generations").start(core))     # 0.42 : barre « Générations du Studio »
+    _service("services", lambda: _module("services").start(core))       # garde des services et battement de la session
+    _service("mise à jour", lambda: _module("maj").start(core))         # version validée plus récente : annoncée
     threading.Thread(target=hermes_boot, args=(config,), daemon=True).start()
     if telegram.start(core):
         print("Telegram : bot actif, Jarvis est joignable depuis le téléphone.")
@@ -392,7 +391,8 @@ class VoiceChannel(Channel):
         return answer
 
     def confirm(self, question: str) -> bool:
-        self.say(question)
+        # « …, d'accord ? » renvoyé par le haut-parleur se lisait comme un oui : la question finit par « non »
+        self.say(re.sub(r"[ ,.]*\bd'accord ?\?\s*$", ", oui ou non ?", question, flags=re.I))
         for _ in range(2):
             self.beep(660)
             self.core.emit("etat", "écoute")
@@ -467,7 +467,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
         beep(880, 60)
     listener.on_cut = on_cut
     carry = ""                                      # ce qu'il a dit en la coupant, à traiter comme une demande
-    from . import dictee
+    from . import dictee, suites
     dictee.lancer = getattr(listener, "_on_hotkey", None)             # « dictée » écrite dans la fenêtre : le micro s'ouvre
     dictee.prevenir = lambda t: core.emit("jarvis", t)
     voice.say(f"{name} en ligne.")
@@ -488,6 +488,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                 else:
                     core.emit("etat", "écoute")
                     text = hear(timeout, strict=timeout != 6.0)
+                    listener.suites_apres = 0.0
                     core.emit("etat", "repos")
                 if not text:
                     break
@@ -512,7 +513,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     return
                 if adresse.veille(p):               # « merci beaucoup », « laisse tomber », « c'est bon merci »
                     break
-                if voice.rest and SUITE.match(p):   # la fin d'une réponse raccourcie
+                if voice.rest and SUITE.match(p) and not suites.repond(p):   # la fin d'une réponse raccourcie
                     rest, voice.rest = voice.rest, ""
                     listener.cut = None
                     voice.say(rest)
@@ -606,7 +607,8 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                 follow = ecoute.apres_reponse(vcfg, getattr(core, "voie", ""), _core_mod.DERNIERE.get("texte", ""))
                 if follow <= 0:
                     break
-                timeout = follow
+                timeout = max(follow, suites.delai())   # numéros affichés, page qui défile, mail montré : 5 s ne suffisent pas
+                listener.suites_apres = time.monotonic() + follow if timeout > follow else 0.0     # … et rien d'autre au-delà
                 beep(520, 60)
             beep(440, 80)
     except KeyboardInterrupt:
@@ -728,13 +730,28 @@ def hide_child_consoles() -> None:
     subprocess.Popen.__init__ = init
 
 
+class Console(io.TextIOWrapper):
+    """data/console.log : tout ce qui s'écrirait à l'écran, sauf la valeur d'un mot de passe ou d'un code."""
+    _dedans = False
+
+    def write(self, texte: str) -> int:
+        if self._dedans or not texte.strip():
+            return super().write(texte)
+        self._dedans = True
+        try:
+            from .accords import masquer
+            return super().write(masquer(texte))
+        finally:
+            self._dedans = False
+
+
 def no_console() -> bool:
     """Lancé sans terminal (pythonw) : tout ce qui s'écrirait à l'écran part dans data/console.log."""
     if sys.stdout is not None and sys.stderr is not None:
         return False
     from .config import DATA
     DATA.mkdir(exist_ok=True)
-    log = open(DATA / "console.log", "a", encoding="utf-8", buffering=1, errors="replace")
+    log = Console(open(DATA / "console.log", "ab"), encoding="utf-8", errors="replace", line_buffering=True)
     sys.stdout = sys.stderr = log
     import time
     print(f"\n===== Jarvis {__version__} lancé le {time.strftime('%d/%m/%Y %H:%M:%S')} =====")

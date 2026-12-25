@@ -87,8 +87,7 @@ def _read() -> dict:
 
 def _write(data: dict) -> None:
     path = _file()
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    _config.ecrire_json(path, data)
     if not chiffre():
         try:
             os.chmod(path, 0o600)

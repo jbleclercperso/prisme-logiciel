@@ -88,6 +88,52 @@ naturellement. Seulement si ce que tu reçois est manifestement un bruit (son de
 incompréhensible), ne fais rien et réponds par un seul mot : « Pardon ? »."""
 
 
+def appels_nets(calls) -> list[dict]:
+    """Les appels rendus par le modèle, remis d'aplomb : sans nom, écarté ; nom approché, corrigé ; arguments en texte
+    JSON, lus. Un appel mal formé faisait tomber toute la demande (0.45)."""
+    import json as _json
+    from .tools import registry
+    out = []
+    for c in calls if isinstance(calls, list) else []:
+        fn = (c.get("function") or c) if isinstance(c, dict) else {}
+        if not isinstance(fn, dict) or not str(fn.get("name") or "").strip():
+            continue
+        args = fn.get("arguments", fn.get("parameters"))
+        if isinstance(args, str):
+            try:
+                args = _json.loads(args or "{}")
+            except ValueError:
+                pass
+        out.append({**(c if "function" in c else {}), "function": {
+            **{k: v for k, v in fn.items() if k != "parameters"}, "name": registry.nom_proche(fn["name"]), "arguments": args or {}}})
+    return out
+
+
+def _appels_balises(text: str) -> list[dict]:
+    """Appels écrits en JSON (« {"name": …, "arguments": …} », seuls ou entre <tool_call>, [TOOL_CALLS], ```) ou à la
+    façon de Qwen (<function=nom><parameter=cle>valeur) : format d'origine du modèle, qu'Ollama n'a pas reconnu."""
+    import json as _json
+    from . import tools as _tools
+    out = []
+    for nom, corps in re.findall(r"<function=([\w.\-]+)>(.*?)(?:</function>|$)", text, re.S):
+        out.append({"name": nom, "arguments": {k: v.strip() for k, v in re.findall(
+            r"<parameter=(\w+)>(.*?)(?:</parameter>|(?=<parameter=)|$)", corps, re.S)}})
+    if not out:
+        m = re.search(r"(?:<tool_call>|\[TOOL_CALLS\])\s*(.+)$", text, re.S) or re.fullmatch(r"(?:```\w*\s*)?([\[{].*[\]}])(?:\s*```)?", text.strip(), re.S)
+        reste, lire = (m.group(1) if m else ""), _json.JSONDecoder()
+        while (i := min((k for k in (reste.find("{"), reste.find("[")) if k >= 0), default=-1)) >= 0:
+            try:
+                d, fin = lire.raw_decode(reste[i:])
+            except ValueError:
+                break
+            out += d if isinstance(d, list) else [d]
+            reste = reste[i + fin:]
+        out = [d for d in out if isinstance(d, dict) and isinstance(d.get("function") or d, dict)
+               and any(k in (d.get("function") or d) for k in ("arguments", "parameters"))]
+    nets = appels_nets(out)
+    return nets if nets and all(c["function"]["name"] in _tools.TOOLS for c in nets) else []
+
+
 _APPEL_TEXTE = re.compile(r'^\s*`*\s*([a-z][a-z0-9_]{2,40})\s*(?:\((.*)\)|((?:\s+"[^"]*"|\s+\S+)*))\s*`*\s*$', re.S)
 
 
@@ -98,6 +144,10 @@ def appel_ecrit(content: str) -> list[dict]:
     l'ordre de ses paramètres. Nom inconnu (« ouvrir_dossier ») : l'outil le plus proche (ouvrir_fichier…)."""
     import json as _json
     from . import tools as _tools
+    ecrits = _appels_balises(str(content or ""))
+    if ecrits:
+        return ecrits
+    content = re.sub(r"^\s*```(?:tool_code|python|json)?\s*\n(.*?)\n?\s*```\s*$", r"\1", str(content or ""), flags=re.S)
     text = str(content or "").strip().rstrip(".!…")      # 0.44 : « encadre_machine. » (vu en vrai, 20/12)
     j = re.match(r'^\s*`*\s*([a-z][a-z0-9_]{2,40})\s*(\{.*\})\s*`*\s*$', text, re.S)   # « nom{json} », « nom\n{json} »
     if j:
@@ -108,6 +158,10 @@ def appel_ecrit(content: str) -> list[dict]:
         if not m:
             return []
         name, inside, loose = m.group(1), m.group(2), m.group(3)
+        if loose and '"' not in loose:              # « rappel : une dose de vaccin… » est une phrase, pas un rappel à poser
+            t = _tools.TOOLS.get(name)
+            if len(loose.split()) > max(1, len(t.required) if t else 1) or ":" in loose.split()[0]:
+                return []
     if name not in _tools.TOOLS:
         said = [a or b for a, b in re.findall(r'"([^"]*)"|([^\s",()]+)', inside if inside is not None else (loose or ""))]
         if name.startswith(("ouvr", "lanc", "montr")) and said:     # « ouvrir_dossier "mes téléchargements" »
@@ -131,6 +185,9 @@ def appel_ecrit(content: str) -> list[dict]:
             return []
     else:
         raw = inside if inside is not None else (loose or "")
+        nommes = re.findall(r"""(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,"']+))""", raw)
+        if nommes and inside is not None and re.match(r"\s*\w+\s*=", raw):         # « volume(niveau=30) »
+            return [{"function": {"name": name, "arguments": {k: a or b or c for k, a, b, c in nommes}}}]
         vals = [a or b for a, b in re.findall(r'"([^"]*)"|([^\s",()]+)', raw)]
         keys = list(t.params)
         if len(vals) > len(keys):              # « dossier » « mes téléchargements » pour un seul paramètre : le dernier
@@ -273,17 +330,18 @@ def system_prompt_local(config: dict) -> str:
     la = set(registry.socle_local())
     web = "repondre_web" if "repondre_web" in la else "chercher_web"
     tone = TONS.get(str(a.get("ton", "sobre")).lower(), "")
-    long = "quatre à huit phrases, une seule pour un simple fait" if talk else "une ou deux phrases courtes"
+    long = "quatre à huit phrases si le sujet le mérite, une ou deux pour un simple fait" if talk else "une ou deux phrases courtes"
     stray = ("Une remarque ou une humeur t'est adressée : réponds-y naturellement. Seulement pour un bruit" if talk else
              "Pour un bruit")
     jobs = ("\n- Un message « [Travail long… » est une étape d'un travail : suis exactement sa consigne."
             if (config.get("travaux") or {}).get("actif", False) else "")
     return f"""Tu es {a['nom']}, {who}. Tu es {"installée" if elle else "installé"} sur le PC Windows de {a['appellation']} et tu agis pour lui. Tu \
-l'appelles « {a['appellation']} » (rarement), {"tu le tutoies" if tu else "tu le vouvoies"}, toujours en français. Chaque message \
-commence par la date et l'heure du moment.
+l'appelles « {a['appellation']} » (rarement), {"tu le tutoies" if tu else "tu le vouvoies"}, toujours en français. Entre crochets \
+devant ses phrases, le PC ajoute la date et l'heure : sers-t'en, ne les recopie jamais.
 
 {LOCAL_CONVERSATION if talk else LOCAL_BREF}
-Jamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom d'outil : tout doit se dire.
+Jamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom d'outil : tout doit se dire. \
+Écris les nombres, dates, heures et prix en chiffres (1885, 14 h 30, 7,50 €) : la voix les lit très bien.
 {tone}
 
 À chaque message, choisis :
@@ -575,6 +633,10 @@ def _lettres(t: str) -> str:
     return re.sub(r"\W+", "", gardes.plat(t))
 
 
+# devant un texte lu à l'écran, ces verbes demandent des mots ; la relance « appelle l'outil d'envoi » contredisait la consigne
+A_LIRE = {"reponds", "traduis", "resume", "corrige", "explique", "lis", "regarde", "analyse", "compare", "reformule", "dis"}
+
+
 class _Porte:
     """Ce qui, dans la réponse en train de s'écrire, peut déjà être dit. Ordre : rien avant le contrôle (la confirmation
     est courte), sauf un long texte (résumé, explication), alors phrase par phrase. Question : tout de suite. Reste : phrase par phrase, arrêtée
@@ -589,6 +651,9 @@ class _Porte:
         b = self.brain
         if self.ferme:
             return
+        texte = gardes.sans_tete(texte)
+        if texte is None or texte.lstrip().startswith("```") or gardes.anglais(texte[:200], b._langue):
+            return                                  # bloc de code ou JSON, début en anglais : décidé plus loin
         tete = texte.lstrip(" `\n")
         mot = re.match(r"[a-z][a-z0-9_]*", tete)
         if tete[:1] in ("{", "<", "[") or (mot and ("_" in mot.group(0) or mot.group(0) in tools.TOOLS)) \
@@ -604,6 +669,8 @@ class _Porte:
             debut, fin = fin, fin + len(ph)
             if fin <= self.pos:
                 continue
+            if re.match(r"\s*sources?\s*(?::|$)", ph, re.I):
+                break                               # liste de liens : ni dite, ni affichée
             entiere = bool(re.search(r"[.!?…][\"»)]*\s*$|\n\s*$", ph))
             if b._sorte != "question" and (gardes.annonce(ph, b._sorte) or gardes.actions_manquantes(ph, b._reussis, b._sorte)
                                            or (b._sorte == "action" and gardes.promesse(ph))):
@@ -612,8 +679,12 @@ class _Porte:
             if not entiere and (len(ph) < (20 if b._sorte == "question" else 60) or
                                 re.search(r"\b(\w{3,})\W+\1\W*$", ph)):       # trop court, ou un mot qui se répète
                 break
+            if not entiere and debut >= self.pos and any(x.startswith(_lettres(ph)) for x in self.avant):
+                break                               # peut-être une phrase déjà dite, en train d'être recopiée
             if not (debut >= self.pos and _lettres(ph) and _lettres(ph) in self.avant):
                 b._dire(texte[max(debut, self.pos):fin])
+            if entiere and len(_lettres(ph)) >= 30 and not re.search(r"po[eè]me|chanson|refrain|comptine|paroles", b._demande, re.I):
+                self.avant.add(_lettres(ph))        # une longue phrase recopiée telle quelle n'est dite qu'une fois
             self.pos = fin
         self.vu = texte[:self.pos]
 
@@ -705,7 +776,8 @@ class OllamaBrain(Brain):
 
     def _limite(self) -> int:
         """Caractères que la fenêtre peut recevoir, la place de la réponse (et de la réflexion) mise de côté."""
-        reserve = 1800 if getattr(self, "_complexe", False) else 800
+        long = re.search(r"en detail|\bexplique|\braconte|\bdeveloppe|\bhistoire|\betapes\b|\bredige|\becris", gardes.plat(getattr(self, "_demande", "")))
+        reserve = 1800 if getattr(self, "_complexe", False) else 1400 if long else 800      # 800 jetons coupaient un long récit
         return int((self._window() - reserve) * self.ratio)
 
     def _fixe(self, sent_tools: list) -> int:
@@ -748,8 +820,8 @@ class OllamaBrain(Brain):
 
         def size() -> int:
             return fixed + sum(self._poids(m) for m in self.messages[1:])
-        if size() > limit:                              # un peu plus que nécessaire : le cache resservira ensuite
-            cible = limit - max(0, int((limit - fixed) * 0.15))
+        if size() > limit:                              # bien plus que nécessaire : avec 15 %, la conversation entière était
+            cible = limit - max(0, int((limit - fixed) * 0.45))     # relue toutes les deux ou trois demandes (cache perdu)
             self._retirer(lambda: size() > cible)
         debut = min(getattr(self, "_debut", 1), len(self.messages))
         for mini in (600, 250):
@@ -834,7 +906,10 @@ class OllamaBrain(Brain):
             for raw in r.iter_lines():
                 if not raw:
                     continue
-                ev = json.loads(raw)
+                try:
+                    ev = json.loads(raw)
+                except ValueError:                  # ligne abîmée : la suite arrive quand même
+                    continue
                 if ev.get("error"):
                     return {"erreur": str(ev["error"])}
                 part = ev.get("message") or {}
@@ -849,6 +924,9 @@ class OllamaBrain(Brain):
                 if chunk or part.get("thinking"):
                     mal = gardes.defaut(msg["content"][-400:], self._demande) if chunk else \
                         ("boucle" if gardes.defaut(pense[-300:], self._demande) == "boucle" else "")
+                    if chunk and not mal and not porte.pos and not self._refaites and len(msg["content"]) < 400 \
+                            and gardes.anglais(msg["content"], self._langue) == "anglais":
+                        mal = "langue"
                     if mal in ("langue", "boucle"):
                         last = {"done": True, "done_reason": mal}
                         break
@@ -894,7 +972,7 @@ class OllamaBrain(Brain):
     def reset(self) -> None:
         self.messages = [{"role": "system", "content": self.system}]
         self._debut, self._oublies = 1, []  # début de la demande en cours ; derniers échanges retirés (résumé)
-        self._demande, self._sorte, self._dit = "", "autre", ""
+        self._demande, self._langue, self._sorte, self._dit = "", "", "autre", ""
         self.picked = set()
         self.ordre: list[str] = []
 
@@ -978,14 +1056,19 @@ class OllamaBrain(Brain):
         import requests
 
         def run() -> None:
+            if self._comfy_occupe(model):           # jamais un gros chargement pendant que ComfyUI génère
+                print(f"[local] {model.rsplit('/', 1)[-1]} : pas préparé, ComfyUI génère")
+                return
             if not OllamaBrain._prechauffe.acquire(blocking=False):
                 return
             try:
                 t0 = time.time()
                 sent = self._ordered(self.picked) if self.picked else self._pick("")
+                # 0.45 : la conversation aussi, sinon la question d'après (relecture de fond, rechargement) la relit en entier
+                fil = [m for m in list(self.messages)[1:] if not m.get("images")]
                 requests.post(self.url, timeout=300, json={
                     "model": model, "stream": False, "tools": sent, **self._speed(),
-                    "messages": [{"role": "system", "content": self.system}, {"role": "user", "content": "ok"}],
+                    "messages": [{"role": "system", "content": self.system}, *fil, {"role": "user", "content": "ok"}],
                     **{"options": {**self._speed()["options"], "num_predict": 1}}})
                 print(f"[local] {model.rsplit('/', 1)[-1]} préparé en {time.time() - t0:.1f} s (en fond)")
             except Exception as e:
@@ -996,6 +1079,17 @@ class OllamaBrain(Brain):
             run()
         else:
             threading.Thread(target=run, daemon=True, name="prechauffage-modele").start()
+
+    def _comfy_occupe(self, model: str) -> bool:
+        """ComfyUI génère et ce modèle n'est pas le petit résident : le charger maintenant ferait déborder la carte et la
+        mémoire du PC, pour être déchargé aussitôt."""
+        try:
+            from . import local, ressources
+            res = ressources.resident(self.config)
+            return ressources.settings(self.config)["partage"] and not (res and local.same(model, res)) \
+                and ressources.comfy_genere(self.config)
+        except Exception:
+            return False
 
     def _timeout(self) -> tuple:
         """Connexion 5 s ; lecture bornée sous le délai d'une demande : jamais 5 minutes en silence."""
@@ -1168,7 +1262,15 @@ class OllamaBrain(Brain):
         """Remise à zéro au début d'une demande : ce qu'elle a fait, réussi, raté et dit."""
         controle = text.startswith("[Contrôle de Jarvis")       # seconde chance donnée par le coeur : la relance, c'est elle
         self._demande = (str(tools.runtime.phrase or "").strip() if controle else "") or self._phrase(text)
+        avant = next((str(m.get("content") or "")[-300:] for m in reversed(self.messages) if m["role"] == "user"), "")
+        self._langue = self._demande + " " + avant  # « et celle-là ? » après « traduis en anglais » : l'anglais est voulu
         self._sorte = "action" if controle else gardes.nature(self._demande)
+        self._ecran = "[Écran, lu à l'instant" in text
+        verbes = set(gardes.etapes(self._demande)) if self._ecran else set()
+        if verbes and verbes <= A_LIRE or self._ecran and self._sorte == "question":
+            self._sorte = "question"                # « réponds à ce message » : il attend un texte, rien n'est envoyé
+        else:
+            self._ecran = False
         self._travail = text.startswith("[Travail long")        # il attend une ligne « ÉTAPE RÉUSSIE… » : ne pas y toucher
         self._etape_agit = self._travail and self._sorte == "action"
         if self._travail:
@@ -1377,7 +1479,10 @@ class OllamaBrain(Brain):
         joints = " fichier document" if "[Fichiers joints" in text else ""
         if joints and re.search(r"image ou vidéo", text):
             joints += " cette photo"
-        sent = self._pick(gardes.sans_citation(self._demande) + joints)
+        mots = gardes.sans_citation(self._demande)
+        if self._ecran:                             # le texte de l'écran est joint : ni souris, ni clavier, ni fichiers
+            mots = "mail" if re.search(r"\br[ée]pon", mots, re.I) else ""
+        sent = self._pick(mots + joints)
         try:
             return self._boucle(text, sent)
         finally:
@@ -1406,7 +1511,7 @@ class OllamaBrain(Brain):
                         return self._refusal(r)
                     r.raise_for_status()
                     data = r.json()
-                    msg = data["message"]
+                    msg = data.get("message") or {}
                 elif out.get("erreur"):
                     print(f"[local] Ollama : {out['erreur'][:200]}")
                     if re.search(r"tool call|parse|json|EOF", out["erreur"], re.I) and not self._vides:
@@ -1423,8 +1528,8 @@ class OllamaBrain(Brain):
                     return "(interrompu)"
                 self._measure(data, chars)
                 fin = str(data.get("done_reason") or "")
-                content = gardes.sans_balises(msg.get("content") or "").strip()
-                calls = msg.get("tool_calls") or []
+                content = gardes.propre(gardes.sans_balises(msg.get("content") or ""))
+                calls = appels_nets(msg.get("tool_calls"))
                 if not calls:
                     calls = appel_ecrit(content)
                     if calls:                       # action écrite en texte (« chercher_index "mails" ») : faite, pas lue
@@ -1433,6 +1538,8 @@ class OllamaBrain(Brain):
                 en_cours = bool(self._porte is not None and self._porte.pos)       # une partie est déjà dite
                 if not calls:
                     mal = out.get("defaut") or gardes.defaut(content, self._demande)
+                    if not mal and not en_cours and not self._refaites and gardes.anglais(content, self._langue, fini=True) == "anglais":
+                        mal = "langue"              # refait une fois en français ; s'il insiste, mieux vaut l'anglais que rien
                     if mal or fin == "length":
                         print(f"[local] réponse abîmée ({mal or 'coupée à la longueur maximale'}) : {content[:80]!r}")
                         sain = gardes.debut_sain(content, self._demande)
@@ -1502,6 +1609,8 @@ class OllamaBrain(Brain):
             print(f"[local] {type(e).__name__}: {e}")
             if self._reussis - LECTURE:             # une partie est faite : surtout ne pas tout recommencer
                 return self._arret()
+            if self._dit.strip():                   # coupé en pleine réponse : ce qui est dit reste, sans message d'erreur dessus
+                return self._finir(self._dit.strip() + " Je me suis arrêtée en route, redemande-moi la suite.")
             del self.messages[self._debut:]
             if not getattr(self, "_retried", False) and not self._stop:     # la place a changé : un essai de plus
                 self._retried = True
@@ -1519,6 +1628,8 @@ class OllamaBrain(Brain):
             if self._reussis - LECTURE:
                 print(f"[local] {type(e).__name__}: {e}")
                 return self._arret()
+            if self._dit.strip():                   # coupé en pleine réponse : ce qui est dit reste, sans message d'erreur dessus
+                return self._finir(self._dit.strip() + " Je me suis arrêtée en route, redemande-moi la suite.")
             del self.messages[self._debut:]
             print(f"[local] {type(e).__name__}: {e}")
             return ("Je n'arrive pas à joindre l'IA locale : Ollama ne répond pas. Lance Ollama depuis le menu "
@@ -1986,7 +2097,9 @@ class MixteBrain(Brain):
         self.last_route = "local"
         if self._stuck(answer):
             if self.renfort():
-                answer = self._claude(text)
+                fait = [t[:160] for nom, ok, t in getattr(self.local, "_resultats", None) or [] if ok and nom not in LECTURE]
+                answer = self._claude(text if not fait else (       # calé en route : ce qui est fait n'est pas refait
+                    "[Déjà fait pour cette demande, à NE PAS refaire : " + " ; ".join(fait) + ". Fais seulement ce qui manque.]\n" + text))
             elif (DELEGATE in answer[:40].upper() or CALE.match(answer)) and not getattr(self.local, "_reussis", None) \
                     and not (self.on_text and getattr(self.local, "_dit", "")):       # déjà dit : trop tard
                 answer = self._refaire_en_local(text)           # 0.45 : jamais de proposition de passer par Claude

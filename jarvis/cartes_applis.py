@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from .config import DATA
+from .config import DATA, ecrire_texte
 
 DOSSIER = DATA / "cartes_applis"
 KINDS = {"Button": "bouton", "SplitButton": "bouton", "Edit": "champ", "Document": "zone de texte",
@@ -156,9 +156,7 @@ def enregistrer(force: bool = False) -> None:
                 garde = sorted(els.items(), key=lambda kv: (kv[1].get("clics", 0), kv[1].get("vu", 0)),
                                reverse=True)[:MAX_ELEMENTS]
                 c["elements"] = dict(garde)
-            tmp = _chemin(appli).with_suffix(".tmp")
-            tmp.write_text(json.dumps(c, ensure_ascii=False, indent=0), encoding="utf-8")
-            os.replace(tmp, _chemin(appli))
+            ecrire_texte(_chemin(appli), json.dumps(c, ensure_ascii=False, indent=0))
 
 
 def toutes() -> list[dict]:
@@ -261,12 +259,9 @@ def noter_ouverture(appli: str, titre: str, par: dict | None) -> None:
 class _UIA:
     """Une instance d'UI Automation par fil (COM)."""
     def __init__(self) -> None:
-        import comtypes
+        from .bureau import com_fil
+        com_fil()
         import comtypes.client
-        try:
-            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
-        except Exception:
-            pass
         from pywinauto.uia_defines import IUIA
         iu = IUIA()
         self.UIA = iu.UIA_dll

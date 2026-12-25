@@ -205,10 +205,11 @@ def _maj(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
-def _etat(f, comment: str, voulu: str, dit: str) -> str:
+def _etat(f, comment: str, voulu: str | tuple, dit: str) -> str:
     e = bureau.ecran
+    voulus = (voulu,) if isinstance(voulu, str) else voulu
     e.montrer(f.hwnd, comment)
-    if not bureau.attendre(lambda: e.etat(f.hwnd) == voulu):
+    if not bureau.attendre(lambda: e.etat(f.hwnd) in voulus):
         raise Refus(f"{bureau.nom(f)} n'a pas bougé" + (" (lancé en administrateur)." if e.protegee(f.pid) else "."))
     if comment != "reduire":
         e.activer(f.hwnd)
@@ -521,10 +522,15 @@ def _question(a: dict) -> str:
 
 
 def question_envoi(f) -> str:
-    """Entrée dans une messagerie envoie : accord demandé, sauf s'il vient de dire lui-même d'appuyer ou d'envoyer."""
+    """Entrée dans une messagerie envoie, dans un terminal (ou la boîte « Exécuter ») lance une commande : accord demandé,
+    sauf s'il vient de dire lui-même d'appuyer ou d'envoyer."""
+    from ..accords import dite
+    dit = bureau.fold(dite())
+    if f.exe in bureau.TERMINAUX or (f.classe == "#32770" and re.match(r"(?:executer|run)\b", bureau.fold(f.titre))):
+        return "" if re.search(r"\b(?:entree|valide[rs]?|execute[rs]?|lance[rs]? (?:la|cette) commande)\b", dit) else \
+            f"J'appuie sur Entrée dans {bureau.nom(f)} ? Ça lance la commande."
     if not (f.exe in MESSAGERIES or (f.exe in bureau.NAVIGATEURS and MESSAGERIES_WEB.search(f.titre))):
         return ""
-    dit = bureau.fold(runtime.phrase)
     if re.search(r"\b(?:entree|valide[rs]?|envoie[rs]?|envoyer)\b", dit) and not re.search(
             r"\b(?:n'?|ne l'|ne )envoie|\b(?:sans|pas|avant (?:de|d')) ?(?:l'|les? )?(?:envoyer|envoie|valide)", dit):
         return ""
@@ -595,7 +601,9 @@ def _faire(a: str, valeur: str) -> str:
         if a == "reduire":
             return _etat(f, "reduire", "reduite", f"{_maj(bureau.nom(f))} est réduit.")
         if a == "restaurer":
-            return _etat(f, "restaurer", "normale", "Taille normale.")
+            if bureau.ecran.etat(f.hwnd) != "reduite":
+                return _etat(f, "restaurer", "normale", "Taille normale.")
+            return _etat(f, "restaurer", ("normale", "agrandie"), f"{_maj(bureau.nom(f))} est revenu.")      # agrandie avant : elle le redevient
         if a == "autre_ecran":
             return _autre_ecran(f)
         if a in ("plein_ecran", "quitter_plein_ecran"):

@@ -247,19 +247,36 @@ def _media(orig: str, f: str) -> Order | None:
     return None
 
 
-def _mail(orig: str, f: str) -> Order | None:
+OUI_MAIL = re.compile(r"\W*(?:jarvis\W*)?(?:oui|ouais|vas y)(?:\W+(?:oui|vas y|c'est bon|parfait|merci))*\W*")
+
+
+def _rappel_attend() -> bool:
+    from . import engagements
+    return engagements.en_attente() is not None
+
+
+def suite_brouillon(orig: str, f: str) -> Order | None:
+    """La suite d'un brouillon montré il y a peu : envoyer, annuler, changer. None : la phrase vise autre chose."""
     from .tools import mail
     b = mail.brouillon_en_attente()
-    if b is not None:                                       # la suite d'un brouillon montré il y a peu
-        if mail.envoie_dit(orig):
-            return Order("mail", "suite_mail", {"action": "envoyer"}, dire=True)
-        # « annule » tout court après une autre action (un tri, un document) vise cette action, pas le mail
-        vise = re.search(r"\b(?:mail|brouillon|message|envoie)\b", f) or not _agi_depuis(b)
-        if vise and re.fullmatch(r"\W*(?:jarvis\W*)?(?:(?:annule|abandonne|oublie|jette|laisse tomber)(?: (?:le |ce |ton )?(?:mail|brouillon|message))?|"
-                        r"ne l'envoie pas|n'envoie (?:pas|rien)(?: (?:le|ce) mail)?)\W*", f):
-            return Order("mail", "suite_mail", {"action": "annuler"}, dire=True)
-        if CHANGE_MAIL.match(f) and not AUTRE_CHOSE.search(f):
-            return Order("mail", "suite_mail", {"action": "changer", "consigne": orig}, dire=True)
+    if b is None:
+        return None
+    if mail.envoie_dit(orig) or mail.brouillon_frais() and OUI_MAIL.fullmatch(f) and not _rappel_attend():     # « oui » : remontré, pas envoyé
+        return Order("mail", "suite_mail", {"action": "envoyer"}, dire=True)
+    # « annule », « plus court » tout court après une autre demande (un minuteur, une question) visent celle-là, pas le mail
+    vise = re.search(r"\b(?:mail|brouillon|message|envoie)\b", f) or (mail.brouillon_frais() and not _agi_depuis(b))
+    if vise and re.fullmatch(r"\W*(?:jarvis\W*)?(?:non\W+)?(?:(?:annule|abandonne|oublie|jette|laisse tomber)(?: (?:ca|tout|tout ca|(?:le |ce |ton )?(?:mail|brouillon|message)))?|"
+                             r"ne l'envoie pas|n'envoie (?:pas|rien)(?: (?:le|ce) mail)?)\W*", f):
+        return Order("mail", "suite_mail", {"action": "annuler"}, dire=True)
+    if vise and CHANGE_MAIL.match(f) and not AUTRE_CHOSE.search(f):
+        return Order("mail", "suite_mail", {"action": "changer", "consigne": orig}, dire=True)
+    return None
+
+
+def _mail(orig: str, f: str) -> Order | None:
+    o = suite_brouillon(orig, f)
+    if o is not None:
+        return o
     m = REPONDRE_DERNIER.match(f)
     if m:                                                   # « réponds au dernier mail que… »
         return Order("mail", "ecrire_mail", {"a_qui": "", "message": _coupe(orig, m, "msg"), "repondre": True}, dire=True)

@@ -30,7 +30,7 @@ import unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
-from .config import ROOT
+from .config import ROOT, ecrire_texte
 
 # --------------------------------------------------------------------------- réglages (remplaçables par les essais)
 RACINE: Path | None = None          # None : %LOCALAPPDATA%\Jarvis\applis (ou JARVIS_APPLIS_DIR)
@@ -100,10 +100,7 @@ def _lire_meta(d: Path) -> dict:
 
 
 def _ecrire(path: Path, texte: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(texte, encoding="utf-8")
-    os.replace(tmp, path)
+    ecrire_texte(path, texte)
 
 
 def _ecrire_meta(d: Path, meta: dict) -> None:

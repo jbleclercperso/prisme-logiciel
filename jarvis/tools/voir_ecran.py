@@ -422,14 +422,15 @@ _ECRAN = re.compile(
     r"logiciel|icone|image|mail|document|fichier|alerte)\b|"
     r"\b(?:que|qu'est ce que|qu'est ce qu'il) (?:dit|raconte|me dit|me veut|me demande|y a (?:d'ecrit )?(?:sur|a|dans)) ?(?:cette|ce|cet|l'|mon) ?"
     rf"{_OBJET}|"
-    r"\b(?:qu'|que|c'est quoi|il y a quoi|lis|regarde|decris|explique|dis|vois|quel(?:le)?s?|combien|comment|resume|traduis)\b.*\b(?:sur|a) "
+    rf"\b(?:ca|qu'est ce que ca|que) (?:veut dire|signifie)(?: quoi)? (?:ce|cette|cet) (?:{_OBJET}|alerte|avertissement)\b(?!.*\bmot\b)|"
+    r"\b(?:qu'|que|quoi|c'est quoi|il y a quoi|lis|regarde|decris|explique|dis|vois|quel(?:le)?s?|combien|comment|resume|traduis)\b.*\b(?:sur|a) "
     r"(?:mon |l')ecran\b|\bregarde (?:mon|l') ?ecran\b|"
     r"\b(?:quel(?:le)?s?|combien|que|qui|quand|quoi|est ce que|l'essentiel|en gros|resume)\b.{0,40}\b(?:cette page|cet article|ce document|ce site|"
     r"ce mail|ce texte|ce contrat|cette facture|cette annonce|ce pdf|ce tableau)\b|\bsous (?:mes|les) yeux\b|\bce que (?:je regarde|j'ai selectionne|j'ai devant moi|je vois)\b|"
-    r"\b(?:le texte|la phrase|le passage) (?:que j'ai )?(?:selectionnee?|surligne)|\bde quoi (?:ca )?parle (?:cette|ce|cet) ?" + _OBJET +
+    r"\b(?:le texte|du texte|la phrase|le passage|du passage) (?:que j'ai )?(?:selectionnee?|surligne)|\bde quoi (?:ca )?parle (?:cette|ce|cet) ?" + _OBJET +
     r"|\bje (?:lui |leur )?reponds quoi a (?:ce|cette|ca)|\bquoi repondre a (?:ce|cette|ca)")
 _PAS_ECRAN = re.compile(r"\b(?:capture|luminosite|resolution|fond d'ecran|economiseur|deuxieme ecran|plein ecran|partage)|\bfait clair|"
-                        r"\b(?:mets|affiche|montre|ouvre|baisse|eteins|allume|clique|ecris|tape|deplace|ferme|enleve|supprime|efface|"
+                        r"\b(?:mets|affiche(?! (?:a|sur) (?:l'|mon )ecran\W*$)|montre|ouvre|baisse|eteins|allume|clique|ecris|tape|deplace|ferme|enleve|supprime|efface|"
                         r"envoie|transfere|copie|colle|enregistre|imprime|nettoie|cherche|autrement|plus (?:simplement|court|clairement))\b")
 
 

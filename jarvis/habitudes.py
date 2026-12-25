@@ -142,17 +142,22 @@ def _spec(outil: str, a: dict) -> tuple[str, dict] | None:
 
 def _args(outil: str, a: dict | None) -> dict | None:
     """Les arguments utiles d'un appel, au bon type ; ceux laissés à leur valeur d'origine sont retirés."""
-    from .tools.registry import TOOLS, _coerce
+    from .tools.registry import TOOLS, _arranger, _coerce
     t = TOOLS.get(outil)
     if t is None:
         return None
+    a = {k: v for k, v in (a or {}).items() if v is not None}
+    if any(k not in t.params for k in a):                   # le modèle écrit parfois « query » pour « requete »
+        a = _arranger(t, a)
+        if any(k not in t.params for k in a):
+            return None
     try:
         origine = {k: x.default for k, x in inspect.signature(t.func).parameters.items()}
     except (TypeError, ValueError):
         origine = {}
     out = {}
-    for k, v in (a or {}).items():
-        if v is None or v == "" or k not in t.params:
+    for k, v in a.items():
+        if v == "":
             continue
         v = _coerce(v, t.params.get(k) or {})
         if not (k in origine and origine[k] == v and k not in t.required):
@@ -209,7 +214,6 @@ def _change(fort: bool = True) -> None:
 
 
 def enregistrer() -> None:
-    from .tools.extras import ecrire_json
     with _verrou:
         d = _etat["d"]
         if d is None or not _etat["sale"]:
@@ -226,7 +230,7 @@ def enregistrer() -> None:
                     bak.write_bytes(p.read_bytes())
             except OSError:
                 pass
-            ecrire_json(p, d, _texte(d))
+            _config.ecrire_texte(p, _texte(d))
             st = p.stat()
             _etat.update(stat=(str(p), st.st_mtime_ns, st.st_size), sale=0.0)
         except OSError as e:
@@ -398,7 +402,7 @@ def actions_de(p: T.Phrase, trace: list[dict], quand: dt.datetime | None = None)
     """(actions rejouables, risque, raison du refus) d'après les outils réellement appelés pour cette phrase, à ce moment-là."""
     from . import gardes
     from .tools.souvenirs import secret
-    faits = [{**t, "outil": str(t.get("outil", "")).replace("mcp__jarvis__", "")} for t in trace or []]
+    faits = [{**t, "outil": str(t.get("outil", "")).replace("mcp__jarvis__", "")} for t in trace or [] if not t.get("dans")]
     bons = [n for n, t in enumerate(faits) if t.get("ok")]
     if not bons:
         return [], "", "rien n'a réussi"
@@ -453,7 +457,7 @@ def actions_de(p: T.Phrase, trace: list[dict], quand: dt.datetime | None = None)
             return [], "", f"« {x.dit} » n'a pas servi"
     if len(out) == 1 and re.search(r"\b(?:et|puis|ensuite)\b", p.plate) and not _dans(re.split(r"\b(?:et|puis|ensuite)\b", p.plate)[-1], texte):
         return [], "", "une partie seulement"
-    manque = gardes.oublis(p.texte, [t["outil"] for t in faits])
+    manque = gardes.oublis(p.texte, [str(t.get("outil", "")).replace("mcp__jarvis__", "") for t in trace])
     if manque and not (manque == ["répondre ou envoyer"] and out[0]["outil"] in OUVRIR | {"tele", "media", "lire_media"}):     # « envoie Spotify »
         return [], "", "tout n'est pas fait"
     return out, risque, ""
@@ -549,7 +553,7 @@ def observer(phrase: str, reponse: str, trace: list[dict]) -> str:
         return "rien à apprendre"
     with _verrou:
         t = _maintenant().timestamp()
-        faits = [(str(x.get("outil", "")).replace("mcp__jarvis__", ""), x.get("arguments") or {}) for x in trace if x.get("ok")]
+        faits = [(str(x.get("outil", "")).replace("mcp__jarvis__", ""), x.get("arguments") or {}) for x in trace if x.get("ok") and not x.get("dans")]
         faits = [x for x in faits if x[0] in OUTILS]
         for outil, a in faits:
             _compter(outil, a, t, phrase if len(faits) == 1 else "")
@@ -575,7 +579,8 @@ def observer(phrase: str, reponse: str, trace: list[dict]) -> str:
             return "mis de côté"
         if non or not acts:
             return non or pourquoi
-        return _de_cote(p, acts, risque, "modele", t, phrase)
+        lu = any(str(x.get("outil", "")).replace("mcp__jarvis__", "") in _DEHORS for x in trace)
+        return _de_cote(p, acts, risque, "modele", t, phrase, lu)
 
 
 def _dite(p: T.Phrase) -> str:
@@ -583,14 +588,14 @@ def _dite(p: T.Phrase) -> str:
     return T.accentuer(p.texte[:1].lower() + p.texte[1:] if len(p.utiles) > 1 and not p.texte[1:2].isupper() else p.texte)
 
 
-def _de_cote(p: T.Phrase, acts: list[dict], risque: str, source: str, t: float, brut: str = "") -> str:
+def _de_cote(p: T.Phrase, acts: list[dict], risque: str, source: str, t: float, brut: str = "", lu: bool = False) -> str:
     d = donnees()
     item = {"t": t, "phrase": _dite(p), "actions": acts, "risque": risque, "source": source}
     besoin = 1
     for a in acts:
         c = cible(a["outil"], a["arguments"])
-        if c and c["genre"] == "fichier" and lien(p, c["nom"]) < 0.99:
-            besoin = 2                                      # un fichier précis, sous un autre nom : à revoir une deuxième fois
+        if c and (c["genre"] == "fichier" and lien(p, c["nom"]) < 0.99 or lu and c["genre"] and lien(p, c["nom"]) < 0.5):
+            besoin = 2                                      # un fichier précis, ou trouvé dans ce qu'elle a lu : à revoir une deuxième fois
         if a["outil"] == "ouvrir_fichier" and (v := _voisin(str(a["arguments"].get("chemin", "")))) and not _annee_dite(p, c["nom"]):
             item["voisin"] = v
     o = _direct(brut or p.texte) if len(acts) == 1 else None
@@ -1336,6 +1341,15 @@ def correction(phrase: str) -> tuple[str, str] | None:
     return None
 
 
+def attendue(phrase: str) -> bool:
+    """Cette phrase répond-elle à quelque chose qui attend (mail montré, rappel proposé, numéros à l'écran) ?"""
+    try:
+        from . import suites
+        return suites.repond(phrase)
+    except Exception:
+        return False
+
+
 def entendre(phrase: str) -> None:
     """Au début de chaque demande : corrige-t-il ce qui vient d'être fait ? Sinon, ce qui attendait est gardé."""
     if not actif():
@@ -1345,6 +1359,8 @@ def entendre(phrase: str) -> None:
         _etat["demande"], _etat["entendu"] = phrase, t
         d, last = donnees(), _etat["dernier"]
         c = correction(phrase)
+        if c and attendue(phrase):                          # « non » répond au mail montré, au rappel proposé : pas une correction
+            c = None
         if _etat["corrige"] and t - _etat["corrige"]["t"] > SUITE:
             _etat["corrige"] = None
         if last and c and t - last["t"] <= CORRIGE and not last.get("question"):

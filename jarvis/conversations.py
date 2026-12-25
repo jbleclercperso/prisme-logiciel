@@ -71,10 +71,7 @@ class Store:
 
     def _save(self, conv: dict) -> None:
         conv["maj"], conv["ts"] = _now(), time.time()
-        _dir().mkdir(parents=True, exist_ok=True)
-        tmp = self._path(conv["id"]).with_suffix(".tmp")
-        tmp.write_text(json.dumps(conv, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self._path(conv["id"]))
+        _config.ecrire_texte(self._path(conv["id"]), json.dumps(conv, ensure_ascii=False))
 
     def _set_current(self, conv: dict) -> None:
         self.current, self._conv = conv["id"], conv
@@ -84,6 +81,8 @@ class Store:
     def record(self, kind: str, text: str) -> None:
         if kind not in GARDES or not str(text).strip():
             return
+        from .accords import masquer
+        text = masquer(text)
         with self.lock:
             conv = self._conv
             if conv is None:

@@ -42,7 +42,7 @@ def test_ordres_directs():
 
 def test_maj_lance_l_installateur_et_pas_jarvis_bat():
     src = (Path(__file__).resolve().parent.parent / "jarvis" / "maj.py").read_text(encoding="utf-8")
-    assert '["cmd", "/c", str(INSTALLATEUR)]' in src and '"start", "Jarvis"' not in src
+    assert '["cmd", "/c", str(fichier)]' in src and "_console(INSTALLATEUR)" in src and '"start", "Jarvis"' not in src
 
 
 def test_action_ecrite_en_texte_executee():

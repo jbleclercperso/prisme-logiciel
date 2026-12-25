@@ -228,6 +228,9 @@ def web_doffice(phrase: str) -> str | None:
         an += (2000 if an <= cette_annee % 100 else 1900) if c else 0
         if an < cette_annee - 1:
             return None
+    if re.search(r"\b(?:gagne|remporte|vainqueurs?|champion\w*|finales?|score|coupe|elu)\b", coeur) and any(
+            int(a) < cette_annee - 1 for a in re.findall(r"\b20\d\d\b", coeur)):
+        return None                                 # « qui a gagné la coupe du monde 2018 »
     if not any(r.search(coeur) for _, r in REGLES):
         return None
     return orig

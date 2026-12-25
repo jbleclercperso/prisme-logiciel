@@ -68,6 +68,7 @@ _SECRET = re.compile(
     r"\bphrase de recuperation\b|\bnumero de secu(?:rite sociale)?\b|\biban\b|\bidentifiants?\b.{0,30}\b(?:c'est|sont|est|:)|"
     r"\b(?:digi)?codes?\b(?! (?:postal|source|erreur|ape|naf|python|java|html|css|de la route|barres?|civil|penal|du travail)).{0,25}?"
     r"(?:\b[a-z]?|[ -])\d(?:[ -]?\d){3,7}(?:[ -]?[a-z])?\b(?! (?:lignes|euros|photos|fichiers|caracteres))|\bpin\b.{0,12}\d{4}|"
+    r"\bdigicode\b.{0,25}?\b(?=[a-z0-9]*\d)[a-z0-9]{4,8}\b|"
     r"\b(?:pass|cle|code|mot) (?:du |de |d'acces )?wi ?-?fi\b|\bwi ?-?fi c'est\b")
 _FORME = re.compile(r"\b(?:\d[ -]?){13,19}\b|\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}\b|"
                     r"\b(?:sk|pk|ghp|xox[bp]|AKIA|hf)[-_]?[A-Za-z0-9_-]{16,}\b")
@@ -750,6 +751,13 @@ def citer(textes: list[str], sur: bool = True, attend: bool = False) -> None:
     la réponse (« oublie ça » demandera). attend : Jarvis vient de demander la bonne information."""
     _cites.update(textes=[t for t in dict.fromkeys(textes) if t], demande=int(runtime.demande or 0), t=time.time(),
                   sur=sur, attend=attend)
+
+
+def a_relire() -> bool:
+    """Vient-il de dire quelque chose que la mémoire n'a pas encore relu ? « Oublie ça » doit l'en retirer."""
+    with _lock:
+        items = _pending()
+    return bool(items) and time.time() - float(items[-1].get("quand", 0)) < 120
 
 
 def attend_correction() -> bool:

@@ -17,14 +17,8 @@ from .files import _norm
 from .registry import accorde, runtime, tool
 
 IS_WIN = sys.platform == "win32"
-SCREEN_SCALE = 1.0      # pixels écran par pixel de la dernière capture envoyée au modèle
+SCREEN_SCALE = 1.0      # pixels écran par pixel de la dernière capture envoyée au modèle (en pixels réels : voir bureau._creer)
 
-if IS_WIN:              # coordonnées souris et captures en pixels réels, quel que soit le zoom Windows
-    try:
-        import ctypes
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
-    except Exception:
-        pass
 NO_WINDOW = 0x08000000 if IS_WIN else 0
 
 # --- touches multimédia (aucune dépendance) ---------------------------------
@@ -778,10 +772,23 @@ def _rendre_presse_papiers(ancien: str, le_mien: str) -> None:
 def _accord_frappe(a: dict) -> str:
     """Taper puis Entrée dans une messagerie, c'est envoyer : accord, sauf s'il l'a dit lui-même."""
     from .gestes import question_envoi
-    if bureau.ecran is None or not (a.get("entree") or str(a.get("texte") or "").endswith("\n")):
+    if bureau.ecran is None or not (a.get("entree") or "\n" in str(a.get("texte") or "")):
         return ""
     f = bureau.cible(touche=True)
+    if f and not a.get("entree") and not str(a.get("texte")).endswith("\n") and f.exe not in bureau.TERMINAUX:
+        return ""                       # collé d'un bloc : seules les lignes données à un terminal s'exécutent
     return question_envoi(f) if f else ""
+
+
+def _noter_frappe(quoi: str, f, reversible: bool) -> None:
+    """« Annule ça » juste après une frappe ou une mise en forme : Ctrl+Z là où elle est partie, pas l'action d'avant."""
+    from . import annulation
+    ici = runtime.demande
+
+    def defaire() -> None:
+        if runtime.demande - ici > 1 or bureau.viser(f) or not bureau.ecran.appuyer("ctrl+z"):
+            raise RuntimeError("la fenêtre a changé entre-temps")
+    annulation.record(quoi, defaire if reversible else None)
 
 
 def _accord_raccourci(a: dict) -> str:
@@ -826,6 +833,7 @@ def taper_texte(texte: str, entree: bool = False) -> str:
         ok = e.appuyer("entree")
     if not ok:
         return f"ERREUR : Windows a bloqué la frappe dans {bureau.nom(f)}."
+    _noter_frappe(f"texte tapé dans {bureau.nom(f)}", f, not entree and "\n" not in texte)
     return f"Texte tapé dans {bureau.nom(f)}."
 
 
@@ -849,6 +857,10 @@ def raccourci_clavier(touches: str, repetitions: int = 1) -> str:
             return f"ERREUR : {souci}"
     if not e.appuyer(touches, max(1, min(int(repetitions), 50))):
         return "ERREUR : Windows a bloqué ce raccourci."
+    if 0x5B not in codes and re.fullmatch(r"(?:ctrl|control) ?\+ ?" + ("[gbiuvxelrjq125]" if f.exe == "winword" else "[gbiuvx]"),
+                                          touches.strip().lower()):
+        _noter_frappe(f"mise en forme dans {bureau.nom(f)}" if touches.strip()[-1].lower() not in "vx" else
+                      f"{touches} dans {bureau.nom(f)}", f, True)
     return f"Raccourci envoyé : {touches}"
 
 
