@@ -20,36 +20,41 @@ _LE = r"(?:le|la|les|ca|cela|le moi|la moi|moi ca|moi le|moi la)"
 
 # (action, valeur, phrase entière) ; {c} : la cible, nommée ou non
 _REGLES = [
+    ("zoom", "1", r"(?:ecris|mets|affiche)(?: {c})?(?: (?:le texte|ca))? (?:en )?plus gros|(?:agrandis|grossis|augmente) (?:le texte|les lettres|la police|l'ecriture|les caracteres)|(?:le )?texte plus (?:gros|grand)|c'est (?:ecrit )?trop petit(?: a lire)?|je (?:n'arrive pas|arrive pas) a lire,? c'est (?:trop )?petit"),
+    ("zoom", "-1", r"(?:ecris|mets|affiche)(?: {c})?(?: (?:le texte|ca))? (?:en )?plus petit|(?:reduis|diminue|rapetisse) (?:le texte|les lettres|la police|l'ecriture|les caracteres)|(?:le )?texte plus petit|c'est (?:ecrit )?trop gros"),
     ("agrandir", "plein", r"(?:mets|met|passe|affiche|ouvre|montre|agrandis)(?: {c})? (?:en |sur )?(?:plein ecran|tout l'ecran|en grand ecran)"),
     ("agrandir", "plus", r"(?:agrandis|agrandir|elargis)(?: {c})(?: un peu| encore)?|(?:mets|met|affiche)(?: {c}) (?:en )?(?:plus grande?|en grand)|{c} plus grande?"),
-    ("agrandir", "moins", r"(?:reduis|reduire|retrecis|diminue)(?: {c})(?: un peu| encore)?|(?:mets|met)(?: {c}) (?:en )?(?:plus petite?|en petit)"),
+    ("agrandir", "moins", r"(?:reduis|reduire|retrecis|rapetisse|diminue)(?: {c})(?: un peu| encore)?|(?:mets|met)(?: {c}) (?:en )?(?:plus petite?|en petit)"),
     ("agrandir", "retablir", r"(?:quitte|sors du|enleve|arrete)(?: le| du)? plein ecran|(?:remets|retablis)(?: {c}) (?:a )?(?:sa|la) taille(?: normale| d'avant)?"),
-    ("caler", "gauche", r"(?:mets|met|deplace|pousse|place|bouge|cale|colle|decale)(?: {c}) (?:a|vers la|sur la|cote) gauche"),
-    ("caler", "droite", r"(?:mets|met|deplace|pousse|place|bouge|cale|colle|decale)(?: {c}) (?:a|vers la|sur la|cote) droite"),
+    ("caler", "gauche", r"(?:mets|met|deplace|pousse|place|bouge|cale|colle|decale)(?: {c})(?: un peu| plus)? (?:a|vers la|sur la|cote) gauche"),
+    ("caler", "droite", r"(?:mets|met|deplace|pousse|place|bouge|cale|colle|decale)(?: {c})(?: un peu| plus)? (?:a|vers la|sur la|cote) droite|(?:mets|met|pousse)(?: {c}) sur le cote"),
     ("caler", "milieu", r"(?:mets|met|deplace|place|centre)(?: {c})(?: au (?:milieu|centre)(?: de l'ecran)?)"),
     ("caler", "haut", r"(?:mets|met|deplace|pousse|place|bouge)(?: {c}) en haut"),
     ("caler", "bas", r"(?:mets|met|deplace|pousse|place|bouge)(?: {c}) en bas"),
     ("caler", "place", r"(?:remets|replace|ramene)(?: {c}) (?:a sa place|pres de toi|a cote de toi|pres de la forme)"),
-    ("fermer", "", r"(?:ferme|fermer|cache|cacher|masque|enleve|vire|retire)(?: {c})"),
+    ("fermer", "", r"(?:ferme|fermer|cache|cacher|masque|enleve|vire|retire|degage)(?: {c})"),
     ("montrer", "", r"(?:remontre|reaffiche|rouvre|re montre|reouvre|fais revenir)(?: moi)?(?: {c})"),
-    ("precedent", "", r"(?:reviens (?:au|a la)|montre(?: moi)?|remontre(?: moi)?|affiche)? ?(?:l'(?:encadre|artefact)|le document|la fiche|la version) (?:precedente?|d'avant)"),
-    ("suivant", "", r"(?:montre(?: moi)?|affiche|passe a)? ?(?:l'(?:encadre|artefact)|le document|la fiche|la version) (?:suivante?|d'apres)"),
-    ("enregistrer", "docx", r"(?:enregistre|sauvegarde|exporte|telecharge|garde|mets|fais)(?: {c})?(?: moi)?(?: ca)? (?:en|dans un|comme|au format)(?: fichier| document)? (?:word|docx)"),
-    ("enregistrer", "pdf", r"(?:enregistre|sauvegarde|exporte|telecharge|garde|mets|fais)(?: {c})?(?: moi)?(?: ca)? (?:en|dans un|comme|au format)(?: fichier| document)? pdf(?: (?:dans|sur) .+)?|(?:enregistre|sauvegarde)(?: {c})"),
+    ("precedent", "", r"(?:reviens (?:au|a la)|montre(?: moi)?|remontre(?: moi)?|affiche)? ?(?:l'|le |la )?(?:encadre|artefact|document|doc|fiche|resume) (?:precedente?|d'avant)"),
+    ("suivant", "", r"(?:montre(?: moi)?|affiche|passe a)? ?(?:l'|le |la )?(?:encadre|artefact|document|doc|fiche|resume) (?:suivante?|d'apres)"),
+    ("enregistrer", "docx", r"(?:enregistre|sauvegarde|exporte|telecharge|garde|mets|fais)(?: {c})?(?: moi)?(?: ca)? (?:en|dans un|comme|au format)(?: fichier| document)? (?:word|docx)|fais en (?:moi )?un (?:document |fichier )?word"),
+    ("enregistrer", "pdf", r"(?:enregistre|sauvegarde|exporte|telecharge|garde|mets|fais)(?: {c})?(?: moi)?(?: ca)? (?:en|dans un|comme|au format)(?: fichier| document)? pdf(?: (?:dans|sur) .+)?|(?:enregistre|sauvegarde)(?: {c})|fais en (?:moi )?un (?:document |fichier )?pdf"),
     ("enregistrer", "md", r"(?:enregistre|sauvegarde|exporte)(?: {c})? (?:en|au format) (?:markdown|texte|txt)"),
     ("copier", "", r"(?:copie|copier)(?: {c})(?: dans le presse papiers?)?"),
     ("imprimer", "", r"(?:imprime|imprimer)(?: {c})"),
-    ("zoom", "1", r"(?:ecris|mets|affiche)(?: {c})?(?: (?:le texte|ca))? (?:en )?plus gros|(?:agrandis|grossis|augmente) (?:le texte|les lettres|la police|l'ecriture|les caracteres)|(?:le )?texte plus (?:gros|grand)|c'est trop petit(?: a lire)?|je (?:n'arrive pas|arrive pas) a lire,? c'est (?:trop )?petit"),
-    ("zoom", "-1", r"(?:ecris|mets|affiche)(?: {c})?(?: (?:le texte|ca))? (?:en )?plus petit|(?:reduis|diminue|rapetisse) (?:le texte|les lettres|la police|l'ecriture|les caracteres)|(?:le )?texte plus petit|c'est trop gros"),
     ("theme", "clair", r"(?:mets|met|passe|affiche)(?: {c}) (?:en )?(?:theme |mode )?(?:clair|blanc|sur fond (?:clair|blanc))"),
     ("theme", "sombre", r"(?:mets|met|passe|remets|affiche)(?: {c}) (?:en )?(?:theme |mode )?(?:sombre|noir|sur fond (?:sombre|noir))"),
-    ("epingler", "oui", r"(?:epingle|garde)(?: {c})(?: affichee?| a l'ecran| sous les yeux)?"),
+    ("epingler", "oui", r"(?:epingle|garde|laisse)(?: {c})(?: affichee?| ouverte?| a l'ecran| sous les yeux)?"),
     ("epingler", "non", r"(?:desepingle|detache|libere)(?: {c})"),
 ]
+# La souris est dessus : ce qui viserait d'habitude la fenêtre de devant vise l'encadré
+_DESSUS = [("fermer", "", re.compile(r"ferme(?: moi)? (?:la|cette) fenetre")), ("zoom", "1", re.compile(r"zoome?(?: un peu| plus| encore)?")), ("zoom", "-1", re.compile(r"dezoome?(?: un peu| encore)?"))]
 # Sans aucune cible nommée : seulement quand l'encadré est au premier plan
 _NUES = [
-    ("agrandir", "plein", r"(?:en )?plein ecran|en grand"), ("fermer", "", r"ferme|cache"),
-    ("precedent", "", r"(?:le |la )?(?:precedente?|d'avant)|reviens (?:en arriere|a l'ancienne version)|l'ancienne version|la version d'avant"),
+    ("agrandir", "plein", r"(?:en )?plein ecran|en grand"), ("agrandir", "plus", r"agrandis(?: un peu| encore)?|(?:un peu )?plus grand"),
+    ("agrandir", "moins", r"reduis(?: un peu| encore)?|(?:un peu )?(?:plus petit|moins grand)"), ("fermer", "", r"ferme|cache"),
+    ("copier", "", r"copie(?: tout)?"), ("enregistrer", "pdf", r"(?:fais|enregistre|sauvegarde)(?: moi)?(?: un| en)? pdf|enregistre|sauvegarde"),
+    ("theme", "clair", r"(?:en |sur )?(?:mode |theme |fond )(?:clair|blanc)"), ("theme", "sombre", r"(?:en |sur )?(?:mode |theme |fond )(?:sombre|noir)"),
+    ("precedent", "", r"(?:le |la )?(?:precedente?|d'avant)|reviens en arriere"),
     ("suivant", "", r"(?:le |la )?(?:suivante?|d'apres)"),
     ("defiler", "debut", r"(?:remonte|va|reviens|retourne) (?:tout )?(?:en haut|au debut|au titre)|tout en haut|au debut"),
     ("defiler", "fin", r"(?:descends|va) (?:tout )?(?:en bas|a la fin|jusqu'en bas)|tout en bas|a la fin"),
@@ -61,11 +66,14 @@ _COMPILEES = [(a, v, re.compile(r"(?:tu peux (?:me )?|peux tu (?:me )?)?(?:" + r
 _NUES = [(a, v, re.compile(r)) for a, v, r in _NUES]
 _POLI = re.compile(r"^(?:(?:ok|bon|alors|et|jarvis|s'il te plait|maintenant|voila|attends|non)[ ,]+)*|[ ,]*(?:s'il te plait|stp|jarvis|merci)?[ .!?]*$")
 _LIRE = re.compile(rf"(?:lis|lire|relis)(?: (?:{_LE}|moi {_NOM}|{_NOM}))(?: (?:a voix haute|en entier|a haute voix|jusqu'au bout|entierement|tout))?|fais (?:moi )?la lecture(?: d(?:u|e la) (?:document|resume|fiche))?|lis tout")
-_REMONTRE = re.compile(r"(?:remontre|remontrer|retrouve|rouvre|reaffiche|ressors|re montre|reouvre)(?: moi)? (?P<x>.{3,120})|(?:montre|affiche|ouvre)(?: moi)? (?:a nouveau|de nouveau|encore) (?P<y>.{3,120})")
+_QUOI = r"(?:resume|synthese|comparatif|comparaison|tableau|tuto(?:riel)?|lettre|plan|programme|planning|chronologie|biographie|fiche|recette|document|artefact|encadre|texte|poeme|discours|guide|liste)"
+_REMONTRE = re.compile(r"(?:remontre|remontrer|retrouve|rouvre|reaffiche|ressors|re montre|reouvre)(?: moi)? (?P<x>.{3,120})|(?:montre|affiche|ouvre)(?: moi)? (?:a nouveau|de nouveau|encore) (?P<y>.{3,120})|"
+                       rf"(?:ou (?:est|sont) (?:passee?s? )?|ou as tu mis |montre(?: moi)? |affiche(?: moi)? |ouvre(?: moi)? )(?P<z>(?:le |la |l'|mon |ma |ton |ta ){_QUOI}\b.{{0,110}})")
+_DERNIER = re.compile(r"(?:remontre|rouvre|reaffiche|reouvre|remets)(?: moi)? (?:le |la |l'|ton |ta )?(?:derniere? )(?:document|artefact|encadre|resume|fiche|reponse)|(?:montre|affiche|ouvre)(?: moi)? (?:le |l'|ton )?dernier (?:artefact|encadre)")
 # Devant un document retouché : sa version d'avant (ailleurs, « reviens à la version d'avant » parle de la mise à jour de Jarvis)
 _VERSION = re.compile(rf"(?:reviens|retourne|repasse|remets|redonne|rends|reprends|montre|remontre)(?: moi)?(?: a| sur)?(?: la| l')? ?(?:version (?:d'avant|precedente|d'origine|initiale)|(?:ancienne|premiere) version)|"
                       rf"(?:remets|refais|remettre)(?: (?:{_LE}|{_NOM})) comme (?:avant|(?:c'|il |elle |ca )etait(?: avant)?)|(?:c'est|c'etait) mieux avant|"
-                      r"annule (?:la |ta |cette |les |tes |ces )?(?:dernieres? )?(?:modifs?|modifications?|retouches?|changements?)|annule ce que tu (?:viens de (?:faire|changer)|as (?:fait|change|modifie))")
+                      r"la version (?:d'avant|precedente)|l'ancienne version|annule (?:la |ta |cette |les |tes |ces )?(?:dernieres? )?(?:modifs?|modifications?|retouches?|changements?)|annule ce que tu (?:viens de (?:faire|changer)|as (?:fait|change|modifie))")
 _REPONSES = re.compile(r"(?:(?P<jamais>(?:arrete|n'ouvre plus|ne montre plus|plus) (?:d'ouvrir |de montrer |d'afficher )?(?:jamais )?(?:d'|des |les |tes )?(?:encadres|artefacts|cartes|fenetres de reponse))|"
                        r"(?P<documents>(?:n'ouvre|ouvre|affiche|montre) (?:des |les )?(?:encadres|artefacts) (?:seulement|que|uniquement) (?:pour )?(?:les )?documents|plus de petites cartes|arrete les petites cartes)|"
                        r"(?P<auto>(?:remets|rouvre|reactive|affiche (?:toujours|encore)|ouvre toujours) (?:tes reponses (?:dans|en) |les |tes |des )?(?:encadres|artefacts|cartes)|reponds (?:toujours )?(?:en|dans des) (?:artefacts|encadres)))")
@@ -73,7 +81,7 @@ _REPONSES = re.compile(r"(?:(?P<jamais>(?:arrete|n'ouvre plus|ne montre plus|plu
 
 # Un titre dicté, un mot à remplacer : faits ici, tout de suite, sans faire réécrire le texte par le modèle
 _TITRE = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:change|modifie|remplace) (?:le |son )titre (?:en|par|pour) |(?:mets|donne)(?:[- ]lui)?(?: comme| pour) titre |"
-                    r"(?:appelle|intitule|renomme|nomme)(?:[- ]l[ea]| ça| le (?:document|texte|résumé))(?: en)? )(?!demain|ce soir|plus tard|tout de suite|au tél|à \d|dans )[\s:«\"]*(\S.{0,90}?)[\s»\".!]*$", re.I)
+                    r"(?:(?:appelle|intitule|renomme|nomme)(?:-l[ea]| ça| le (?:document|texte|résumé))|(?:intitule|renomme) l[ea])(?: en)? )(?!demain|ce soir|plus tard|tout de suite|au tél|à \d|dans )[\s:«\"]*(\S.{0,90}?)[\s»\".!]*$", re.I)
 _REMPLACE = re.compile(r"^\W*(?:jarvis\W+)?(?:tu peux )?(?:remplace|remplacer|change)(?: partout| tous les| toutes les| le mot| le nom)*[\s«\"]+(\S.{0,60}?)[\s»\"]+par(?: le mot| le nom)?[\s«\"]+(\S.{0,80}?)[\s»\"]*(?: partout| dans (?:le |tout le )?(?:document|texte))*[\s.!]*$", re.I)
 
 
@@ -157,6 +165,23 @@ def retrouver(phrase: str, items: list | None = None) -> dict | None:
     return best
 
 
+def _tout_pres() -> bool:
+    """La souris est sur l'encadré, ou il vient d'arriver (ou de servir) il y a moins d'une minute."""
+    e = artefacts._etat
+    return bool(e["page"].get("survol")) or time.time() - max(e["montre_a"], e["touche_a"]) < 60
+
+
+def _sujets(phrase: str) -> list[str]:
+    return [m for m in re.findall(r"[a-z0-9]{2,}", document._nettoyer(phrase)) if m not in _VIDES and m not in _GENRES and m not in (
+        "remontre", "retrouve", "rouvre", "reaffiche", "ressors", "nouveau", "encore", "reouvre", "passe", "passee", "mis")]
+
+
+def _dans_le_titre(phrase: str, it: dict) -> bool:
+    """Tous les mots du sujet sont dans le titre ou la demande : c'est bien celui-là, sans hésiter."""
+    t = document.fold(f"{it.get('titre', '')} {it.get('question', '')}")
+    return all(re.search(rf"\b{re.escape(m)}", t) for m in _sujets(phrase))
+
+
 def match(phrase: str, f: str, config: dict) -> Order | None:
     q = " ".join(re.sub(r"[«»\"“”!?.;:]+", " ", f).replace("-", " ").split())
     q = _POLI.sub("", _POLI.sub("", q, count=1)).strip(" ,")
@@ -178,17 +203,32 @@ def match(phrase: str, f: str, config: dict) -> Order | None:
         # « remplace la conclusion par… », « le premier exemple par un autre » : un passage, le modèle le réécrit
         if m and not re.match(rf"(?:le |la |les |l')?{document._RANG}(?:{document._MORCEAU}|tableau|liste|texte)\b", document.fold(m.group(1))) and artefacts.compter(m.group(1)):
             return _ordre("remplacer", f"{m.group(1)} => {m.group(2)}")
+    if devant and artefacts._etat["page"].get("survol"):
+        for action, valeur, regle in _DESSUS:
+            if regle.fullmatch(q):
+                return _ordre(action, valeur)
+    lieu = re.search(r" (?:sur|dans) (?:le |mon |mes |les )?(bureau|telechargements|documents)$", q)       # « enregistre-le en PDF sur mon bureau »
+    if lieu and re.match(r"(?:enregistre|sauvegarde|exporte|telecharge|mets|garde|fais)\b", q):
+        o = match(q[:lieu.start()], q[:lieu.start()], config)
+        return _ordre("enregistrer", f"{o.args.get('valeur', 'pdf')} {lieu.group(1)}") if o is not None and o.args.get("action") == "enregistrer" else None
     nomme_sur = re.search(rf"\b{_NOM_S}\b", q)
     for action, valeur, large, sur in _COMPILEES:
         if (nomme_sur and sur.fullmatch(q)) or (devant and large.fullmatch(q)):
             if genre == "reponse" and not nomme_sur and action not in ("fermer", "copier", "montrer", "zoom"):
                 continue                                    # une petite carte : « en plein écran » parle d'autre chose
+            if (action in ("copier", "enregistrer") or valeur == "plein") and not nomme_sur and not _tout_pres():
+                continue                                    # « copie ça », « mets en plein écran », deux minutes après : ce qu'il a devant lui
+            if valeur == "retablir" and "plein ecran" in q and not nomme_sur and not artefacts._etat["page"].get("agrandi"):
+                continue                                    # l'encadré n'est pas en plein écran : c'est sa vidéo
             if action == "montrer" and not artefacts._etat["items"] and not artefacts.historique(1):
                 return None
             return _ordre(action, valeur)
-    if devant and genre != "reponse":
+    lecture = devant or genre == "document" and bool(document._encours.get("fil")) and artefacts.au_premier_plan(600)      # un long document se lit longtemps
+    if lecture and genre != "reponse":
         for action, valeur, regle in _NUES:
-            if regle.fullmatch(q):
+            if regle.fullmatch(q) and (devant or action == "defiler"):
+                if (action in ("copier", "enregistrer") or valeur == "plein") and not _tout_pres():
+                    continue
                 if action == "defiler" and not artefacts._etat["page"].get("deborde"):
                     return None                             # rien à faire défiler ici : la fenêtre au premier plan, comme avant
                 if action in ("precedent", "suivant"):
@@ -211,10 +251,16 @@ def match(phrase: str, f: str, config: dict) -> Order | None:
     if devant or artefacts._etat["items"]:
         if re.fullmatch(r"(?:remontre|reaffiche)(?: (?:le|la|ca))?(?: moi)?(?: ca)?", q) and artefacts._etat["items"]:
             return _ordre("montrer")
+    if _DERNIER.fullmatch(q) and (artefacts._etat["items"] or artefacts.historique(1)) or (
+            re.fullmatch(r"remets(?: (?:le|la|ca))", q) and artefacts._etat["items"] and not artefacts.visible() and time.time() - artefacts._etat["touche_a"] < 120):
+        return _ordre("montrer")
     m = _REMONTRE.fullmatch(q)
     if m:
-        dit = m.group("x") or m.group("y")
-        if retrouver(dit) is not None:
+        dit = m.group("x") or m.group("y") or m.group("z")
+        it = retrouver(dit)
+        if m.group("z"):                                    # « montre-moi le résumé de Dune » : déjà fait ? le revoilà ; sinon, le modèle l'écrit
+            return _ordre("retrouver", dit) if it is not None and _dans_le_titre(dit, it) else None
+        if it is not None:
             return _ordre("retrouver", dit)
         if re.search(r"\b(?:artefact|encadre|resume|document que tu)\b", dit) and artefacts.historique(1):
             return Order("encadre_absent", "", {}, "Je ne retrouve pas ça dans ce que je t'ai montré.")

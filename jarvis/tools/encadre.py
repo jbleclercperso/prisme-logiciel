@@ -11,7 +11,7 @@ _ACTIONS = ["montrer", "fermer", "agrandir", "caler", "defiler", "zoom", "theme"
 @tool("encadre",
       "Pilote l'encadré où Jarvis affiche ses documents et ses réponses. Actions : montrer, fermer, agrandir (valeur plus, moins, plein, "
       "retablir), caler (gauche, droite, haut, bas, milieu, place), defiler (bas, haut, debut, fin), zoom du texte (1 ou -1), theme (clair, "
-      "sombre), epingler (oui, non), precedent (valeur version : celle d'avant la retouche), suivant, copier, enregistrer (pdf, docx, md : dans Documents\\Jarvis), imprimer, titre (valeur : le nouveau), remplacer (valeur : ancien => nouveau), retrouver un "
+      "sombre), epingler (oui, non), precedent (valeur version : celle d'avant la retouche), suivant, copier, enregistrer (pdf, docx, md : dans Documents\\Jarvis, ou « pdf bureau »), imprimer, titre (valeur : le nouveau), remplacer (valeur : ancien => nouveau), retrouver un "
       "ancien document (valeur : ce qu'il en dit), reponses (auto, documents, jamais : quand l'encadré s'ouvre).",
       {"action": {"type": "string", "enum": _ACTIONS}, "valeur": {"type": "string"}}, ["action"],
       court="L'encadré affiché : montrer, fermer, agrandir, caler, copier, enregistrer (pdf, docx), imprimer, retrouver un ancien document.")
@@ -51,8 +51,9 @@ def encadre(action: str, valeur: str = "") -> str:
         return "C'est copié." if r["ok"] else r["message"]
     if action == "enregistrer":
         artefacts.commande("message", texte="J'enregistre…")
-        r = artefacts.enregistrer({"format": v or "pdf"})
-        artefacts.commande("message", texte=f"Enregistré : Documents › Jarvis › {r['nom']}" if r.get("ok") else r["message"])
+        lieu = next((x for x in ("bureau", "telechargements", "documents") if x in v), "")
+        r = artefacts.enregistrer({"format": v.replace(lieu, "").strip() or "pdf", "lieu": lieu})
+        artefacts.commande("message", texte=f"Enregistré : {r['nom']}" if r.get("ok") else r["message"])
         return r["message"]
     if action == "imprimer":
         artefacts.commande("montrer")

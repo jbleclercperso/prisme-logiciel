@@ -445,12 +445,12 @@ def copier(d=None) -> dict:
 
 
 def enregistrer(d=None) -> dict:
-    """Enregistre l'artefact dans Documents\\Jarvis : {"format": pdf | docx | md} → {"ok", "chemin", "message"}."""
+    """Enregistre l'artefact dans Documents\\Jarvis, ou {"lieu": bureau | telechargements} : {"format": pdf | docx | md} → {"ok", "chemin", "message"}."""
     from . import document_export
     it = _item_de(d)
     if it is None:
         return {"ok": False, "message": "Rien n'est affiché."}
-    return document_export.enregistrer(it, str((d or {}).get("format") or "pdf"))
+    return document_export.enregistrer(it, str((d or {}).get("format") or "pdf"), str((d or {}).get("lieu") or ""))
 
 
 def bouger() -> None:

@@ -535,19 +535,31 @@ def test_ordres_a_la_voix():
     A.montrer("document", "Dune", {"md": DOC, "question": "résume-moi Dune", "type": "resume"}, ident="voix-0")
     A.montrer("document", "Dune", {"md": DOC, "question": "résume-moi Dune", "type": "resume"}, ident="voix-1")
     A._etat["vu"] = time.time()
-    A._ecouter_page({"visible": True, "ident": "voix-1", "deborde": True})
+    A._ecouter_page({"visible": True, "ident": "voix-1", "deborde": True, "agrandi": True})
     for p, attendu in {
         "réduis l'encadré": ("agrandir", "moins"), "mets-le en plein écran": ("agrandir", "plein"), "mets-le à gauche": ("caler", "gauche"),
         "mets-le à droite": ("caler", "droite"), "ferme-le": ("fermer", ""), "remontre-le": ("montrer", ""), "le précédent": ("precedent", ""),
         "enregistre-le en PDF": ("enregistrer", "pdf"), "enregistre-le en Word": ("enregistrer", "docx"), "copie-le": ("copier", ""),
         "imprime-le": ("imprimer", ""), "écris plus gros": ("zoom", "1"), "descends": ("defiler", "bas"), "remonte": ("defiler", "haut"),
         "tout en bas": ("defiler", "fin"), "quitte le plein écran": ("agrandir", "retablir"), "lis-le-moi": ("encadre_lire", ""),
+        "agrandis un peu": ("agrandir", "plus"), "décale-le un peu à droite": ("caler", "droite"), "dégage-le": ("fermer", ""), "c'est écrit trop petit": ("zoom", "1"),
+        "agrandis le texte": ("zoom", "1"), "laisse-le affiché": ("epingler", "oui"), "fond blanc": ("theme", "clair"), "copie tout": ("copier", ""), "document précédent": ("precedent", ""),
+        "fais-en un PDF": ("enregistrer", "pdf"), "enregistre-le en Word sur mon bureau": ("enregistrer", "docx bureau"), "enregistre ça dans mes téléchargements": ("enregistrer", "pdf telechargements"),
+        "rouvre le dernier document": ("montrer", ""), "montre-moi le résumé de Dune": ("retrouver", "le resume de dune"),
         "arrête d'ouvrir des encadrés": ("reponses", "jamais"), "remets les encadrés": ("reponses", "auto")}.items():
         assert _dire(p) == attendu, (p, _dire(p))
     lu = direct.match("lis-le-moi", C.load_config(), shortcuts={}).reply
     assert "Paul : l'héritier." in lu and not re.search(r"[#*>|]", lu)
-    for p in ("baisse le volume", "ouvre Chrome", "mets en pause", "quelle heure est-il", "ferme Chrome", "raccourcis-le", "suivant"):
+    for p in ("baisse le volume", "ouvre Chrome", "mets en pause", "quelle heure est-il", "ferme Chrome", "raccourcis-le", "suivant", "ferme la fenêtre", "zoome", "appelle la banque",
+              "montre-moi le résumé de Germinal", "montre-moi le dernier document"):
         assert _dire(p) is None, p
+    A._ecouter_page({"survol": True})                                  # la souris est dessus : c'est de lui qu'on parle
+    assert _dire("ferme la fenêtre") == ("fermer", "") and _dire("zoome") == ("zoom", "1") and _dire("dézoome") == ("zoom", "-1")
+    A._ecouter_page({"survol": False, "agrandi": False})
+    A._etat["montre_a"] = A._etat["touche_a"] = time.time() - 100      # il fait autre chose : la sélection, la vidéo de devant
+    for p in ("copie ça", "mets en plein écran", "quitte le plein écran", "enregistre"):
+        assert _dire(p) is None, p
+    assert _dire("copie le document affiché") == ("copier", "") and _dire("descends") == ("defiler", "bas")
     # « reviens à la version d'avant » : celle du document retouché ; sinon, la mise à jour de Jarvis (services)
     avant = ("reviens à la version d'avant", "remets l'ancienne version", "annule la modification", "remets-le comme avant", "c'était mieux avant")
     assert not any((_dire(p) or ("",))[0] == "precedent" for p in avant), "pas de retouche : rien à reprendre ici"
@@ -734,6 +746,17 @@ def test_enregistrer():
     if hud.find_browser():
         r = E.enregistrer(it, "pdf")
         assert r["ok"] and Path(r["chemin"]).read_bytes()[:4] == b"%PDF", r
+
+
+def test_enregistrer_ailleurs():
+    garde, E.DOSSIER = E.DOSSIER, None
+    try:
+        for dit, ou in (("bureau", "sur le bureau"), ("telechargements", "dans Téléchargements")):
+            d, mots = E._lieu(dit)
+            assert mots == ou and d.name.lower() in ("desktop", "bureau", "downloads", "téléchargements"), d
+        assert E._lieu("")[0].name == "Jarvis" and E._lieu("ailleurs")[1] == "dans Documents, dossier Jarvis"
+    finally:
+        E.DOSSIER = garde
 
 
 def test_repli_sans_webview2():
