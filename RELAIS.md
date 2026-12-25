@@ -14,6 +14,15 @@ Mis à jour : 25/12/2026 (session « level up », orchestrateur + équipe).
   réflexion de ~15 s déclenchée par erreur ; VLC et autres : arguments jamais transmis ; aucun geste ni dictée directe.
 - 9 lots en branches LOCALES du conteneur (lot-cerveau, routage, gestes, voix, dictee, web, composes, ecran, modeles),
   fusionnés ensuite ici. Points d'accroche : `direct.MODULES_VOIX`, `tool(court=…)`, import tolérant dans `tools/__init__`.
+- **Cap donné par JB (25/12, 2e et 3e messages)** : l'IA la plus INTELLIGENTE possible sur sa config, classe 27B (ne plus
+  raisonner sur des mesures de 4B) ; conversation de la qualité de Claude au quotidien ; présenter un problème → elle cherche
+  des solutions sur Internet ; deuxième cerveau qui retient et **apprend tout seul** ses formulations (« ouvre mes
+  téléchargements » compris une fois = direct ensuite, pour tout) ; toute vraie réponse = **artefact** premium, déplaçable,
+  redimensionnable ; l'artefact du **Studio** doit offrir toutes les options de l'application ComfyUI Studio. Coder n'est pas
+  le but, mais il veut savoir quel niveau est atteignable (docs/MODELES-LOCAUX.md, lot gros27).
+- Lots ajoutés : artefacts, habitudes, conversation, gros27, puis studio (après artefacts).
+- **ATTENTION : son C:\Jarvis semble différent du dépôt** (chez lui « ouvre le studio » ouvre un artefact, ici un onglet ;
+  Gemma 4 branché) : la mise à jour doit sauvegarder l'ancien dossier avant d'écrire, et ses ajouts locaux être reportés.
 - **Vrais modèles mesurables dans le cloud** : `tests/pont_ollama.py` (llama-server ↔ API Ollama) et
   `tests/banc_questions.py` (24 questions vérifiées). Processeur seul : la justesse compte, pas la vitesse.
 
