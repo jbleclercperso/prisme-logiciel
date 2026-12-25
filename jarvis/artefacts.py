@@ -382,6 +382,52 @@ def en_markdown(item: dict) -> str:
     return ""
 
 
+def _mot(vieux: str):
+    """Le mot tel qu'il est écrit dans le document, où qu'il soit, majuscule ou non (« paul » trouve « Paul », pas « Pauline »)."""
+    v = r"\s+".join(re.escape(x) for x in str(vieux).replace("’", "'").split()).replace("'", "['’]")
+    return re.compile(rf"(?<!\w){v}(?!\w)", re.I)
+
+
+def compter(vieux: str) -> int:
+    it = courant()
+    md = str(it["donnees"].get("md") or "") if it and it["genre"] == "document" and not it["donnees"].get("vivant") else ""
+    return len(_mot(vieux).findall(md)) if md and str(vieux).strip() else 0
+
+
+def nouvelle_version(it: dict, md: str, modif: str = "", titre: str = "") -> dict:
+    """Le document retouché, en version suivante : celle d'avant reste juste avant, dans la flèche ‹."""
+    d = {**it["donnees"], "md": md, "vivant": False, "note": "", "modif": modif, "parent": it["ident"],
+         "version": int(it["donnees"].get("version") or 1) + 1}
+    ident = f"doc-{int(time.time() * 1000)}"
+    montrer("document", titre or it["titre"], d, ident=ident)
+    return trouver(ident)
+
+
+def remplacer(vieux: str, neuf: str) -> int:
+    """Remplace un mot partout dans le document affiché. Combien de fois."""
+    it, n = courant(), compter(vieux)
+    if not n:
+        return 0
+    mot = _mot(vieux)
+
+    def met(m) -> str:                                  # « Le désert » → « La plage » en tête de phrase garde sa majuscule
+        return neuf[:1].upper() + neuf[1:] if m.group(0)[:1].isupper() and not m.group(0).isupper() else neuf
+    nouvelle_version(it, mot.sub(met, it["donnees"]["md"]), "remplacer", mot.sub(met, it["titre"]))
+    return n
+
+
+def renommer(titre: str) -> str:
+    """Donne un nouveau titre au document affiché. Le titre mis, ou « »."""
+    it = courant()
+    titre = " ".join(str(titre).split()).strip(" .«»\"")
+    if it is None or it["genre"] != "document" or not titre:
+        return ""
+    titre, md = titre[:1].upper() + titre[1:], str(it["donnees"].get("md") or "")
+    md = re.sub(r"\A\s*#[ \t]+[^\n]*", lambda m: f"# {titre}", md, count=1) if re.match(r"\s*#[ \t]+\S", md) else f"# {titre}\n\n{md}"
+    maj(it["ident"], {"md": md}, titre=titre, garder=True)
+    return titre
+
+
 def _item_de(d) -> dict | None:
     return trouver(str((d or {}).get("ident") or "")) or courant()
 

@@ -71,6 +71,12 @@ _REPONSES = re.compile(r"(?:(?P<jamais>(?:arrete|n'ouvre plus|ne montre plus|plu
                        r"(?P<auto>(?:remets|rouvre|reactive|affiche (?:toujours|encore)|ouvre toujours) (?:tes reponses (?:dans|en) |les |tes |des )?(?:encadres|artefacts|cartes)|reponds (?:toujours )?(?:en|dans des) (?:artefacts|encadres)))")
 
 
+# Un titre dicté, un mot à remplacer : faits ici, tout de suite, sans faire réécrire le texte par le modèle
+_TITRE = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:change|modifie|remplace) (?:le |son )titre (?:en|par|pour) |(?:mets|donne)(?:[- ]lui)?(?: comme| pour) titre |"
+                    r"(?:appelle|intitule|renomme|nomme)(?:[- ]l[ea]| ça| le (?:document|texte|résumé))(?: en)? )(?!demain|ce soir|plus tard|tout de suite|au tél|à \d|dans )[\s:«\"]*(\S.{0,90}?)[\s»\".!]*$", re.I)
+_REMPLACE = re.compile(r"^\W*(?:jarvis\W+)?(?:tu peux )?(?:remplace|remplacer|change)(?: partout| tous les| toutes les| le mot| le nom)*[\s«\"]+(\S.{0,60}?)[\s»\"]+par(?: le mot| le nom)?[\s«\"]+(\S.{0,80}?)[\s»\"]*(?: partout| dans (?:le |tout le )?(?:document|texte))*[\s.!]*$", re.I)
+
+
 def _ordre(action: str, valeur: str = "", **k) -> Order:
     return Order(f"encadre_{action}", "encadre", {"action": action, **({"valeur": valeur} if valeur else {})}, dire=True, **k)
 
@@ -164,6 +170,14 @@ def match(phrase: str, f: str, config: dict) -> Order | None:
     genre = (artefacts.courant() or {}).get("genre", "")
     if devant and genre == "document" and ((artefacts.courant() or {}).get("donnees") or {}).get("parent") and _VERSION.fullmatch(q):
         return _ordre("precedent", "version")
+    if devant and genre == "document":
+        m = _TITRE.match(phrase.replace("’", "'"))
+        if m:
+            return _ordre("titre", m.group(1))
+        m = _REMPLACE.match(phrase.replace("’", "'"))
+        # « remplace la conclusion par… », « le premier exemple par un autre » : un passage, le modèle le réécrit
+        if m and not re.match(rf"(?:le |la |les |l')?{document._RANG}(?:{document._MORCEAU}|tableau|liste|texte)\b", document.fold(m.group(1))) and artefacts.compter(m.group(1)):
+            return _ordre("remplacer", f"{m.group(1)} => {m.group(2)}")
     nomme_sur = re.search(rf"\b{_NOM_S}\b", q)
     for action, valeur, large, sur in _COMPILEES:
         if (nomme_sur and sur.fullmatch(q)) or (devant and large.fullmatch(q)):

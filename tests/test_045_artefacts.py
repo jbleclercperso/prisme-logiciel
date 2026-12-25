@@ -454,9 +454,28 @@ def test_modifier_le_document():
                  ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
                  ("agrandis la photo", ""), ("corrige le bug du site", ""),
                  ("mets la musique en pause", ""), ("mets le PC en veille", ""), ("corrige la dictée de ma fille", ""), ("fais les jeux avec les enfants", ""),
-                 ("réécris-le pour un enfant", "forme"), ("mets-le en liste", "forme"), ("corrige-le", "corriger"), ("rends-le plus simple", "forme"),
-                 ("refais-le plus joli", "forme"), ("simplifie-le", "raccourcir"), ("développe-le", "allonger")):
+                 ("réécris-le pour un enfant", "forme"), ("mets-le en liste", "forme"), ("corrige-le", "corriger"), ("rends-le plus simple", "simplifier"),
+                 ("refais-le plus joli", "forme"), ("simplifie-le", "simplifier"), ("développe-le", "allonger"),
+                 ("tu peux le raccourcir", "raccourcir"), ("j'aimerais que tu rajoutes une section sur son enfance", "ajouter"), ("tu peux me le traduire en anglais", "traduire"),
+                 ("reformule le deuxième paragraphe", "passage"), ("développe la partie sur l'épice", "passage"), ("fais-en un tableau", "tableau"),
+                 ("fais-moi ça en tableau", "tableau"), ("fais-en une version plus longue", "allonger"), ("c'est trop long, raccourcis", "raccourcir"),
+                 ("mets des puces", "forme"), ("reprends-le avec un ton plus drôle", "forme"), ("mets-le au propre", "corriger"), ("résume-moi ça en trois points", "raccourcir"),
+                 ("trop long", ""), ("plus court", ""), ("en anglais", ""), ("continue", ""), ("ajoute du lait à la liste", ""), ("reprends la lecture", ""), ("change la musique", ""),
+                 ("supprime le fichier", ""), ("corrige le bug du site", ""), ("agrandis l'image", "")):
         assert D.modification(p)[0] == g, (p, D.modification(p))
+    A._etat["vu"], A._etat["page"] = time.time(), {"visible": True, "ident": A._etat["items"][-1]["ident"]}
+    assert D.devant() and D.preparer("trop long", C.load_config()).modif[0] == "raccourcir"
+    from jarvis import adresse
+    assert adresse.pour_elle("trop long")[0]
+    assert D.preparer("continue", C.load_config()) is None and not D.devant(), "écrit en entier : « continue » parle d'autre chose"
+    assert D.preparer("et en anglais ?", C.load_config()) is None, "la conversation est passée à autre chose"
+    A._etat["page"] = {}
+    for p, g in (("traduis ça en anglais : bonjour à tous", ""), ("écris ça dans un fichier", ""), ("change de mode, passe en local", "")):
+        assert D.modification(p, True)[0] == g, p
+    for p, g in (("trop long", "raccourcir"), ("plus court", "raccourcir"), ("un peu plus détaillé", "allonger"), ("trop compliqué", "simplifier"), ("en anglais", "traduire"),
+                 ("traduis en espagnol", "traduire"), ("remplace le premier exemple par un autre", "corriger"), ("mets un titre plus accrocheur", "passage"),
+                 ("plus fort", ""), ("moins fort", ""), ("monte le son", ""), ("remplace le fichier par l'autre", ""), ("change de musique", ""), ("plus vite", "")):
+        assert D.modification(p, True)[0] == g, ("devant", p, D.modification(p, True))
 
 
 def test_cartes_de_reponse():
@@ -544,6 +563,31 @@ def test_ordres_a_la_voix():
     A._etat["montre_a"] = A._etat["touche_a"] = time.time() - 900      # affiché depuis un quart d'heure, souris ailleurs
     assert (_dire("reviens à la version d'avant") or ("",))[0] != "precedent"
     assert _dire("descends") is None and _dire("descends dans l'encadré") is None
+    A._etat["page"] = {}
+
+
+def test_titre_et_mot_remplaces_sans_modele():
+    """« Remplace Paul par Jean » et « change le titre en… » : faits tout de suite, le texte n'est pas réécrit par le modèle."""
+    A.montrer("document", "Dune", {"md": DOC, "question": "résume-moi Dune", "type": "resume", "vivant": False}, ident="mot-1")
+    A._etat["vu"] = time.time()
+    A._ecouter_page({"visible": True, "ident": "mot-1"})
+    assert _dire("remplace Paul par Jean") == ("remplacer", "Paul => Jean") and _dire("remplace Marie par Jean") is None, "absent : le modèle verra"
+    assert _dire("Remplace « famille noble » par « grande famille » partout.") == ("remplacer", "famille noble => grande famille")
+    assert _dire("change le titre en Les sables d'Arrakis.") == ("titre", "Les sables d'Arrakis") and _dire("appelle-le Mon résumé") == ("titre", "Mon résumé")
+    A.maj("mot-1", {"md": DOC + "\nLa conclusion."})
+    for p in ("remplace la conclusion par un résumé", "appelle-le demain", "remplace le fichier par l'autre", "appelle Paul", "appelle maman", "change de musique"):
+        assert _dire(p) is None, p
+    A.maj("mot-1", {"md": DOC})
+    from jarvis.tools import TOOLS
+    f = TOOLS["encadre"].func
+    assert f(action="remplacer", valeur="paul => Jean") == "C'est remplacé."
+    it = A._etat["items"][-1]
+    assert it["donnees"]["md"] == DOC.replace("Paul", "Jean") and it["donnees"]["version"] == 2 and it["donnees"]["parent"] == "mot-1"
+    assert A.trouver("mot-1")["donnees"]["md"] == DOC
+    A._ecouter_page({"ident": it["ident"]})
+    assert f(action="titre", valeur="les sables d'Arrakis") == "C'est renommé : Les sables d'Arrakis."
+    assert it["donnees"]["md"].startswith("# Les sables d'Arrakis\n") and it["titre"] == "Les sables d'Arrakis" and "sa mère" in it["donnees"]["md"]
+    assert "pas" in f(action="remplacer", valeur="dragon => lion")
     A._etat["page"] = {}
 
 

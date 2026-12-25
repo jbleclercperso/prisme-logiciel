@@ -196,36 +196,96 @@ def veut_document(phrase: str) -> bool:
 
 
 # --------------------------------------------------------------------------- modifier le document affiché
-_LE = r"(?:(?:le |la |les |moi )*(?:document|doc|texte|resume|artefact|encadre|lettre|article|plan|programme|tableau|tutoriel|guide|liste|fiche|comparatif|tout)|le|la|les|ca|cela|le moi|la moi)"
-_ADV = r"(?: (?:plutot|tout|aussi|maintenant|moi|encore|entierement|un peu))?"
+_LE = (r"(?:(?:moi )?(?:le |la |les |ce |cette )?(?:document|doc|texte|resume|artefact|encadre|lettre|article|plan|programme|tableau|tutoriel|guide|liste|fiche|comparatif|poeme|discours|tout)|"
+       r"le|la|les|ca|cela|le moi|la moi|moi ca|moi le|moi la|tout ca|moi tout ca)")
+_ADV = r"(?: (?:plutot|tout|aussi|maintenant|moi|encore|entierement|un peu|completement))?"
+_LANGUE = r"(?P<x>anglais|espagnol|italien|allemand|portugais|neerlandais|arabe|chinois|japonais|russe|creole|catalan|basque|breton|corse|francais|polonais|turc|grec|latin)"
+_RANG = r"(?:(?:tout )?(?:premiere?|deuxieme|seconde?|troisieme|quatrieme|cinquieme|sixieme|avant derniere?|derniere?) )?"
+_MORCEAU = r"(?:parties?|sections?|paragraphes?|chapitres?|colonnes?|points?|etapes?|conclusion|introduction|intro|personnages|themes|dates|exemples?|phrases?|passages?|debut|fin|titres?|sous titres?|chapeau)"
 _MODIFS = (
-    ("ajouter", re.compile(r"^(?:ajoute|rajoute|insere|mets|developpe|complete)(?: y| lui)? (?:une? |des |le |la |les |aussi |encore |en plus )*"
-                           r"(?:parties?|sections?|paragraphes?|chapitres?|colonnes?|lignes?|points?|exemples?|etapes?|conclusion|introduction|intro|anecdotes?|chiffres?|dates?|citations?|sources?|personnages?|details)\b(?P<x>.*)$")),
-    ("raccourcir", re.compile(rf"^(?:raccourcis|resume|condense|abrege|simplifie|allege|fais)(?: {_LE})?(?: (?:en )?(?:plus (?:court|simple|concis)|de moitie|un peu|encore|beaucoup|en (?:deux|trois|quatre|cinq|\d+) (?:lignes|phrases|points|paragraphes)))*$")),
-    ("allonger", re.compile(rf"^(?:rallonge|allonge|developpe|detaille|approfondis|enrichis|etoffe|complete|fais)(?: {_LE})(?: (?:plus|un peu|encore|davantage|beaucoup|plus long|plus detaille|plus complet))*$")),
-    ("tableau", re.compile(rf"^(?:refais|fais|mets|transforme|passe|presente|remets|convertis)(?: {_LE}){_ADV} (?:en|sous forme de|sous forme d'un|dans un) tableau$")),
-    ("forme", re.compile(rf"^(?:refais|transforme|presente|convertis|reecris|reformule|adapte|redige)(?: {_LE}){_ADV} (?:en|sous forme de|sous forme d'une?|dans un|comme|avec|plus|pour|a la|au|sans|moins|de facon|d'une facon|dans le style) .+$|"
-                          rf"^(?:fais|mets|remets|rends)(?: {_LE}){_ADV} (?:en (?:liste|puces|points|etapes|paragraphes|poeme|vers|chronologie|resume|lettre|deux colonnes|une page)|plus \w+|moins \w+|sous forme d.+|pour (?:un|des|mon|ma|mes|les) .+)$")),
-    ("traduire", re.compile(rf"^(?:traduis|traduire|mets|passe)(?: {_LE}) (?:en|vers l'|vers le) ?(?P<x>anglais|espagnol|italien|allemand|portugais|neerlandais|arabe|chinois|japonais|russe|creole|catalan|basque|breton|corse|francais|polonais|turc|grec|latin)\b.*$")),
-    ("retirer", re.compile(r"^(?:enleve|retire|supprime|vire) (?:la partie|le paragraphe|la section|le chapitre|la conclusion|l'introduction|l'intro|la colonne|le tableau|le passage)\b(?P<x>.*)$")),
-    ("corriger", re.compile(rf"^(?:corrige|reecris|reformule|ameliore|refais|recommence|relis et corrige)(?: {_LE}){_ADV}(?: (?:en|pour|avec|sans|plus|moins|de facon|d'une|dans|stp|completement|entierement|autrement|mieux|a partir) ?.*)?$")),
-    ("suite", re.compile(rf"^(?:continue|termine|finis|poursuis)(?: (?:le document|le texte|le resume|la lettre|d'ecrire|la redaction|l'article|le guide|le tableau)).*$")),
+    ("passage", re.compile(rf"^(?:reformule|reecris|refais|reprends|simplifie|raccourcis|developpe|detaille|corrige|ameliore|modifie|change|allonge|rallonge|precise|approfondis|enrichis|complete|condense|resume)"
+                           rf"(?: moi)? (?:le |la |les |l'){_RANG}{_MORCEAU}\b.*$")),
+    ("ajouter", re.compile(r"^(?:ajoute|rajoute|insere|mets|complete)(?: y| lui| moi)? (?:avec )?(?:une? |des |le |la |les |aussi |encore |en plus )*"
+                           r"(?:autres? |petite? |nouvelles? |nouveaux? )?(?:parties?|sections?|paragraphes?|chapitres?|colonnes?|lignes?|points?|exemples?|etapes?|conclusion|introduction|intro|anecdotes?|chiffres?|dates?|citations?|sources?|personnages?|details|tableau)\b(?P<x>.*)$")),
+    ("raccourcir", re.compile(rf"^(?:raccourcis|resume|condense|abrege|allege)(?: {_LE})?(?: (?:en )?(?:plus (?:court|concis)|de moitie|un peu|encore|beaucoup|en (?:une|deux|trois|quatre|cinq|\d+) (?:lignes?|phrases?|points?|paragraphes?)))*$|"
+                              rf"^(?:fais|refais|mets|rends)(?: {_LE})?{_ADV} (?:en )?(?:plus (?:court|concis)|moins (?:long|detaille))$|"
+                              r"^(?:fais en |fais |donne )?(?:moi )?une version (?:plus |beaucoup plus )?(?:courte|concise|legere)$")),
+    ("simplifier", re.compile(rf"^simplifie(?: {_LE})?{_ADV}$|^(?:fais|refais|mets|rends)(?: {_LE})?{_ADV} (?:en )?(?:plus simple|moins (?:complique|technique|complexe))$|"
+                              r"^(?:fais en |fais |donne )?(?:moi )?une version (?:plus )?simple$")),
+    ("allonger", re.compile(rf"^(?:rallonge|allonge|developpe|detaille|approfondis|enrichis|etoffe|complete)(?: {_LE})(?: (?:plus|un peu|encore|davantage|beaucoup|plus long|plus detaille|plus complet))*$|"
+                            rf"^(?:fais|refais|mets|rends)(?: {_LE})?{_ADV} (?:en )?plus (?:long|detaille|complet|developpe)$|"
+                            r"^(?:fais en |fais |donne )?(?:moi )?une version (?:plus |beaucoup plus )?(?:longue|complete|detaillee|developpee)$")),
+    ("tableau", re.compile(rf"^(?:refais|fais|mets|transforme|passe|presente|remets|convertis)(?: {_LE}){_ADV} (?:en|sous forme de|sous forme d'un|dans un) tableau$|^fais en (?:moi )?un tableau$")),
+    ("forme", re.compile(rf"^(?:refais|transforme|presente|convertis|reecris|reformule|adapte|redige|ecris|reprends|retravaille|modifie)(?: {_LE}){_ADV} (?:en|sous forme de|sous forme d'une?|dans un|comme|avec|plus|pour|a la|au|sans|moins|de facon|d'une facon|dans le style) .+$|"
+                          rf"^(?:fais|mets|remets|rends)(?: {_LE}){_ADV} (?:en (?:liste|puces|points|etapes|paragraphes|poeme|vers|chronologie|resume|lettre|deux colonnes|une page)|plus \w+|moins \w+|sous forme d.+|pour (?:un|des|mon|ma|mes|les) .+)$|"
+                          r"^fais en (?:moi )?une? (?:liste|lettre|poeme|article|resume|chronologie|plan|fiche|quiz|histoire|chanson|discours|post|version)\b.*$|"
+                          r"^(?:mets|fais|ajoute|utilise)(?: y| moi)? des (?:puces|tirets|sous titres|listes)$")),
+    ("traduire", re.compile(rf"^(?:traduis|mets|passe|fais)(?: {_LE}) (?:en|vers l'|vers le) ?{_LANGUE}\b.*$|^fais en (?:moi )?une (?:version|traduction) (?:en )?(?P<y>anglaise?|espagnole?|italienne?|allemande?|portugaise?)$")),
+    ("retirer", re.compile(rf"^(?:enleve|retire|supprime|vire|efface)(?: moi)? (?:le |la |les |l'){_RANG}(?:{_MORCEAU}|tableau)\b(?P<x>.*)$")),
+    ("corriger", re.compile(rf"^(?:corrige|reecris|reformule|ameliore|refais|recommence|relis et corrige|reprends|retravaille)(?: {_LE}){_ADV}(?: (?:en|pour|avec|sans|plus|moins|de facon|d'une|dans|stp|completement|entierement|autrement|mieux|a partir) ?.*)?$|"
+                            rf"^(?:corrige|enleve|retire)(?: moi)? (?:les |ses |toutes les )?(?:fautes|coquilles)(?: d'orthographe| de frappe| de francais| de grammaire)?$|^(?:mets|remets)(?: {_LE}) au propre$")),
+    ("suite", re.compile(rf"^(?:continue|termine|finis|poursuis)(?: (?:le document|le texte|le resume|la lettre|d'ecrire|l'ecriture|la redaction|l'article|le guide|le tableau)).*$")),
 )
+# Des mots qui, seuls, ne parlent du document que s'il est là, devant lui, et qu'il vient de servir
+_TROP = r"(?:(?:c'est|il est|elle est|ca fait|je le trouve|je trouve ca) )?(?:encore |beaucoup |un peu |bien |vraiment )?trop"
+_MODIFS_NUES = (
+    ("raccourcir", re.compile(rf"^{_TROP} (?:long(?:ue)?|detaillee?|bavarde?)$|^(?:en )?(?:beaucoup |un peu |encore )?(?:plus (?:court|concis)|moins (?:long|detaille))e?s?$")),
+    ("allonger", re.compile(rf"^{_TROP} (?:courte?|vague|leger|legere|superficiel(?:le)?)$|^(?:en )?(?:beaucoup |un peu |encore )?plus (?:long|longue|detaille|complet|complete|developpe)e?s?$|"
+                            r"^(?:developpe|detaille|approfondis|etoffe)(?: un peu| plus| davantage| encore| tout ca)*$")),
+    ("simplifier", re.compile(rf"^{_TROP} (?:compliquee?|technique|complexe|difficile|dure?|savante?)(?: a (?:lire|comprendre))?$|^(?:en )?(?:beaucoup |un peu |encore )?(?:plus (?:simple|clair|accessible)|moins (?:complique|technique|complexe))e?s?$")),
+    ("forme", re.compile(rf"^(?:en )?(?:beaucoup |un peu |encore )?(?:plus|moins) (?:formel|serieux|drole|poetique|familier|professionnel|direct|vivant|chaleureux|neutre|commercial|joli|beau|moderne)(?:le|se|e)?s?$|"
+                         r"^en (?:liste|puces|tableau|paragraphes)$")),
+    ("passage", re.compile(r"^(?:mets|trouve|donne)(?: moi| lui| y)? (?:un |d'|de )(?:autres? |meilleurs? |nouveaux? )?titres?\b.*$")),
+    ("traduire", re.compile(rf"^(?:traduis(?: moi)? )?(?:en|vers l'|vers le) ?{_LANGUE}$")),
+    ("corriger", re.compile(r"^(?:remplace|change) (?!de |.*\b(?:musique|chanson|fichier|dossier|fenetre|onglet|modele|voix|fond|volume|ecran|raccourci)\b).+ (?:par|en) .+$")),
+    ("suite", re.compile(r"^(?:(?:vas y )?continue|la suite|finis|termine|poursuis)$")),
+)
+# « tu peux le raccourcir », « que tu rajoutes une section » : ramenés à l'ordre
+_INF = {"raccourcir": "raccourcis", "traduire": "traduis", "refaire": "refais", "faire": "fais", "mettre": "mets", "remettre": "remets", "rendre": "rends", "reecrire": "reecris", "ecrire": "ecris",
+        "reprendre": "reprends", "convertir": "convertis", "enrichir": "enrichis", "approfondir": "approfondis", "finir": "finis"}
+_IMPER = set("resume corrige developpe simplifie ajoute rajoute transforme reformule detaille complete adapte continue termine rallonge allonge condense allege ameliore presente change "
+             "remplace enleve retire supprime vire efface modifie insere abrege etoffe recommence precise retravaille redige".split())
+
+
+def _imperatif(f: str) -> str:
+    m = re.match(r"(?:(?:me|nous) )?(?:(le|la|les|ca|y|lui|l')(?: |(?<=')))?([a-z]+)\b(.*)$", f)
+    if not m:
+        return f
+    v = m.group(2)
+    v = _INF.get(v) or (v[:-1] if v[-2:] in ("er", "es") and v[:-1] in _IMPER else "")
+    pron = "le" if m.group(1) == "l'" else m.group(1) or ""
+    return v + (" " + pron if pron else "") + m.group(3) if v else f
+
+
 FRAIS = 1800.0                      # secondes : au-delà, « raccourcis-le » ne parle plus du document resté affiché
 
 
-def modification(phrase: str) -> tuple[str, str]:
-    """(genre de retouche, ce qui la précise) si la phrase retouche « le » document ; ("", "") sinon."""
-    if len(str(phrase or "")) > 300 or str(phrase or "").startswith("["):
+_HORS = re.compile(r"\bfichiers?\b|\b(?:ma|mes|mon) (?:liste|agenda|calendrier|taches?|courses|rappels?|photo|image|video|site|appli|projet|code)\b|\ba (?:la|ma) liste\b|"
+                   r"^\S+ (?:moi )?(?:(?:le |la |les |l'|une? |des |ce |cette )?(?:bug|erreur|probleme|taille|qualite) )?(?:d(?:u|e la|e l'|e) ?)?(?:(?:le |la |les |l'|une? |des |ce |cette ))?"
+                   r"(?:photos?|images?|videos?|site|appli(?:cation)?|code|volume|son|luminosite|musique|dictee)\b")
+
+
+def devant() -> bool:
+    """Le document est-il sous ses yeux, et la dernière chose qu'elle lui a répondue ? Alors « trop long » parle de lui."""
+    from . import artefacts
+    return bool(_encours.get("fil")) and artefacts.au_premier_plan()
+
+
+def modification(phrase: str, devant: bool = False) -> tuple[str, str]:
+    """(genre de retouche, ce qui la précise) si la phrase retouche « le » document ; ("", "") sinon. `devant` : le document
+    est sous ses yeux et vient de servir ; « trop long » ou « en anglais » suffisent alors."""
+    if len(str(phrase or "")) > 300 or str(phrase or "").startswith("[") or re.search(r"\w ?: ?\w", str(phrase or "")):     # « traduis ça : bonjour »
         return "", ""
     f = _nettoyer(phrase)
-    if re.search(r"\b(?:ma|mes|mon) (?:liste|agenda|calendrier|taches?|courses|rappels?|photo|image|video|site|appli|projet|code)\b|"
-                 r"\ba (?:la|ma) liste\b|\b(?:photo|image|video|site|appli|code|volume|son|luminosite)\b", f):
+    m = re.match(rf"{_TROP} \w+(?: a (?:lire|comprendre))?[ ,]+(?:et |donc |alors )?(?=\w)(.+)$", f)       # « c'est trop long, raccourcis »
+    f = _imperatif(m.group(1) if m else re.sub(rf"[ ,]+{_TROP} \w+$", "", f) or f)
+    if _HORS.search(f):
         return "", ""
-    for nom, regle in _MODIFS:
+    for nom, regle in _MODIFS + (_MODIFS_NUES if devant else ()):
         m = regle.match(f)
         if m:
-            return nom, (m.groupdict().get("x") or "").strip()
+            g = m.groupdict()
+            return nom, (g.get("x") or {"anglais": "anglais", "espagno": "espagnol", "italien": "italien", "alleman": "allemand", "portuga": "portugais"}.get((g.get("y") or "")[:7], "")).strip()
     return "", ""
 
 
@@ -309,7 +369,8 @@ def consigne(phrase: str, genre: str = "", modif: tuple = ("", "")) -> str:
         quoi = {"raccourcir": "deux fois plus court, sans perdre l'essentiel", "allonger": "plus développé, avec des précisions utiles",
                 "tableau": "sous forme d'un tableau | Colonne | Colonne |, avec une phrase avant et une après",
                 "traduire": f"traduit en {modif[1] or 'français'}, titres compris, même mise en page (la phrase à voix haute reste en français)",
-                "retirer": "sans la partie qu'il ne veut plus", "corriger": "corrigé et mieux tourné",
+                "retirer": "sans la partie qu'il ne veut plus", "simplifier": "en plus simple, avec des mots de tous les jours et des phrases courtes",
+                "passage": "où seul le passage dont il parle est retouché, le reste mot pour mot", "corriger": "corrigé et mieux tourné",
                 "forme": "sous la forme qu'il demande"}.get(modif[0], "modifié comme il le demande")
         corps = f"Puis le texte entier, {quoi}, en commençant par « # titre »."
     else:
@@ -934,6 +995,8 @@ def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | No
     if mode == "jamais" or getattr(canal, "sans_ecran", False):
         return None
     s = _choisir(phrase, config, cerveau)
+    if s is None:
+        _encours["fil"] = False                         # on parle d'autre chose : « en anglais » ne vise plus le document
     if s is None and mode == "auto":
         from . import artefacts, rendu
         if rendu.attendue(phrase):
@@ -949,7 +1012,10 @@ def _choisir(phrase: str, config: dict, cerveau=None) -> Seance | None:
         s.prete = True
         return s
     from . import artefacts
-    modif = modification(phrase)
+    modif = modification(phrase, devant())
+    if modif[0] == "suite" and len(_nettoyer(phrase).split()) < 3:      # « continue » tout court : seulement si l'écriture a été interrompue
+        it = artefacts.document_courant()
+        modif = modif if it is not None and "interrompue" in str(it["donnees"].get("note") or "") else ("", "")
     if modif[0]:
         nomme = re.search(r"\b(?:document|texte|resume|artefact|encadre|lettre|article|tutoriel|guide|comparatif|fiche|poeme|plan)\b", fold(phrase))
         base = artefacts.document_courant(FRAIS if nomme else 300.0)
@@ -994,6 +1060,7 @@ def conclure(seance: Seance, reponse: str, coupee: bool = False, cerveau=None) -
     if seance.fini:
         return reponse
     dit = seance.finir(reponse, coupee)
+    _encours["fil"] = seance.montre
     if not seance.montre and not coupee and seance.base is None and dit.rstrip(" »\")").endswith("?"):
         _encours["attente"] = (seance.genre, time.time())       # elle a demandé une précision : voir _precision()
     try:

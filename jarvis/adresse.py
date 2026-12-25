@@ -222,7 +222,7 @@ def pour_elle(text: str, derniere: str = "", depuis: float | None = None, tiers=
         if not constat and (recent or p.strip(" .!?") not in _VAGUES):
             return True, f"ordre direct ({order.kind})"
     from . import artefacts, document       # « rends-le plus simple » devant le document qu'elle vient d'afficher
-    if artefacts.au_premier_plan() and document.modification(raw)[0]:
+    if artefacts.au_premier_plan() and document.modification(raw, document.devant())[0]:
         return True, "retouche du document affiché"
     if premier in VERBES:
         return True, f"verbe « {premier} »"
