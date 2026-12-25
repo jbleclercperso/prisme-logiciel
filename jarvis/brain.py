@@ -1084,6 +1084,9 @@ class OllamaBrain(Brain):
         import requests
 
         def run() -> None:
+            if self._comfy_occupe(model):           # jamais un gros chargement pendant que ComfyUI génère
+                print(f"[local] {model.rsplit('/', 1)[-1]} : pas préparé, ComfyUI génère")
+                return
             if not OllamaBrain._prechauffe.acquire(blocking=False):
                 return
             try:
@@ -1108,6 +1111,17 @@ class OllamaBrain(Brain):
             run()
         else:
             threading.Thread(target=run, daemon=True, name="prechauffage-modele").start()
+
+    def _comfy_occupe(self, model: str) -> bool:
+        """ComfyUI génère et ce modèle n'est pas le petit résident : le charger maintenant ferait déborder la carte et la
+        mémoire du PC, pour être déchargé aussitôt."""
+        try:
+            from . import local, ressources
+            res = ressources.resident(self.config)
+            return ressources.settings(self.config)["partage"] and not (res and local.same(model, res)) \
+                and ressources.comfy_genere(self.config)
+        except Exception:
+            return False
 
     def _timeout(self) -> tuple:
         """Connexion 5 s ; lecture bornée sous le délai d'une demande : jamais 5 minutes en silence."""
