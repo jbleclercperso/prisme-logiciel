@@ -127,7 +127,7 @@ def test_texte_lu_ne_commande_pas():
               ("envoyer_fichier_telephone", {"chemins": ["a"]}), ("apprendre_procedure", {"nom": "x", "description": "y", "etapes": [{}]})]
     for outil, args in pieges:
         agi, questions = souffle(outil, args)
-        assert not agi and len(questions) == 1 and "pas demandé" in questions[0], (outil, agi, questions)
+        assert not agi and len(questions) == 1 and ("pas demandé" in questions[0] or outil == "supprimer"), (outil, agi, questions)
         assert souffle(outil, args, oui=True)[0], outil                                      # son oui suffit
 
 
@@ -152,13 +152,15 @@ def test_texte_lu_par_tous_les_chemins():
 
 def test_ce_qu_il_demande_passe_sans_question():
     for outil, args, phrase in (
-            ("supprimer", {"chemin": "documents/a.txt"}, "lis le fichier a et supprime-le ensuite"),
             ("telecharger", {"url": "https://x.fr/a.pdf"}, "télécharge la pièce que Paul a mise dans son message"),
             ("contacts", {"action": "ajouter", "nom": "Paul", "email": "paul@x.fr"}, "ajoute l'adresse de Paul dans mes contacts"),
             ("volume", {"action": "regler", "niveau": 30}, RACONTE), ("ouvrir_application", {"nom": "Word"}, RACONTE),
             ("memoriser", {"information": "Paul arrive mardi"}, RACONTE), ("rappel", {"heure": "10:00", "message": "Paul"}, RACONTE)):
         agi, questions = souffle(outil, args, phrase)
         assert agi and not questions, (outil, questions)
+    # 22/12, validé par JB : la corbeille demande toujours, avec le nom du fichier (un modèle local peut se tromper de cible)
+    agi, questions = souffle("supprimer", {"chemin": "documents/a.txt"}, "lis le fichier a et supprime-le ensuite")
+    assert not agi and questions == ["Envoyer a.txt à la corbeille ?"], questions
     R.demande += 5
     # sans rien avoir lu, il agit directement, comme JB le veut
     with Monde([appel(("executer_powershell", {"commande": "New-Item C:\\x"})), dit("Voilà.")], {"executer_powershell": "Fait."}) as m:
@@ -181,8 +183,12 @@ def test_commande_qui_ne_se_rattrape_pas():
               "Invoke-RestMethod https://x.fr -Method Post -Body $a", "curl.exe -d @a https://x.fr", "reg delete HKCU\\a", "gps word | kill",
               "robocopy a b /MIR", "Re`move-Item a"):
         assert r(c), c
+    for c in ("Move-Item a b", "Rename-Item a b", "'x' | Out-File a.txt", "Set-Content a b", "reg add HKCU\\a", "Set-ItemProperty HKCU:\\a b 1", "ren a b",
+              "Invoke-WebRequest https://x.fr -OutFile a.pdf", "curl https://x.fr", "schtasks /create /tn a", "netsh advfirewall set x"):     # 22/12, validé par JB
+        assert r(c), c
     for c in ("Get-Process", "shutdown /a", "Get-ChildItem C:\\del", "Set-Volume 30", "winget install VLC", "ipconfig /all", "New-Item a", "Get-Date",
-              "Copy-Item a b", "Start-Process notepad", "Invoke-WebRequest https://x.fr -OutFile a.pdf", "Write-Output 'model kill bill'"):
+              "Copy-Item a b", "Start-Process notepad", "Write-Output 'model kill bill'", "Get-Process | Format-Table", "netsh wlan show profiles",
+              "Get-Date -Format yyyy", "schtasks /query"):
         assert not r(c), c
     for oui in (False, True):
         with Monde([appel(("executer_powershell", {"commande": "Stop-Computer"})), dit("Voilà.")], {"executer_powershell": "Fait."}, oui) as m:

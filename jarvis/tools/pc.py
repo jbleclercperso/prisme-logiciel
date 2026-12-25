@@ -312,6 +312,10 @@ SETTINGS = {
     "appellation": ("assistant", "appellation", "comment elle t'appelle"),
     "taille_forme": ("interface_options", "taille", "taille de la forme à l'écran : 1 = normale, 1.5 = moitié plus "
                      "grande (pris en compte au prochain lancement)"),
+    "taille_apercu": ("artefacts", "hauteur_max", "hauteur maximale de l'encadré d'aperçu (l'artefact : résultats, "
+                      "panneau du Studio), en part de l'écran : petit (0.33), moyen (0.5), normal (0.66), grand (0.85), "
+                      "ou « plus petit » / « plus grand ». Pour « fais l'artefact plus petit », « réduis la hauteur de "
+                      "l'aperçu ». À la souris : barre du haut pour déplacer, coin bas-droit pour la taille"),
     "ton": ("assistant", "ton", "sobre, familier ou cru (façon de parler ; pris en compte au prochain lancement)"),
     "muet": ("voix", "muet", "oui = voix coupée, elle répond seulement par écrit, en grand à l'écran ; non = elle "
              "reparle. Pour « coupe ta voix », « réponds par écrit », « mode muet », « reparle », « remets la voix »"),
@@ -380,6 +384,25 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
     elif reglage == "taille_forme":
         value = max(0.6, min(3.0, float(valeur.replace(",", "."))))
         note = " Ce changement sera pris en compte au prochain lancement de Jarvis."
+    elif reglage == "taille_apercu":
+        mots = valeur.strip().lower().replace(",", ".").replace("%", "")
+        avant = float(current("taille_apercu") or 0.66)
+        nommes = {"petit": 0.33, "petite": 0.33, "moyen": 0.5, "moyenne": 0.5, "normal": 0.66, "normale": 0.66,
+                  "grand": 0.85, "grande": 0.85}
+        if "plus petit" in mots or "reduis" in mots or "réduis" in mots or "moins" in mots:
+            value = avant * 0.7
+        elif "plus grand" in mots or "agrandis" in mots or "plus haut" in mots:
+            value = avant * 1.3
+        elif mots in nommes:
+            value = nommes[mots]
+        else:
+            try:
+                value = float(mots) / (100 if float(mots) > 1 else 1)
+            except ValueError:
+                return "ERREUR : dis petit, moyen, normal, grand, plus petit ou plus grand."
+        value = round(max(0.2, min(0.9, float(value))), 2)
+        note = (" Appliqué au prochain affichage. Si tu l'as placé à la souris, double-clique sa barre du haut "
+                "pour qu'il reprenne cette taille.")
     elif reglage == "ton":
         value = valeur.strip().lower()
         if value not in ("sobre", "familier", "cru"):

@@ -437,14 +437,14 @@ def simule(pages, trace):
         if nom in ("repondre_web", "chercher_web", "lire_page_web", "lire_resultat"):
             return vrai(nom, args)
         return OUTILS.get(nom, "ERREUR : outil indisponible dans ce banc ; réponds-lui.")
-    saved = (extras._search_ddg, extras._search_bing, extras._search_brave, rw.telecharger_page, extras._montrer_liens, tools.execute)
-    extras._search_ddg = extras._search_bing = extras._search_brave = moteur
+    saved = (rw._vagues, extras._search_brave, rw.telecharger_page, extras._montrer_liens, tools.execute)
+    rw._vagues, extras._search_brave = lambda: [[("ddg", moteur)]], moteur              # aucun vrai moteur, bibliothèque ddgs comprise
     rw.telecharger_page, extras._montrer_liens, tools.execute = page, lambda *a: None, execute
     rw.oublier_cache()
     try:
         yield
     finally:
-        extras._search_ddg, extras._search_bing, extras._search_brave, rw.telecharger_page, extras._montrer_liens, tools.execute = saved
+        rw._vagues, extras._search_brave, rw.telecharger_page, extras._montrer_liens, tools.execute = saved
 
 
 class FauxCoeur:

@@ -34,8 +34,9 @@ DEFAULTS = {
         "aiguillage": True,
         "ollama_reflexion": False,
         "ollama_garde": -1,             # 0.39 : modèle gardé sans limite (ComfyUI le fait partir quand il génère)
-        "ollama_contexte": 8192,         # 0.44 : fixe et assez petite (les outils sont choisis par demande)
-        "fenetre_auto": True,           # 0.45 : fenêtre plus grande quand la carte a la place, choisie une fois au chargement
+        "fenetre_auto": True,           # 0.45 : fenêtre choisie selon la place sur la carte (8192, 16384 ou 32768), une fois au chargement
+        "ollama_contexte": 16384,        # 0.44 : fixe ; 21/12 : 16 384, la conversation y tient
+        "resident_contexte": 8192,       # 21/12 : la fenêtre du petit modèle d'appoint, à part : 0,6 Go de carte en moins
         "resident": "",                 # 0.45 : petit modèle toujours prêt ; vide = le meilleur petit déjà installé ; non = aucun
         "debit_min": 12,                # 0.45 : jetons/s sous lesquels un modèle à cheval sur la mémoire vive est laissé de côté
         "essai_minutes": 25,            # 0.45 : durée maximale de « teste mes modèles »

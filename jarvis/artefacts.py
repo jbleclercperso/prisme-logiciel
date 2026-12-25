@@ -23,6 +23,7 @@ from . import config as _config
 PAGE = Path(__file__).with_name("artefacts.html")
 PLUS = Path(__file__).with_name("artefacts_plus.js")     # rendus et actions ajoutés par d'autres modules (facultatif)
 RENDU = Path(__file__).with_name("artefacts_rendu.js")   # rendus « premium » : recette, mémoire, dossiers, listes
+STUDIO_JS = Path(__file__).with_name("artefacts_studio.js")   # panneau « Nouvelle création » du Studio
 GARDER = 20                                 # artefacts gardés (flèches ‹ › dans la fenêtre)
 
 # Actions déclenchées depuis l'encadré (POST /action {nom, donnees}) : nom → fonction(donnees) → réponse JSON.
@@ -105,7 +106,7 @@ def _sauver(item: dict) -> None:
 
 def _plus() -> str:
     out = []
-    for f in (PLUS, RENDU):
+    for f in (PLUS, RENDU, STUDIO_JS):
         try:
             out.append(f.read_text(encoding="utf-8"))
         except OSError:
@@ -233,7 +234,12 @@ def place(hauteur_css: float) -> dict:
     sc = fenetre.scale() or 1.0
     left, top, right, bottom = (v / sc for v in fenetre.work_area())
     w = LARGEUR
-    h = max(120, min(float(hauteur_css or 300), (bottom - top) * 0.66))
+    try:                                                    # 21/12 : réglable (« fais l'artefact plus petit »)
+        from .tools.registry import runtime
+        part = float(((runtime.config or {}).get("artefacts") or {}).get("hauteur_max") or 0.66)
+    except Exception:
+        part = 0.66
+    h = max(120, min(float(hauteur_css or 300), (bottom - top) * max(0.2, min(0.9, part))))
     a = None
     try:
         a = ancre() if callable(ancre) else None

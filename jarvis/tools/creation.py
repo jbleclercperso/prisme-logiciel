@@ -167,10 +167,11 @@ def creer(action: str, recette: str = "", texte: str = "", image: str = "", imag
         out_video = bool(video) or wanted in ("animer_photo", "texte_vers_video", "image_vers_video")
         return studio.lancer(texte, [image, image2], "video" if out_video else "", moteur, lora,
                              secondes=secondes, ouvrir=ouvrir)
-    if action == "lancer" and (image or image2) and (studio.INTIME.search(studio._fold(texte))
-                                                     or studio.INTIME.search(studio._fold(recette))):
-        return ("ERREUR : je ne fais pas de retouche intime ni sexuelle à partir de la photo ou de la vidéo d'une "
-                "vraie personne.")
+    if action == "lancer":
+        from .. import studio_guard
+        refuse = studio_guard.refus(texte, recette, lora, image, image2, reel=bool(image or image2 or video))
+        if refuse:
+            return "ERREUR : " + refuse
     known = recipes()
     if action == "lister" or not recette:
         if not known:

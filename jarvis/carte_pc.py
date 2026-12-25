@@ -234,9 +234,22 @@ def sous_dossiers_personnels(connus: list[dict]) -> list[dict]:
     for extra in (home / "Projets", home / "OneDrive"):
         if extra.is_dir():
             racines.append((extra, 1))
+    lecteur = (home.drive or "C:").upper()                      # 22/12 : les autres disques (D:, E:…), sur deux niveaux
+    for lettre in "CDEFGHIJ":
+        racine = Path(f"{lettre}:\\")
+        try:
+            if racine.is_dir():
+                if f"{lettre}:" != lecteur:
+                    out.append(_entree(f"Disque {lettre}", "dossier", str(racine), "perso", [f"disque {lettre}", f"lecteur {lettre}"]))
+                racines.append((racine, 1 if f"{lettre}:" == lecteur else 2))
+        except OSError:
+            pass
+    pris = {fold(x) for e in connus for x in [e["nom"], *e["alias"]]}
     for racine, prof in racines:
         for p in _sous_dossiers(racine, prof):
-            out.append(_entree(p.name, "dossier", str(p), "perso"))
+            ailleurs = (p.drive or "").upper() != lecteur and fold(p.name) in pris
+            # « Téléchargements » reste celui du compte ; son homonyme d'un autre disque se dit « … du disque D »
+            out.append(_entree(f"{p.name} du disque {p.drive[:1].upper()}" if ailleurs else p.name, "dossier", str(p), "perso"))
     return out
 
 

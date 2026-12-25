@@ -166,14 +166,14 @@ def planifier(cerveau, phrase: str, genre: str, devant: str = "", sur_requete=No
     import json
     from .brain import stamp
     plan = Plan()
-    if not all(hasattr(cerveau, x) for x in ("_http", "_speed", "_ordered", "messages")):
+    if not all(hasattr(cerveau, x) for x in ("_http", "_speed", "_ordered", "_envoi")):
         return plan
     consigne = consignes.PLAN.format(demande=phrase[:600], angles=consignes.ANGLES.get(genre, consignes.ANGLES["recherche"]), annee=dt.date.today().year)
     reglages = dict(cerveau._speed())
     if "think" in reglages:
         reglages["think"] = False
     reglages["options"] = {**(reglages.get("options") or {}), "temperature": 0.3, "num_predict": 260}
-    corps = {"model": cerveau.model, "stream": True, "messages": cerveau.messages + [{"role": "user", "content": stamp(devant + consigne)}],
+    corps = {"model": cerveau.model, "stream": True, "messages": cerveau._envoi() + [{"role": "user", "content": stamp(devant + consigne)}],
              "tools": cerveau._ordered(cerveau.picked) if cerveau.picked else cerveau._pick(""), **reglages}
     cerveau._stop = False
     trop_long = threading.Event()
@@ -768,6 +768,4 @@ def alleger(cerveau, t: Travail, dit: str = "", ecrit: str = "") -> None:
             tete = re.match(r"\[\w+ \d\d/\d\d/\d{4} \d\d:\d\d\] ", texte)
             sites = ", ".join(dict.fromkeys(s["site"] for s in t.sources[:6]))
             messages[i] = {**m, "content": (tete.group(0) if tete else "") + (f"[Tu as cherché pour lui sur Internet : {sites}.]\n" if sites else "") + t.phrase}
-            if getattr(cerveau, "_debut", 0) > i:
-                cerveau._debut = len(messages)
             return

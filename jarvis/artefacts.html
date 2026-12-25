@@ -23,6 +23,14 @@
             color:var(--doux); font-size:16px; margin-left:4px; }
   html.cadre .fermer { display:grid; }
   html.cadre header { -webkit-user-select:none; user-select:none; }
+  html.cadre header { cursor:move; }                     /* la barre du haut : tenir et glisser pour déplacer */
+  html.cadre header button { cursor:pointer; }
+  #poignee { display:none; }
+  html.cadre #poignee { display:block; position:fixed; right:1px; bottom:1px; width:16px; height:16px; z-index:50;
+                        cursor:nwse-resize; opacity:.55;
+                        background:linear-gradient(135deg, transparent 55%, var(--doux) 55%, var(--doux) 62%, transparent 62%,
+                                   transparent 75%, var(--doux) 75%, var(--doux) 82%, transparent 82%); }
+  html.cadre #poignee:hover { opacity:1; }
   .fermer:hover { background:rgba(255,110,138,.18); color:#fff; }
   header { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
   .logo { width:22px; height:22px; border-radius:50%; flex:none;
@@ -229,7 +237,7 @@
 </style></head>
 <body>
 <div class="app">
-  <header>
+  <header class="pywebview-drag-region" title="Glisser pour déplacer · double-clic : place automatique">
     <div class="logo"></div><div class="marque">Jarvis · Aperçu</div>
     <div class="nav"><button id="prec" title="Précédent">‹</button><span id="pos"></span><button id="suiv" title="Suivant">›</button><button class="fermer" id="fermer" title="Fermer (revient au prochain résultat)">×</button></div>
   </header>
@@ -237,6 +245,7 @@
   <section id="studio" hidden></section>
   <main id="vue"><div class="vide"><div class="logo"></div>Les résultats de Jarvis s'afficheront ici.</div></main>
 </div>
+<div id="poignee" title="Tirer pour agrandir ou réduire"></div>
 <script>
 /* Extensions (plus.js, servi par artefacts.py depuis jarvis/artefacts_plus.js) : définir window.RENDUS[genre] =
    (item, conteneur) => {...} pour un nouveau genre, et appeler action(nom, donnees) pour une action côté Jarvis. */
@@ -438,6 +447,42 @@ function signaler() {
 if (CADRE) new ResizeObserver(signaler).observe(document.querySelector(".app"));
 window.addEventListener("pywebviewready", () => { derniere = 0; signaler(); });
 document.getElementById("fermer").onclick = () => api() && api().fermer();
+/* Place et taille à la souris : la barre du haut déplace (pywebview-drag-region), le coin bas-droit redimensionne.
+   À la fin du geste, apercu.py garde la place choisie (data/apercu_place.json) ; double-clic sur la barre : auto. */
+if (CADRE) {
+  const figer = () => api() && api().figer(window.screenX, window.screenY, window.outerWidth, window.outerHeight);
+  const deborde = () => document.documentElement.classList.toggle("deborde",
+    document.querySelector(".app").getBoundingClientRect().height + 2 > innerHeight + 4);
+  window.addEventListener("resize", deborde);
+  const barre = document.querySelector("header");
+  barre.addEventListener("mousedown", ev => {
+    if (ev.button !== 0 || ev.target.closest("button")) return;
+    const x0 = window.screenX, y0 = window.screenY;
+    window.addEventListener("mouseup", () => {
+      setTimeout(() => { if (window.screenX !== x0 || window.screenY !== y0) figer(); }, 120);
+    }, { once: true });
+  });
+  barre.addEventListener("dblclick", ev => { if (!ev.target.closest("button") && api()) { api().auto(); derniere = 0; } });
+  const coin = document.getElementById("poignee");
+  coin.addEventListener("mousedown", ev => {
+    if (ev.button !== 0 || !api()) return;
+    ev.preventDefault();
+    const sx = ev.screenX, sy = ev.screenY, w0 = window.outerWidth, h0 = window.outerHeight;
+    let attente = null;
+    const bouge = e => {
+      const w = w0 + e.screenX - sx, h = h0 + e.screenY - sy;
+      if (attente) return;
+      attente = requestAnimationFrame(() => { attente = null; api().redim(w, h); });
+    };
+    const fin = () => {
+      window.removeEventListener("mousemove", bouge);
+      window.removeEventListener("mouseup", fin);
+      setTimeout(() => { figer(); deborde(); }, 150);
+    };
+    window.addEventListener("mousemove", bouge);
+    window.addEventListener("mouseup", fin);
+  });
+}
 async function suivre() {
   while (true) {
     try {

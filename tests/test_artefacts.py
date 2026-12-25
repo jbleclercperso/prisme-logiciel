@@ -77,18 +77,20 @@ def test_ordre_stable_des_outils():
 
 
 def test_comfy_a_fini():
-    ressources._a_rendre["oui"] = True
-    assert not ressources.comfy_a_fini({"comfyui": {"en_cours": True}})
-    assert ressources.comfy_a_fini({"comfyui": {"en_cours": False}})
-    assert not ressources.comfy_a_fini({"comfyui": {"en_cours": False}})
+    ressources._a_rendre.update(oui=True, libre=0.0)
+    fini = lambda en_cours, now: ressources.comfy_a_fini({"comfyui": {"en_cours": en_cours, "en_attente": 0}}, now=now)      # noqa: E731
+    assert not fini(True, 1000) and not fini(False, 1010)            # 0.45 : une minute de calme avant de reprendre la carte
+    assert fini(False, 1010 + ressources.CALME_S) and not fini(False, 1200)
 
 
 def test_comfy_garde_la_main_optimum():
     """20/12 : pendant une génération, le gros modèle part TOUJOURS (ComfyUI grossit en cours de route : 2 jetons/s
     mesurés quand le 14b restait) ; le résident reste."""
     cfg = C.load_config()
+    cfg["cerveau"]["resident"] = "petit:4b"
     calls = []
-    real = ressources.local.unload
+    real, installes = ressources.local.unload, ressources._installes
+    ressources._installes = lambda config: {"petit:4b": 2500, "q:4b": 2500}        # pas les modèles du PC où tourne l'essai
     ressources.local.unload = lambda config, name: calls.append(name) or True
     try:
         snap = {"comfyui": {"en_cours": True}, "modeles": [{"nom": "q:4b", "carte": 3900 * ressources.MO, "taille": 3900 * ressources.MO}],
@@ -100,7 +102,7 @@ def test_comfy_garde_la_main_optimum():
         snap["comfyui"] = {"en_cours": False}
         assert ressources.comfy_garde_la_main(cfg, snap) is False
     finally:
-        ressources.local.unload = real
+        ressources.local.unload, ressources._installes = real, installes
         ressources._a_rendre["oui"] = False
 
 

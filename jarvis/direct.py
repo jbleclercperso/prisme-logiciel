@@ -691,6 +691,9 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
     carte : consulter la carte du PC (dossiers, applications, fichiers récents, tolérante aux fautes) ; par défaut
     oui, sauf quand les essais fournissent leur propre liste de logiciels (shortcuts)."""
     orig = " ".join(str(text or "").replace("’", "'").split())
+    order = _studio_panneau_order(orig)                     # « fais-moi une vidéo de 10 s… » : le panneau du Studio
+    if order is not None:
+        return order
     if not orig or len(orig) > 160:
         return None
     # « ouvre mon dossier, mes téléchargements » (19/12 au soir : parti au cerveau, 44 s) → « … dossier téléchargements »
@@ -1682,6 +1685,42 @@ def _studio_order(kind: str, g: dict) -> Order | None:
         return Order(kind, "studio_app", {"action": "demarrer_comfy"}, "", verbatim=True)
     return Order(kind, "studio_app", {"action": "ouvrir", "want": _want(g), "prompt": re.sub(r"^(?:de |d')", "", g.get("x", ""))},
                  "", verbatim=True)
+
+
+PAS_CREATION = re.compile(r"\b(?:capture|ecran|screenshot|photocopie|selfie avec mon telephone|sauvegarde|copie)\b")
+
+
+def _studio_panneau_order(orig: str) -> Order | None:
+    """Une demande de création (« fais-moi une vidéo de 10 s en qualité normale : mon fils, dont je te donne la photo,
+    sur cette vidéo de chevalier qui rugit ») → le panneau « Nouvelle création » prérempli, à valider ; « vas-y » →
+    le panneau est lancé ; « lance la vidéo » → la vidéo qui attendait l'accord sur la photo part. Seulement si le
+    Studio est installé ; sinon la phrase suit son chemin habituel."""
+    if not orig or len(orig) > 500:
+        return None
+    try:
+        from .tools.registry import runtime
+        if ((runtime.config or {}).get("studio_app") or {}).get("panneau", True) is False:
+            return None
+        from . import studio_panneau as sp
+        quoi = sp.ordre_vocal(orig)
+        if quoi in ("valider", "accord"):
+            return Order("studio_" + quoi, "studio_app", {"action": quoi}, "", verbatim=True)
+        if quoi:                                            # « sans LoRA », « le 2 » : LoRA proposés par le Studio
+            return Order("studio_lora_choix", "studio_app", {"action": "lora", "prompt": quoi}, "", verbatim=True)
+        f = fold(orig)
+        if sp.OUVRIR.match(f):                              # « ouvre l'éditeur » : le panneau vide
+            return Order("studio_editeur", "studio_app", {"action": "preparer", "prompt": ""}, "", verbatim=True)
+        if not sp.CREER.search(f) or PAS_CREATION.search(f) or "?" in orig and re.search(r"\b(?:comment|pourquoi|quoi)\b", f):
+            return None
+        from .tools import comfystudio
+        if not (comfystudio._dossier() / "server.py").is_file() and comfystudio.joignable(1.0) is None:
+            return None
+        if sp.analyser(orig) is None:
+            return None
+    except Exception as e:
+        print(f"[direct] panneau du Studio : {type(e).__name__}: {e}")
+        return None
+    return Order("studio_preparer", "studio_app", {"action": "preparer", "prompt": orig}, "", verbatim=True)
 
 
 def _orchestre_order(kind: str, g: dict, orig: str) -> Order | None:

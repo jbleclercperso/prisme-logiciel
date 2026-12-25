@@ -391,6 +391,8 @@ class Core:
         pieces : chemins de fichiers joints à la demande (fenêtre de conversation)."""
         pieces = list(dict.fromkeys(list(pieces or []) + self.attachments))    # + fichiers glissés, chacun une fois
         self.attachments = []
+        if pieces and note:                         # dernier dépôt : visé par les consignes qui suivent (10 min)
+            self._depot = (time.time(), [str(x) for x in pieces])
         if pieces:                                  # le Studio retrouve un chemin écorché par le modèle
             self.derniers_fichiers = (list(getattr(self, "derniers_fichiers", [])) + [str(x) for x in pieces])[-20:]
         attached = attachments_block(pieces)
@@ -418,8 +420,19 @@ class Core:
                         return answer
                     if self.reste:                  # 0.45 : le début est fait, le cerveau prend la suite
                         return self._suite_au_cerveau(channel, stream)
+                if note and not pieces:             # rien de joint, mais un fichier déposé il y a peu : c'est lui
+                    t0, recents = getattr(self, "_depot", (0.0, []))
+                    recents = [f for f in recents if Path(f).is_file()]
+                    if recents and time.time() - t0 < self.DEPOT_S and self._vise_fichier(text):
+                        pieces, attached = recents, attachments_block(recents)
+                        self._depot = (time.time(), recents)        # on travaille dessus : la fenêtre repart
+                        self.emit("etat", "📎 " + ", ".join(Path(f).name for f in recents))
                 if note and pieces:                 # retouche ou vidéo d'un fichier déposé : droit au Studio
-                    answer = self._route_studio(text, pieces)
+                    try:
+                        answer = self._route_studio(text, pieces)
+                    except Exception as e:
+                        print(f"[studio] {type(e).__name__}: {e}")
+                        answer = "Le Studio a rencontré une erreur. Je reste à ton écoute."
                     if answer is not None:
                         self.emit("jarvis", answer)
                         return answer
@@ -627,26 +640,67 @@ class Core:
         return done
 
     STUDIO_ORDRE = re.compile(
-        r"\b(mets?|met|ajoute|rajoute|change|remplace|enleve|retire|transforme|habille|donne|fais|fait|cree|genere|"
+        r"\b(mets?|met|ajoute|rajoute|change|remplace|enleve|retire|transforme|habille|deguise|donne|fais|fait|cree|genere|"
         r"anime|animer|retouche|modifie|rends|colore|face ?swap|echange|swap|video|en video|bouger)\b", re.I)
+
+    # consigne qui vise un fichier sans le nommer : « mets-lui un costume », « trouve le montant total »…
+    VISE_FICHIER = re.compile(
+        r"\b(mets?|met|ajoute|rajoute|change|remplace|enleve|retire|transforme|habille|deguise|donne|fais|fait|cree|"
+        r"anime|retouche|modifie|rends|colore|ameliore|agrandis|recadre|lis|resume|trouve|cherche|extrais|releve|"
+        r"traduis|analyse|explique|decris|compte|calcule|quel|quelle|quels|quelles|combien|montant|total|date|"
+        r"remove|add|make|turn|put|dessus|dedans)\b")      # 21/12 : plus « le, la, ça, ce, lui… » seuls (toute phrase passait)
+
+    # 22/12 : il faut aussi que la phrase DÉSIGNE le fichier (« lui », « dessus », « la photo », « anime-la »…) :
+    # un verbe seul (« cherche », « donne », « quel », « explique ») rattachait toute question au fichier déposé,
+    # pendant dix minutes. Fenêtre ramenée à trois minutes, relancée tant qu'on travaille dessus.
+    DEPOT_S = 180
+    DESIGNE_FICHIER = re.compile(
+        r"\b(lui|dessus|dedans|la ?dessus|la ?dedans|celle ?la|celui ?la|"
+        r"(?:la|cette|ma|sa) (?:photo|image|video|capture|facture|piece jointe)|l ?image|"
+        r"(?:le|ce|mon) (?:fichier|document|pdf|doc|texte|tableau|scan|courrier|contrat|devis|clip|portrait)|"
+        r"ce que je (?:viens de|t ?ai) (?:deposer?|envoyer?|donner?|mis|joint))\b")
+
+    def _vise_fichier(self, text: str) -> bool:
+        from .tools import studio
+        said = studio._fold(text)
+        if len(said.split()) < 2 or not self.VISE_FICHIER.search(said):
+            return False
+        return bool(self.DESIGNE_FICHIER.search(said)
+                    or re.search(r"\w[- ](?:la|le|les|lui)\b\s*(?:[,.!?]|$| en | avec | dans | sur | pour | plus )",
+                                 text.lower().replace("’", "'")))
 
     def _route_studio(self, text: str, pieces: list) -> str | None:
         """Photo ou vidéo déposée + ordre de retouche ou d'animation : le Studio (127.0.0.1:8190) choisit le
         workflow et garde le résultat dans sa galerie ; Jarvis l'ouvre à l'écran dès qu'il est prêt. Sans le Studio :
         l'ancien chemin (Studio de ComfyUI). Le modèle local ne réfléchit pas (rapide, sûr avec un petit modèle)."""
-        from .tools import comfystudio, creation, studio
+        if not pieces:
+            return None
+        from .tools import studio
         media = [str(p) for p in pieces if str(p).lower().endswith(studio.IMAGE_EXT + studio.VIDEO_EXT)]
+        if not media:
+            return None
         said = studio._fold(text)
-        if not media or "?" in text or len(said.split()) < 3 \
-                or not self.STUDIO_ORDRE.search(said):
+        from . import studio_guard                          # RÈGLE FERME (RELAIS.md) : refus clair, sans modèle
+        refuse = studio_guard.refus(text, *(Path(m).name for m in media), reel=True)
+        if "?" in text or len(said.split()) < 3 or not self.STUDIO_ORDRE.search(said):
             return None
         if re.search(r"\b(lis|resume|decris|explique|analyse|qu ?est ce|c ?est quoi|combien|traduis)\b", said):
             return None                                 # une question sur le fichier, pas une retouche
+        if refuse:
+            return refuse[:1].upper() + refuse[1:]
+        from .tools import comfystudio
         video = bool(re.search(r"\bvideo|anime|animer|bouger|mouvement|face ?swap|echange", said))
         lora = ""
         m = re.search(r"\blora\s+([\w.\- ]{2,40}?)(?=[,.;]|$| avec| sur| pour| et )", said)
         if m:
             lora = m.group(1).strip()
+        if not lora and (((getattr(self, "config", None) or {}).get("studio_app") or {}).get("panneau", True)):
+            # le panneau « Nouvelle création », prérempli avec ces fichiers : JB voit, règle et valide
+            answer = comfystudio.preparer(text, "video" if video else "", 0, media[:3])
+            if not answer.startswith("ERREUR"):
+                tools.runtime.suivi.append({"outil": "studio_app", "arguments": {"action": "preparer", "fichiers": media[:3]},
+                                            "ok": True})
+                return answer
         answer = comfystudio.retoucher(text, media[:2], "video" if video else "", lora)
         if answer is None:                              # Studio injoignable : l'ancien chemin
             if not studio.disponible():

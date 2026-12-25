@@ -16,6 +16,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from .. import studio_guard
 from .registry import runtime
 
 FAM_OUT = {"Qwen": "image", "SDXL": "image", "Pony": "image", "Flux1": "image", "Krea2": "image",
@@ -241,6 +242,9 @@ def lancer(texte: str, fichiers: list[str], sortie: str = "", moteur: str = "", 
            ouvrir: bool = True) -> str:
     import requests
     from . import creation
+    refuse = studio_guard.refus(texte, lora, *(Path(str(f)).name for f in fichiers if f), reel=any(str(f or "").strip() for f in fichiers))
+    if refuse:
+        return "ERREUR : " + refuse
     recipes = manifest()
     if not recipes:
         return "ERREUR : le Studio de ComfyUI est introuvable (custom_nodes/comfyui-studio)."
@@ -250,9 +254,6 @@ def lancer(texte: str, fichiers: list[str], sortie: str = "", moteur: str = "", 
         return f"ERREUR : fichier introuvable : {absent[0]}"
     videos = [f for f in files if f.lower().endswith(VIDEO_EXT)]
     said = _fold(texte) + " " + str(texte)
-    if files and (INTIME.search(said) or INTIME.search(_fold(lora))):
-        return ("ERREUR : je ne fais pas de retouche intime ni sexuelle à partir de la photo ou de la vidéo d'une "
-                "vraie personne.")
     swap = bool(ECHANGE_VISAGE.search(said))
     sortie = sortie if sortie in ("image", "video") else ("video" if videos else "image")
     from .. import ressources, services
@@ -271,9 +272,9 @@ def lancer(texte: str, fichiers: list[str], sortie: str = "", moteur: str = "", 
         chosen = find_lora(lora, loras())
         if chosen is None:
             return f"ERREUR : aucun LoRA ne ressemble à « {lora} » dans ComfyUI."
-        if files and INTIME.search(_fold(chosen["label"])):
-            return ("ERREUR : je ne fais pas de retouche intime ni sexuelle à partir de la photo ou de la vidéo d'une "
-                    "vraie personne.")
+        refuse = studio_guard.refus(chosen["label"], said, reel=bool(files))
+        if refuse:
+            return "ERREUR : " + refuse
         if not chosen["family"]:
             return f"ERREUR : le LoRA {chosen['label']} n'est pas rangé dans un dossier de famille connu."
         sortie = FAM_OUT[chosen["family"]]

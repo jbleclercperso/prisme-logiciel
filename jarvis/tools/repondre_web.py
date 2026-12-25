@@ -75,9 +75,57 @@ def fiche(brut: str) -> dict:
     return {"titre": lignes[0], "url": url, "extrait": " ".join(x for x in lignes[1:] if x and x != url)}
 
 
+# Moteurs sans clé, du meilleur au moins bon ; le nombre : combien de places il perd devant les autres. Chez JB (22/12), les
+# pages simples de DuckDuckGo répondaient « robot » et Bing ne gardait que le premier mot de la question : la bibliothèque
+# ddgs, qui se présente comme un vrai navigateur, passe donc devant ; les pages simples ne servent plus que de secours.
+RANG = {"brave": 0.0, "duckduckgo": 0.0, "ddg": 0.0, "startpage": 0.2, "yahoo": 0.3, "bravo": 0.4, "bing": 0.6, "mojeek": 1.5}
+AVANCE_VAGUE = 1.6              # rien d'utile après ce temps : les moteurs de secours partent aussi
+_refus: dict[str, tuple[int, float]] = {}       # moteur -> (échecs de suite, laissé tranquille jusqu'à)
+
+
+def _vagues() -> list[list[tuple]]:
+    """Les moteurs gratuits à lancer ensemble, puis ceux de secours. Un moteur qui a refusé deux fois de suite (« robot »)
+    est laissé tranquille vingt minutes : insister ne fait que prolonger le refus."""
+    from . import extras
+    simples = [("ddg", extras._search_ddg), ("bing", extras._search_bing)]
+    try:
+        import ddgs  # noqa: F401
+        par = lambda nom, moteur: (nom, lambda q, n: extras._search_ddgs(q, n, moteur))      # noqa: E731
+        vagues = [[par("duckduckgo", "duckduckgo"), par("yahoo", "yahoo"), par("bravo", "brave")],
+                  [par("startpage", "startpage"), par("mojeek", "mojeek")] + simples]
+    except ImportError:
+        vagues = [simples]
+    now = time.monotonic()
+    libres = [[m for m in v if _refus.get(m[0], (0, 0.0))[1] <= now] for v in vagues]
+    libres = [v for v in libres if v]
+    return libres or vagues
+
+
+def _noter_moteur(nom: str, ok: bool) -> None:
+    n = 0 if ok else _refus.get(nom, (0, 0.0))[0] + 1
+    _refus[nom] = (n, time.monotonic() + 1200 if n >= 2 else 0.0)
+
+
+def _fondre(recus: dict[str, list[str]], n: int) -> list[str]:
+    """Une seule liste : chaque page une fois, à sa meilleure place, avec son plus long extrait."""
+    vus: dict[str, tuple[float, str]] = {}
+    for nom, liste in recus.items():
+        for rang, brut in enumerate(liste):
+            f = fiche(brut)
+            cle = re.sub(r"^https?://(?:www\.)?|[/#]+$", "", f["url"])
+            place = rang + RANG.get(nom, 1.0)
+            if cle in vus:
+                avant, texte = vus[cle]
+                vus[cle] = (min(avant, place), brut if len(brut) > len(texte) else texte)
+            elif cle:
+                vus[cle] = (place, brut)
+    return [b for _, b in sorted(vus.values(), key=lambda x: x[0])][:n]
+
+
 def moteurs(requete: str, n: int = 8, delai: float = 0.0, fond: bool = False) -> tuple[list[str], list[str]]:
-    """Les résultats (format des moteurs) et les notes d'échec. Brave seul d'abord s'il y a une clé ; DuckDuckGo et
-    Bing ensemble sinon, ou si Brave échoue ou traîne ; fond : recherche d'une tâche longue, « stop » ne la touche pas. DuckDuckGo préféré quand les deux répondent."""
+    """Les résultats (format des moteurs) et les notes d'échec. Avec une clé, Brave seul d'abord ; sinon, ou s'il échoue ou
+    traîne, plusieurs moteurs gratuits ensemble, puis ceux de secours. Ce qui ne parle pas de la question est écarté.
+    fond : recherche d'une tâche longue, « stop » ne la touche pas."""
     import os
     from . import extras
     cle = ("moteurs", " ".join(requete.lower().split()), n)
@@ -86,7 +134,7 @@ def moteurs(requete: str, n: int = 8, delai: float = 0.0, fond: bool = False) ->
         return connu, []
     fils: queue.Queue = queue.Queue()
     debut, fin = time.monotonic(), time.monotonic() + (delai or DELAI_MOTEURS)
-    gratuits = [("ddg", extras._search_ddg), ("bing", extras._search_bing)]
+    vagues = _vagues()
     notes, recus, attendus = [], {}, set()
     brave = bool(os.environ.get("JARVIS_BRAVE_CLE", "").strip())
 
@@ -94,36 +142,36 @@ def moteurs(requete: str, n: int = 8, delai: float = 0.0, fond: bool = False) ->
         for nom, fn in liste:
             attendus.add(nom)
             _lancer(fils, nom, fn, requete, n)
-    partir([("brave", extras._search_brave)] if brave else gratuits)
-    secours = not brave
-    limite = fin                                    # raccourcie dès qu'un moteur moins bon a répondu
-    while attendus and (fond or not _arrete()):
+    partir([("brave", extras._search_brave)] if brave else vagues.pop(0))
+    prochaine = debut + (AVANCE_BRAVE if brave else AVANCE_VAGUE)
+    limite = fin                                    # raccourcie dès qu'un moteur a répondu
+    while (attendus or (vagues and not recus)) and (fond or not _arrete()):
         now = time.monotonic()
         if now >= limite:
             break
-        if not secours and now - debut >= AVANCE_BRAVE:
-            secours = True
-            partir(gratuits)
-        attente = min(limite - now, 0.1 if not secours else 0.25)
+        if vagues and not recus and (now >= prochaine or not attendus):
+            partir(vagues.pop(0))
+            prochaine = now + AVANCE_VAGUE
         try:
-            nom, res, erreur = fils.get(timeout=max(0.01, attente))
+            nom, res, erreur = fils.get(timeout=max(0.01, min(limite - now, 0.1)))
         except queue.Empty:
             continue
         attendus.discard(nom)
         trouve, note = res if res else ([], f"{nom} : {erreur.split(':')[0]}")
-        if trouve:
-            recus[nom] = trouve
-            if nom == "brave" or (nom == "ddg" and "brave" not in attendus):
+        utiles = extras._pertinents(trouve, requete)
+        if nom != "brave":
+            _noter_moteur(nom, bool(trouve))
+        if utiles:
+            recus[nom] = utiles
+            if nom == "brave" or len(recus) >= 2 or (RANG.get(nom, 1.0) == 0.0 and "brave" not in attendus and len(utiles) >= 4):
                 break
-            limite = min(limite, time.monotonic() + 0.6)        # le meilleur moteur a encore un court instant
+            limite = min(limite, time.monotonic() + 0.6)        # les autres ont encore un court instant
         else:
-            notes.append(note)
-            if not secours:
-                secours = True
-                partir(gratuits)
-    for nom in ("brave", "ddg", "bing"):
-        if recus.get(nom):
-            return _garde(cle, recus[nom]), notes
+            notes.append(f"{note} (hors sujet)" if trouve else note)
+    if recus:
+        print(f"[web] moteurs : {', '.join(f'{k} {len(v)}' for k, v in recus.items())} en {time.monotonic() - debut:.1f} s"
+              + (f" ; sans résultat : {' ; '.join(notes)[:160]}" if notes else ""))
+        return _garde(cle, _fondre(recus, n)), notes
     return [], notes + [f"{x} : pas de réponse à temps" for x in sorted(attendus)]
 
 
