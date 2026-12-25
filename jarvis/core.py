@@ -29,7 +29,7 @@ TROP_LONG = "Je n'y arrive pas, j'arrête. Redis-moi plus précisément, ou dis 
 ANNONCE = re.compile(r"\b(?:je (?:te |vous )?(?:le |la |les |l')?(?:lance|relance|demarre|ouvre|telecharge|cree|genere|"
                      r"anime|retouche|envoie|installe|bascule|passe en)\b|j'ai (?:bien )?(?:lance|relance|demarre|ouvert|"
                      r"cree|genere|anime|retouche|envoye|installe|bascule|change|active|fait)\b|c'est (?:fait|lance|parti|"
-                     r"en cours|bon|regle|active)\b|(?:telechargement|generation|creation|video|image) (?:est )?lancee?\b|"
+                     r"regle|active)\b(?! (?:avec|de|par|en \d))|(?:telechargement|generation|creation|video|image) (?:est )?lancee?\b|"
                      r"je m'en occupe|mode local active)")
 LONGS = {"creer", "verifier_workflow", "executer_powershell", "telecharger", "chercher_web", "lire_page_web"}
 # 0.40 : la dernière réponse de Jarvis et son heure (time.monotonic) : l'écoute s'en sert pour savoir si une phrase
@@ -490,13 +490,20 @@ class Core:
 
     def _honnete(self, answer: str, trace: list) -> str:
         """Garde-fou : jamais « je lance » ou « c'est fait » sans action faite. Aucun outil appelé : le cerveau a
-        une seconde chance d'appeler l'outil ; tous les outils en échec : l'erreur est dite telle quelle."""
-        if not ANNONCE.search(plain(answer)) or any(t.get("ok") for t in trace):
+        une seconde chance d'appeler l'outil ; tous les outils en échec : l'erreur est dite telle quelle.
+        0.45 : ni pour une question de JB, ni pour une réponse longue ou qui demande, et une seule relance par demande."""
+        from .gardes import nature
+        dit = plain(answer)
+        if not ANNONCE.search(dit) or any(t.get("ok") for t in trace) or len(dit) > 160 \
+                or dit.rstrip(" \"»)").endswith("?") or nature(tools.runtime.phrase) == "question":
             return answer
         if trace:
             journal("honnete", f"action annoncée, outils en échec : {answer[:150]}")
             err = self.erreurs[-1].split(" : ", 1)[-1] if self.erreurs else "l'outil a échoué"
             return "Je n'ai pas réussi, rien n'est lancé : " + err.removeprefix("ERREUR : ").rstrip(".") + "."
+        if getattr(getattr(self.brain, "local", self.brain), "_relances", 0) and getattr(self.brain, "last_route", "") != "claude":
+            journal("honnete", f"action annoncée sans outil après relance : {answer[:150]}")
+            return "Je n'ai rien fait, je n'ai lancé aucune action. Redis-moi ce que tu veux, je m'en occupe vraiment."
         journal("honnete", f"action annoncée sans outil, seconde chance : {answer[:150]}")
         guard = self._deadline("", True)
         try:

@@ -1148,8 +1148,8 @@ def t_blender():
 
 
 def system_prompt_for(config: dict) -> str:
-    from .brain import system_prompt
-    return system_prompt(config)
+    from .brain import system_prompt_local      # 0.45 : la consigne que lit vraiment le modèle local
+    return system_prompt_local(config)
 
 
 def t_ecoute_rapide():

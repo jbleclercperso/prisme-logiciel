@@ -423,19 +423,13 @@ def test_mixed_brain_and_release():
     local, strong = Local(), FakeBrain()
     seen = []
     brain = MixteBrain(CONFIG, on_tool=lambda n, a: seen.append(n), local=local, strong_factory=lambda: strong)
-    assert "DELEGUER" in local.system
-    local.replies = ["Chrome est ouvert.", "DELEGUER", "DELEGUER."]
+    # 0.45 : renfort coupé = 100 % local : pas de règle « DELEGUER », un second essai sur place, jamais « veux-tu Claude »
+    assert "DELEGUER" not in local.system
+    local.replies = ["Chrome est ouvert.", "DELEGUER", "Trois clauses à revoir.", "DELEGUER", "DELEGUER."]
     assert brain.ask("ouvre chrome") == "Chrome est ouvert." and brain.last_route == "local" and strong.asked == []
-    out = brain.ask("analyse ce contrat")                     # le local cale : il DEMANDE, rien ne part
-    assert "Veux-tu que je passe par Claude" in out and strong.asked == [] and brain.last_route == "local"
-    out = brain.ask("oui vas-y")                              # son oui vaut pour cette demande seulement
-    assert brain.last_route == "claude" and seen == ["renfort_claude"]
-    assert "analyse ce contrat" in strong.asked[0] and "ouvre chrome" in strong.asked[0], strong.asked
-    assert "Veux-tu" in brain.ask("autre chose") and len(strong.asked) == 1      # redemande à chaque fois
-    assert brain.ask("non merci") == "D'accord, je reste en local." and len(strong.asked) == 1
-    local.replies = ["DELEGUER", "Il est midi."]
-    assert "Veux-tu" in brain.ask("encore autre chose")
-    assert brain.ask("quelle heure est-il") == "Il est midi." and len(strong.asked) == 1   # ni oui ni non : demande suivante
+    assert brain.ask("analyse ce contrat") == "Trois clauses à revoir." and brain.last_route == "local"
+    out = brain.ask("autre chose")
+    assert "Claude" not in out and "DELEGUER" not in out and strong.asked == [] and seen == []
     core = make_core()
     core.brain = brain
     assert brain.renfort() is False                           # coupé d'origine
@@ -443,9 +437,10 @@ def test_mixed_brain_and_release():
     assert tools.execute("renfort_claude", {"actif": True}).startswith("ERREUR") and brain.renfort() is False
     tools.runtime.phrase = "tu peux repasser par Claude"
     assert "autorisé" in tools.execute("renfort_claude", {"actif": True}) and brain.renfort() is True
+    assert "DELEGUER" in local.system                         # la règle revient avec le renfort
     local.replies = ["DELEGUER"]
     brain.ask("range ça")                                     # autorisé une fois pour toutes : relais sans question
-    assert brain.last_route == "claude" and len(strong.asked) == 2
+    assert brain.last_route == "claude" and len(strong.asked) == 1 and seen == ["renfort_claude"]
     assert "coupé" in tools.execute("renfort_claude", {"actif": "false"}) and brain.renfort() is False
     brain.set_renfort(True)
     assert "libérée" in tools.execute("liberer_carte_graphique", {}) and local.released == 1
@@ -4107,7 +4102,7 @@ def test_conversation_gros_0_38():
         def json(self): return self.data
     replies = [{"message": {"role": "assistant", "content": "", "tool_calls": [
                    {"function": {"name": "tele", "arguments": {"action": "inconnue"}}}]}, "prompt_eval_count": 9000},
-               {"message": {"role": "assistant", "content": "Voilà."}}]
+               {"message": {"role": "assistant", "content": "Je ne le trouve pas."}}]
     orig = requests.post
     from jarvis import ressources as _res                   # pas de choix de modèle d'après la vraie carte du PC
     real_choice = _res.choix_modele
@@ -4125,12 +4120,12 @@ def test_conversation_gros_0_38():
         huge = "x" * 30000
         ob.messages += [{"role": "user", "content": huge}, {"role": "assistant", "content": "vieux"},
                         {"role": "user", "content": "récent"}, {"role": "assistant", "content": "oui"}]
-        assert ob.ask("télécharge le manuel") == "Voilà."
+        assert ob.ask("télécharge le manuel") == "Je ne le trouve pas."
         names = [t["function"]["name"] for t in sent[0]["tools"]]
         assert "telecharger" in names and "tele" not in names and len(names) < len(tools.TOOLS)
         assert len(json.dumps(sent[0]["tools"], ensure_ascii=False)) < 16384 * 3 * 0.6
         assert all(huge not in str(m.get("content")) for m in sent[0]["messages"])         # le plus vieux est retiré
-        assert sent[0]["messages"][0]["role"] == "system" and sent[0]["messages"][1]["content"] == "récent"
+        assert sent[0]["messages"][0]["role"] == "system" and sent[0]["messages"][1]["content"].endswith("]\nrécent")    # 0.45 : résumé devant
         assert "tele" in [t["function"]["name"] for t in sent[1]["tools"]]      # outil appelé de mémoire : décrit ensuite
         assert sent[0]["stream"] is False and ob.ratio < 3.0                    # estimation corrigée d'après Ollama
         # consigne refaite sans perdre la conversation
