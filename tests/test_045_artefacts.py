@@ -248,6 +248,24 @@ def test_cache_du_modele_menage():
     assert "lire_page_web" in str(faux.recus[-1]["tools"]), "un document tiré d'une page a besoin de ses outils"
 
 
+def test_fenetre_lancee_des_la_question():
+    """La petite carte n'attend pas la fenêtre : elle se lance, cachée, dès qu'une vraie question est posée."""
+    vus, vrai = [], A.preparer
+    A.preparer = lambda: vus.append(1)
+    try:
+        for p, n in (("Quelle est la capitale de l'Australie ?", 1), ("c'est quoi un quasar", 1), ("ouvre Chrome", 0), ("bonjour", 0), ("comment ça va ?", 0),
+                     ("[Travail long 2/4] écris la suite", 0), ("mets la musique plus fort", 0)):
+            vus.clear()
+            assert D.preparer(p, C.load_config()) is None and len(vus) == n, (p, vus)
+        vus.clear()
+        D.preparer("Quelle est la capitale de l'Australie ?", {"artefacts": {"reponses": "documents"}})
+        assert not vus
+    finally:
+        A.preparer = vrai
+    A.preparer()                                    # pendant les essais : jamais de fenêtre
+    assert A._proc["p"] is None
+
+
 def test_ouvert_tout_de_suite_referme_si_rien():
     """L'encadré s'ouvre dès la demande, avec le titre ; si la réponse n'a pas de document, il s'en va sans laisser de trace."""
     c, faux = coeur()
@@ -679,7 +697,7 @@ def test_fenetre_arguments_reels():
             return self
 
     class Fenetre:
-        events = type("E", (), {"shown": Evenement(), "loaded": Evenement()})()
+        events = type("E", (), {"shown": Evenement(), "loaded": Evenement(), "before_show": Evenement()})()
         resize = lambda self, *a: vus.update(resize=a)
         move = lambda self, *a: vus.update(move=a)
         show = hide = toggle_fullscreen = lambda self, *a: None
@@ -687,11 +705,15 @@ def test_fenetre_arguments_reels():
     webview.create_window = lambda *a, **k: (signature.bind(*a, **k), vus.update(a=a, k=k), Fenetre())[-1]
     webview.start = lambda *a, **k: vus.update(start=k)
     try:
-        apercu.main(A._serveur(), 0, True)
+        apercu.main(A._serveur(), 0, "cachee=1790000000000")
     finally:
         webview.create_window, webview.start = creer, demarrer
-    assert vus["k"]["frameless"] and vus["k"]["hidden"] and not vus["k"]["focus"] and vus["a"][1].endswith("#cachee")
+    assert vus["k"]["frameless"] and vus["k"]["hidden"] and not vus["k"]["focus"] and vus["a"][1].endswith("#cachee=1790000000000")
     api = vus["k"]["js_api"]
+    assert len(vus["suivis"]) == 3                  # avant de se montrer (sans prendre le clavier), montrée, page chargée
+    if sys.platform != "win32":
+        for f in vus["suivis"]:
+            f()
     api.taille(0, "doc", "x")
     if sys.platform != "win32":                     # sans la fenêtre de Windows : repli propre, rien ne plante
         assert vus["resize"][0] >= 520 and api.saisir("se") == api.agrandir() == api.caler("place") == "normal"

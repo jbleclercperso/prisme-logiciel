@@ -574,6 +574,8 @@ function montrer() { if (CADRE) { visible = true; if (api()) api().montrer(); di
 async function fermer() { fermerMenu(); $("passage").hidden = true; if (api()) { visible = false; dire(); etatFenetre(await api().fermer()); } else if (CADRE) window.close(); }
 
 /* --- nouveautés --- */
+const DEPUIS = +((location.hash.match(/cachee=(\d+)/) || [])[1] || 0);       // fenêtre lancée d'avance, cachée : elle ne se montre que pour du neuf
+const recent = a => !DEPUIS || (a.t || 0) * 1000 >= DEPUIS;
 function recevoir(liste) {
   const connus = Object.fromEntries(items.map(x => [x.ident, x]));
   const neufs = liste.map(x => x.genre ? { ...x, touche: (connus[x.ident] || {}).touche } : connus[x.ident]).filter(Boolean);
@@ -593,7 +595,7 @@ function recevoir(liste) {
   if (!$("visio").hidden && nouveau) fermerVisio();
   if (nouveau) $("passage").hidden = true;
   afficherSi(change, items[pos]);
-  if (montre) montrer();
+  if (montre && (!premier || recent(dernier))) montrer();
 }
 function afficherSi(change, a) { if (a && (change.has(a.ident) || affiche !== a.ident)) afficher(); else signaler(); boutons(); }
 function boutons() {
@@ -733,10 +735,10 @@ document.addEventListener("focusin", e => { if (api() && e.target.matches("input
 document.addEventListener("pointerup", () => { if (api() && String(getSelection() || "").length > 2) api().clavier(); });
 document.addEventListener("pointerdown", e => { const a = items[pos]; if (a && !e.target.closest("header")) a.touche = true; if (CADRE) dire({ geste: true }); minuter(); });
 window.addEventListener("pywebviewready", () => { HTML.classList.add("fenetre"); derniere = ""; 
-  const cachee = location.hash.includes("cachee"), a = items[items.length - 1];      // préparée d'avance : elle ne se montre que pour du neuf
+  const a = items[items.length - 1];
   visible = false;
   signaler();
-  if (a && (!cachee || (a.t || 0) * 1000 > performance.timeOrigin - 4000)) montrer(); else { visible = !cachee; dire(); }
+  if (a && recent(a)) montrer(); else { visible = !DEPUIS; dire(); }
 });
 
 /* --- ordres dits à la voix (artefacts.commande) --- */

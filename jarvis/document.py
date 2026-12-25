@@ -908,9 +908,19 @@ def _tronque(md: str) -> bool:
 
 
 def preparer(phrase: str, config: dict, canal=None, cerveau=None) -> Seance | None:
-    """La séance de document pour cette demande, ou None (réponse ordinaire)."""
-    if reglage(config) == "jamais" or getattr(canal, "sans_ecran", False):
+    """La séance de document pour cette demande, ou None (réponse ordinaire, avec peut-être une petite carte)."""
+    mode = reglage(config)
+    if mode == "jamais" or getattr(canal, "sans_ecran", False):
         return None
+    s = _choisir(phrase, config, cerveau)
+    if s is None and mode == "auto":
+        from . import artefacts, rendu
+        if rendu.attendue(phrase):
+            artefacts.preparer()
+    return s
+
+
+def _choisir(phrase: str, config: dict, cerveau=None) -> Seance | None:
     attente = getattr(cerveau, "pending", None)         # « oui, passe par Claude » : la demande gardée attendait un document
     if isinstance(attente, str) and MARQUE in attente and len(str(phrase).split()) <= 8:
         garde = sans_consigne(attente).rsplit("]\n", 1)[-1].strip()

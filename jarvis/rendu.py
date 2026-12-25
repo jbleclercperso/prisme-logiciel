@@ -135,14 +135,25 @@ def cle(question: str, reponse: str) -> str:
     return ""
 
 
+def _plate(question: str) -> str:
+    return " ".join(re.sub(r"[-«»\"?!.]+", " ", fold(question)).split())
+
+
+def attendue(question: str) -> bool:
+    """Cette phrase est-elle une vraie question, dont la réponse mérite une petite carte ?"""
+    question = str(question or "")
+    q = _plate(question)
+    if question.lstrip().startswith(("[", "(")) or len(question) > 220 or _PERSO.search(q):
+        return False
+    return bool(_QUESTION.match(q) or (question.strip().endswith("?") and _INTERRO.search(q)))
+
+
 def carte(question: str, reponse: str, trace=None) -> dict | None:
     """Les données d'une petite carte, ou None : ce n'est pas une vraie réponse à une vraie question."""
-    q, r = " ".join(re.sub(r"[-«»\"?!.]+", " ", fold(question)).split()), str(reponse or "").strip()
-    if not r or question.lstrip().startswith(("[", "(")) or len(question) > 220:
+    q, r = _plate(question), str(reponse or "").strip()
+    if not r or not attendue(question):
         return None
     if any(t.get("ok") and str(t.get("outil")).replace("mcp__jarvis__", "") not in LECTURE for t in trace or []):
-        return None
-    if not (_QUESTION.match(q) or (question.strip().endswith("?") and _INTERRO.search(q))) or _PERSO.search(q):
         return None
     f = fold(r)
     if _VIDE.match(f) or r.endswith("?") or len(r) < 2:

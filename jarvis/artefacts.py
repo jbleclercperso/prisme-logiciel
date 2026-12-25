@@ -531,8 +531,14 @@ def _serveur() -> str:
 
             return self._send(404, {"erreur": "inconnu"})
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.daemon_threads = True
+    class Serveur(ThreadingHTTPServer):
+        daemon_threads = True
+
+        def handle_error(self, request, client) -> None:
+            if not isinstance(sys.exc_info()[1], ConnectionError):      # la fenêtre fermée pendant qu'elle attendait : rien à dire
+                super().handle_error(request, client)
+
+    server = Serveur(("127.0.0.1", 0), Handler)
     _etat["server"], _etat["port"] = server, server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True, name="artefacts").start()
     return f"http://127.0.0.1:{_etat['port']}/?t={_etat['token']}"
@@ -612,16 +618,16 @@ def _sans_fenetre() -> bool:
 
 
 def preparer() -> None:
-    """Un document va s'écrire : la fenêtre se lance tout de suite, cachée, pendant que le modèle lit la question (une
-    à deux secondes de gagnées la première fois). Rien si elle est déjà là, ou si pywebview manque."""
+    """Une question vient d'être posée : sa petite carte arrivera avec la réponse. La fenêtre se lance dès maintenant, en
+    fond et cachée, pendant que le modèle réfléchit (une à deux secondes gagnées, la première fois). Rien si elle est déjà
+    là, ou si pywebview manque."""
     p = _proc["p"]
-    if _sans_fenetre() or (p is not None and p.poll() is None):
+    if _sans_fenetre() or _proc["sans"] or (p is not None and p.poll() is None):
         return
-    try:
-        import webview  # noqa: F401
-    except ImportError:
-        return
-    _fenetre(cachee=True)
+    threading.Thread(target=_fenetre, kwargs={"cachee": True}, daemon=True, name="apercu-avance").start()
+
+
+_lancement = threading.Lock()                         # une seule fenêtre, même demandée deux fois au même instant
 
 
 def _fenetre(cachee: bool = False, essai: bool = False) -> str:
@@ -629,6 +635,11 @@ def _fenetre(cachee: bool = False, essai: bool = False) -> str:
     chaque nouveau résultat, se remontre et s'ajuste toute seule."""
     if _sans_fenetre() and not essai:
         return "non ouverte (mode test)"           # jamais de fenêtre sur l'écran de JB pendant les essais
+    with _lancement:
+        return _lancer(cachee)
+
+
+def _lancer(cachee: bool) -> str:
     url = _serveur()
     p = _proc["p"]
     if p is not None and p.poll() is None:
@@ -650,7 +661,7 @@ def _fenetre(cachee: bool = False, essai: bool = False) -> str:
                 avant = int(ctypes.windll.user32.GetForegroundWindow() or 0)
             except Exception:
                 pass
-            p = _proc["p"] = subprocess.Popen([exe, "-m", "jarvis.apercu", url, str(avant)] + (["cachee"] if cachee else []),
+            p = _proc["p"] = subprocess.Popen([exe, "-m", "jarvis.apercu", url, str(avant)] + ([f"cachee={int(now * 1000)}"] if cachee else []),
                                               cwd=str(Path(__file__).resolve().parent.parent), creationflags=flags)
             threading.Thread(target=_veiller, args=(p, url, now), daemon=True, name="apercu-veille").start()
             return "affichée"

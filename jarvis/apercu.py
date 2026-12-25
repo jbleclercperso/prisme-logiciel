@@ -2,7 +2,7 @@
 le clavier, posée juste au-dessus de la bulle de Jarvis et à la hauteur de ce qu'elle montre.
 
 Processus à part (pywebview a besoin de son propre fil principal) :
-    python -m jarvis.apercu <adresse de la page> [fenêtre qui avait la main] [cachee]
+    python -m jarvis.apercu <adresse de la page> [fenêtre qui avait la main] [cachee=<instant du lancement, en ms>]
 La page (artefacts.html) dit sa hauteur à chaque résultat ; on demande alors au serveur de Jarvis où se poser
 (/place : au-dessus de la bulle, là où elle est), puis on se redimensionne. La croix cache l'encadré ; il revient
 tout seul au résultat suivant.
@@ -338,7 +338,7 @@ class Cadre:
 
 
 # --------------------------------------------------------------------------- le processus
-def main(url: str, avant: int = 0, cachee: bool = False) -> None:
+def main(url: str, avant: int = 0, cachee: str = "") -> None:
     if sys.platform == "win32":                 # chaque écran à son échelle : les pixels lus et posés sont les vrais
         try:
             import ctypes
@@ -439,9 +439,20 @@ def main(url: str, avant: int = 0, cachee: bool = False) -> None:
                 c.clavier()
 
     p = place(300)
-    win = webview.create_window("Jarvis · Aperçu", url + ("#cachee" if cachee else ""), js_api=Api(), width=int(p["w"]), height=int(p["h"]),
-                                x=int(p["x"]), y=int(p["y"]), frameless=True, on_top=True, focus=False, hidden=cachee,
+    win = webview.create_window("Jarvis · Aperçu", url + (f"#{cachee}" if cachee else ""), js_api=Api(), width=int(p["w"]), height=int(p["h"]),
+                                x=int(p["x"]), y=int(p["y"]), frameless=True, on_top=True, focus=False, hidden=bool(cachee),
                                 resizable=True, min_size=(200, 120), easy_drag=False, shadow=True, background_color="#0c0c0e")
+
+    def sans_la_main() -> None:
+        """Juste avant que pywebview ne montre la fenêtre (Show, qui l'activerait : le clavier quitterait ce que JB fait, un jeu
+        en plein écran se réduirait) : elle est montrée ici sans être activée, et il n'a alors plus rien à faire."""
+        c = cadre()
+        if c is None:
+            return
+        c._sans_clavier(True)
+        if cachee:                                          # pywebview la montre un instant puis la cache : hors de l'écran
+            c.u.SetWindowPos(c.hwnd, None, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010)
+        c.u.ShowWindow(c.hwnd, 4)                           # SW_SHOWNOACTIVATE
 
     def habiller() -> None:            # coins arrondis de Windows 11, ni clavier ni barre des tâches
         c = cadre()
@@ -456,10 +467,13 @@ def main(url: str, avant: int = 0, cachee: bool = False) -> None:
         except Exception as e:
             print(f"[apercu] habillage : {type(e).__name__}: {e}")
 
+    if hasattr(win.events, "before_show"):
+        win.events.before_show += sans_la_main
     win.events.shown += habiller
     win.events.loaded += habiller
     webview.start(private_mode=False)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 0, "cachee" in sys.argv[3:])
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 0,
+         next((a for a in sys.argv[3:] if a.startswith("cachee")), ""))
