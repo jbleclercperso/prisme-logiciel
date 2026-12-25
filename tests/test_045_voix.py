@@ -453,12 +453,11 @@ def test_passage_douteux_garde():
     assert l.transcribe(np.zeros(SR * 2, "float32"), True) == ""
 
 
-def test_boucle_reprise_et_bip():
-    """La boucle vocale : bip seulement si « Jarvis » est seul ; ce qui est dit pendant la réflexion devient la
-    demande suivante ; « merci beaucoup » ramène à la veille."""
+def _boucle(ouies, gardes=(), coupes=(), tiers=()):
+    """run_voice de bout en bout, sans micro. Renvoie les demandes parties au cerveau. ouies : ce que listen entend ;
+    gardes : dit pendant chaque réponse ; coupes : coupure après chaque demande ("" = aucune)."""
     from jarvis import __main__ as app
-    bips, demandes, ouies = [], [], ["cherche un hôtel", "merci beaucoup"]
-    gardes = ["À Lyon pour samedi."]
+    bips, demandes, ouies, gardes, coupes = [], [], list(ouies), list(gardes), list(coupes)
 
     class Oreille:
         def __init__(self, cfg, speaker):
@@ -480,7 +479,8 @@ def test_boucle_reprise_et_bip():
             return gardes.pop(0) if gardes else ""
 
         def take_cut(self):
-            return None
+            kind = coupes.pop(0) if coupes else ""
+            return {"kind": kind, "text": "", "said": "Il fera beau", "t": 0.0} if kind else None
 
         hold = _on_hotkey = close = lambda self, *a: None
 
@@ -493,7 +493,7 @@ def test_boucle_reprise_et_bip():
 
     class Coeur:
         default, interrupted = None, False
-        config = {"assistant": {"nom": "Jarvis", "appellation": "JB"}, "voix": {"flux": False, "phrases_max": 0}}
+        config = {"assistant": {"nom": "Jarvis", "appellation": "JB"}, "voix": {"flux": False, "phrases_max": 0, "noms_tiers": list(tiers)}}
 
         def emit(self, *a):
             pass
@@ -509,7 +509,24 @@ def test_boucle_reprise_et_bip():
     finally:
         sys.stdout = vrai
         voice.Listener, voice.Speaker, voice.beep, app.announce_missed = garde
-    assert demandes == ["cherche un hôtel", "À Lyon pour samedi."] and not ouies
+    assert not ouies
+    return demandes
+
+
+def test_boucle_reprise_et_bip():
+    """La boucle vocale : bip seulement si « Jarvis » est seul ; ce qui est dit pendant la réflexion devient la
+    demande suivante ; « merci beaucoup » ramène à la veille."""
+    assert _boucle(["cherche un hôtel", "merci beaucoup"], ["À Lyon pour samedi."]) == ["cherche un hôtel", "À Lyon pour samedi."]
+
+
+def test_boucle_repetition_et_coupure():
+    # répété par impatience : une seule fois ; « plus fort » répété : deux fois
+    assert _boucle(["Envoie le mail à Paul", "merci"], ["Envoie le mail à Paul !"]) == ["Envoie le mail à Paul"]
+    assert _boucle(["plus fort", "merci"], ["Plus fort !"]) == ["plus fort", "Plus fort !"]
+    # il la coupe pour parler à quelqu'un d'autre : rien ne part ; pour la corriger : la correction part
+    for dit in ("Attends, mets ton manteau.", "Non Hugo, arrête de taper."):
+        assert _boucle(["la météo", dit, "merci"], coupes=["tais"], tiers=["Hugo"]) == ["la météo"], dit
+    assert _boucle(["la météo", "Non, à Marseille.", "merci"], coupes=["tais"]) == ["la météo", "à Marseille."]
 
 
 # --------------------------------------------------------------------------- relecture : défauts trouvés en attaquant le lot
@@ -532,6 +549,8 @@ def test_filtre_phrases_adverses():
                 assert not adresse.pour_elle(t, METEO, depuis, (), CFG)[0], (t, depuis)
     for t in ("À quelle température cuire la viande ?", "Comment enlever une tache sur le canapé ?", "Une question pour toi."):
         assert adresse.pour_elle(t, "C'est fait.", 3.0, (), CFG)[0], t
+    for t in ("C'est pas ce que j'ai demandé.", "Tu t'es trompée.", "J'ai pas compris.", "Va dans Téléchargements."):
+        assert adresse.pour_elle(t, "C'est fait.", 10.0, (), CFG)[0], t
     q = "Qu'est-ce que j'ajoute à la liste ?"               # elle vient de demander : « le pain » est la réponse
     for t in ("Le pain.", "Le sel et le poivre.", "Vendredi soir."):
         assert adresse.pour_elle(t, q, 3.0, (), CFG)[0], t
@@ -624,6 +643,17 @@ def test_accuse_deja_ouvert():
         sys.modules.pop("edge_tts", None)
         if ancien is not None:
             sys.modules["edge_tts"] = ancien
+
+
+def test_transcriptions_tordues():
+    """Whisper boucle parfois (« oui oui oui… » cent fois) : le jugement reste immédiat et ne lève rien."""
+    tordues = ["", "?", "…", "’’'", "🙂🙂", "Œuf, naïf — ÉTÉ", "a" * 3000, "Jarvis " * 80 + "x"]
+    tordues += [f"{m} " * 150 + "x" for m in ("ok", "oui", "et", "bon c'est bon", "merci", "stop", "plus", "la prochaine", "tu", "non mais")]
+    t0 = time.monotonic()
+    for t in tordues:
+        adresse.pour_elle(t, "Il fera beau ?", 3.0, ("Hugo", ""), CFG), adresse.accord(t), adresse.veille(t), adresse.complete(t, CFG)
+        adresse.interrompt(t, "x", CFG), adresse.mot_seul(t, CFG), voice.demande_avant(t, CFG), follow_up(t, "x"), spot_cut(t, "x")
+    assert time.monotonic() - t0 < 5.0
 
 
 if __name__ == "__main__":

@@ -74,7 +74,8 @@ VERBES = set("valide consulte retiens memorise detaille developpe precise reform
              "commande organise trie classe mute verrouille defile dicte planifie agrandis reduis minimise maximise "
              "deverrouille simplifie raccourcis rallonge resume epelle convertis visite".split())
 _DEMANDES = re.compile(
-    r"^(?:appuie sur .+|va (?:sur|dans (?:mes|mon|ma|le dossier|les parametres|les reglages)) .+"
+    r"^(?:appuie sur .+|va (?:sur|dans (?:mes|mon|ma|le dossier|les parametres|les reglages)) .+|va dans (?:telechargements?|documents|images|videos|musique|parametres)"
+    r""
     r"|(?:regarde|vois|verifie|consulte|lis|ecoute) (?:mes|mon|ma|la meteo|l'agenda|le calendrier|sur (?:internet|google|youtube|le web)|"
     r"dans (?:mes|mon)|de la musique|la musique|la radio|du |les (?:mails|messages|infos)).*"
     r"|je cherche (?:un|une|des|le|la|les|l'|comment|quel|quelle) ?.+"
@@ -101,11 +102,13 @@ _SAVOIR = re.compile(r"^(?:combien|quel|quelle|quels|quelles|qui est|c'est quoi|
 _JOUR = (r"(?:demain|apres demain|hier|aujourd'hui|ce (?:soir|matin|week end|midi)|cet apres midi|cette (?:semaine|nuit)|"
          r"lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|la semaine prochaine|le week end)(?: (?:soir|matin|midi|prochain|apres midi))?")
 _RANG = (r"(?:premiere?|deuxieme|seconde?|troisieme|quatrieme|cinquieme|sixieme|derniere?|suivante?|precedente?|autre|meme)s?")
+# (« \b[ ,]* » et non « ?,? ? » : « oui oui oui oui… » transcrit en boucle figeait l'écoute pendant des minutes)
 _FORT = re.compile(                         # suites sans ambiguïté : tant que la conversation est ouverte
-    rf"^(?:(?:et|ou|mais|non|oui|plutot|alors|euh|bon) ?,? ?)*(?:(?:et |pour |plutot )?{_JOUR}"
+    rf"^(?:(?:et|ou|mais|non|oui|plutot|alors|euh|bon)\b[ ,]*)*(?:(?:et |pour |plutot )?{_JOUR}"
     rf"|(?:le|la|les|l') ?{_RANG}(?: (?:video|lien|resultat|image|photo|dossier|fichier|ligne|option|choix|page))?"
     r"|(?:pas )?(?:celui|celle|ceux|celles) ?(?:la|ci|d'avant|d'apres|du (?:haut|bas|milieu)|de (?:gauche|droite))"
     r"|(?:un peu |encore )?(?:plus|moins) (?:court|long|simple|simplement|precis|precisement|detaille|de details?|clair)"
+    r"|(?:c'est|ce n'est) pas ce que (?:je|j'ai) .+|(?:tu t'es|t'es) trompee?|(?:tu |t'|j')(?:n')?(?:as|ai|m'as) (?:pas|mal|rien) compris"
     r"|en (?:francais|anglais|espagnol|allemand|italien|plus court|deux mots|une phrase|resume|detail)"
     r"|(?:dans|a) (?:\d+|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|midi|minuit|vingt|trente|quinze)(?: (?:heures?|minutes?|h))?(?: \w+)?"
     r")[ .!?]*$")
@@ -119,7 +122,7 @@ _DATE_SEULE = re.compile(rf"^(?:{_JOUR}|(?:dans|a) (?:\d+|une?|deux|trois|quatre
 _PARLE_DATE = re.compile(r"\b(?:demain|hier|aujourd'hui|ce soir|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|semaine|heures?|minutes?|"
                          r"degres|pluie|meteo|rappel|rendez[- ]vous|agenda|minuteur|date|jour|train|billet|hotel)\b|\d+ ?h\b")
 _FAIBLE = re.compile(                       # réactions courtes : seulement dans la foulée
-    r"^(?:(?:et|mais|ah|bon|ok) ?,? ?)*(?:trop (?:cher|long|court|tard|tot|loin|petit|grand|complique|vague)|interessant|pas mal|"
+    r"^(?:(?:et|mais|ah|bon|ok)\b[ ,]*)*(?:trop (?:cher|long|court|tard|tot|loin|petit|grand|complique|vague)|interessant|pas mal|"
     r"pourquoi(?: pas)?|comment(?: ca)?|combien|quand|lequel|laquelle|lesquels|c'est a dire|et apres|et ensuite|quoi d'autre|"
     r"(?:un peu |encore )?(?:plus|moins) (?:vite|lentement|fort|bas|haut|grand|petit)|autre chose|rien d'autre|une? autre|encore une?|continue|la suite|"
     r"(?:le|la|les) (?:dossier|fichier|photo|image|video|page|lien)s? \w+(?: \w+)?)[ .!?]*$")
@@ -259,10 +262,13 @@ def interrompt(text: str, said: str = "", config: dict | None = None, tiers=()) 
 
 
 def meme_demande(a: str, b: str) -> bool:
-    """« Ouvre Chrome ! » répété pendant qu'elle y travaille : la même demande, à un mot près (nom, politesse)."""
+    """« Ouvre Chrome ! » répété pendant qu'elle y travaille : la même demande, à un mot près (nom, politesse).
+    Ce qui se répète exprès (« plus fort », « suivant ») n'en est pas."""
     def mots(t: str) -> list[str]:
         return [w for w in re.findall(r"[a-z0-9]+", _p(t)) if w not in ("jarvis", "alors", "bon", "allez", "stp", "s", "il", "te", "plait")]
-    return bool(mots(a)) and mots(a) == mots(b)
+    if not mots(a) or mots(a) != mots(b):
+        return False
+    return not re.search(r"\b(?:plus|moins|encore|suivante?|precedente?|monte|baisse|descends|remonte|zoome|dezoome|augmente|diminue)\b", _p(a))
 
 
 def complete(text: str, config: dict | None = None) -> bool:
@@ -305,7 +311,7 @@ def veille(text: str) -> bool:
 
 # --------------------------------------------------------------------------- oui / non naturels
 # un oui n'est cru qu'en tête de réponse (« dis oui à papa », « il est ok » ne répondent pas à sa question)
-_AVANT_OUI = r"(?:(?:euh|heu|hum|bon|bah|ben|eh|ah|et|alors|mais|moi|je|tres bien|parfait|super|c'est|c'est bon|allez|jarvis|hein|voila|si|genial)[ ,.!]+)*"
+_AVANT_OUI = r"(?:(?:euh|heu|hum|bon|bah|ben|eh|ah|et|alors|mais|moi|je|tres bien|parfait|super|c'est|allez|jarvis|hein|voila|si|genial)[ ,.!]+)*"
 _OUI = re.compile(
     rf"^{_AVANT_OUI}(?:oui|ouais|ouaip|yes|yep|ok|okay|d'accord(?! avec)|vas y|allez y|confirme|affirmatif|absolument|bien sur|fais le|"
     r"carrement|evidemment|volontiers|tout a fait|bien entendu|je veux bien|avec plaisir|c'est parti|ca marche|ca roule|"
