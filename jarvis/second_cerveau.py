@@ -425,6 +425,16 @@ def signaler() -> None:
     _reveil.set()
 
 
+def perime() -> None:
+    """Un fait vient d'être oublié ou corrigé : fiches refaites tout de suite, index relu à la prochaine recherche."""
+    _etat["maj"] = 0.0
+    try:
+        construire_fiches()
+    except Exception as e:
+        print(f"[second cerveau] fiches : {e}")
+    signaler()
+
+
 # --------------------------------------------------------------------------- de quoi parle-t-il ? (0.45)
 # Rien n'est rappelé pour une question générale : seulement pour un renvoi au passé, une question sur lui ou les siens,
 # ou un nom connu. Reconnu par la phrase seule, en moins d'une milliseconde.

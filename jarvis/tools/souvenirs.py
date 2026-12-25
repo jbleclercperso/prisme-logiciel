@@ -814,7 +814,7 @@ def oublier(texte: str = "") -> str:
             lever_oubli(t)
     annulation.record(f"oubli de « {textes[0][:50]} »", defaire)
     from .. import second_cerveau
-    second_cerveau.signaler()
+    second_cerveau.perime()
     with _lock:                                     # pas encore relu : ne sera pas réappris dans une minute
         _write_pending([i for i in _pending() if not oublie(i["lui"])])
     n = len(textes)
@@ -986,7 +986,7 @@ def corriger_souvenir(vrai: str, faux: str = "") -> str:
         lever_oubli(vieux["texte"])
     annulation.record(f"correction « {texte[:50]} »", defaire)
     from .. import second_cerveau
-    second_cerveau.signaler()
+    second_cerveau.perime()
     return f"Corrigé : {a_toi(texte).rstrip('.')}."
 
 
@@ -1017,6 +1017,7 @@ def _evoque(f: str) -> list[str]:
 
 
 registry.DYNAMIQUES.append(_evoque)
+registry._CONNUS.update(("corriger_souvenir", "rappel_propose"))   # pas des extensions : donnés seulement par _evoque
 
 
 def day_summary(day: dt.date) -> str:
@@ -1066,11 +1067,13 @@ def se_souvenir(recherche: str = "", jour: str = "") -> str:
     hits = search(recherche)
     try:                                            # 0.40 : classement plein texte + sens (second cerveau)
         from .. import second_cerveau
+        hits = [h for h in hits if h.startswith("[retenu") or not oublie(h.split("] ", 1)[-1])]
         flat = "\n".join(hits)
-        extra = second_cerveau.fiches_pour(recherche, 3) + [
-            f"[{x['source']} {x['jour']}] {x['texte'][:300]}" for x in second_cerveau.chercher(recherche, 6)
-            if x["texte"][:60] not in flat]
-        hits = extra[:3] + hits + extra[3:]
+        noms = {"fait": "retenu le", "resume": "résumé du", "bilan": "bilan du"}
+        trouves = [x for x in second_cerveau.chercher(recherche, 6) if x["texte"][:60] not in flat and not oublie(x["texte"])]
+        # le savoir trié d'abord, les vieux échanges ensuite (0.45 : le journal passait devant le fait retenu)
+        hits = ([f"[{noms[x['source']]} {x['jour']}] {x['texte'][:300]}" for x in trouves if x["source"] in noms][:3]
+                + hits + [f"[{x['source']} {x['jour']}] {x['texte'][:300]}" for x in trouves if x["source"] not in noms])
     except Exception:
         pass
     return "\n".join(hits) or "Rien trouvé dans ma mémoire à ce sujet."
