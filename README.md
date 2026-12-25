@@ -188,9 +188,14 @@ une heure avant. C'est en lecture seule : ce que tu ajoutes par Jarvis va dans s
 **Les documents.** « Résume-moi ce PDF », « compare ces deux devis », « que dit ce tableau Excel ? » : elle
 lit les PDF, Word, Excel et fichiers texte en entier, même longs, puis répond ou affiche une fiche.
 
-**La dictée.** « Prends en dictée » (ou « prends en dictée, un mail pour Sophie ») : tu parles librement,
-avec des pauses, et tu termines par « fin de dictée ». Elle met le texte au propre, puis en fait ce que tu as
-demandé ; sans consigne, elle l'affiche et le copie dans le presse-papiers.
+**La dictée.** « Prends la dictée », « écris ce que je dis », « dicte dans Word », « mode clavier » : ce que tu dis est
+tapé au fur et à mesure là où est ton curseur, dans n'importe quelle application. Tu dis la ponctuation si tu veux
+(« virgule », « point », « point d'interrogation », « à la ligne », « nouveau paragraphe », « ouvrez les guillemets »,
+« puce », « arobase »…) et tu corriges à la voix : « efface ça », « efface le dernier mot », « efface la dernière
+phrase », « remplace Paul par Pierre », « en majuscules », « annule », « relis », « mets au propre ». « Fin de dictée »
+(ou 60 s de silence) arrête. Pour un petit texte : « tape bonjour Paul ».
+**La note dictée.** « Prends une note », ou « prends en dictée, un mail pour Sophie » : elle met le texte au propre à la
+fin, puis en fait ce que tu as demandé ; sans consigne, elle l'affiche et le copie dans le presse-papiers.
 
 **Colis, factures, veille.** Le rapport du matin relève dans tes mails de la semaine les colis en cours de
 livraison et les factures à payer. Ajoute des sujets à la ligne `veille` de `config.yaml` et il y joint les

@@ -480,6 +480,8 @@ def media(action: str) -> str:
 def taper_texte(texte: str, entree: bool = False) -> str:
     import pyautogui
     import pyperclip
+    from ..dictee import hors_jarvis
+    hors_jarvis()                   # demande écrite dans la fenêtre de Jarvis : on tape dans celle d'avant
     old = ""
     try:
         old = pyperclip.paste()

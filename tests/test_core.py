@@ -936,12 +936,12 @@ def test_online_calendar_documents_and_report_extras():
 
 
 def test_dictation_helpers():
-    from jarvis.__main__ import DICTEE
+    from jarvis.dictee import depart
     from jarvis.core import plain
     from jarvis.voice import DICT_END, dictation_prompt
-    m = DICTEE.match(plain("Prends en dictée, un mail pour Sophie"))
-    assert m and m.group(2) == "un mail pour sophie"
-    assert DICTEE.match(plain("Dictée")) and not DICTEE.match(plain("ouvre la dictée vocale de word"))
+    d = depart("Prends en dictée, un mail pour Sophie")
+    assert d.genre == "note" and d.consigne == "un mail pour Sophie"
+    assert depart("Dictée").genre == "curseur" and depart("ouvre la dictée vocale de word") is None    # 0.45 : au curseur
     assert DICT_END.search(plain("et voilà, fin de la dictée")) and not DICT_END.search(plain("la fin du mois"))
     p = dictation_prompt("bonjour sophie voici les factures", "envoie-le par mail à Sophie")
     assert "bonjour sophie voici les factures" in p and "envoie-le par mail à Sophie" in p
