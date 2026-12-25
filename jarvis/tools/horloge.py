@@ -19,7 +19,7 @@ _LIEUX = """
 londres,angleterre,royaume uni,grande bretagne,ecosse,edimbourg,manchester,liverpool||Europe/London|0|eu
 dublin,irlande||Europe/Dublin|0|eu
 lisbonne,porto,portugal||Europe/Lisbon|0|eu
-madrid,espagne,barcelone,rome,italie,milan,berlin,allemagne,munich,bruxelles,belgique,amsterdam,pays bas,suisse,geneve,zurich,vienne,autriche,prague,varsovie,pologne,stockholm,suede,oslo,norvege,copenhague,danemark,budapest||Europe/Paris|60|eu
+paris,france,madrid,espagne,barcelone,rome,italie,milan,berlin,allemagne,munich,bruxelles,belgique,amsterdam,pays bas,suisse,geneve,zurich,vienne,autriche,prague,varsovie,pologne,stockholm,suede,oslo,norvege,copenhague,danemark,budapest||Europe/Paris|60|eu
 athenes,grece,helsinki,finlande,bucarest,roumanie,kiev,ukraine||Europe/Athens|120|eu
 istanbul,turquie,ankara||Europe/Istanbul|180|
 moscou,saint petersbourg||Europe/Moscow|180|

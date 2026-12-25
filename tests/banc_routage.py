@@ -368,6 +368,12 @@ Combien fait 3 plus 4 fois 2 ? => 11
 Combien font 12 fois 12 divisé par 3 ? => 48
 C'est quoi la racine carrée de 144 ? => 12
 Combien font 100 divisé par 8 ? => 12,5
+== direct:ouvrir+volume_niveau
+Tu ouvres Word et tu mets le son à 30. => word & 30
+== direct:minuteur+volume_bas
+Mets un minuteur de 8 minutes pour les pâtes et baisse le son. => 480 & les pâtes. & baisser
+== direct:rappel_heure+ouvrir
+Rappelle-moi à 18 heures de sortir le chien et ouvre Chrome. => 18:00 & sortir le chien. & chrome
 == direct:calcul|direct:factures
 Calcule 1250 plus 20 % de TVA. => 1
 == direct:machine
@@ -630,6 +636,7 @@ Alors, tu viens ou quoi ?
 Et toi, tu en penses quoi ?
 Non mais tu te rends compte, il a ouvert la porte et il est parti.
 Bon, je vais y aller, je ferme tout et j'arrive.
+Mets un minuteur de 5 minutes pour les pâtes et un autre de 10 minutes pour le riz.
 Tu peux m'expliquer la différence entre un volume et une partition ?
 # deuxième série, écrite une fois le code fini (première mesure : 167 sur 181, pièges 70 sur 71)
 == direct:ouvrir

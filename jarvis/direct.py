@@ -209,7 +209,8 @@ VERBS = {"mets": "mettre", "monte": "monter", "baisse": "baisser", "augmente": "
          "descends": "descendre", "remonte": "remonter", "developpe": "developper", "genere": "generer", "code": "coder",
          "construis": "construire", "fabrique": "fabriquer", "prepare": "preparer", "selectionne": "selectionner",
          "bascule": "basculer", "repasse": "repasser", "utilise": "utiliser", "reviens": "revenir", "reste": "rester",
-         "change": "changer", "active": "activer", "desactive": "desactiver", "continue": "continuer", "liste": "lister"}
+         "change": "changer", "active": "activer", "desactive": "desactiver", "continue": "continuer", "liste": "lister",
+         "rouvre": "rouvrir"}
 # formes parlées ramenées à l'ordre : « ouvrir », « tu ouvres », « que tu mettes », « ouvrez »
 FORMES = {f: imp for imp, inf in VERBS.items() for f in
           ([inf] + ([inf[:-2] + "es", inf[:-2] + "ez"] if inf.endswith("er") and imp != "va" else []))}
@@ -499,7 +500,7 @@ _VOEU = re.compile(
     r"(?:je voudrais|j'aimerais|je veux|il me faut)(?: bien)?(?: avoir)? (?=(?:une? |la |l'|le |mon |mes )(?:minuteur|reveil|alarme|rappel|meteo|heure|"
     r"chrono|agenda|capture))|"
     r"(?:dis|donne) moi (?=quel|combien (?:font|fait)|il (?:va|fait))|dis moi s'(?=il )|(?:est ce que )?tu sais (?=quel(?:le)? (?:heure|temps|jour))|"
-    rf"tu (?P<p3>me |m')?(?=(?:{'|'.join(sorted((f for f in FORMES if f.endswith('s') and f not in VERBS), key=len, reverse=True))})\b))")
+    rf"tu (?P<p3>me |m')?(?=(?:{'|'.join(sorted((f for f in {**FORMES, **VERBS} if f.endswith('s')), key=len, reverse=True))})\b(?! (?:quoi|ca|pas|rien)\b)))")
 _FIN = re.compile(r"(?:\s*,?\s*\b(?:maintenant|tout de suite|vite fait|pour moi|aussi|vite|rapidement|hein|d'accord|si tu peux|deux secondes|"
                   r"quand meme|du coup|en fait|s'il te plait|s'il vous plait|stp|svp|merci|jarvis|ok))+[\s.!?]*$")
 _OREILLE = [(re.compile(p), r) for p, r in (                # ce que la transcription confond
@@ -1152,6 +1153,16 @@ def _tutoie(x: str) -> str | None:
     return None if FIRST_PERSON.search(fold(x)) else x
 
 
+def _colle(x: str) -> bool:
+    """Un deuxième ordre est-il pris dans ce message ? « les pâtes | et baisse le son », « … | et un autre de 10 minutes »."""
+    f = fold(x)
+    for sep in _COUPE.finditer(f):
+        w = re.match(r"[a-z]+", f[sep.end():])
+        if w and w[0] in VERBS and w[0] not in ("reste", "va") and " " in f[sep.end():].strip():
+            return True
+    return bool(re.search(rf"\bet (?:une? (?:autre|deuxieme|minuteur|rappel|reveil)|{DURATION}\b)", f))
+
+
 def _jour_heure(jour: str, heure: str, now, reveil: bool = False) -> tuple[dt.datetime, bool] | None:
     """(instant, aujourd'hui ?) d'un rappel ou d'un réveil ; heure vide : une heure raisonnable du moment dit."""
     from .tools.horloge import jour_dit
@@ -1205,7 +1216,7 @@ def _rappel_order(orig: str, f: str, now) -> Order | None:
     if not (heure or jour):
         return None
     x = re.sub(r"(?i)^(?:de |d'|que |qu'|pour )", "", x.strip(" ,:"))
-    x = _tutoie(x) if 2 < len(x) <= 100 and not PAS_RAPPEL.match(fold(x)) else None
+    x = _tutoie(x) if 2 < len(x) <= 100 and not PAS_RAPPEL.match(fold(x)) and not _colle(x) else None
     got = _jour_heure(jour, heure, now) if x else None
     if got is None:
         return None
@@ -1535,7 +1546,7 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         if not total or total > 24 * 3600:
             return None
         what = g.get("m") or g.get("m2") or g.get("m3") or ""
-        what = _tutoie(what) if len(what) <= 80 else None   # « appeler ma mère » → « ta mère »
+        what = _tutoie(what) if len(what) <= 80 and not _colle(what) else None      # « appeler ma mère » → « ta mère »
         if what is None:
             return None                                     # message à reformuler : le cerveau le fera mieux
         message = f"Le minuteur de {_say_duration(total)} est terminé" + (f" : {what}." if what else ".")
