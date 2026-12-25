@@ -53,12 +53,19 @@ $pret = Test-Path (Join-Path $dossier '.venv\Scripts\pythonw.exe')
 $sha = $env:JARVIS_INSTALL_SHA
 $version = ''
 if (-not $sha) {
-    try {
-        $ligne = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 "https://raw.githubusercontent.com/$depot/$branche/STABLE").Content
-        $mots = ($ligne -split "`n")[0].Trim() -split ' '
-        $sha = $mots[0]
-        if ($mots.Count -gt 1) { $version = $mots[1] }
-    } catch {
+    # VERSION-VALIDEE depuis la 0.45 ; STABLE reste a la 0.44 pour les anciens installateurs, qui ne font pas de copie de secours
+    foreach ($nom in 'VERSION-VALIDEE', 'STABLE') {
+        try {
+            $ligne = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 "https://raw.githubusercontent.com/$depot/$branche/$nom").Content
+            $mots = ($ligne -split "`n")[0].Trim() -split ' '
+            if ($mots[0] -match '^[0-9a-f]{40}$') {
+                $sha = $mots[0]
+                if ($mots.Count -gt 1) { $version = $mots[1] }
+                break
+            }
+        } catch {}
+    }
+    if (-not $sha) {
         if ($installee -and $pret) { Dire "Pas d'acces a Internet : je lance la version deja installee."; Lancer $dossier; Fin 0 '' }
         Fin 1 "Impossible de joindre GitHub pour telecharger Jarvis. Verifiez la connexion Internet puis recommencez."
     }
@@ -93,15 +100,69 @@ try {
 $source = (Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1).FullName
 if (-not $source -or -not (Test-Path (Join-Path $source 'jarvis\__init__.py'))) { Fin 1 "Archive inattendue : rien n'a ete change." }
 
+# ---------------------------------------------------------------- 4 bis. copie de secours, avant d'ecrire quoi que ce soit
+$codes = @('jarvis', 'outils')
+function Relatifs($racine) {
+    foreach ($c in $codes) {
+        $r = Join-Path $racine $c
+        if (Test-Path -LiteralPath $r) {
+            Get-ChildItem -LiteralPath $r -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } |
+                ForEach-Object { $_.FullName.Substring($racine.Length).TrimStart('\', '/') }
+        }
+    }
+}
+$copie = ''
+$init = Join-Path $dossier 'jarvis\__init__.py'
+if (Test-Path -LiteralPath $init) {
+    $avant = 'inconnue'
+    if ((Get-Content -LiteralPath $init -Raw) -match '__version__\s*=\s*"([^"]+)"') { $avant = $Matches[1] }
+    Dire "Copie de secours de la version $avant..."
+    $coffre = Join-Path $dossier 'sauvegardes'
+    $copie = Join-Path $coffre ((Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '_' + $avant)
+    New-Item -ItemType Directory -Force -Path $copie | Out-Null
+    robocopy $dossier $copie /XF .env /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+    $rate = $LASTEXITCODE -ge 8
+    foreach ($d in 'jarvis', 'outils', 'creation', 'extensions', 'tests') {
+        if (Test-Path -LiteralPath (Join-Path $dossier $d)) {
+            robocopy (Join-Path $dossier $d) (Join-Path $copie $d) /E /XD __pycache__ /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+            if ($LASTEXITCODE -ge 8) { $rate = $true }
+        }
+    }
+    robocopy (Join-Path $dossier 'data') (Join-Path $copie 'data') *.json version-installee.txt /MAX:5000000 /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+    if ($rate -or -not (Test-Path -LiteralPath (Join-Path $copie 'jarvis\__init__.py'))) { Fin 1 "La copie de secours a echoue : rien n'a ete change." }
+    Get-ChildItem -LiteralPath $coffre -Directory | Where-Object { $_.Name -match '^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_' } |
+        Sort-Object Name -Descending | Select-Object -Skip 6 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ce que la version precedente avait pose : pour reconnaitre ce qui a ete ajoute ou retouche sur ce PC
+$suivi = Join-Path $dossier 'data\fichiers-poses.txt'
+$poses = @{}
+if (Test-Path -LiteralPath $suivi) {
+    foreach ($l in Get-Content -LiteralPath $suivi -Encoding UTF8) { $p = $l -split ' ', 2; if ($p.Count -eq 2) { $poses[$p[1]] = $p[0] } }
+}
+$neufs = @(Relatifs $source)
+$retouches = @()
+foreach ($f in @($poses.Keys)) {
+    $la = Join-Path $dossier $f
+    if (Test-Path -LiteralPath $la) {
+        if ((Get-FileHash -LiteralPath $la -Algorithm SHA1).Hash -ne $poses[$f]) { $retouches += $f }
+        elseif ($neufs -notcontains $f) { Remove-Item -LiteralPath $la -Force -ErrorAction SilentlyContinue }     # pose par nous, retire de la nouvelle version
+    }
+}
+$ajouts = @(Relatifs $dossier | Where-Object { $neufs -notcontains $_ })
+
 Dire "Mise en place des fichiers (reglages et memoire gardes)..."
 $garder = @('.env')
 if (Test-Path (Join-Path $dossier 'config.yaml')) { $garder += 'config.yaml' }
-robocopy $source $dossier /E /XD data .venv .git __pycache__ jarvis outils /XF $garder /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+robocopy $source $dossier /E /XD data .venv .git __pycache__ jarvis outils sauvegardes /XF $garder /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
 if ($LASTEXITCODE -ge 8) { Fin 1 "Copie des fichiers impossible (dossier ouvert ailleurs ?)." }
-foreach ($code in 'jarvis', 'outils') {
-    robocopy (Join-Path $source $code) (Join-Path $dossier $code) /MIR /XD __pycache__ /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+foreach ($code in $codes) {      # /E et pas /MIR : ce qui a ete ajoute sur ce PC reste
+    robocopy (Join-Path $source $code) (Join-Path $dossier $code) /E /XD __pycache__ /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
     if ($LASTEXITCODE -ge 8) { Fin 1 "Copie du programme impossible : fermez Jarvis puis recommencez." }
 }
+$neufs | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $dossier $_) -Algorithm SHA1).Hash + ' ' + $_ } | Set-Content -LiteralPath $suivi -Encoding UTF8
+if ($ajouts.Count) { Dire "Fichiers ajoutes sur ce PC, gardes : $($ajouts -join ', ')" }
+if ($retouches.Count) { Dire "Fichiers retouches sur ce PC, remplaces par la nouvelle version (les tiens sont dans $copie) : $($retouches -join ', ')" }
 if (-not (Test-Path (Join-Path $dossier 'Jarvis-Installer.bat'))) { Copy-Item -LiteralPath $env:JARVIS_BAT -Destination (Join-Path $dossier 'Jarvis-Installer.bat') }
 if (-not (Test-Path (Join-Path $dossier '.env')) -and (Test-Path (Join-Path $dossier '.env.example'))) {
     Copy-Item (Join-Path $dossier '.env.example') (Join-Path $dossier '.env')
@@ -157,6 +218,7 @@ if ($empreinte -ne $deja) {
 # ---------------------------------------------------------------- 6. raccourci, marque de version, lancement
 try { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dossier 'outils\raccourci.ps1') | Out-Null } catch {}
 Set-Content -Path $marque -Value "$sha $version" -Encoding ascii
+if ($copie) { Dire "Pour revenir a la version d'avant : double-cliquez sur Revenir-en-arriere.bat (ou dites : reviens a la version d'avant)." }
 Dire "Jarvis $version est installe. Lancement."
 Lancer $dossier
 Fin 0 ''

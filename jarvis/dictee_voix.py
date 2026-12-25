@@ -33,6 +33,7 @@ _AILLEURS = re.compile(
     r"documents?|liste|agenda|calendrier|presse papiers?|memo|script|programme|word|excel|powerpoint|bloc notes?|notepad|"
     r"google|chrome|navigateur|barre d'adresse|barre de recherche|youtube|whatsapp|telegram|discord|messenger|outlook|gmail|"
     r"facebook|instagram|slack|teams|mot de passe|clavier|terminal|powershell)\b")
+_AU_REVOIR = re.compile(r"a (?:bientot|demain|plus tard|tout a l'heure|ce soir|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|la semaine prochaine)\b")
 _ENCHAINE = re.compile(r"\b(?:et|puis|ensuite)(?: ensuite| puis)? (?:l'|le |la |les |tu )?(?:ouvre|lance|envoie|valide|appuie|ferme|"
                        r"mets|enregistre|sauvegarde|cherche|imprime|traduis|corrige|entree|fais|va|clique|copie)\b")
 # « tape bonjour. Ferme la fenêtre. » : une seconde demande suit
@@ -63,7 +64,7 @@ def match(orig: str, f: str, config: dict) -> Order | None:
     premier = re.split(r"[\s'.,;:!?]+", fx)[0]
     if premier.startswith("de") and fx.startswith("de passe"):
         return None
-    if not net and (premier in _CONSIGNE or premier.rstrip("s") in _CONSIGNE or premier.endswith("ment") and premier != "comment"
+    if not net and not _AU_REVOIR.match(fx) and (premier in _CONSIGNE or premier.rstrip("s") in _CONSIGNE or premier.endswith("ment") and premier != "comment"
                     or m.group("v").startswith("ecri") and re.match(r"\d+ [a-z]", fx)):       # « écris 3 idées de titres »
         return None
     if not net and _COMMENT.search(fx):                     # « écris merci en japonais », « tape bonjour dix fois »

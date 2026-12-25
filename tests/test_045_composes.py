@@ -45,6 +45,11 @@ def pose(chemin: str, taille: float = 0.01, jours: float = 0, contenu: bytes = b
     return p
 
 
+def barres(texte: str) -> str:
+    """Les chemins dits par Windows ont des barres inverses."""
+    return texte.replace("\\", "/")
+
+
 def vide(*dossiers):
     import shutil
     for d in dossiers:
@@ -70,7 +75,7 @@ def test_tri_pdf_et_annulation_globale():
     demande(1)
     r = tools.execute("trier_fichiers", {"dossier": "mes téléchargements", "types": "pdf", "taille_min_mo": 5,
                                          "destination": r"Documents\Archives", "action": "deplacer"})
-    assert r.startswith("3 PDF déplacés dans Documents/archives, 66,5 Mo."), r
+    assert barres(r).startswith("3 PDF déplacés dans Documents/archives, 66,5 Mo."), r
     dest = RACINE / "Documents/archives"
     assert (dest / "plan-maison (2).pdf").stat().st_size == int(12.4 * MO) and (dest / "plan-maison.pdf").stat().st_size < MO
     assert "1 renommé" in r and sorted(x.name for x in (RACINE / "Downloads").iterdir()) == \
@@ -89,7 +94,7 @@ def test_tri_par_type_age_lister_copier():
     assert r.startswith("3 fichiers dans Téléchargements, 66,5 Mo au total."), r
     r = tools.execute("trier_fichiers", {"dossier": "telechargements", "types": "images", "action": "copier",
                                          "destination": "Photos du chantier"})
-    assert r.startswith("1 image copiée dans Documents/Photos du chantier, 7,2 Mo."), r
+    assert barres(r).startswith("1 image copiée dans Documents/Photos du chantier, 7,2 Mo."), r
     demande(4)
     r = tools.execute("trier_fichiers", {"dossier": "telechargements", "action": "deplacer", "par": "type"})
     assert "rangés par type" in r and "5 dans PDF, 1 dans Images" in r, r
@@ -112,7 +117,7 @@ def test_tri_refus():
     assert "destination" in e(dossier="telechargements", action="deplacer")
     assert "introuvable" in e(dossier="vacances 1987", action="lister")
     assert "type de fichier inconnu" in e(dossier="telechargements", action="lister", types="bidules")
-    assert e(dossier="telechargements", action="deplacer", types="pdf", destination="/etc/x").startswith("ERREUR")
+    assert e(dossier="telechargements", action="deplacer", types="pdf", destination=os.environ["SystemRoot"] + "\\x" if os.name == "nt" else "/etc/x").startswith("ERREUR")
     assert len(list((RACINE / "Downloads").iterdir())) == 6
 
 
@@ -366,7 +371,7 @@ def test_factures():
     demande(30)
     r = tools.execute("calculer_et_noter", {"montants": "128,40, 76,15 et 310", "tva": 20, "fichier": "factures.txt"})
     f = RACINE / "Desktop/factures.txt"
-    assert r.startswith("Total 617,46 € TTC : 514,55 € hors taxes et 102,91 € de TVA à 20 %, écrit dans Bureau/factures.txt."), r
+    assert barres(r).startswith("Total 617,46 € TTC : 514,55 € hors taxes et 102,91 € de TVA à 20 %, écrit dans Bureau/factures.txt."), r
     assert "Total TTC : 617,46 €" in f.read_text(encoding="utf-8")
     demande(31)
     r = tools.execute("calculer_et_noter", {"montants": "120", "tva": "20", "montants_en": "TTC", "fichier": "bureau/factures.txt"})

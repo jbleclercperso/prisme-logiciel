@@ -445,11 +445,41 @@ class Windows:
 def _creer():
     if not WIN:
         return None
+    try:                                # avant tout autre appel à l'écran : Windows ne l'accepte plus ensuite (150 %, deux écrans)
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
     try:
         return Windows()
     except Exception as e:
         print(f"[bureau] {type(e).__name__}: {e}")
         return None
+
+
+_com: list = []                     # maintien du mode libre : gardé toute la vie du programme
+
+
+def com_fil() -> None:
+    """COM en mode libre (MTA) pour le fil qui appelle. Au premier import, comtypes met sinon ce fil en « appartement »,
+    avec une fenêtre cachée que personne ne sert : les messages envoyés à toutes les fenêtres (setx, réglages) l'attendent."""
+    if "comtypes" not in sys.modules and not hasattr(sys, "coinit_flags"):
+        sys.coinit_flags = 0
+        try:
+            import comtypes
+        finally:
+            vars(sys).pop("coinit_flags", None)
+    import comtypes
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError:
+        pass                        # fil déjà prêt, d'une autre façon
+    if not _com:                    # un élément lu dans un fil terminé reste utilisable (« 12 » dit dans la demande d'après)
+        try:
+            garde = ctypes.c_void_p()
+            ctypes.WinDLL("ole32").CoIncrementMTAUsage(ctypes.byref(garde))
+            _com.append(garde)
+        except (OSError, AttributeError):
+            pass
 
 
 ecran = _creer()                    # remplacé par un faux dans les essais

@@ -63,11 +63,12 @@ def noter(c) -> None:
 
     def run():
         try:
+            from .accords import masquer
             from .config import DATA
             e = c.ecoute or {}
             ligne = {
                 "heure": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "ordre": c.texte[:300],
+                "ordre": masquer(c.texte)[:300],
                 "voie": c.voie,
                 "modele": getattr(c, "modele", ""),
                 "transcription_s": round(e["transcription"], 2) if e.get("transcription") is not None else None,
@@ -77,7 +78,7 @@ def noter(c) -> None:
                 "reponse_s": round(getattr(c, "fin_reponse", fin) - c.t0, 2),
                 "total_s": round(fin - c.t0, 2),
                 "outils": [{"nom": n, "a_s": round(t, 2), "duree_s": round(d, 2), "ok": ok} for n, t, d, ok in c.outils_detail],
-                "reponse": (getattr(c, "reponse", "") or "")[:300],
+                "reponse": masquer(getattr(c, "reponse", "") or "")[:300],
                 "etat": _etat(),
             }
             DATA.mkdir(exist_ok=True)

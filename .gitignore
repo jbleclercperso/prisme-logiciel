@@ -2,6 +2,7 @@
 .venv/
 __pycache__/
 data/
+sauvegardes/
 *.pyc
 extensions/*
 !extensions/.gitkeep

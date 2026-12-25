@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from pathlib import Path
 
 import yaml
@@ -15,7 +17,7 @@ DEFAULTS = {
                   "reponses": "conversation"},    # conversation = réponses développées, naturelles | bref = une ou deux phrases
     "cerveau": {
         "fournisseur": "auto",          # auto = local, sauf installation déjà en service sur le forfait Claude
-        "renfort_claude": "auto",       # 0.40 : auto = relais automatique vers Claude si la connexion Claude est faite
+        "renfort_claude": "auto",       # auto = relais vers Claude seulement en mode mixte (choisi par lui) et connexion faite
         "temoin_sonore": True,          # 0.40 : petit son au passage sur Claude (montant) et au retour en local (descendant)
         "temoin_volume": 0.35,          # 0..1 : volume de ces sons (discret)
         "modele_forfait": "sonnet",
@@ -185,6 +187,23 @@ PROFILS = {
 LOCAL = ("ollama", "mixte")
 
 
+def ecrire_texte(path: Path, texte: str) -> None:
+    """Écrit un fichier de data/ d'un coup, jamais à moitié : à côté, puis à sa place. Windows refuse le remplacement tant
+    qu'un autre fil (ou l'antivirus) lit le fichier : réessayé 0,4 s."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(texte, encoding="utf-8")
+    for essai in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if essai == 19:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.02)
+
+
 def resolve(config: dict, user: dict | None = None) -> dict:
     """Complète la configuration du cerveau : profils de modèles, et sens de « fournisseur: auto ».
     auto = local d'abord ; mais une installation déjà en service sur le forfait Claude (une conversation
@@ -208,14 +227,13 @@ def resolve(config: dict, user: dict | None = None) -> dict:
     c["fournisseur_choisi"] = kind != "auto"
     connected = claude_connecte()
     if kind == "auto":
-        kind = _auto_choice(c)
-        if kind == "ollama" and connected:      # 0.40 : mixte d'origine quand la connexion Claude est faite
-            kind = "mixte"
-    elif kind == "ollama" and connected and _mixte_040():
-        kind = "mixte"                          # 0.40 : passage unique au mixte (accord de JB du 19/12)
+        kind = _auto_choice(c)                  # 0.45 : 100 % local ; le mixte ne se choisit qu'avec son oui
+    elif kind == "mixte" and _revenir_au_local():
+        kind = "ollama"
     c["fournisseur"] = kind
-    r = c.get("renfort_claude", "auto")         # auto = relais automatique si la connexion Claude est faite
-    c["renfort_claude"] = connected if str(r).strip().lower() in ("auto", "", "none") else (
+    r = c.get("renfort_claude", "auto")         # auto = Claude seulement s'il a choisi le mixte, et que sa connexion est faite
+    c["renfort_auto"] = str(r).strip().lower() in ("auto", "", "none")
+    c["renfort_claude"] = (connected and kind == "mixte") if c["renfort_auto"] else (
         r is True or str(r).strip().lower() in ("true", "oui", "1", "yes"))
     return config
 
@@ -236,23 +254,19 @@ def claude_connecte() -> bool:
     return bool(oauth.get("refreshToken") or oauth.get("accessToken"))
 
 
-def _mixte_040() -> bool:
-    """Une seule fois : « tout local » choisi à la voix avant la 0.40 devient « mixte » (Claude prend le
-    complexe, les échecs du local et l'agacement). « Passe en mode local » ensuite reste respecté."""
-    import json
+def _revenir_au_local() -> bool:
+    """Une seule fois : la 0.40 avait changé d'office « tout local » en « mixte » (data/mixte_040.json). JB veut du 100 %
+    local (20/12) : son choix lui est rendu. « Passe en mode mixte » ensuite, avec un oui, reste respecté."""
     mark = DATA / "mixte_040.json"
-    if mark.exists():
+    fait = lire_json(mark, {})
+    if fait.get("avant") != "ollama" or fait.get("rendu"):
         return False
     try:
-        saved = json.loads((DATA / "reglages_voix.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    if str((saved.get("cerveau") or {}).get("fournisseur") or "").lower() not in ("ollama", "local"):
-        return False
-    try:
-        saved["cerveau"]["fournisseur"] = "mixte"
-        (DATA / "reglages_voix.json").write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
-        mark.write_text(json.dumps({"fait": True, "avant": "ollama"}), encoding="utf-8")
+        ecrire_json(mark, {**fait, "rendu": True})
+        saved = lire_json(DATA / "reglages_voix.json", {})
+        if str((saved.get("cerveau") or {}).get("fournisseur") or "").lower() != "mixte":
+            return False
+        save_setting("cerveau", "fournisseur", "ollama")
     except OSError:
         return False
     return True
@@ -309,30 +323,53 @@ def profile(config: dict, name: str | None = None) -> dict:
             "delai_max": float(p.get("delai_max") or 0)}
 
 
+def ecrire_json(path: Path, data, indent: int = 1) -> None:
+    """Jamais de fichier à moitié écrit (ecrire_texte)."""
+    import json
+    ecrire_texte(path, json.dumps(data, ensure_ascii=False, indent=indent))
+
+
+def lire_json(path: Path, vide):
+    """Le contenu, ou `vide`. Un fichier abîmé est mis de côté (….abime.json) : l'écriture suivante ne l'effacera pas."""
+    import json
+    import shutil
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, type(vide)) else vide
+    except OSError:
+        return vide
+    except ValueError:
+        try:
+            shutil.copy2(path, path.with_suffix(".abime.json"))
+        except OSError:
+            pass
+        return vide
+
+
+_reglages = threading.RLock()                   # la voix, la fenêtre et les alertes changent des réglages en même temps
+
+
+def _changer_reglages(changer) -> None:
+    with _reglages:
+        path = DATA / "reglages_voix.json"
+        saved = lire_json(path, {})
+        changer(saved)
+        ecrire_json(path, saved, 2)
+
+
 def save_model(profil: str, modele: str) -> None:
     """Modèle choisi pour un profil (menu, voix) : gardé dans data/reglages_voix.json."""
-    import json
-    path = DATA / "reglages_voix.json"
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = {}
-    saved.setdefault("cerveau", {}).setdefault("profils", {}).setdefault(profil, {})["modele"] = modele
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    def poser(saved: dict) -> None:
+        profils = saved.setdefault("cerveau", {}).setdefault("profils", {})
+        if not isinstance(profils.get(profil), dict):       # ancienne forme : le nom du modèle seul
+            profils[profil] = {}
+        profils[profil]["modele"] = modele
+    _changer_reglages(poser)
 
 
 def save_setting(section: str | None, name: str, value) -> None:
     """Réglage changé à la voix : gardé dans data/reglages_voix.json, il prime sur config.yaml."""
-    import json
-    path = DATA / "reglages_voix.json"
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = {}
-    (saved.setdefault(section, {}) if section else saved)[name] = value
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    _changer_reglages(lambda saved: (saved.setdefault(section, {}) if section else saved).__setitem__(name, value))
 
 
 def _merge(base: dict, extra: dict) -> dict:

@@ -13,15 +13,18 @@ _lock = threading.Lock()
 
 
 def _read(name: str) -> list[dict]:
-    try:
-        return json.loads((_config.DATA / name).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    return _config.lire_json(_config.DATA / name, [])
 
 
 def _write(name: str, items: list[dict]) -> None:
-    _config.DATA.mkdir(exist_ok=True)
-    (_config.DATA / name).write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    _config.ecrire_json(_config.DATA / name, items, 2)
+
+
+def _remettre(name: str, partis: list[dict]) -> None:
+    """Annule une suppression : les fiches retirées reviennent, ce qui a été ajouté depuis reste."""
+    with _lock:
+        items = _read(name)
+        _write(name, items + [x for x in partis if x not in items])
 
 
 def _date(text: str) -> dt.date:
@@ -120,12 +123,18 @@ def agenda(action: str, titre: str = "", date: str = "", heure: str = "", lieu: 
             _write("agenda.json", items)
             from . import annulation
             annulation.record(f"rendez-vous « {titre} »",
-                              lambda: _write("agenda.json", [x for x in _read("agenda.json") if x != e]))
+                              lambda: _write("agenda.json", [x for x in _read("agenda.json") if {**x, "prevenu": False} != e]))
             return "Ajouté à l'agenda :\n" + _fmt(e)
         if action == "supprimer":
+            if not titre.strip() and not date.strip():
+                return "ERREUR : quel rendez-vous ? Il me faut son titre ou sa date."
             kept = [e for e in items if not (titre.lower() in e["titre"].lower()
                                              and (not date or e["date"] == _date(date).isoformat()))]
-            _write("agenda.json", kept)
+            partis = [e for e in items if e not in kept]
+            if partis:
+                _write("agenda.json", kept)
+                from . import annulation
+                annulation.record(f"suppression de {len(partis)} rendez-vous", lambda: _remettre("agenda.json", partis))
             return f"{len(items) - len(kept)} rendez-vous supprimé(s)."
     today = dt.date.today()
     key = date.strip().lower()
@@ -196,20 +205,27 @@ def contacts(action: str, nom: str = "", email: str = "", telephone: str = "", n
             if not nom:
                 return "ERREUR : il faut un nom."
             c = next((c for c in items if c["nom"].lower() == nom.lower()), None)
+            from . import annulation
+            avant = dict(c) if c else None
+            annulation.record(f"contact {nom}", lambda: _write("contacts.json", [
+                x for x in _read("contacts.json") if x["nom"].lower() != nom.lower()] + ([avant] if avant else [])))
             if c is None:
                 c = {"nom": nom}
                 items.append(c)
-                from . import annulation
-                annulation.record(f"contact {nom}", lambda: _write(
-                    "contacts.json", [x for x in _read("contacts.json") if x["nom"].lower() != nom.lower()]))
             for k, v in (("email", email), ("telephone", telephone), ("note", note)):
                 if v:
                     c[k] = v
             _write("contacts.json", items)
             return "Contact enregistré : " + fmt(c)
         if action == "supprimer":
+            if not nom.strip():
+                return "ERREUR : quel contact ? Il me faut son nom."
             kept = [c for c in items if nom.lower() not in c["nom"].lower()]
-            _write("contacts.json", kept)
+            partis = [c for c in items if c not in kept]
+            if partis:
+                _write("contacts.json", kept)
+                from . import annulation
+                annulation.record(f"suppression de {len(partis)} contact(s)", lambda: _remettre("contacts.json", partis))
             return f"{len(items) - len(kept)} contact(s) supprimé(s)."
     hits = items if action == "lister" else [c for c in items if nom.lower() in json.dumps(c, ensure_ascii=False).lower()]
     return "\n".join("- " + fmt(c) for c in sorted(hits, key=lambda c: c["nom"].lower())) or "Aucun contact trouvé."

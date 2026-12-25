@@ -3,7 +3,6 @@ produit, exécute l'instruction associée comme si on la lui disait."""
 from __future__ import annotations
 
 import fnmatch
-import json
 import os
 import time
 from pathlib import Path
@@ -30,15 +29,11 @@ def _file():
 
 
 def load() -> list[dict]:
-    try:
-        return json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    return _config.lire_json(_file(), [])
 
 
 def _save(items: list[dict]) -> None:
-    _file().parent.mkdir(exist_ok=True)
-    _file().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    _config.ecrire_json(_file(), items, 2)
 
 
 @tool("regle",
@@ -58,8 +53,14 @@ def regle(action: str, nom: str = "", declencheur: str = "", valeur: str = "", f
         return "\n".join(f"- {r['nom']} : quand {r['declencheur']} ({r.get('valeur') or r.get('filtre') or 'tous'})"
                          f" → {r['instruction']}" for r in items) or "Aucune règle."
     if action == "supprimer":
+        if not nom.strip():
+            return "ERREUR : quelle règle ? Il me faut son nom."
         kept = [r for r in items if nom.lower() not in r["nom"].lower()]
-        _save(kept)
+        partis = [r for r in items if r not in kept]
+        if partis:
+            _save(kept)
+            from . import annulation
+            annulation.record(f"suppression de la règle « {partis[0]['nom']} »", lambda: _save(load() + [r for r in partis if r not in load()]))
         return f"{len(items) - len(kept)} règle(s) supprimée(s)."
     if declencheur not in TRIGGERS or not nom or not instruction:
         return "ERREUR : il faut un nom, un déclencheur valide et une instruction."

@@ -206,6 +206,10 @@ def pour_elle(text: str, derniere: str = "", depuis: float | None = None, tiers=
     juge = raw                              # « un devis pour monsieur Martin » cite quelqu'un, il ne lui parle pas
     if premier in _REDIGER:
         juge = _POUR_QUI.sub(" ", raw)
+    elif premier in ("tape", "ecris"):      # « tape bonjour Paul » : le prénom est dans le texte à écrire
+        order = ordre_direct(raw, config)
+        if order is not None and order.tool == "taper_texte":
+            return True, "texte à taper"
     ok, why = adressee(juge, derniere, depuis, tiers)
     if ok:
         return True, why
@@ -241,7 +245,8 @@ def mot_seul(text: str, config: dict | None = None, question: bool = False) -> b
     w = _p(text).strip(" .!?,")
     if not w:
         return False
-    return question or w in MOTS_SEULS or w in VERBES or w in _ACTIONS or ordre_direct(w, config) is not None
+    seul = re.sub(r" (?:le|la|les|lui|moi)$", "", w)        # « rouvre-le », « ferme-les » : un seul mot pour la transcription
+    return question or seul in MOTS_SEULS or seul in VERBES or seul in _ACTIONS or ordre_direct(w, config) is not None
 
 
 # --------------------------------------------------------------------------- interruption et suites
@@ -307,6 +312,9 @@ def veille(text: str) -> bool:
             return p.startswith(("merci", "bonne nuit"))
         if direct.key(p) in direct._procedures():
             return False                    # une procédure porte ce nom (« bonne nuit ») : on la joue
+        from . import suites
+        if suites.repond(p):                # page qui défile, numéros, mail ou rappel en attente : « stop » leur répond
+            return False
     except Exception:
         pass
     return True

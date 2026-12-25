@@ -330,6 +330,8 @@ def requete(question: str, aujourdhui: dt.date | None = None) -> str:
 
 # --------------------------------------------------------------------------- résultats retenus
 def retenir(question: str, items: list[dict]) -> None:
+    from .. import carte_pc
+    carte_pc.vider_choix()                          # « le premier » vise ces résultats, plus un ancien « lequel ? »
     DERNIERS.update(requete=question, items=[dict(i) for i in items if i.get("url")][:10], t=time.time(), lu=None)
 
 

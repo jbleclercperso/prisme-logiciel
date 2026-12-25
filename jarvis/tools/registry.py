@@ -11,6 +11,7 @@ from .. import chrono
 
 _depth = threading.local()
 accorde = threading.local()     # .outil : l'accord vient d'être donné de vive voix pour cet outil (direct.run), ne pas redemander
+                                # .direct : sa phrase elle-même, sans modèle ; .procedure : étape d'une procédure rejouée
 forcer = threading.local()      # .on = True : appel venu de Hermes (MCP), les questions des outils sont toujours posées
 
 
@@ -229,7 +230,7 @@ FAMILLES = [
     (r"musique|chanson|morceau|\bpause\b|lecture|playlist|spotify|deezer|radio\b|album|\bjoue|piste|suivante?\b|precedente?\b|"
      r"videos?\b|\bfilms?\b|\bvlc\b|episode|\bseries?\b|podcast|\bson\b", ("media", "lire_media")),
     (r"minut|\bsecondes?\b|chrono|compte a rebours|alarme|reveil|\bdans (?:une|\d+|deux|trois) heures?|\brappels?\b",
-     ("minuteur", "lister_rappels")),
+     ("minuteur", "lister_rappels", "gerer_rappels")),
     (r"meteo|quel temps|temps (?:fait|va|qu'il)|pluie|pleu[vt]|neige|temperature|\bvent\b|soleil|orage|\bdegres\b|parapluie",
      ("encadre_meteo", "meteo")),
     (r"agenda|rendez|calendrier|reunion|programme de|emploi du temps|\bprevu\b", ("agenda", "encadre_agenda")),
@@ -257,7 +258,7 @@ FAMILLES = [
     (r"historique|\bbilan|rapport du matin|j'ai fait|tu as fait|on a (?:fait|dit|parle|discute)|(?:t'ai|m'as) (?:dit|demande)",
      ("historique", "faire_le_bilan", "rapport_du_matin")),
     (r"\bannul|\bdefai|derniere action|remets comme", ("annuler", "dernieres_actions")),
-    (r"\boublie|\bmemoire\b|souviens|\bretenu", ("oublier", "lire_memoire", "chercher_memoire")),
+    (r"\boublie|\bmemoire\b(?! vive| du pc| graphique)|souviens|\bretenu", ("oublier", "lire_memoire", "chercher_memoire")),
     (r"\battend|patiente", ("attendre",)),
     (r"recette|repas|cuisin|\bdiner|dejeuner|\bplats?\b|\bmanger|\bmenu\b|dessert|ingredient|gouter|petit.dej", ("fiche_recette",)),
     (r"\btele\b|television|\bchaine\b|netflix", ("tele",)),
@@ -310,8 +311,42 @@ def _replie(text) -> str:
     return unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
 
 
+# Une question de culture générale (« pourquoi les volets se ferment », « la relativité générale », « ouvrir un compte ») n'a
+# besoin que du socle : les paquets que ses mots évoquent par hasard égarent le modèle, et chaque changement de liste
+# lui fait relire toute la conversation (0.45). Un mot sur lui, son PC ou ses affaires : ce n'est plus de la culture.
+_GENERALE = re.compile(r"^(?:et |mais |sinon |dis |jarvis |, ?)*(?:pourquoi|comment|c'est quoi|qu'est-ce qu|c'est qui|qui (?:a|est|etait|sont|etaient)\b|quand|"
+                       r"quel(?:le)?s? |combien|a quoi|ca veut dire|que veut dire|c'etait|explique|raconte|compare|parle-moi|decris|"
+                       r"(?:ecris|invente|fais|donne)[- ]moi (?:un|une|des|les|trois|\d) ?(?:petite? |etapes|idees?|exemples?|poeme|blague|histoire|chanson|conte|devinette)|"
+                       r"entre un|tu (?:penses|preferes|prendrais|crois|conseilles))")
+_CHEZ_LUI = re.compile(r"\b(?:mon|ma|mes|notre|nos|ton|ta|tes|moi(?<!explique-moi)(?<!raconte-moi)(?<!parle-moi)(?<!donne-moi)(?<!ecris-moi)(?<!fais-moi)(?<!invente-moi)|pc|ordi\w*|disque|ecran|"
+                       r"windows|fichiers?|dossiers?|documents?|devis|factures?|contrats?|mails?|messages?|courriels?|corbeille|telecharg\w*|captures?|"
+                       r"fenetres?|onglets?|pages?|sites?|liens?|articles?|resultats?|logiciels?|applis?|applications?|batterie|wifi|reseau|connexion|ram|vram|processeur|cpu|gpu|"
+                       r"agenda|calendrier|rendez|reunion|prevu|taches?(?! d[eu']| sur)|courses|rappels?|minuteurs?|alarme|projets?|procedures?|regles? (?:actives?|que)|"
+                       r"historique|bureau|photos?|videos?|images?|missions?|carte graphique|qui (?:passe|joue)|tu (?:as|peux|viens|connais|fais)|me|m|t'(?:ai|avais)|comfy\w*|ollama|hermes|claude|modeles?|studio|reglages?|voix|services?|"
+                       r"cett?e(?! (?:annee|semaine|nuit|saison))|cet(?! (?:ete|hiver|automne))|ces|ceci|cela)\b|\bce (?!qu|moment|soir|matin|midi|week|mois|jour|sont|serait|n'est)|"
+                       r"\bj'(?:ai|avais) (?:fait|dit|quoi|combien|recu|telecharge|demande|note)|\b(?:recettes?|repas|cuisine\w*|manger|dejeuner|diner)\b")
+_DEFINITION = re.compile(r"^(?:et )?(?:c'est quoi|qu'est-ce que c'est|qu'est-ce qu(?:e |'))\s*(?:une? |des |la difference entre )(?!.*\b(?:mon|ma|mes|cett?e|ce|cet)\b)")
+_TOUJOURS = {"meteo", "encadre_meteo", "marees", "voir_ecran", "repondre_web", "afficher"}
+# le web, pour une question : repondre_web (socle) suffit, sauf s'il parle d'un site ou d'une page
+_PAQUET_WEB = {"chercher_web", "lire_page_web", "ouvrir_url", "recherche_navigateur", "navigateur"}
+
+
 def familles(text: str) -> list[str]:
-    """Les outils que la demande évoque (sans limite de place) : ceux que nomme un mot précis d'abord, puis le reste
+    """Les outils que la demande évoque, une question générale mise à part (voir _GENERALE)."""
+    from ..gardes import nature
+    out, f = _familles(text), _replie(text).strip()
+    genre = nature(text) if out else "action"
+    if genre == "action":
+        return out
+    if _DEFINITION.search(f) or _GENERALE.search(f) and not _CHEZ_LUI.search(f):
+        return [n for n in out if n in _TOUJOURS or n not in _CONNUS]
+    if genre == "question" and "repondre_web" in TOOLS and not re.search(r"\bsites?\b|\burl\b|\bliens?\b|\bpages?\b|navigat|youtube|google|telecharg|formulaire|onglet|cherche|internet|\bweb\b", f):
+        out = [n for n in out if n not in _PAQUET_WEB]
+    return out
+
+
+def _familles(text: str) -> list[str]:
+    """Les outils évoqués (sans limite de place) : ceux que nomme un mot précis d'abord, puis le reste
     de leurs paquets, puis les autres paquets, le plus évoqué en premier."""
     f = _replie(text)
     vus = []
@@ -386,6 +421,56 @@ def _coerce(value: Any, spec: dict) -> Any:
     return value
 
 
+_SYNONYMES = [set(g.split()) for g in (       # le même argument, dit autrement par le modèle (souvent en anglais)
+    "query requete question recherche q search demande", "path chemin file fichier filename filepath file_path chemin_fichier",
+    "name nom app application app_name logiciel appli titre", "text texte contenu content message corps body",
+    "url adresse lien link", "subject sujet objet titre", "to destinataire a_qui recipient email", "location ville city lieu",
+    "level niveau volume percent pourcentage valeur value", "time heure quand", "date jour day", "folder dossier directory repertoire",
+    "expression calcul formule operation", "information fait info souvenir texte", "count nombre limit limite", "seconds secondes duree")]
+_VERBEUX = {"langue", "language", "lang", "locale", "raison", "reason", "explication", "thought"}
+
+
+def nom_proche(name: Any) -> str:
+    """Le nom d'un outil écrit de travers par le modèle (« Volume », « functions.volume », « ouvrir-application »,
+    « ouvrir_aplication ») ; rendu tel quel si aucun ne lui ressemble vraiment."""
+    brut = str(name or "").strip()
+    if brut in TOOLS:
+        return brut
+    n = re.split(r"[.:/]", _replie(brut).strip())[-1].strip().replace("-", "_").replace(" ", "_")
+    if n in TOOLS:
+        return n
+    import difflib
+    pres = difflib.get_close_matches(n, list(TOOLS), n=2, cutoff=0.88)
+    return pres[0] if len(pres) == 1 or pres and n[:4] == pres[0][:4] != pres[1][:4] else brut
+
+
+def _arranger(t: Tool, args: dict) -> dict:
+    """Remet les noms d'arguments approchés (« query » pour « requete », « niveaux » pour « niveau ») quand un seul
+    paramètre libre peut convenir ; le reste est laissé tel quel, et refusé comme avant avec la liste attendue."""
+    import difflib
+    out, inconnus = {k: v for k, v in args.items() if k in t.params}, [k for k in args if k not in t.params]
+    for k in inconnus:
+        v, n = args[k], _replie(k).strip().replace("-", "_").replace(" ", "_")
+        libres = [p for p in t.params if p not in out and p not in args]
+        va = lambda p: not (t.params[p].get("enum") and v not in t.params[p]["enum"]) and (
+            (t.params[p].get("type") == "boolean") == isinstance(v, bool))
+        choix = [p for p in libres if p == n]
+        choix = choix or [p for p in libres if va(p) and difflib.SequenceMatcher(None, p, n).ratio() >= 0.85]
+        choix = choix or [p for p in libres if va(p) and any(n in g and p in g for g in _SYNONYMES)]
+        requis = [p for p in choix if p in t.required]
+        choix = requis if len(requis) == 1 else choix
+        if len(choix) == 1:
+            out[choix[0]] = v
+        elif n not in _VERBEUX and v not in ("", [], {}):       # commentaire du modèle, ou vide : sans effet, laissé de côté
+            out[k] = v
+    for p in t.required:                                # « volume(niveau=30) » : l'action est dite par l'argument donné
+        if p not in out:
+            dits = [k for k in out if k in (t.params[p].get("enum") or [])]
+            if len(dits) == 1:
+                out[p] = dits[0]
+    return out
+
+
 def execute(name: str, args: dict | None) -> Any:
     """Exécute un outil. Renvoie du texte, ou {"text":..., "image_b64":..., "media_type":...}."""
     trace = runtime.suivi
@@ -412,8 +497,13 @@ def execute(name: str, args: dict | None) -> Any:
 def _execute(name: str, args: dict | None) -> Any:
     t = TOOLS.get(name)
     if t is None:
-        return f"ERREUR : outil inconnu '{name}'."
-    args = {k: _coerce(v, t.params.get(k) or {}) for k, v in (args or {}).items() if v is not None}
+        mots = {m for m in _replie(name).split("_") if len(m) > 3}
+        pres = [n for n in TOOLS if mots & set(n.split("_"))][:4]
+        return f"ERREUR : outil inconnu '{name}'." + (f" Outils proches : {', '.join(pres)}." if pres else "")
+    args = {k: v for k, v in (args or {}).items() if v is not None}
+    if any(k not in t.params for k in args) or any(r not in args for r in t.required):
+        args = _arranger(t, args)
+    args = {k: _coerce(v, t.params.get(k) or {}) for k, v in args.items()}
     unknown = [k for k in args if k not in t.params]
     if unknown:
         return f"ERREUR : paramètres inconnus pour {name} : {', '.join(unknown)}. Attendus : {', '.join(t.params) or 'aucun'}."
@@ -424,17 +514,32 @@ def _execute(name: str, args: dict | None) -> Any:
         refusal = runtime.garde(name, args)
         if refusal:
             return refusal
+    from .. import accords
+    refusal = accords.refus(name, args)
+    if refusal:
+        runtime.log("accord", f"{name} : rien n'est parti sur Internet")
+        return refusal
     try:
+        posee = False
         if t.confirm and (t.always or getattr(forcer, "on", False)
                           or runtime.config.get("securite", {}).get("confirmations", False)):
             question = t.confirm(args)
             detail = ""
             if isinstance(question, tuple):         # (question courte dite à voix haute, détail seulement affiché)
                 question, detail = question
+            posee = bool(question)
             if question and not (runtime.confirm(question, detail) if detail else runtime.confirm(question)):
                 return ("Action annulée : il a refusé." if not t.always or name == "alimentation" else
                         "Action annulée : il n'est pas d'accord avec cette version. Demande-lui en quelques "
                         "mots ce qu'il veut changer, puis propose une nouvelle version.")
+        if not posee:                               # 0.45 : ce qui ne se rattrape pas, ou qu'un texte lu a soufflé
+            question = accords.question(name, args)
+            if not question and t.confirm and getattr(forcer, "on", False) and accords.delicat(name):
+                question = f"Hermes veut utiliser {name}. D'accord ?", ", ".join(f"{k} = {str(v)[:60]}" for k, v in args.items())
+            question, detail = question if isinstance(question, tuple) else (question, "")
+            if question and not (runtime.confirm(question, detail) if detail else runtime.confirm(question)):
+                return "Action annulée : il a refusé."
+        procedure, accorde.procedure = getattr(accorde, "procedure", False), name == "refaire" or getattr(accorde, "procedure", False)
         try:
             result = t.func(**args)
         except Exception as first:                  # panne réseau passagère sur un outil de lecture : 2e essai
@@ -444,6 +549,11 @@ def _execute(name: str, args: dict | None) -> Any:
             import time
             time.sleep(1.5)
             result = t.func(**args)
+        finally:
+            accorde.procedure = procedure
+        texte = str(result.get("text", "") if isinstance(result, dict) else result or "")
+        if not texte.startswith("ERREUR"):
+            accords.apres(name, args, texte)
         if isinstance(result, str) and result.startswith("ERREUR"):
             runtime.log("erreur", f"{name} : {result[:300]}")
         return result if result not in (None, "") else "OK"

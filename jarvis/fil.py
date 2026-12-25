@@ -93,12 +93,10 @@ def _fichier():
 
 
 def sauver(f: Fil) -> None:
-    from .tools.extras import ecrire_json
     precedent(f)                                    # relue avant d'être remplacée
     with _disque:
         try:
-            _config.DATA.mkdir(exist_ok=True)
-            ecrire_json(_fichier(), f.en_dict())
+            _config.ecrire_json(_fichier(), f.en_dict())
             f.change = False
         except OSError as e:
             print(f"[fil] {type(e).__name__}: {e}")

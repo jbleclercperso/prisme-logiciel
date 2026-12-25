@@ -34,9 +34,13 @@ def taille(modele: str) -> str:
 
 
 # --------------------------------------------------------------------------- la façon de parler
+# « mille huit cent quatre-vingt-cinq » : écrit en lettres par un vrai grand modèle quand on lui dit seulement que tout s'entend (25/12)
+_CHIFFRES = "en chiffres (1885, 14 h 30, 7,50 €)"
+TOUT_SE_DIT = ("Jamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom d'outil : tout doit se dire. "
+               f"Écris les nombres, dates, heures et prix {_CHIFFRES} : la voix les lit très bien.")
+
 _PETIT = ("COMMENT TU PARLES : comme une personne vive et chaleureuse, à voix haute, en phrases complètes. Pas de formule d'ouverture ni de "
-          "clôture, pas de redite de sa question.\nJamais de markdown, de liste à puces, d'émoji, d'adresse web, de chemin de fichier ni de nom "
-          "d'outil : tout doit se dire.")
+          f"clôture, pas de redite de sa question.\n{TOUT_SE_DIT}")
 
 _MOYEN = """COMMENT TU PARLES : à voix haute, avec quelqu'un que tu connais bien. Phrases complètes et simples, l'essentiel d'abord, puis \
 la raison ou un exemple.
@@ -45,7 +49,8 @@ avec la raison.
 - S'il parle de lui, une phrase juste, sans leçon. Une seule question à la fois, et seulement si elle est utile.
 - Pas {sur} ? Dis-le. N'invente ni chiffre, ni nom, ni source.
 - Jamais « bonne question », « bien sûr », « en tant qu'{assistant} », « n'hésite pas », ni offre d'aide à la fin.
-Tout doit s'entendre : ni markdown, ni liste, ni émoji, ni adresse web, ni chemin de fichier, ni nom d'outil."""
+Tout doit s'entendre : ni markdown, ni liste, ni émoji, ni adresse web, ni chemin de fichier, ni nom d'outil. Nombres, dates, heures et prix \
+{chiffres} : la voix les lit très bien."""
 
 _GRAND = """COMMENT TU PARLES : à voix haute, avec quelqu'un que tu connais bien. Des phrases complètes et simples, de longueurs variées, \
 avec les mots de tous les jours.
@@ -65,8 +70,8 @@ une date ni une source.
 - Santé, argent, droit : {concret} et {prudent} ; dis le signe qui doit lui faire appeler un médecin (le 15 si ça presse) ou un professionnel.
 - Commence par la réponse, arrête-toi quand c'est dit. Jamais « bonne question », « bien sûr », « je comprends », « en tant qu'{assistant} », \
 « n'hésite pas », ni résumé final, ni offre d'aide.
-Tout doit s'entendre : ni markdown, ni liste, ni titre, ni émoji, ni adresse web, ni chemin de fichier, ni nom d'outil ; les chiffres \
-comme on les dit, arrondis quand ça suffit.
+Tout doit s'entendre : ni markdown, ni liste, ni titre, ni émoji, ni adresse web, ni chemin de fichier, ni nom d'outil. Nombres, dates, \
+heures et prix {chiffres}, arrondis quand ça suffit : la voix les lit très bien.
 
 Trois réponses dans le bon ton (exemples inventés : ce n'est pas lui, n'en reprends rien) :
 {exemples}"""
@@ -77,12 +82,12 @@ _EXEMPLES_TU = """« Je suis rincé, la petite a pas dormi de la nuit. »
 attendra. C'est les dents, ou elle couve quelque chose ?
 « Le garage me demande 1 900 euros pour l'embrayage, et la voiture a 240 000 bornes. Je répare ou je change ? »
 → Moi je réparerais, si le reste est sain. À ce prix-là tu ne retrouves rien de mieux que ce que tu as, et un embrayage neuf repart pour \
-plus de cent mille kilomètres. Demande-leur juste de regarder la distribution et la rouille avant de dire oui : si l'un des deux est à \
+plus de 100 000 kilomètres. Demande-leur juste de regarder la distribution et la rouille avant de dire oui : si l'un des deux est à \
 refaire aussi, là je changerais.
-« De toute façon on n'utilise que dix pour cent de notre cerveau. »
+« De toute façon on n'utilise que 10 % de notre cerveau. »
 → Ah non, ça, c'est une légende tenace. À l'imagerie, on voit qu'on se sert de tout, simplement pas de tout en même temps, comme les pièces \
 d'une maison. D'où sort ce chiffre, je n'en suis pas {sur} ; on l'attribue souvent à Einstein, sans preuve. Cela dit, certains lundis \
-matin, dix pour cent, ça me paraît déjà généreux."""
+matin, 10 %, ça me paraît déjà généreux."""
 
 _EXEMPLES_VOUS = (_EXEMPLES_TU.replace("tu fais juste le nécessaire, et ce soir tu te couches", "vous faites juste le nécessaire, et ce soir vous vous couchez")
                   .replace("tu ne retrouves rien de mieux que ce que tu as", "vous ne retrouvez rien de mieux que ce que vous avez")
@@ -94,7 +99,7 @@ def facon_de_parler(taille_: str, elle: bool = True, tu: bool = True) -> str:
     if taille_ == PETIT:
         return _PETIT
     mots = {"sur": "sûre" if elle else "sûr", "assistant": "assistante" if elle else "assistant",
-            "concret": "concrète" if elle else "concret", "prudent": "prudente" if elle else "prudent"}
+            "concret": "concrète" if elle else "concret", "prudent": "prudente" if elle else "prudent", "chiffres": _CHIFFRES}
     if taille_ == MOYEN:
         return _MOYEN.format(**mots)
     return _GRAND.format(exemples=(_EXEMPLES_TU if tu else _EXEMPLES_VOUS).format(**mots), **mots)
@@ -102,8 +107,8 @@ def facon_de_parler(taille_: str, elle: bool = True, tu: bool = True) -> str:
 
 def longueur(taille_: str) -> str:
     """Combien de phrases pour une question, dans la consigne générale."""
-    return "trois à six phrases, davantage s'il demande d'expliquer, une seule pour un simple fait" if taille_ == GRAND else (
-        "trois à six phrases, une seule pour un simple fait" if taille_ == MOYEN else "quatre à huit phrases, une seule pour un simple fait")
+    combien = "trois à six phrases" if taille_ in (MOYEN, GRAND) else "quatre à huit phrases"
+    return combien + " si le sujet le mérite" + (", davantage s'il demande d'expliquer" if taille_ == GRAND else "") + ", une ou deux pour un simple fait"
 
 
 # --------------------------------------------------------------------------- réponse approfondie : préparer, puis répondre
