@@ -338,7 +338,12 @@ def besoin_mo(poids: int, contexte: int) -> int:
 
 
 def _court(nom: str) -> str:
-    return str(nom).strip().lower().rsplit("/", 1)[-1]
+    return local.canon(nom)
+
+
+def _nom(nom: str) -> str:
+    """Ce qui se dit ou s'affiche : le nom sans son éditeur."""
+    return str(nom).strip().rsplit("/", 1)[-1]
 
 
 def petits(sizes: dict) -> list[str]:
@@ -346,7 +351,8 @@ def petits(sizes: dict) -> list[str]:
     out = []
     for motif in RESIDENTS:
         out += [n for n, mo in sorted(sizes.items(), key=lambda kv: kv[1]) if n not in out and mo <= RESIDENT_MAX_MO
-                and re.match(motif + r"(?![\d.])", _court(n)) and "thinking" not in n and not local.variante(n)]
+                and re.match(motif + r"(?![\d.])", _court(n)) and not local.variante(n)
+                and not any(k in _court(n) for k in ("thinking", "-vl", *local.AUTRES))]
     return out
 
 
@@ -356,7 +362,7 @@ def resident(config: dict) -> str:
     le meilleur petit modèle INSTALLÉ (RESIDENTS, ou `cerveau.replis` lu dans l'ordre écrit) ; « non » = pas de résident.
     Un nom réglé mais pas téléchargé ne laisse plus Jarvis sans résident : on prend le meilleur installé."""
     c = config["cerveau"]
-    want = str(c.get("resident") or "").strip()
+    want = "non" if c.get("resident") is False else str(c.get("resident") or "").strip()     # « no » en YAML = False
     if want.lower() in ("non", "aucun", "false", "0"):
         return ""
     sizes = _installes(config)
@@ -392,13 +398,18 @@ _debits_lock = threading.Lock()
 
 
 def _debits_lire() -> dict:
+    """Relu quand le fichier change : « teste mes modèles » l'écrit depuis un autre programme."""
     path = _config.DATA / "debits.json"
-    if _debits["lu"] != str(path):
+    try:
+        vu = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        vu = (str(path), 0)
+    if _debits["lu"] != vu:
         try:
-            _debits["d"] = dict(json.loads(path.read_text(encoding="utf-8")))
+            _debits["d"] = {k: v for k, v in dict(json.loads(path.read_text(encoding="utf-8"))).items() if isinstance(v, dict)}
         except (OSError, ValueError, TypeError):
             _debits["d"] = {}
-        _debits["lu"] = str(path)
+        _debits["lu"] = vu
     return _debits["d"]
 
 
@@ -415,7 +426,10 @@ def retenir_debit(nom: str, debit: float, part: float) -> None:
         try:
             path = _config.DATA / "debits.json"
             path.parent.mkdir(exist_ok=True)
-            path.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp = path.with_name(f"debits-{os.getpid()}.tmp")       # jamais un fichier à moitié écrit
+            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, path)
+            _debits["lu"] = (str(path), path.stat().st_mtime_ns)
         except OSError:
             pass
 
@@ -474,7 +488,11 @@ def carte_min(config: dict, nom: str) -> float:
     la famille. Un dense que JB a voulu a droit à un essai plus tôt : son débit mesuré tranchera ensuite."""
     for p in (config["cerveau"].get("profils") or {}).values():
         if isinstance(p, dict) and p.get("carte_min") and local.same(str(p.get("modele") or ""), nom):
-            return float(p["carte_min"])
+            try:
+                v = float(str(p["carte_min"]).replace(",", ".").strip(" %"))
+            except ValueError:
+                break                                   # écrit de travers : la règle de la famille
+            return v / 100 if v > 1 else v              # « 60 » ou « 60 % » valent 0.6
     if est_moe(config, nom):
         return PART_MOE
     return {2: 0.5, 1: 0.85}.get(choisi(config, nom), PART_DENSE)
@@ -558,7 +576,7 @@ def _essai_permis(nom: str, residents_charges: bool, now: float | None = None) -
     on n'insiste pas à chaque demande. Redemander dans les 45 s, c'est le même chargement."""
     now = time.time() if now is None else now
     vus = _essais[_cle(nom)] = [e for e in _essais.get(_cle(nom), []) if now - e[0] < 600]
-    if vus and now - vus[-1][0] < 45:
+    if vus and (now - vus[-1][0] < 45 or _prechauffe_en_cours()):     # 16 Go se lisent parfois en plus de 45 s
         return True
     if len(vus) >= 2:
         return False
@@ -566,12 +584,24 @@ def _essai_permis(nom: str, residents_charges: bool, now: float | None = None) -
     return True
 
 
+def _prechauffe_en_cours() -> bool:
+    brain = sys.modules.get(f"{__package__}.brain")
+    return brain is not None and brain.OllamaBrain._prechauffe.locked()
+
+
 def essai_en_cours() -> bool:
-    """« Teste mes modèles » tourne-t-il (outils/essai_modeles.py) ? Son fichier d'état est rafraîchi à chaque question."""
+    """« Teste mes modèles » tourne-t-il (outils/essai_modeles.py) ? Son fichier d'état est rafraîchi à chaque question
+    (le chargement d'un gros modèle peut prendre plusieurs minutes) ; fenêtre fermée brutalement : son programme n'existe plus."""
     try:
         f = _config.DATA / "essai-modeles-etat.json"
-        return time.time() - f.stat().st_mtime < 300 and bool(json.loads(f.read_text(encoding="utf-8")).get("en_cours"))
-    except (OSError, ValueError, AttributeError):
+        if time.time() - f.stat().st_mtime > 900:
+            return False
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if not e.get("en_cours"):
+            return False
+        import psutil
+        return psutil.pid_exists(int(e["pid"])) if e.get("pid") else True
+    except (OSError, ValueError, TypeError, AttributeError, ImportError):
         return False
 
 
@@ -651,8 +681,11 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
             return out                                  # en cours de chargement, le résident lui a cédé la place :
         ok = _essai_permis(principal, a_cote)           # le rappeler ferait tout recharger, on attend le principal
         motif = "" if ok else "la carte graphique est trop disputée, il repart aussitôt chargé"
-    if not ok:                                          # dit une fois (alertes) : jamais ignoré en silence
-        _ignore.update(nom=principal, motif=motif, resident=res, n=_ignore.get("n", 0) + 1)
+    if ok:
+        _ignore.clear()
+    else:                                               # dit une fois (alertes) : jamais ignoré en silence
+        n = _ignore.get("n", 0) if _ignore.get("nom") == principal else 0
+        _ignore.update(nom=principal, motif=motif, resident=res, n=n + 1)
     return {**repli, "precharger": principal if ok else ""}
 
 
@@ -829,9 +862,10 @@ def alertes(snap: dict, config: dict, now: float | None = None) -> list[str]:
             and not (snap.get("comfyui") or {}).get("en_cours"):
         once("carte", f"La carte graphique est pleine ({snap['cartes'][0]['pct']:.0f} %) alors que ni mon modèle ni "
                       "une génération ne tournent : un autre programme l'occupe.")
-    if _ignore.get("n", 0) >= 3 and not (snap.get("comfyui") or {}).get("en_cours"):    # jamais ignoré en silence
-        once("ignore " + _ignore["nom"], f"Je ne peux pas me servir de {_court(_ignore['nom'])}, ton modèle "
-             f"principal : {_ignore['motif']}. En attendant je réponds avec {_court(_ignore['resident'])}.")
+    ig = dict(_ignore)                                  # copie : une demande peut le vider au même moment
+    if ig.get("n", 0) >= 3 and not (snap.get("comfyui") or {}).get("en_cours"):         # jamais ignoré en silence
+        once("ignore " + ig["nom"], f"Je ne peux pas me servir de {_nom(ig['nom'])}, ton modèle "
+             f"principal : {ig['motif']}. En attendant je réponds avec {_nom(ig['resident'])}.")
     return out
 
 

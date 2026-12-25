@@ -240,7 +240,7 @@ def test_reglages_ollama_avec_accord():
 def test_phrases():
     cfg = C.load_config()
     V.oublier()
-    for phrase, action in {"Teste mes modèles.": "lancer", "Jarvis, tu peux tester mes modèles ?": "lancer", "compare mes modèles": "lancer",
+    for phrase, action in {"Teste mes modèles.": "lancer", "Jarvis, tu peux tester mes modèles ?": "lancer", "compare tes modèles": "lancer",
                            "fais un test de mes modèles": "lancer", "lance l'essai des modèles": "lancer", "teste tous mes modèles locaux": "lancer",
                            "arrête l'essai des modèles": "arreter", "montre-moi les résultats du test des modèles": "resultat",
                            "applique les modèles": "appliquer", "oui, applique les meilleurs modèles": "appliquer"}.items():
@@ -256,6 +256,8 @@ def test_phrases():
         assert V.match("Oui.", direct.fold("Oui."), cfg).args == {"action": "appliquer"}
         assert V.accord("oui") and V.accord("Applique les modèles") and not V.accord("raconte une blague")
         assert V.match("oui mais non attends", direct.fold("oui mais non attends"), cfg) is None
+        assert V.match("oui", "oui", cfg) is None                                          # il a parlé d'autre chose entre-temps
+        V.propose["t"] = time.time()
         assert V.match("non", "non", cfg).tool == ""
         V.propose["t"] = time.time() - 600
         assert V.match("oui", "oui", cfg) is None and not V.accord("oui")                  # trop tard : un « oui » de la pièce
@@ -461,6 +463,144 @@ def test_outil_demande_l_accord():
     finally:
         runtime.phrase = avant
     assert 0 < len(t.court) <= 140 and T.essai_modeles
+
+
+# ----------------------------------------------------------------------------------------------- contre-visite du lot
+def test_noms_pris_ailleurs():
+    """Un Gemma 4 venu de Hugging Face ou recopié sous un autre nom est reconnu comme les autres."""
+    hf12, hf26, hfe4 = ("hf.co/unsloth/gemma-4-12B-it-GGUF:Q4_K_M", "hf.co/unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_XL",
+                        "hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M")
+    assert local.canon(hf12) == "gemma-4-it-gguf:12b-q4_k_m" and local.canon("gemma4-12b:latest") == "gemma4:12b"
+    assert local.canon(G26) == G26 and local.canon("Qwen3") == "qwen3" and local.canon("qwen3.5:9b") == "qwen3.5:9b"
+    assert local._rang(hf12, local.GENERALISTES) == 0 and R.MOE.search(R._court(hf26)) and not R.MOE.search(R._court(hf12))
+    assert E.nom_parle(hf12) == "Gemma 4 12b" and E.nom_parle(hf26) == "Gemma 4 26b" and E.nom_parle(G26) == "Gemma 4 26b"
+    with pc(sizes={hfe4: 5200, Q4: 2500}):
+        assert R.resident(cfg_(G12)) == hfe4
+    with pc(sizes={"qwen3-coder:4b": 2500, "qwen3-vl:4b": 3000, "qwen3guard:4b": 2500, "qwen3:4b-thinking": 2500, "qwen3:1.7b": 1400}):
+        assert R.resident(cfg_(G12)) == "qwen3:1.7b"                                      # ni code, ni garde-fou, ni réflexion forcée
+        assert R.resident({"cerveau": {"resident": False}}) == ""                         # « resident: no » dans config.yaml
+    assert local._rang("gemma4:31b", local.GENERALISTES) > local._rang("llama3.1:8b", local.GENERALISTES)      # 31b dense : jamais avant
+    vrai, local._get = local._get, lambda url, timeout=3: {"models": [{"name": n, "modified_at": str(i)} for i, n in enumerate((Q4, hf26, hf12))]}
+    try:
+        cfg = cfg_("absent:9b")
+        local.adopt(cfg)
+        p = {k: v["modele"] for k, v in cfg["cerveau"]["profils"].items()}
+        assert p["generaliste"] == hf12 and p["gros"] == hf26, p
+    finally:
+        local._get = vrai
+
+
+def test_debits_partages_et_tordus():
+    """L'essai tourne dans un autre programme : Jarvis voit ses mesures, et ne les écrase pas avec les siennes."""
+    with pc([(G26, 16655, 0.61)], occupe=15500):
+        f = C.DATA / "debits.json"
+        assert R.debit_connu(G26, 0.61) is None                                           # déjà lu : rien
+        f.write_text(json.dumps({G26: {"debit": 31.0, "part": 0.6, "t": time.time()}}), encoding="utf-8")
+        assert R.debit_connu(G26, 0.61) == 31.0
+        fils = [threading.Thread(target=R.retenir_debit, args=(f"m{i}:9b", 20 + i, 0.5)) for i in range(20)]
+        [t.start() for t in fils], [t.join() for t in fils]
+        d = json.loads(f.read_text(encoding="utf-8"))
+        assert len(d) == 21 and d[G26]["debit"] == 31.0 and not list(C.DATA.glob("*.tmp"))
+        for brut in ("", "[1, 2]", "{pas du json", '{"%s": 3}' % G26, '{"%s": {"debit": "vite"}}' % G26, "null"):
+            f.write_text(brut, encoding="utf-8")
+            os.utime(f, ns=(time.time_ns(), time.time_ns() + hash(brut) % 10 ** 9))
+            assert R.debit_connu(G26, 0.61) is None, brut
+            assert R.choix_modele(cfg_(G26), G26, 8192)["modele"] == G26, brut
+        f.write_text('{"%s": 3}' % G26, encoding="utf-8")
+        R.retenir_debit(G26, 25.0, 0.6)
+        assert R.debit_connu(G26, 0.6) == 25.0
+
+
+def test_carte_min_ecrit_de_travers():
+    for ecrit, attendu in ((0.6, 0.6), (60, 0.6), ("60 %", 0.6), ("0,6", 0.6), ("beaucoup", R.PART_MOE), (None, R.PART_MOE)):
+        with pc():
+            cfg = cfg_(G26)
+            cfg["cerveau"]["profils"]["generaliste"]["carte_min"] = ecrit
+            assert R.carte_min(cfg, G26) == attendu, (ecrit, R.carte_min(cfg, G26))
+
+
+def test_essai_ferme_brutalement():
+    """Fenêtre de l'essai fermée par la croix : Jarvis reprend son vrai modèle tout de suite, et l'essai peut repartir."""
+    with pc([(Q4, 3500, 1.0)]):
+        mort = subprocess.Popen([sys.executable, "-c", "pass"])
+        mort.wait()
+        f = C.DATA / "essai-modeles-etat.json"
+        f.write_text(json.dumps({"en_cours": True, "pid": mort.pid}), encoding="utf-8")
+        assert not R.essai_en_cours() and R.choix_modele(cfg_(G12), G12, 8192)["precharger"] == G12
+        E.etat(en_cours=True)
+        os.utime(f, (time.time() - 400, time.time() - 400))                               # un 26b se charge en plusieurs minutes
+        assert R.essai_en_cours()
+        os.utime(f, (time.time() - 3600, time.time() - 3600))
+        assert not R.essai_en_cours()
+        for brut in ("", "[]", '{"en_cours": true, "pid": "x"}'):
+            f.write_text(brut, encoding="utf-8")
+            assert not R.essai_en_cours(), brut
+
+
+def test_alerte_ne_cumule_pas():
+    """Trois refus de suite du MÊME modèle, pas trois refus épars dans la journée."""
+    with pc([(Q4, 3500, 1.0)], ram=2600) as s:
+        cfg = cfg_(G26)
+        R.choix_modele(cfg, G26, 8192), R.choix_modele(cfg, G26, 8192)
+        assert R._ignore["n"] == 2
+        s["occupe"] = 13500
+        R.choix_modele(cfg_(Q14), Q14, 8192)
+        assert R._ignore["nom"] == Q14 and R._ignore["n"] == 1
+        s.update(ram=20000, occupe=6100)
+        assert R.choix_modele(cfg, G26, 8192)["precharger"] == G26 and not R._ignore
+
+
+def test_mode_gros_demande_pendant_comfyui():
+    """« Passe en mode gros » pendant une génération : le résident répond, le gros attend que ComfyUI ait fini."""
+    from jarvis import brain
+    b = brain.OllamaBrain.__new__(brain.OllamaBrain)
+    b.config, b.profile, b.model, b._direct = cfg_(G26, profil="gros"), {"modele": G26, "contexte": 8192}, G26, True
+    b._prewarm = lambda *a, **k: None
+    with pc([(Q4, 3500, 1.0)], gen=True) as s:
+        b._choose()
+        assert b.model == Q4
+        s["gen"], b._direct = False, True
+        b._choose()
+        assert b.model == G26
+
+
+def test_chargement_compte_dans_la_duree():
+    with faux_ollama([Q4]) as (cfg, d):
+        vrai, E.charger = E.charger, lambda *a, **k: time.sleep(0.4) or ""
+        try:
+            r = E.mesurer(cfg, {"nom": G12, "mo": 6866}, 0.3, lambda: "")
+        finally:
+            E.charger = vrai
+        assert r["faits"] == 0 and "temps écoulé" in r["note"], r
+
+
+def test_actuel_non_compare_est_dit():
+    with pc():
+        cfg = cfg_(Q14)
+        r = {"nom": G12, "mo": 6866, "juste": 22, "prevus": 25, "faits": 25, "questions": [22, 25], "ordres": [0, 0], "premier": 0.6,
+             "debit": 60.0, "part": 1.0, "vram_mo": 7000, "vides": 0, "chinois": 0, "rates": [], "note": ""}
+        assert "Qwen 3 sans filtre 14b, n'a pas pu être comparé" in E.phrase(E.conseiller(cfg, [r]), [r])
+
+
+def test_phrases_nouvelles():
+    cfg = C.load_config()
+    V.oublier()
+    for action, phrases in {
+        "lancer": ("Test mes modèles.", "Teste mes modèles d'IA", "tu pourrais tester mes modèles s'il te plaît ?", "relance l'essai des modèles",
+                   "refais un test de mes modèles", "compare les modèles installés", "essaie mes modèles locaux", "TESTE MES MODÈLES", "teste mes IA",
+                   "lance un comparatif de tous mes modèles", "Vas-y, teste mes modèles maintenant", "mesure mes modèles Ollama"),
+        "arreter": ("arrête de tester les modèles", "stoppe le test des modèles", "Jarvis, annule l'essai de mes modèles"),
+        "resultat": ("où en est l'essai des modèles ?", "c'est quoi le résultat du test des modèles ?", "donne-moi les résultats de l'essai des modèles"),
+        "appliquer": ("applique les modèles proposés", "mets en place les modèles conseillés")}.items():
+        for x in phrases:
+            o = V.match(x, direct.fold(x), cfg)
+            assert o is not None and o.args == {"action": action}, (x, o)
+    for x in ("compare mes modèles", "mesure mes modèles", "compare les IA", "essaie les modèles", "mesure les modèles", "compare les cerveaux",
+              "teste mes modèles 3D", "teste mes modèles demain", "ne teste pas mes modèles", "n'applique pas les modèles", "prends les modèles",
+              "applique les modèles de lettre", "essaie mes modèles de robe", "il a testé mes modèles", "quand tu testes mes modèles ça rame",
+              "arrête le test", "applique", "vas-y", "fais un test", "teste mes ia et dis-moi", "lance les modèles", "", "   ", "?!", "modèles"):
+        o = V.match(x, direct.fold(x), cfg)
+        assert o is None, (x, o)
 
 
 def test_programme_et_fichiers():

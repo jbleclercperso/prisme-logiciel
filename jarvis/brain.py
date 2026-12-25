@@ -727,7 +727,8 @@ class OllamaBrain(Brain):
             from . import ressources
             if getattr(self, "_direct", False):
                 self._direct = False
-                raise LookupError("profil changé à la demande")
+                if not ressources.comfy_genere(self.config):        # 0.45 : même demandé, pas pendant une génération
+                    raise LookupError("profil changé à la demande")
             pick = ressources.choix_modele(self.config, main, self._window())
         except LookupError:
             pick = {"modele": main, "raison": "", "precharger": ""}

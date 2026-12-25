@@ -94,11 +94,25 @@ PETITS = r":(?:0\.\d|1|1\.\d|2|3|4|e2|e4)b"
 AUTRES = ("coder", "code", "devstral", "ocr", "guard", "math", "qwen4", "medgemma", "translate")      # pas pour la conversation
 
 
+def canon(nom: str) -> str:
+    """Le nom sans son éditeur et avec la taille à sa place : « hf.co/unsloth/gemma-4-12B-it-GGUF:Q4_K_M » (pris sur
+    Hugging Face) ou « gemma4-12b:latest » (copie faite maison) se lisent comme « gemma4:12b… »."""
+    base_, _, tag = str(nom).strip().lower().rsplit("/", 1)[-1].partition(":")
+    m = None if re.match(r"e?\d+(?:\.\d+)?b(?![a-z\d])", tag) else re.search(r"[-_](e?\d+(?:\.\d+)?b)(?![a-z\d])", base_)
+    if m:
+        base_, tag = base_[:m.start()] + base_[m.end():], m.group(1) + (f"-{tag}" if tag and tag != "latest" else "")
+    return base_ + (f":{tag}" if tag else "")
+
+
 def _rang(nom: str, ordre: list[str]) -> int:
-    court = nom.lower().rsplit("/", 1)[-1]
+    court = canon(nom)
     if any(k in court for k in AUTRES):
         return len(ordre) + 2
     hit = next((i for i, m in enumerate(ordre) if re.match(m, court)), None)
+    if hit is None and ordre is GENERALISTES and (t := re.search(r":(\d+)b", court)) and int(t.group(1)) >= 27:
+        from .ressources import MOE
+        if not MOE.search(court):
+            return len(ordre) + 1                   # gros dense non classé : il déborde, il ne servirait jamais
     return hit if hit is not None else len(ordre) + (1 if re.search(PETITS, court) else 0)
 
 
@@ -124,7 +138,7 @@ def adopt(config: dict) -> list[str]:
         if not p or present(str(p.get("modele") or ""), names):
             return
         for n in sorted(usable, key=lambda n: _rang(n, ordre) if ordre else 0):
-            if wanted(n.lower()):
+            if wanted(n.lower()) or wanted(canon(n)):
                 p["modele"] = n
                 taken.append(f"{name} : {n}")
                 return

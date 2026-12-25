@@ -13,15 +13,22 @@ import time
 
 from . import config as _config
 
-MOTS = r"(?:(?:tous |toutes )?(?:mes|les|tes|nos) (?:differents )?(?:modeles?|cerveaux|ia)(?: (?:locaux|installes|d'ollama|ollama|locales))*)"
+# « modèles » veut aussi dire 3D, robes, lettres… : sans « d'IA », « locaux », « installés »…, il faut « teste mes modèles »
+# ou « le test des modèles » ; « compare mes modèles » tout court va au cerveau (il a l'outil essai_modeles).
+QUI = r"(?:modeles?|cerveaux|ia)"
+PRECIS = r"(?: (?:locaux|locales|installes|installees|d'ia|d'ollama|ollama|de langage|d'intelligence artificielle))"
+VERBE = r"(?:test(?:e[rz]?)?|essaye[rz]?|essaie|compare[rz]?|mesure[rz]?)"
 FIN = r"(?: (?:maintenant|stp|s'il te plait|pour voir|sur (?:ce|mon) pc))*[ .!?]*$"
-DEBUT = r"^(?:jarvis )?(?:(?:est ce que )?tu peux |vas y |allez )?"
-LANCER = re.compile(DEBUT + rf"(?:teste[rz]?|essaye[rz]?|essaie|compare[rz]?|mesure[rz]?|(?:fais|lance|lancer|faire) (?:un|le|l'|les) ?"
-                            rf"(?:test|essai|banc d'essai|comparatif)s? (?:de|des|sur|entre)) ?{MOTS}" + FIN)
-LANCER_DES = re.compile(DEBUT + r"(?:fais|lance|lancer|faire|refais) (?:un |le |l' ?)(?:test|essai|banc d'essai|comparatif) des (?:modeles|cerveaux)" + FIN)
-ARRETER = re.compile(DEBUT + r"(?:arrete|stoppe|annule|coupe)[rz]? (?:le |l' ?)(?:test|essai|banc d'essai) (?:des|de mes|de tes) modeles" + FIN)
-RESULTAT = re.compile(DEBUT + r"(?:donne|montre|affiche|dis|c'est quoi)(?: moi)? (?:le |les )(?:resultats?) (?:du test|de l' ?essai|des tests) "
-                              r"(?:des|de mes|de tes) modeles" + FIN)
+DEBUT = r"^(?:jarvis )?(?:(?:est ce que )?tu (?:peux|pourrais) |(?:peux|pourrais) tu |vas y |allez )?"
+LANCER = re.compile(DEBUT + rf"(?:(?:test(?:e[rz]?)?|essaye[rz]?|essaie) (?:tous |toutes )?(?:mes|tes|nos) (?:differents )?{QUI}{PRECIS}*"
+                            rf"|teste[rz]? (?:tous )?les modeles|(?:compare[rz]?|mesure[rz]?) (?:tous )?tes (?:modeles|cerveaux)"
+                            rf"|{VERBE} (?:tous |toutes )?(?:les|mes|tes|nos) (?:differents )?{QUI}{PRECIS}+)" + FIN)
+LANCER_DES = re.compile(DEBUT + r"(?:(?:re)?(?:fais|faire|lance[rz]?)) (?:un |le |l' ?)(?:test|essai|banc d'essai|comparatif) "
+                                rf"(?:des|(?:de|sur|entre) (?:tous )?(?:mes|les|tes|nos)) (?:modeles|cerveaux){PRECIS}*" + FIN)
+ARRETER = re.compile(DEBUT + r"(?:(?:arrete|stoppe|annule|coupe)[rz]? (?:le |l' ?)(?:test|essai|banc d'essai) (?:des|de mes|de tes)"
+                             r"|arrete[rz]? de tester (?:les|mes|tes)) modeles" + FIN)
+RESULTAT = re.compile(DEBUT + r"(?:(?:donne|montre|affiche|dis|c'est quoi)(?: moi)? (?:le |les )(?:resultats?) (?:du test|de l' ?essai|des tests)"
+                              r"|ou en est (?:le test|l' ?essai)) (?:des|de mes|de tes) modeles" + FIN)
 APPLIQUER = re.compile(DEBUT + r"(?:oui |ok |d'accord )?(?:(?:applique[rz]?|adopte) (?:les |ces |tes )(?:meilleurs |bons |nouveaux )?modeles"
                                r"(?: conseilles| proposes)?|(?:mets(?: en place)?|prends) (?:les |ces |tes )(?:meilleurs modeles|"
                                r"modeles (?:conseilles|proposes)))" + FIN)
@@ -47,6 +54,7 @@ def match(orig: str, f: str, config: dict):
             return Order("essai_modeles", "essai_modeles", {"action": "appliquer"}, "", verbatim=True)
         if NON.match(f):
             return Order("essai_modeles", "", {}, "D'accord, je garde les modèles d'avant.", apres=oublier)
+        propose["t"] = 0.0          # il a parlé d'autre chose : son prochain « oui » répondra à une autre question
     if LANCER.match(f) or LANCER_DES.match(f):
         return Order("essai_modeles", "essai_modeles", {"action": "lancer"}, "", verbatim=True)
     if ARRETER.match(f):

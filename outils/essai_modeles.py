@@ -164,7 +164,7 @@ def mesurer(config: dict, m: dict, budget: float, stop, avance=lambda *a: None, 
     if manque:
         r["note"] = f"pas testé : il manque {ressources._go(manque)} de mémoire vive libre"
         return r
-    t0 = time.time()
+    t0 = debut = time.time()
     erreur = charger(config, nom, contexte)
     r["chargement"] = round(time.time() - t0, 1)
     if erreur:
@@ -181,7 +181,7 @@ def mesurer(config: dict, m: dict, budget: float, stop, avance=lambda *a: None, 
     premiers, durees, t0 = [], [], time.time()
     for i, (genre, k) in enumerate(cas):
         raison = stop()
-        if raison or time.time() - t0 > budget:
+        if raison or time.time() - debut > budget:  # le chargement compte : la durée annoncée est tenue
             r["note"] = raison or "coupé : temps écoulé"
             break
         avance(i, len(cas))
@@ -255,7 +255,8 @@ def conseiller(config: dict, resultats: list[dict]) -> dict:
 
 def nom_parle(nom: str) -> str:
     """« gemma4:12b-it-qat » → « Gemma 4 12b » : ce qui se dit."""
-    base, _, tag = nom.rsplit("/", 1)[-1].partition(":")
+    base, _, tag = local.canon(nom).partition(":")
+    base = re.sub(r"[-_](?:it|instruct|gguf|a\d+b)\b", "", base)
     base = re.sub(r"[-_]?abliterated", " sans filtre", base, flags=re.I)
     base = re.sub(r"([a-z])-?(\d)", r"\1 \2", base, count=1).replace("-", " ").strip()
     taille = re.match(r"(e?\d+(?:\.\d+)?b)", tag or "")
@@ -281,7 +282,9 @@ def phrase(conseil: dict, resultats: list[dict], arret: str = "") -> str:
         return out + " Ce sont déjà ceux que j'utilise, je ne change rien."
     vieux = next((r for r in resultats if local.same(r["nom"], conseil["actuel_principal"])), None)
     if vieux and vieux is not p and vieux["faits"]:
-        out += f" Aujourd'hui je suis sur {nom_parle(vieux['nom'])}, {round(100 * note(vieux))} %."
+        out += f" Ton principal actuel, {nom_parle(vieux['nom'])}, fait {round(100 * note(vieux))} %."
+    elif not vieux or not vieux["faits"]:
+        out += f" Ton principal actuel, {nom_parle(conseil['actuel_principal'])}, n'a pas pu être comparé."
     return out + " Je les mets en place ? Dis « oui » ou « applique les modèles »."
 
 
@@ -354,7 +357,8 @@ def essayer(config: dict, minutes: float, choix: list[str] = (), court: bool = F
         _config.DATA.mkdir(exist_ok=True)
         journal = _f("essai-modeles.log").open("w", encoding="utf-8")
         with contextlib.suppress(Exception):            # ComfyUI au repos garde ses modèles : il rend la carte
-            for url in {ressources.comfy_url(config), "http://127.0.0.1:8189"}:
+            port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+            for url in {ressources.comfy_url(config), f"http://127.0.0.1:{port}"}:
                 import requests
                 requests.post(url + "/free", json={"unload_models": True, "free_memory": True}, timeout=5)
         for i, m in enumerate(modeles):
@@ -412,8 +416,12 @@ def main(argv: list[str] | None = None) -> int:
         _f("essai-modeles.json").write_text(json.dumps({"date": round(time.time()), "resultats": [], "conseil": {}, "arret": non,
                                                         "phrase": non}, ensure_ascii=False), encoding="utf-8")
         return 2
-    out = essayer(config, args.minutes or float(config["cerveau"].get("essai_minutes", 25) or 25),
-                  [c.strip() for c in args.modeles.split(",") if c.strip()], args.court)
+    try:
+        out = essayer(config, args.minutes or float(config["cerveau"].get("essai_minutes", 25) or 25),
+                      [c.strip() for c in args.modeles.split(",") if c.strip()], args.court)
+    except KeyboardInterrupt:
+        print("\nArrêté. Les modèles d'avant sont remis, rien n'est changé.")
+        return 130
     print()
     if out["resultats"]:
         print(_f("essai-modeles.txt").read_text(encoding="utf-8").split("\nCe qui a raté")[0])

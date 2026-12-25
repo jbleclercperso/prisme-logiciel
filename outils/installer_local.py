@@ -181,7 +181,7 @@ def reglages_ollama(config: dict, accord: bool | None = None) -> bool:
         say(f"  {k} : {'posé et relu' if k in poses else 'ÉCHEC, pas gardé par Windows'}")
     if poses:
         for name in ("ollama app.exe", "ollama.exe"):       # il ne lit ces réglages qu'à son lancement
-            run(["taskkill", "/F", "/IM", name])
+            run(["taskkill", "/F", "/T", "/IM", name])     # /T : avec le moteur qu'il a lancé, qui tient la carte
         time.sleep(1)
         say("  Ollama relancé." if local.start(config, wait=40) else
             "  Ollama ne répond pas encore : lance-le depuis le menu Démarrer.")
