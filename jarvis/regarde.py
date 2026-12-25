@@ -101,7 +101,11 @@ def _explorateurs() -> list[tuple[int, str, list[str]]]:
                 continue
             doc = w.Document
             sel = doc.SelectedItems()
-            out.append((int(w.HWND), str(doc.Folder.Self.Path), [str(sel.Item(i).Path) for i in range(min(sel.Count, 5))]))
+            choisis = [str(sel.Item(i).Path) for i in range(min(sel.Count, 5))]
+            if not choisis:                         # rien de surligné, mais un fichier visé (dossier ouvert depuis un autre logiciel)
+                vise = doc.FocusedItem
+                choisis = [str(vise.Path)] if vise is not None else []
+            out.append((int(w.HWND), str(doc.Folder.Self.Path), choisis))
         except Exception:
             continue
     return out

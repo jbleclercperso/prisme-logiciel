@@ -412,9 +412,10 @@ def _debits_lire() -> dict:
 def _debits_relire() -> dict:
     path = _config.DATA / "debits.json"
     try:
-        vu = (str(path), path.stat().st_mtime_ns)
+        e = path.stat()
+        vu = (str(path), e.st_mtime_ns, e.st_size)     # la taille aussi : l'heure de Windows avance par à-coups
     except OSError:
-        vu = (str(path), 0)
+        vu = (str(path), 0, 0)
     if _debits["lu"] != vu:
         try:
             _debits["d"] = {k: v for k, v in dict(json.loads(path.read_text(encoding="utf-8"))).items() if isinstance(v, dict)}
@@ -445,7 +446,8 @@ def retenir_debit(nom: str, debit: float, part: float, mo: int = 0, contexte: in
             tmp = path.with_name(f"debits-{os.getpid()}.tmp")       # jamais un fichier à moitié écrit
             tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
             os.replace(tmp, path)
-            _debits["lu"] = (str(path), path.stat().st_mtime_ns)
+            e = path.stat()
+            _debits["lu"] = (str(path), e.st_mtime_ns, e.st_size)
         except OSError:
             pass
 

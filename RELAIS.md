@@ -16,19 +16,21 @@ Mis à jour : 25/12/2026.
 - Tests (Linux) : tous verts sauf 5 échecs propres à Linux, anciens : applis_apprises `test_cles`, applis_040 `test_creation_apercu…`,
   studio_suivi `test_annuler_relancer…`, vitesse_044 `test_plus_gros_dossiers…`, rendu_premium `test_memoire_et_arret_protege`. Routage
   1037/1037, pièges 426/426 ; habitudes : 450 demandes sur 1069 refaites sans modèle, 0 action fausse.
-- Banc Windows complet : 52/53 sur 71f5fe6, seul Hermes échoue (délai sur processeur, déjà avant la 0.45). Banc rapide à part :
-  `.github/workflows/jarvis-windows-rapide.yml`, verdict en dix minutes.
-- Non vérifié : aucun essai sur un vrai poste avec carte graphique.
+- Banc rapide à part : `.github/workflows/jarvis-windows-rapide.yml`, verdict en six minutes. Banc complet : Hermes échoue (délai sur processeur).
+- **RÈGLE D'OR DE JB (25/12) : aucun fichier Python de Jarvis n'est modifié sans son accord préalable.** Lui dire d'abord quel fichier, quoi et
+  pourquoi, attendre son oui, puis ne faire que cela. Des changements faits sans accord ont dû être annulés.
+- Accordé et fait le 25/12, rien d'autre : (1) ComfyUI au repos rend la carte tout de suite, modèle à cheval rechargé en entier, demande gardée
+  s'il crée (`ressources.py`, `attente.py`) ; (2) « cette photo-là, mets-lui… » (`regarde.py`) ; (3) Studio complet dans la fenêtre ;
+  (4) lenteurs : Ollama muet interrogé des milliers de fois, page web tordue sous Python 3.12.10, notes courtes à l'écran.
+- NON accordé, ne pas le faire : lecture entière des PDF, Word et Excel ouverts à l'écran.
+- Vérifié sur un vrai Windows (banc) : photo retrouvée dans Edge et Paint. ComfyUI et Studio : faux serveurs seulement.
+- JB trouve Jarvis inutilisable sur son poste (lent à démarrer, 2-3 s avant le vert, pas de réponse). Cause probable, non prouvée : ComfyUI ouvert
+  et aucun petit modèle. La version de son poste n'a rien de tout ceci.
 
-À faire, dans cet ordre :
-1. Lire le banc rapide Windows du dernier envoi, corriger ce qui casse.
-2. Partager la carte avec ComfyUI quand aucun petit modèle résident n'est réglé (`resident: non`) : ComfyUI au repos → lui faire rendre la carte
-   tout de suite (POST /free), attendre la place, charger ; ComfyUI qui génère → ne jamais charger par-dessus (`ressources._choix` rend encore le
-   principal dans ce cas) : garder la demande et y répondre quand il a fini.
-3. Livrer : au vert, créer `VERSION-VALIDEE` (« <sha> 0.45.0 »), laisser `STABLE` à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
-4. « Ce que je regarde » = l'objet de la phrase (photo, PDF, document, page) : retrouver le vrai fichier affiché ; retouche d'une photo →
-   directement au Studio, suivi dans l'artefact, original intact ; PDF → lu en entier. Base : `tools/voir_ecran.py`, `core._route_studio`.
-5. Studio complet dans l'artefact : la page du Studio local en entier dans la fenêtre, bascule Rapide / Complet, clavier utilisable.
+À faire :
+1. Lire le banc rapide Windows du dernier envoi. Un correctif Python = demander à JB d'abord.
+2. Livrer, seulement avec son oui : `VERSION-VALIDEE` (« <sha> 0.45.0 »), `STABLE` laissé à 279bb70 (0.44.0), envoyer le seul `Jarvis-Installer.bat`.
+3. Avec lui, sur son poste : temps de démarrage, délai avant le vert, réponse avec ComfyUI ouvert au repos, photo, Studio complet.
 
 ## Chantier « rendu premium » (20/12, 2 h 25)
 - **Encadré de lecture** (voix coupée, `widget.Lecture`) : fini la boîte claire en bas ; noir mat (#0c0c0e), texte blanc,

@@ -523,8 +523,11 @@ def test_reglages_ecrits_a_plusieurs():
     fils = [threading.Thread(target=ecrit, args=(i,)) for i in range(6)]
     [f.start() for f in fils]
     while any(f.is_alive() for f in fils):
-        if p.exists():
-            json.loads(p.read_text(encoding="utf-8"))                                     # jamais à moitié écrit
+        try:
+            lu = p.read_text(encoding="utf-8")
+        except OSError:                             # pas encore là, ou Windows est en train de le remplacer
+            continue
+        json.loads(lu)                                                                    # jamais à moitié écrit
     d = json.loads(p.read_text(encoding="utf-8"))
     assert len(d) == 6 and all(len(v) == 15 for v in d.values()) and len(pc._load_tasks()) == 90
     assert not list(C.DATA.glob("*.tmp"))
