@@ -291,7 +291,7 @@ def test_etapes_de_l_autotest():
     assert "2 PDF" in autotest_windows.t_trier()                                     # celle-ci marche partout, sans fenêtre
     assert not list((RACINE / "Documents").iterdir()), "l'étape ne range pas derrière elle"
     noms = [f.__name__ for _, f in autotest_windows.ETAPES]
-    assert len(set(noms)) == len(noms) == 8                                          # le nom sert de clé à la validation
+    assert len(set(noms)) == len(noms) == 9                                          # le nom sert de clé à la validation
     if sys.platform != "win32":
         for _, f in autotest_windows.ETAPES[:5]:
             try:

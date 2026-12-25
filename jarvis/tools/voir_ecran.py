@@ -375,7 +375,32 @@ def _lire_borne() -> dict:
         raise boite["erreur"]
     if "ok" not in boite:
         raise TimeoutError("la fenêtre ne répond pas")
-    return boite["ok"]
+    return _en_entier(boite["ok"])
+
+
+ATTENTE_FICHIER = 12.0              # secondes au plus pour lire en entier un gros PDF
+PLACE_FICHIER = 9000                # caractères rendus pour un document entier
+
+
+def _en_entier(f: dict) -> dict:
+    """Un PDF, un Word ou un Excel est devant lui : le fichier est lu jusqu'à la dernière page, pas seulement ce qui se voit."""
+    if len(f.get("selection", "")) >= 2:
+        return f
+    from .. import regarde
+    boite: list = []
+
+    def faire() -> None:
+        try:
+            boite.append(regarde.texte_entier((int(f.get("hwnd") or 0), f.get("titre", ""), f.get("appli", ""))))
+        except Exception as e:
+            print(f"[écran] fichier : {type(e).__name__}: {str(e)[:120]}")
+    t = threading.Thread(target=faire, daemon=True, name="lire-document")
+    t.start()
+    t.join(ATTENTE_FICHIER)
+    nom, texte = boite[0] if boite else ("", "")
+    if len(texte) > 80:                             # moins : un PDF scanné, l'écran en dit plus
+        return {**f, "texte": texte, "fichier": nom, "place": PLACE_FICHIER}
+    return f
 
 
 def _consigne(question: str) -> str:
@@ -406,9 +431,13 @@ def rendre(f: dict, question: str) -> tuple[str, bool]:
             autour = passages(f["texte"], sel + " " + question, 900, f.get("visible", ""))
             corps += f"\nAutour :\n{autour}" if autour else ""
         return f"{tete}\n{corps}", True
-    t = passages(f.get("texte", ""), question, MAX, f.get("visible", ""))
+    place = int(f.get("place") or MAX)
+    t = passages(f.get("texte", ""), question, place, "" if f.get("fichier") else f.get("visible", ""))
     if len(t) < 40:
         return f"{tete}\nCette fenêtre ne donne presque aucun texte" + (f" : {t}" if t else "") + ".", False
+    if f.get("fichier"):
+        return (f"{tete}\nDocument ouvert : {f['fichier']}, lu en entier"
+                f"{' (passages utiles, du début à la fin)' if len(f['texte']) > place else ''} :\n{t}"), True
     return f"{tete}\nTexte affiché (menus retirés{', passages utiles' if len(f.get('texte', '')) > MAX else ''}) :\n{t}", True
 
 

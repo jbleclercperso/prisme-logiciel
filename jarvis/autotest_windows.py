@@ -291,6 +291,48 @@ def t_fermer_propre():
             "Bloc-notes récent, sans question : ") + ("" if classique else rendu.splitlines()[0])
 
 
+@borne(110)
+def t_ce_que_je_regarde():
+    """La vraie photo derrière la fenêtre : sélectionnée dans l'Explorateur, ouverte dans Edge, ouverte dans Paint."""
+    need_win()
+    import shutil
+    import subprocess
+    import tempfile
+
+    from PIL import Image
+
+    from . import bureau, regarde
+    from .hud import find_browser
+    d = Path(tempfile.mkdtemp(prefix="jarvis_photo_"))
+    photo = d / "chien été.png"
+    Image.new("RGB", (900, 700), (200, 120, 40)).save(photo)
+    phrase, vus, avant = "cette photo-là, mets-lui un costume de clown", [], photo.read_bytes()
+
+    def essai(nom: str, ligne, titre: str) -> None:
+        proc = subprocess.Popen(ligne)
+        try:
+            f = _attendre(lambda: next((w for w in bureau.ouvertes() if titre in w.titre), None), 25, f"{nom} : fenêtre absente")
+            fin, trouve = time.time() + 15, None
+            while time.time() < fin and trouve != photo:
+                time.sleep(0.7)
+                trouve = regarde.fichier((f.hwnd, f.titre, nom), regarde.PHOTOS)
+            assert trouve and trouve.samefile(photo), f"{nom} : trouvé {trouve} (titre « {f.titre} »)"
+            vus.append(nom)
+        finally:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+    try:
+        essai("explorer", f'explorer.exe /select,"{photo}"', d.name)
+        nav = find_browser()
+        if nav:
+            essai("msedge", [nav, f"--user-data-dir={d / 'profil'}", "--no-first-run", "--new-window", photo.as_uri()], "chien")
+        if shutil.which("mspaint"):
+            essai("mspaint", ["mspaint", str(photo)], "chien")
+        assert photo.read_bytes() == avant and regarde.retouche(phrase) and regarde.designe(phrase)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    return "photo retrouvée dans : " + ", ".join(vus)
+
+
 @borne(60)
 def t_lire_bloc_notes():
     """« Résume cette page » sur un texte ouvert dans le Bloc-notes : lu par l'accessibilité, sans rien copier."""
@@ -383,6 +425,7 @@ ETAPES = [("Dictée dans le Bloc-notes : taper, « efface ça », relire", t_dic
           ("Numéros : pastilles à l'écran, puis clic sur un numéro et par le nom", t_numeros),
           ("Fermeture propre : « enregistrer ? » vu, rien de perdu", t_fermer_propre),
           ("Voir l'écran : le texte du Bloc-notes", t_lire_bloc_notes),
+          ("Ce que je regarde : la vraie photo", t_ce_que_je_regarde),
           ("Trier des fichiers puis annuler", t_trier),
           ("Son : volume et muet relus dans Windows", t_son),
           ("Question au Web : moteurs et pages réels", t_question_web)]
