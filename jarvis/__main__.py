@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import io
 import os
 import re
 import sys
@@ -392,7 +393,8 @@ class VoiceChannel(Channel):
         return answer
 
     def confirm(self, question: str) -> bool:
-        self.say(question)
+        # « …, d'accord ? » renvoyé par le haut-parleur se lisait comme un oui : la question finit par « non »
+        self.say(re.sub(r"[ ,.]*\bd'accord ?\?\s*$", ", oui ou non ?", question, flags=re.I))
         for _ in range(2):
             self.beep(660)
             self.core.emit("etat", "écoute")
@@ -467,7 +469,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
         beep(880, 60)
     listener.on_cut = on_cut
     carry = ""                                      # ce qu'il a dit en la coupant, à traiter comme une demande
-    from . import dictee
+    from . import dictee, suites
     dictee.lancer = getattr(listener, "_on_hotkey", None)             # « dictée » écrite dans la fenêtre : le micro s'ouvre
     dictee.prevenir = lambda t: core.emit("jarvis", t)
     voice.say(f"{name} en ligne.")
@@ -488,6 +490,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                 else:
                     core.emit("etat", "écoute")
                     text = hear(timeout, strict=timeout != 6.0)
+                    listener.suites_apres = 0.0
                     core.emit("etat", "repos")
                 if not text:
                     break
@@ -512,7 +515,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                     return
                 if adresse.veille(p):               # « merci beaucoup », « laisse tomber », « c'est bon merci »
                     break
-                if voice.rest and SUITE.match(p):   # la fin d'une réponse raccourcie
+                if voice.rest and SUITE.match(p) and not suites.repond(p):   # la fin d'une réponse raccourcie
                     rest, voice.rest = voice.rest, ""
                     listener.cut = None
                     voice.say(rest)
@@ -606,7 +609,8 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
                 follow = ecoute.apres_reponse(vcfg, getattr(core, "voie", ""), _core_mod.DERNIERE.get("texte", ""))
                 if follow <= 0:
                     break
-                timeout = follow
+                timeout = max(follow, suites.delai())   # numéros affichés, page qui défile, mail montré : 5 s ne suffisent pas
+                listener.suites_apres = time.monotonic() + follow if timeout > follow else 0.0     # … et rien d'autre au-delà
                 beep(520, 60)
             beep(440, 80)
     except KeyboardInterrupt:
@@ -728,13 +732,28 @@ def hide_child_consoles() -> None:
     subprocess.Popen.__init__ = init
 
 
+class Console(io.TextIOWrapper):
+    """data/console.log : tout ce qui s'écrirait à l'écran, sauf la valeur d'un mot de passe ou d'un code."""
+    _dedans = False
+
+    def write(self, texte: str) -> int:
+        if self._dedans or not texte.strip():
+            return super().write(texte)
+        self._dedans = True
+        try:
+            from .accords import masquer
+            return super().write(masquer(texte))
+        finally:
+            self._dedans = False
+
+
 def no_console() -> bool:
     """Lancé sans terminal (pythonw) : tout ce qui s'écrirait à l'écran part dans data/console.log."""
     if sys.stdout is not None and sys.stderr is not None:
         return False
     from .config import DATA
     DATA.mkdir(exist_ok=True)
-    log = open(DATA / "console.log", "a", encoding="utf-8", buffering=1, errors="replace")
+    log = Console(open(DATA / "console.log", "ab"), encoding="utf-8", errors="replace", line_buffering=True)
     sys.stdout = sys.stderr = log
     import time
     print(f"\n===== Jarvis {__version__} lancé le {time.strftime('%d/%m/%Y %H:%M:%S')} =====")

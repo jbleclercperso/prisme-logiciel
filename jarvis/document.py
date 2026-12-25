@@ -627,14 +627,29 @@ def prose(texte: str) -> str:
     return "\n".join(x for x in texte.split("\n") if "|" not in x and not re.match(r"\s*[-*+] \[[ x]\]", x))
 
 
-def sans_date(texte: str) -> str:
-    """« [vendredi 25/12/2026 10:12] Dune… » → « Dune… » : certains modèles recopient l'heure glissée devant la demande."""
-    return _HORODATE.sub("", texte, count=1)
+class Porte:
+    """Ce que le modèle local écrit va tel quel au découpeur, mot à mot : ni contrôle d'action, ni phrase répétée retirée
+    (un document en a le droit). Seul un appel d'outil écrit en toutes lettres est retenu : il sera exécuté, pas dit."""
 
+    def __init__(self, brain):
+        self.brain, self.pos, self.vu, self.ferme = brain, 0, "", False
 
-def date_en_route(texte: str) -> bool:
-    """La réponse commence peut-être par cette date, pas encore finie d'écrire : la voix attend trois mots."""
-    return bool(_DATE_EN_ROUTE.match(texte))
+    def recoit(self, texte: str) -> None:
+        if self.ferme:
+            return
+        if not self.pos:
+            tete = texte.lstrip()
+            mot = re.match(r"[a-z][a-z0-9_]*", tete)
+            if tete[:1] == "{" or tete.startswith(("<tool", "<|")) or mot and re.match(r"[a-z0-9]*_[a-z0-9_]*\s*[({\"]?|[a-z0-9]+\s*[({]", tete) and (
+                    "_" in mot.group(0) or not tete[mot.end():].startswith(" (")):
+                self.ferme = True
+                return
+            if not tete or (mot and len(tete) < 20):        # « calcu… » : peut-être un nom d'outil
+                return
+            if getattr(self.brain, "_dit", ""):             # après un outil : le nouveau texte ne se colle pas au précédent
+                self.brain._dire("\n")
+        self.brain._dire(texte[self.pos:])
+        self.pos, self.vu = len(texte), texte
 
 
 def reglage(config: dict) -> str:
@@ -752,7 +767,7 @@ class Seance:
             net = Decoupeur()
             net.recoit(reponse)
             dit2, md2 = net.fin()
-            if md2 and len(md2) >= len(md) * 0.6:           # la réponse finale fait foi (relance, correction)
+            if md2 and (len(md2) >= 200 or len(md2) >= len(md) * 0.6):      # la réponse finale fait foi (relance, deuxième étape)
                 md = md2
             if not flux.brut or (not md2 and not md):
                 dit = dit2 or dit

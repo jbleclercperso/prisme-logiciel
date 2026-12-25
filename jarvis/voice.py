@@ -1308,6 +1308,12 @@ class Listener:
                 return True
         except Exception:
             pass
+        limite = float(getattr(self, "suites_apres", 0.0) or 0.0)
+        if limite and time.monotonic() - float(self.last.get("parole") or 0.0) > limite + 2.0 and not find_wake(text, partout=True)[0]:
+            from . import suites                        # l'écoute n'est restée ouverte que pour ce qui attend (mail montré…)
+            if not suites.repond(text):
+                self._ignore(text, "dit longtemps après, sans rapport avec ce qui attend")
+                return False
         ok, why = self._juge(text)
         if not ok:
             self._ignore(text, why)

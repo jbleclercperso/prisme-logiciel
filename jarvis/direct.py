@@ -271,10 +271,10 @@ RULES = [
     ("gros_installer", full(rf"{v('installe', 'telecharge', 'mets', 'prends')}(?: moi)? (?:le|un) (?:gros|grand|plus gros) modele"
                             r"(?: local)?(?: de 27 milliards| 27 milliards)?")),
     ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}(?: un petit peu)?|"
-                         rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?plus fort|{v('monte', 'augmente')}(?: encore)? un peu|"
+                         rf"(?:{v('mets')} )?(?:(?:le (?:son|volume|film)|la (?:musique|video)) )?(?:un peu |encore )?plus fort|{v('monte', 'augmente')}(?: encore)? un peu|"
                          r"(?:c'est |le son est )?pas assez fort")),
     ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}(?: un petit peu)?|"
-                        rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?moins fort|(?:{v('mets')} )?le (?:son|volume) (?:un peu |encore )?plus bas|"
+                        rf"(?:{v('mets')} )?(?:(?:le (?:son|volume|film)|la (?:musique|video)) )?(?:un peu |encore )?moins fort|(?:{v('mets')} )?le (?:son|volume) (?:un peu |encore )?plus bas|"
                         rf"{v('baisse', 'diminue')}(?: encore)? un peu|"
                         r"(?:c'est |le son est )?(?:un peu |beaucoup |vraiment )?trop fort")),
     ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse', 'pousse')} )?(?:moi )?(?:le )?(?:volume|son)(?: (?:a|sur|jusqu'a))? "
@@ -285,7 +285,7 @@ RULES = [
     ("son_remis", full(rf"{v('remets', 'retablis', 'rallume')}(?: moi)? (?:le son|le volume)")),
     ("reprendre", full(rf"{v('reprends', 'relance', 'remets')} (?:la lecture|la musique|la video|le film)")),
     ("pause", full(rf"(?:{v('mets')} )?(?:la musique |la video |la lecture |le film )?(?:en |sur )?pause|pause (?:la musique|la video)")),
-    ("stop", full(rf"{v('arrete', 'coupe')} la musique")),
+    ("stop", full(rf"(?:{v('arrete', 'coupe')}|stop) la musique")),
     ("suivant", full(rf"(?:{v('passe')} (?:a la |au )?|{v('mets')} la )?(?:chanson |musique |piste |morceau |titre |video )?suivante?|"
                      rf"{v('passe')} (?:a la suivante|au suivant)")),
     ("precedent", full(rf"(?:{v('mets', 'remets')} la )?(?:chanson |musique |piste |morceau |titre |video )?precedente?")),
@@ -475,6 +475,7 @@ RULES = [
     ("applis_modif", full(rf"{v('ajoute', 'enleve', 'retire', 'supprime', 'change', 'modifie', 'rends', 'mets', 'agrandis', 'remplace', 'fais')}"
                           r" .{3,}")),
 ]
+ANNULE_CA = full(r"(?:annule|annuler|defais)(?: (?:ca|tout|tout ca|ce que tu (?:viens de faire|as fait)))?")
 GO = full(rf"{v('va')}(?: voir)? sur (?P<x>[^,]{{2,60}})|vas sur (?P<x2>[^,]{{2,60}})|(?:emmene|amene|mets) moi sur (?P<x3>[^,]{{2,60}})")
 CLOSE = full(rf"{v('ferme', 'quitte')}(?: moi)?(?: (?:les|le|la|mon|ma|mes)\b| l')?\s*(?P<x>[^,]{{2,50}}?)")
 SHOW = full(rf"(?:{v('montre', 'affiche')}(?: moi)?|va dans|vas dans|emmene moi dans|{v('ouvre')} moi) (?:le |la |les |l'|mon |ma |mes )?"
@@ -574,7 +575,7 @@ class Order:
 
 # --------------------------------------------------------------------------- reconnaissance
 _apps_cache: dict = {"t": 0.0, "noms": {}}
-_last: dict = {"order": None, "t": 0.0}
+_last: dict = {"order": None, "t": 0.0, "demande": 0}
 REPEATABLE = {"volume_haut", "volume_bas", "suivant", "precedent"}
 
 
@@ -714,6 +715,10 @@ def _match(orig: str, f: str, config: dict, shortcuts, now, use_carte: bool) -> 
             order = None
         if order is not None:
             return order
+    if ANNULE_CA.match(f):                                  # « euh non, annule ça » : ce que la demande d'avant a fait
+        from .tools import annulation
+        if annulation.juste_fait():
+            return Order("annuler_ca", "annuler", {}, dire=True)
     for kind, rule in RULES:
         m = rule.match(f)
         if not m:
@@ -1019,7 +1024,7 @@ def _sur_ce_site(head: str, o: Order, tail: str, essai, fond: int) -> Suite | No
 
 
 NE_PAS_FERMER = {"projet", "le projet", "programme", "logiciel", "fenetre", "la fenetre", "porte", "session", "tout",
-                 "ta gueule", "la", "toi"}
+                 "ta gueule", "la", "toi", "video", "film", "episode", "musique", "chanson", "photo", "image", "lecteur"}
 
 
 def _dans_un_mot(dit: str, nom: str) -> bool:
@@ -1617,8 +1622,8 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return Order(kind, "taches", {"action": "ajouter", "texte": x}, "Ajouté à ta liste.")
     if kind == "encore":
         last = _last["order"]
-        if last is None or last.kind not in REPEATABLE or time.time() - _last["t"] > 90:
-            return None
+        if last is None or last.kind not in REPEATABLE or time.time() - _last["t"] > 90 or _demande() - _last["demande"] > 1:
+            return None                                     # « encore » après une blague : une autre blague, pas le volume
         return Order(last.kind, last.tool, dict(last.args), last.reply)
     return None
 
@@ -1716,6 +1721,11 @@ def ensemble(dits: list[str]) -> str:
     return " ".join(out)
 
 
+def _demande() -> int:
+    from .tools.registry import runtime
+    return int(getattr(runtime, "demande", 0) or 0)
+
+
 def _after(order: Order) -> None:
     if callable(order.apres):
         try:
@@ -1740,16 +1750,20 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
         result = ""
     elif order.background:
         box: dict = {}
-        worker = threading.Thread(target=lambda: box.setdefault("r", execute(order.tool, order.args)), daemon=True)
+        def travail() -> None:
+            accorde.direct = True                           # sa phrase, sans modèle (accords.py) : propre à ce fil
+            box["r"] = execute(order.tool, order.args)
+        worker = threading.Thread(target=travail, daemon=True)
         worker.start()
         worker.join(wait)
         result = box.get("r", "")                           # encore en cours (vérification de la fenêtre) : lancé
     else:
         accorde.outil = order.tool if order.confirmer and not deja else ""     # l'outil ne repose pas la même question
+        accorde.direct = True
         try:
             result = execute(order.tool, order.args)
         finally:
-            accorde.outil = ""
+            accorde.outil, accorde.direct = "", False
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
     if order.verbatim and text.startswith("Action annulée"):
         return "D'accord, je ne le fais pas."
@@ -1769,11 +1783,14 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
         return order.dit(text)[:900]
     if order.dire:
         _after(order)
+        if text.startswith("Action annulée : il "):         # écrit pour le modèle, pas pour lui
+            return "D'accord, je ne le fais pas."
+        text = re.sub(r"^Action annulée : (\w)", lambda m: m[1].upper(), text)
         return text.split("\n[détail]")[0].strip()[:600] or "C'est fait."
     if text.startswith("Action annulée"):
         return "D'accord, j'annule."
     if order.kind == "procedure" and not text.startswith("Procédure"):
         return text[:200] or order.reply
-    _last.update(order=order, t=time.time())
+    _last.update(order=order, t=time.time(), demande=_demande())
     _after(order)
     return order.reply or "C'est fait."

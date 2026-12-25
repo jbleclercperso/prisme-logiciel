@@ -275,11 +275,32 @@ def test_date_recopiee():
     dits = []
     assert c.ask("Quelle est la capitale de l'Australie ?", stream=dits.append) == "La capitale est Canberra, pas Sydney."
     assert "".join(dits).strip().startswith("La capitale") and len(dits) > 1, dits
-    assert D.sans_date("25/12/2026 est un vendredi.") == "25/12/2026 est un vendredi."
     for t in ("[", "[vend", "Vendredi", "vendredi 25/12", "25/12/2026 10:"):
-        assert D.date_en_route(t), t
+        assert D._DATE_EN_ROUTE.match(t), t
     for t in ("Mardi soir", "Dune raconte", "J'aime", "1789, c'est", "12 % des"):
-        assert not D.date_en_route(t), t
+        assert not D._DATE_EN_ROUTE.match(t), t
+
+
+def test_outil_ecrit_en_toutes_lettres():
+    """Le modèle écrit l'appel au lieu de le faire : exécuté, jamais dit ; puis le document arrive normalement."""
+    c, faux = coeur()
+    from jarvis import tools
+    faits, dits, vrai = [], [], tools.TOOLS["chercher_web"].func
+    tools.TOOLS["chercher_web"].func = lambda **k: faits.append(k) or "Dune : roman de Frank Herbert, 1965."
+    faux.recus.clear()
+    faux.reponses = ['chercher_web("Dune roman")', DIT + "\n---\n" + DOC]
+    try:
+        assert c.ask("résume-moi Dune", stream=dits.append) == DIT
+    finally:
+        tools.TOOLS["chercher_web"].func = vrai
+    assert faits and " ".join("".join(dits).split()) == DIT and A._etat["items"][-1]["donnees"]["md"] == DOC
+    for t, passe in (("calculer(12)", False), ('{"nom": "x"}', False), ("dune (1965) raconte une guerre longue", True), ("un document assez long pour passer", True),
+                     ("Dune raconte", True), ("se_souvenir", False)):
+        vus = []
+        p = D.Porte(type("B", (), {"_dit": "", "_dire": lambda self, x: vus.append(x)})())
+        for i in range(1, len(t) + 1):
+            p.recoit(t[:i])
+        assert bool(vus) == passe and (not passe or "".join(vus) == t), (t, vus)
 
 
 def test_forme_selon_le_sujet():

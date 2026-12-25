@@ -10,14 +10,14 @@ assistant:
 
 cerveau:
   # Qui reflechit :
-  #   auto    = mixte si la connexion Claude est faite (Connexion-Claude.bat) et Ollama pret ; sinon local (Ollama)
-  #             sur une installation neuve ; une installation deja en service sur le forfait, sans Ollama, y reste
+  #   auto    = tout sur ce PC (Ollama) ; seule une installation deja en service sur le forfait, sans Ollama, y reste.
+  #             0.45 : jamais de mixte d'office, meme si la connexion Claude est faite
   #   ollama  = tout sur ce PC, jamais Claude
   #   mixte   = le local repond a ce qu'il sait faire ; Claude (forfait) prend le complexe, les echecs du local
   #             et les moments ou tu t'agaces. Temoin : liseré orange sur la forme + petit son, sans phrase
   #   forfait = tout par l'abonnement Claude      |  api = cle payante
   fournisseur: auto
-  renfort_claude: auto         # mode mixte : auto = Claude sans demander si la connexion Claude est faite | true | false = il demande a chaque fois
+  renfort_claude: auto         # mode mixte seulement (« passe en mode mixte », il demande un oui) : auto = Claude au besoin si sa connexion est faite | true | false = jamais
   temoin_sonore: true          # petit « ding » montant au passage sur Claude, descendant au retour en local (false = sans son)
   temoin_volume: 0.35          # volume de ces sons, de 0 a 1
   modele_forfait: sonnet       # sonnet (equilibre) | haiku (rapide, consomme peu) | opus (le plus fort, consomme plus)

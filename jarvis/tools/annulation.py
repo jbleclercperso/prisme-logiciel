@@ -25,6 +25,12 @@ def record(quoi: str, defaire=None) -> None:
     del _records[:-300]
 
 
+def juste_fait(age: float = 600.0) -> bool:
+    """La demande d'avant (ou celle-ci) a-t-elle fait quelque chose de noté, et rien d'autre n'a été demandé depuis ?"""
+    r = next((r for r in reversed(_records) if not r.get("annule")), None)
+    return r is not None and request_id() - r["demande"] <= 1 and time.time() - r["quand"] < age
+
+
 def backup(path: Path) -> Path | None:
     """Copie de secours d'un fichier ou dossier avant de le modifier ou de le jeter."""
     try:
@@ -45,6 +51,21 @@ def restore(saved: Path, target: Path) -> None:
         shutil.copytree(saved, target, dirs_exist_ok=True)
     else:
         shutil.copy2(saved, target)
+
+
+def remettre(saved: Path, target: Path) -> None:
+    """Rend un fichier jeté ou déplacé, sans écraser ce qui a pris sa place entre-temps."""
+    if target.exists():
+        raise FileExistsError(f"un autre {target.name} est à sa place, je n'écrase rien")
+    restore(saved, target)
+
+
+def ramener(src: Path, dst: Path) -> None:
+    """Défait un déplacement : même garde, et le dossier d'origine est refait s'il a disparu."""
+    if src.exists():
+        raise FileExistsError(f"un autre {src.name} est à sa place, je n'écrase rien")
+    src.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(dst), str(src))
 
 
 def discard(path: Path) -> None:
@@ -70,6 +91,18 @@ def purge(days: int = 15) -> None:
                 pass
 
 
+# ouvrir, montrer ou défiler ne compte pas : « range mes téléchargements », « ouvre-les », « annule ça » vise le rangement
+_REGARDER = {"ouvrir_application", "ouvrir_fichier", "ouvrir_url", "recherche_navigateur", "fichier_recent", "geste", "numeros", "cliquer",
+             "annuler", "carte_pc", "encadre_meteo", "encadre_agenda", "encadre_taches", "encadre_machine", "afficher"}
+_faite: dict = {"demande": -9, "outil": ""}             # la dernière action réussie, même celles qui ne se défont pas (volume)
+
+
+def noter_action(outil: str, args: dict | None) -> None:
+    from ..gardes import a_agi
+    if outil not in _REGARDER and a_agi(outil, args or {}, str(runtime.phrase or "")):
+        _faite.update(demande=request_id(), outil=outil)
+
+
 @tool("annuler",
       "Défait ce que Jarvis vient de faire : fichiers créés, modifiés, déplacés ou jetés, rendez-vous, tâches, "
       "contacts, informations mémorisées, règles et procédures ajoutés. Sans précision, annule tout ce qu'a "
@@ -86,6 +119,9 @@ def annuler(nombre: int = 0) -> str:
         targets = past[-int(nombre):]
     else:
         last = past[-1]["demande"]
+        if last < _faite["demande"] != current and current - _faite["demande"] <= 1:      # « annule ça » après « monte le son »
+            return (f"ERREUR : ce qui vient d'être fait ({_faite['outil']}) ne s'annule pas ici : refais l'inverse avec le même outil. "
+                    f"L'action notée d'avant est « {past[-1]['quoi']} » : ne la défais (nombre = 1) que s'il la nomme.")
         targets = [r for r in past if r["demande"] == last]
     done, kept = [], []
     for r in reversed(targets):

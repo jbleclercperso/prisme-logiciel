@@ -84,6 +84,8 @@ class Store:
     def record(self, kind: str, text: str) -> None:
         if kind not in GARDES or not str(text).strip():
             return
+        from .accords import masquer
+        text = masquer(text)
         with self.lock:
             conv = self._conv
             if conv is None:

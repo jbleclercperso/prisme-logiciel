@@ -77,8 +77,7 @@ def _read(path) -> list[dict]:
 
 
 def _write(path, items: list) -> None:
-    _config.DATA.mkdir(exist_ok=True)
-    path.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    _config.ecrire_json(path, items)
 
 
 def proposals() -> list[dict]:
@@ -116,8 +115,9 @@ def note(question: str, answer: str, trace: list[dict] | None) -> None:
     if not trace or not question or question.startswith("[") or not _enabled():
         return
     steps = candidate(trace)
-    if not steps:
-        return
+    from . import souvenirs
+    if not steps or souvenirs.secret(question + " " + json.dumps([s["arguments"] for s in steps], ensure_ascii=False)):
+        return                                      # un mot de passe tapé pour lui ne devient jamais une étape gardée
     with _lock:
         items = [i for i in _read(_pending_file()) if signature(i["etapes"]) != signature(steps)]
         items.append({"quand": time.time(), "lui": question[:600], "elle": " ".join(str(answer).split())[:300],

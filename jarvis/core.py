@@ -11,7 +11,7 @@ import unicodedata
 from pathlib import Path
 
 from . import config as _cfgmod
-from . import chrono, direct, tools
+from . import accords, chrono, direct, tools
 from .brain import make_brain
 from .config import DATA
 from .tools import registry
@@ -31,6 +31,8 @@ ANNONCE = re.compile(r"\b(?:je (?:te |vous )?(?:le |la |les |l')?(?:lance|relanc
                      r"cree|genere|anime|retouche|envoye|installe|bascule|change|active|fait)\b|c'est (?:fait|lance|parti|"
                      r"regle|active)\b(?! (?:avec|de|par|en \d))|(?:telechargement|generation|creation|video|image) (?:est )?lancee?\b|"
                      r"je m'en occupe|mode local active)")
+AUTOMATIQUE = re.compile(r"\[(?:Règle|Instruction planifiée) « .*? »\] ", re.S)      # demandes que Jarvis se fait elle-même
+ETRANGER = re.compile(r"^\[Écran|^- \[(?:e-mail|document) ", re.M)        # souvenirs écrits par quelqu'un d'autre que lui
 LONGS = {"creer", "verifier_workflow", "executer_powershell", "telecharger", "chercher_web", "lire_page_web"}
 # 0.40 : la dernière réponse de Jarvis et son heure (time.monotonic) : l'écoute s'en sert pour savoir si une phrase
 # entendue sans mot de réveil lui est adressée (suite de l'échange) ou vient d'une conversation de la pièce.
@@ -46,7 +48,8 @@ def plain(s: str) -> str:
 
 
 def journal(kind: str, text: str) -> None:
-    """Trace des échanges dans data/journal.log (utile pour comprendre un raté après coup)."""
+    """Trace des échanges dans data/journal.log (utile pour comprendre un raté après coup). Jamais un mot de passe."""
+    text = accords.masquer(text)
     try:
         DATA.mkdir(exist_ok=True)
         with open(DATA / "journal.log", "a", encoding="utf-8") as f:
@@ -249,6 +252,14 @@ class Core:
 
     def warm(self) -> None:
         """Cerveau local : consigne et outils lus d'avance, en fond (première réponse rapide)."""
+        def modules() -> None:                      # 0.45 : ordres vocaux chargés d'avance (0,2 à 0,5 s sur la 1re demande)
+            try:
+                from . import gardes, second_cerveau, web_voix  # noqa: F401
+                from .tools import repondre_web, voir_ecran  # noqa: F401
+                direct._modules_voix()
+            except Exception as e:
+                print(f"[préchauffage] {type(e).__name__}: {e}")
+        threading.Thread(target=modules, daemon=True, name="prechauffage-ordres").start()
         target = getattr(self.brain, "local", None) or self.brain
         if hasattr(target, "warm"):
             threading.Thread(target=target.warm, daemon=True, name="prechauffage").start()
@@ -320,7 +331,7 @@ class Core:
 
     def _on_tool(self, name: str, args: dict) -> None:
         short = ", ".join(f"{k}={str(v)[:60]!r}" for k, v in (args or {}).items())
-        print(f"   ⚙ {name}({short})")
+        print(f"   ⚙ {name}({accords.masquer(short)})")      # console.log est gardé aussi
         self.emit("outil", f"{name}({short})")
         label = ACTIONS.get(name, "Je m'en occupe")
         try:
@@ -337,7 +348,9 @@ class Core:
     def _after_tool(self, name: str, args: dict, ok: bool, text: str, seconds: float) -> None:
         if name in LONGS:
             self.outil_long = max(0, self.outil_long - 1)
-        if not ok:
+        if ok:
+            tools.annulation.noter_action(name, args)
+        else:
             self.erreurs.append(f"{name} : " + " ".join(str(text).split())[:300])
         self.work("fin", outil=name, ok=ok, duree=round(seconds, 2),
                   erreur="" if ok else " ".join(str(text).split())[:400])
@@ -384,12 +397,16 @@ class Core:
         with self.lock:
             self.channel = channel or self.default
             tools.runtime.demande += 1
-            if note:
-                tools.runtime.phrase = text
+            tools.runtime.phrase = text if note else ""         # une étape interne n'est pas sa parole
+            auto = AUTOMATIQUE.match(text) if note else None
+            if auto:                                            # règle ou planning : sa consigne, pas le mail qui l'a déclenchée
+                tools.runtime.phrase = text[len(auto.group(0)):].rsplit("Consigne à appliquer maintenant : ", 1)[-1]
+            if auto or attached:
+                accords.noter_lecture("fichier joint", text if auto else attached)
             trace = tools.runtime.suivi = self.trace = []       # appels d'outils de cette demande
             self.erreurs = []
             self.voie = ""                                      # « direct » si un ordre simple a suffi (écoute après)
-            self.interrupted = False
+            self.interrupted = self.late = False
             doc = None
             debut = time.time()                                 # ce qu'un outil (ou la recherche d'office) montre dès maintenant
             try:
@@ -442,6 +459,7 @@ class Core:
                         print(f"[rappel] {type(e).__name__}: {e}")
                     if block:
                         asked = block + asked
+                        accords.noter_lecture("souvenir", block, bool(ETRANGER.search(block)))
                         journal("rappel", f"{block.count(chr(10) + '- ')} souvenir(s) glissé(s)")
                     if chrono.current is not None:
                         chrono.current.mesure("rappel", time.monotonic() - t1)
@@ -458,6 +476,7 @@ class Core:
                         return INTERROMPU
                     if web:
                         asked = web + asked
+                        accords.noter_lecture("repondre_web", web)
                         if chrono.current is not None:
                             chrono.current.mesure("web", time.monotonic() - t1)
                 if self.aside:                  # le cerveau apprend ce qui a été fait sans lui
@@ -967,6 +986,8 @@ class Core:
         with self.lock:
             before = self.config["cerveau"]["fournisseur"]
             self.config["cerveau"]["fournisseur"] = kind
+            if self.config["cerveau"].get("renfort_auto"):          # le mixte vient d'être choisi par lui : Claude au besoin
+                self.config["cerveau"]["renfort_claude"] = kind == "mixte" and _config.claude_connecte()
             try:
                 brain = make_brain(self.config, on_tool=self._on_tool)
             except Exception as e:
@@ -1052,7 +1073,13 @@ class Core:
     def confirm(self, question: str, detail: str = "") -> bool:
         """La question courte est dite ou affichée par le canal ; le détail n'est qu'affiché."""
         self.emit("question", question + ("\n" + detail if detail else ""))
-        return (self.channel or self.default).confirm(question)
+        self.outil_long += 1                        # le délai de la demande ne court pas pendant qu'il réfléchit
+        try:
+            oui = bool((self.channel or self.default).confirm(question))
+        finally:
+            self.outil_long = max(0, self.outil_long - 1)
+        # « stop » dit entre-temps : un oui tardif ne compte plus (hors d'une demande, ces drapeaux sont ceux d'avant)
+        return oui and (self.channel is None or not (self.interrupted or self.late))
 
     def question(self, text: str, choices: list | None = None, default: str = "", wait: float = 180.0) -> str:
         """Question ouverte (posée par Hermes en cours de travail) : dite par le canal de la demande et affichée

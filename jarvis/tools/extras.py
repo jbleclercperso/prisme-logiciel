@@ -14,7 +14,7 @@ import webbrowser
 from email.message import EmailMessage
 from pathlib import Path
 
-from ..config import DATA
+from ..config import DATA, ecrire_json
 from .files import resolve
 from .registry import runtime, tool
 
@@ -192,21 +192,6 @@ def _plain(text: str) -> str:
 _mem = threading.RLock()            # la voix, la fenêtre et la relecture de fond écrivent la même mémoire
 
 
-def ecrire_json(path, data) -> None:
-    """Jamais de fichier à moitié écrit : à côté, puis à sa place d'un coup (Windows refuse si quelqu'un le lit : réessayé)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    for essai in range(20):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if essai == 19:
-                raise
-            time.sleep(0.02)
-
-
 def _seul(f):
     """Lire, changer, réécrire la mémoire d'un seul tenant : sans cela un fait ajouté au même moment était perdu."""
     @functools.wraps(f)
@@ -350,6 +335,9 @@ def memoriser(information: str, categorie: str = "") -> str:
         if not appui or souvenirs.secret(text) or souvenirs.oublie(text):
             return "Non retenu : il ne l'a pas dit, ou il l'a fait oublier. N'insiste pas."
         return "Mémorisé." if add_fact(text, categorie, "auto", "suppose" if appui == "suppose" else "") else "Je le savais déjà."
+    from ..accords import dite
+    if souvenirs.secret(text) and not re.search(r"\b(?:retiens|retenir|note|memorise|souviens|souvenir|rappelle|enregistre|garde|n'oublie)\b", _plain(dite())):
+        return "Non retenu : c'est un code ou un mot de passe, et il ne t'a pas demandé de le retenir. N'insiste pas."
     added = add_fact(text, categorie)
     souvenirs.citer([text])                         # « oublie ça », « c'est faux, c'est… » juste après
     if not added:
@@ -386,8 +374,7 @@ def _save_reminders() -> None:
     now = dt.datetime.now()
     data = [[w.isoformat(), msg] + ([g] if (g := getattr(t, "genre", "")) else []) for w, msg, t in _timers if w > now]
     try:
-        REMINDERS_FILE.parent.mkdir(exist_ok=True)
-        REMINDERS_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        ecrire_json(REMINDERS_FILE, data)
     except OSError:
         pass
 
@@ -412,6 +399,18 @@ def _schedule(seconds: float, message: str, save: bool = True, genre: str = "") 
     if save:
         _save_reminders()
     return when
+
+
+def _annulable(quoi: str, when: dt.datetime) -> None:
+    """« Annule ça » juste après : c'est ce minuteur qui part, pas l'action d'avant."""
+    from . import annulation
+
+    def defaire() -> None:
+        for x in [x for x in _timers if x[0] == when]:
+            x[2].cancel()
+            _timers.remove(x)
+        _save_reminders()
+    annulation.record(quoi, defaire)
 
 
 def restore_reminders() -> list[str]:
@@ -448,6 +447,7 @@ def attendre(secondes: float) -> str:
       ["secondes"])
 def minuteur(secondes: int, message: str = "Le minuteur est terminé.") -> str:
     when = _schedule(max(1, int(secondes)), message, genre="minuteur")
+    _annulable("minuteur", when)
     return f"Minuteur lancé, fin à {when:%H:%M:%S}."
 
 
@@ -464,7 +464,7 @@ def rappel(heure: str, message: str, jour: str = "") -> str:
     except ValueError as e:
         return f"ERREUR : {e}."
     prefixe = "" if message.startswith(("Rappel", "Réveil")) else "Rappel : "
-    _schedule((when - now).total_seconds(), prefixe + message)
+    _annulable(f"rappel « {message.removeprefix('Rappel : ').rstrip('.')[:50]} »", _schedule((when - now).total_seconds(), prefixe + message))
     return f"Rappel programmé pour {when:%d/%m à %H:%M}."
 
 

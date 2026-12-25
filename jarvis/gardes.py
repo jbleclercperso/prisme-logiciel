@@ -416,6 +416,63 @@ def sans_balises(content) -> str:
     return t
 
 
+_JETONS = re.compile(r"<\|?(?:im_start|im_end|im_sep|eot_id|end_of_turn|start_of_turn|endoftext|turn|end)\|?>(?:assistant|model)?|</s>")
+_TETE = re.compile(r"^\s*(?:\[\w+ \d\d/\d\d/\d{4} \d\d:\d\d\]|\((?:Contrôle|Image) [^)]*\)|(?:Jarvis|Assistante?|Réponse) ?:(?=\s))\s*", re.I)
+_CLES = {"reponse", "answer", "response", "text", "texte", "message", "content", "contenu", "result", "resultat", "reply", "output"}
+
+
+def sans_tete(content) -> str | None:
+    """Le texte en train de s'écrire, sans l'en-tête recopié ; None : trop tôt pour savoir si c'en est un."""
+    t = str(content or "")
+    while _TETE.match(t):
+        t = _TETE.sub("", t, count=1)
+    debut = t.lstrip()
+    if debut[:1] in "[(" and len(debut) < 200 and not re.search(r"[\])]", debut) or re.fullmatch(r"(?:Jarvis|Assistante?|Réponse) ?:?", debut.strip(), re.I):
+        return None
+    return t
+
+
+def propre(content) -> str:
+    """La réponse sans ce que le modèle recopie autour (0.45) : jetons techniques, date et heure, « Jarvis : », boîte JSON
+    d'une seule réponse, liste de sources, réponse entière écrite deux ou trois fois."""
+    import json
+    t = _JETONS.sub("", str(content or "")).strip()
+    while _TETE.match(t):
+        t = _TETE.sub("", t, count=1).strip()
+    m = re.fullmatch(r"(?:```\w*\s*)?(\{.*\})(?:\s*```)?", t, re.S)
+    if m:
+        try:
+            d = json.loads(m.group(1))
+        except ValueError:
+            d = None
+        if isinstance(d, dict):
+            dits = [v for k, v in d.items() if plat(k) in _CLES and isinstance(v, str) and v.strip()]
+            if len(dits) == 1:
+                t = dits[0].strip()
+    t = re.sub(r"\n\s*sources?\s*:.*\Z", "", t, flags=re.S | re.I).strip() or t      # liste de liens après une recherche
+    mots = t.split()
+    for fois in (3, 2):
+        n, reste = divmod(len(mots), fois)
+        if n >= 5 and not reste and mots == mots[:n] * fois:
+            return re.match(rf"(?:\S+\s+){{{n - 1}}}\S+", t).group(0)
+    return t
+
+
+_EN = re.compile(r"\b(?:the|is|are|was|were|of|and|you|your|to|in|it|this|that|with|for|have|has|can|not|i'm|it's|here|there|would|which)\b")
+_FR = re.compile(r"\b(?:le|la|les|des|du|de|et|est|un|une|je|tu|il|elle|pas|que|qui|pour|dans|sur|avec|ce|c'est|en|au)\b")
+_EN_VOULU = re.compile(r"\banglais|\benglish|tradui|traduction|\bon dit\b|se dit|chanson|paroles|chante|citation|refrain|\bcode\b|script")
+
+
+def anglais(content, demande: str = "", fini: bool = False) -> str:
+    """« anglais » : la réponse est écrite en anglais alors que JB parle français ; « peut-être » : trop court pour le dire
+    (une citation, un titre de film). fini : la réponse est entière."""
+    t = plat(content)[:400]
+    if _FR.search(t) or _EN_VOULU.search(plat(demande)) or len(_EN.findall(plat(demande))) >= 2:
+        return ""
+    n, mots = len(_EN.findall(t)), len(re.findall(r"\w+", t))
+    return "anglais" if n >= 3 and mots >= 14 or fini and n >= 2 and mots >= 4 else "peut-être" if n >= 2 else ""
+
+
 def defaut(content, demande: str = "") -> str:
     """« langue » (chinois, japonais, coréen non demandés), « boucle » (mots répétés), « balises » (réflexion) ou vide."""
     t = str(content or "")

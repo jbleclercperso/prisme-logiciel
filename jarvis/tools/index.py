@@ -482,16 +482,8 @@ def chercher_index(recherche: str, genre: str = "tout", nombre: int = 8) -> str:
 
 
 def _save_setting(active: bool) -> None:
-    import json
     runtime.config.setdefault("index", {})["actif"] = active
-    path = _config.DATA / "reglages_voix.json"
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = {}
-    saved.setdefault("index", {})["actif"] = active
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    _config.save_setting("index", "actif", active)
 
 
 @tool("index_pc",

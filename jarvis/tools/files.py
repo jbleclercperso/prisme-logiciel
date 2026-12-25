@@ -325,13 +325,17 @@ def copier(source: str, destination: str) -> str:
     from . import annulation
     dst.parent.mkdir(parents=True, exist_ok=True)
     existed = dst.exists()
+    saved = annulation.backup(dst) if existed and src.is_file() and dst.is_file() else None
+    if existed and src.is_file() and not saved:
+        return f"ERREUR : {dst.name} existe déjà dans {dst.parent.name} et je ne peux pas en garder une copie : rien n'est remplacé."
     if src.is_dir():
         shutil.copytree(src, dst, dirs_exist_ok=True)
     else:
         shutil.copy2(src, dst)
     if not dst.exists() or (src.is_file() and dst.stat().st_size != src.stat().st_size):
         return f"ERREUR : la copie est incomplète : {dst}"          # vérification : même taille que l'original
-    annulation.record(f"copie de {src.name} vers {dst.parent.name}", None if existed else (lambda: annulation.discard(dst)))
+    annulation.record(f"copie de {src.name} vers {dst.parent.name}", 
+                      (lambda: annulation.restore(saved, dst)) if saved else None if existed else (lambda: annulation.discard(dst)))
     return f"Copié et vérifié : {src} -> {dst}"
 
 
@@ -352,7 +356,7 @@ def deplacer(source: str, destination: str) -> str:
     shutil.move(str(src), str(dst))
     if not dst.exists() or src.exists():
         return f"ERREUR : le déplacement n'a pas abouti : {src} -> {dst}"
-    annulation.record(f"déplacement de {src.name} vers {dst.parent.name}", lambda: shutil.move(str(dst), str(src)))
+    annulation.record(f"déplacement de {src.name} vers {dst.parent.name}", lambda: annulation.ramener(src, dst))
     return f"Déplacé : {src} -> {dst}"
 
 
@@ -371,7 +375,7 @@ def supprimer(chemin: str) -> str:
     send2trash(str(p))
     if p.exists():
         return f"ERREUR : la suppression n'a pas abouti : {p}"
-    annulation.record(f"suppression de {p.name}", (lambda: annulation.restore(saved, p)) if saved else None)
+    annulation.record(f"suppression de {p.name}", (lambda: annulation.remettre(saved, p)) if saved else None)
     return f"Envoyé à la corbeille : {p}"
 
 
