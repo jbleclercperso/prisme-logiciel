@@ -315,15 +315,57 @@ def sans_consigne(texte: str) -> str:
 
 # --------------------------------------------------------------------------- séparer ce qui se dit de ce qui s'affiche
 _SEP = re.compile(r"^[ \t>]*(?:[-=_~—–]{3,}|\*{3,}|(?:\* ){2,}\*|(?:[-=*#\[<_]+ ?)?(?:document|doc|artefact|partie 2|deuxi[eè]me (?:partie|morceau))(?: ?[-=*#\]>:_]+)?|```(?:markdown|md)?|</?document>)[ \t]*$", re.I | re.M)
-_SEP_COLLE = re.compile(r"(?<=[.!?…»\")])[ \t]*(?:-{3,}|={3,}|—{2,})[ \t]*(?=#|\*|\n|[A-ZÉÈÀ])")
-_BLOC = re.compile(r"^(?:#{1,6}[ \t]*\S|\|.*\S|[-*•+][ \t]+\S|\d{1,2}[.)][ \t]+\S|```|>[ \t]*\S|\*\*[^*\n]{3,90}\*\*[ \t]*:?[ \t]*(?=\n))", re.M)
+_SEP_COLLE = re.compile(r"(?<=[.!?…»\")*_])[ \t]*(?:-{3,}|={3,}|—{2,})[ \t]*(?=#|\*|\n|[A-ZÉÈÀ])")
+_BLOC = re.compile(r"^(?:#{1,6}[ \t]*\S|\|.*\S|[-*•+][ \t]+\S|\d{1,2}[.)][ \t]+\S|```|>[ \t]*\S|\*\*[^*\n]{3,90}(?<![.!?…])\*\*[ \t]*:?[ \t]*(?=\n))", re.M)
 _DOUTE = re.compile(r"(?:^|\n)[ \t]*(?:[-=_~*#>|`<\[—–•+]|\d{1,2}[.)]?|D(?:o(?:c(?:u(?:m(?:e(?:n(?:t)?)?)?)?)?)?)?|P(?:a(?:r(?:t(?:i(?:e)?)?)?)?)?)?[^\n]{0,14}$")
-_HORODATE = re.compile(r"^\s*\[?(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+)?\d{1,2}/\d{1,2}/\d{4}\s+(?:à\s+)?\d{1,2}[:h]\d{2}\]?\s*[:.–—-]?\s*", re.I)
-_DATE_EN_ROUTE = re.compile(r"^\s*\[?(?:l(?:u(?:n(?:d(?:i)?)?)?)?|m(?:a(?:r(?:d(?:i)?)?)?)?|m(?:e(?:r(?:c(?:r(?:e(?:d(?:i)?)?)?)?)?)?)?|j(?:e(?:u(?:d(?:i)?)?)?)?|"
-                            r"v(?:e(?:n(?:d(?:r(?:e(?:d(?:i)?)?)?)?)?)?)?|s(?:a(?:m(?:e(?:d(?:i)?)?)?)?)?|d(?:i(?:m(?:a(?:n(?:c(?:h(?:e)?)?)?)?)?)?)?)?"
-                            r"(?:\s+\d[\d/: h]*|\s*|\d[\d/: h]*)\]?\s*$", re.I)       # « Vendredi 25/12… » en train de s'écrire : attendre
-_ETIQ = re.compile(r"^\s*(?:(?:1[).]|\*+|#+)\s*)?(?:[àa] (?:dire|voix haute)|voix(?: haute)?|premier morceau|partie 1|phrases? [àa] dire|oral)\s*\**\s*:\s*\**\s*", re.I)
-_PENSE = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)|<\|[^|>\n]{0,40}\|?>", re.S)
+_JOUR = r"(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)"
+_MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+
+def _debuts(mots) -> str:
+    """Tout ce qui peut devenir l'un de ces mots en train de s'écrire : « v », « ven », « vendredi »."""
+    def un(mot):
+        out = ""
+        for lettre in reversed(mot):
+            out = re.escape(lettre) + (f"(?:{out})?" if out else "")
+        return out
+    return "(?:" + "|".join(un(m) for m in mots) + ")"
+
+
+# Ce que les modèles écrivent parfois avant la vraie première phrase : la date recopiée de la demande (« Vendredi 25/12/2026
+# 03:27 » seul sur sa ligne, à CHAQUE réponse du 26 milliards), une étiquette copiée de la consigne (« À voix haute : »)
+_HORODATE = re.compile(rf"^\s*\[?(?:{_JOUR},?\s+)?\d{{1,2}}/\d{{1,2}}/\d{{4}},?\s+(?:à\s+)?\d{{1,2}}\s?[:h]\s?\d{{2}}\]?[ \t]*(?:[:.,–—-](?=\s|$))?\s*|"
+                       rf"^\s*\[?(?:le )?{_JOUR} \d{{1,2}}(?:er)? (?:{'|'.join(_MOIS)}|fevrier|aout|decembre)(?: \d{{4}})?(?:,? (?:à |il est )?\d{{1,2}} ?[h:](?: ?\d{{2}})?)?\]?[ \t.,:]*\n\s*", re.I)
+_DATE_EN_ROUTE = re.compile(rf"^\s*\[?(?:le )?(?:{_debuts(('lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'))}?\s*|(?:{_JOUR},?\s+)?\d[\d/:, hà]*\]?[ \t]*[:.,–—-]?\s*|"
+                            rf"{_JOUR} \d{{1,2}}(?:er)? {_debuts(_MOIS)}?[ ,]*\d{{0,4}}[ ,]*(?:à ?)?\d{{0,2}} ?[h:]? ?\d{{0,2}}\]?[ .,:]*)$", re.I)
+_ETIQUETTES = ("d'abord une ou deux phrases à voix haute", "une ou deux phrases à voix haute", "deux phrases à voix haute", "phrases à voix haute", "phrase à voix haute",
+               "à voix haute", "à dire à voix haute", "à dire", "voix haute", "voix", "oral", "à l'oral", "partie orale", "partie 1", "premier morceau", "phrases à dire", "phrase à dire",
+               "réponse à voix haute", "résumé à voix haute", "introduction à voix haute", "l'essentiel à voix haute")
+_ETIQ = re.compile(rf"^\s*(?:(?:1[).]|\*+|#+|\[|\()\s*)*(?:{'|'.join(sorted(map(re.escape, _ETIQUETTES), key=len, reverse=True))})[ \t]*(?:\([^)\n]{{0,40}}\))?[\])]?\**[ \t]*(?::\**[ \t]*|(?=\n))\s*", re.I)
+_PENSE = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)|<\|channel\|?>\s*(?:thought|analysis|commentary).*?(?:<channel\|>|<\|end\|>|\Z)|"
+                    r"<\|?channel\|?>(?:\s*final\b)?|<\|[^|>\n]{0,40}\|?>", re.S)
+
+
+_CADRE = re.compile(r"^\s*(?:[-=_*—–]{3,}|```(?:markdown|md)?)[ \t]*\n\s*", re.I)
+
+
+def _sans_tete(texte: str) -> str:
+    """Le texte à partir de sa vraie première phrase."""
+    while True:
+        t = _CADRE.sub("", _ETIQ.sub("", _HORODATE.sub("", texte, count=1), count=1), count=1)
+        if t == texte:
+            return t
+        texte = t
+
+
+def _tete_en_route(texte: str) -> bool:
+    """La réponse commence-t-elle peut-être par une date ou une étiquette, pas encore finie d'écrire ? On attend."""
+    x = re.sub(r"^(?:[\s*#\[(]|1[).](?=\s|$))+", "", texte.replace("’", "'")).lower().rstrip(" *:])")
+    if re.fullmatch(r"\s*(?:`{1,3}[a-z]*|[-=_*—–]+)[ \t]*", texte, re.I):
+        return True
+    return bool(_DATE_EN_ROUTE.match(texte)) or len(x) < 45 and any(e.startswith(x) for e in _ETIQUETTES)
+
+
 _FIN_PHRASE = re.compile(r"[.!?…]+[»\")]*(?=\s|$)")
 _ABREGE = re.compile(r"(?:\b(?:M|Mme|Mlle|Dr|St|Ste|av|apr|etc|cf|ex|vol|chap|n°|p|J|C)|\b[A-Z])\.$")
 _POLI = re.compile(r"(?:n'h[ée]site pas|(?:veux|souhaites|voudrais|aimerais)[- ]tu|si tu (?:veux|souhaites|as (?:d'autres|besoin))|dis[- ]moi si|je reste [àa] ta disposition|j'esp[èe]re que|(?:la |cette )?mise en forme|(?:ce|le) (?:document|texte|r[ée]sum[ée]) (?:respecte|suit|est (?:conforme|pr[êe]t))|voil[àa],? (?:j'esp|le doc|ton))", re.I)
@@ -368,6 +410,7 @@ class Decoupeur:
         self.brut, self.dit, self.md = "", "", ""
         self.net = False                    # séparation franche (tirets, titre) ; sinon devinée d'après la longueur
         self._coupe: int | None = None
+        self._dit_du_document = False       # la voix a pris sa phrase dans le document (il a commencé sans rien à dire)
 
     # --- où finit ce qui se dit ---------------------------------------------------------------------------
     def _chercher(self, t: str, fini: bool) -> tuple[int, int, bool] | None:
@@ -382,10 +425,20 @@ class Decoupeur:
         m = _SEP_COLLE.search(t)
         if m and (best is None or m.start() < best[0]):
             best = (m.start(), m.end(), True)
-        m = _BLOC.search(t)
+        m = re.search(r"\n[ \t]*2[.)][ \t]*\n?(?=#)", t)        # « 1. la phrase, 2. le document » : numérotés comme dans la consigne
         if m and (best is None or m.start() < best[0]):
-            avant = t[:m.start()].strip()
-            if best is None or len(avant) < 12 or best[0] - m.start() > 200:    # titre avant les tirets : le document d'abord
+            best = (m.start(), m.end(), True)
+        m = _BLOC.search(t)
+        if m and not t[:m.start()].strip() and re.match(r"[-•+\d]", m.group(0)) and not re.search(r"^(?:#|\|)", t, re.M if best is None else 0):
+            if best is not None and best[0] - m.start() < 420:
+                return best                                 # ce qui se dit, écrit en puces ou numéroté
+            if best is None and not fini and len(t) - m.start() < 420:
+                return None                                 # on ne sait pas encore : la voix commence, la page attend
+        if m and (best is None or m.start() < best[0]):
+            avant, code = t[:m.start()].strip(), best is not None and t[best[0]:best[1]].strip() == "```"
+            # un titre, un tableau, du code avant les tirets : le document a déjà commencé (ils ne sont qu'un filet) ;
+            # une ligne en gras ou une puce, elle, peut encore faire partie de ce qui se dit
+            if best is None or code or len(avant) < 12 or m.group(0)[0] in "#|`" or best[0] - m.start() > 200:
                 return (m.start(), m.start(), True)
         return best
 
@@ -401,19 +454,17 @@ class Decoupeur:
         return None
 
     def _parler(self, texte: str, fini: bool) -> None:
-        texte = _ETIQ.sub("", _HORODATE.sub("", _PENSE.sub("", texte)))      # la date recopiée de la demande
-        if not fini and _DATE_EN_ROUTE.match(texte):
-            return
         if not fini:                                        # seulement des mots entiers, hors d'une marque en cours
             d = _DOUTE.search(texte)
             if d:
                 texte = texte[:d.start()]
             texte = re.sub(r"\S*$", "", texte)
             texte = re.sub(r"[-=—]+\s*$", "", texte)
-            for marque in ("**", "`"):
-                if texte.count(marque) % 2:
-                    texte = texte[:texte.rindex(marque)]
-            if texte.count("[") > texte.count("]"):
+            for marque, large in (("**", 48), ("`", 60)):
+                i = texte.rfind(marque) if texte.count(marque) % 2 else -1
+                if i >= 0 and len(texte) - i < large and (marque == "`" or not texte[:i].rsplit("\n", 1)[-1].strip()):
+                    texte = texte[:i]                       # une ligne qui s'ouvre en gras : un titre, peut-être
+            if texte.count("[") > texte.count("]") and len(texte) - texte.rindex("[") < 160:
                 texte = texte[:texte.rindex("[")]
         net = oral(texte)
         ph, garde = phrases(net), ""
@@ -421,7 +472,10 @@ class Decoupeur:
             if i >= MAX_PHRASES or len(garde) > MAX_DIT * 0.6:      # sur les phrases déjà finies : jamais coupée au milieu
                 break
             garde += (" " if garde else "") + p
-        net = re.sub(r"\s+", " ", garde)
+        self._ajouter(re.sub(r"\s+", " ", garde), fini)
+
+    def _ajouter(self, net: str, fini: bool) -> None:
+        """À la voix, ce que `net` a de plus que ce qui est déjà parti."""
         if self.dit and not net.startswith(self.dit.rstrip()) and len(self.dit) < 40 and len(net) > 25:
             self.dit = ""                                   # les premiers mots étaient une étiquette (date, « À dire ») : la vraie phrase suit
         if net.startswith(self.dit) and len(net) > len(self.dit):
@@ -431,7 +485,13 @@ class Decoupeur:
                 self.dit += " "
 
     def _du_document(self, fini: bool) -> None:
-        """Le modèle a commencé par le document : la voix prend la première vraie phrase."""
+        """Le modèle a commencé par le document : la voix prend la première vraie phrase (après le titre, s'il était
+        déjà en train d'être dit)."""
+        deja = self.dit.strip()
+        if deja and not re.search(r"[.!?…]$", deja):
+            ligne = next((x for x in (oral(y) for y in self.md.split("\n")) if x.startswith(deja)), "")
+            deja = (ligne or deja).rstrip(" .:") + "."
+            self._ajouter(deja + " ", True)
         for b in re.sub(r"```.*?(?:```|\Z)", "", self.md, flags=re.S).split("\n"):
             b = b.strip()
             if not b or re.match(r"[#|>`]|[-*•+] |\d+[.)] |\*[^*]+\*$|\[", b):
@@ -439,10 +499,13 @@ class Decoupeur:
             ph = phrases(oral(b))
             ph = [p for p in ph if re.search(r"[.!?…]", p[-2:])]
             if ph and len(ph[0]) > 25:
-                self.dit = " ".join(ph[:2]) if len(ph[0]) < 90 and len(ph) > 1 else ph[0]
-                self.dire(self.dit + " ")
+                x = " ".join(ph[:2]) if len(ph[0]) < 90 and len(ph) > 1 else ph[0]
+                if x not in deja:
+                    self.dit = (deja + " " + x).strip()
+                    self.dire(x + " ")
+                self._dit_du_document = True
                 return
-        if fini:
+        if fini and not deja:
             t = titre_de(self.md)
             self.dit = f"Voilà : {t}." if t else "C'est affiché."
             self.dire(self.dit)
@@ -453,6 +516,9 @@ class Decoupeur:
 
     def _avancer(self, fini: bool) -> None:
         t = _PENSE.sub("", self.brut)
+        if not fini and not self.net and _tete_en_route(t):
+            return
+        t = _sans_tete(t)
         if not self.net:
             c = self._chercher(t, fini)
             if c is not None and c[0] <= 900 + (10 ** 6 if fini else 0):
@@ -468,23 +534,26 @@ class Decoupeur:
         if t[:self._fin_dit].strip():
             self._parler(t[:self._fin_dit], True)
         self.md = nettoyer_md(t[self._coupe:], fini)
-        if self.net and not self.dit:
+        if self.net and not self._dit_du_document and (not self.dit or not t[:self._fin_dit].strip()):
             self._du_document(fini)
         if self.md:
             self.ecrire(self.md)
+
+    def _texte(self) -> str:
+        return _sans_tete(_PENSE.sub("", self.brut))
 
     def fin(self) -> tuple[str, str]:
         """(ce qui a été dit, le document) ; document vide si la réponse n'en contenait pas."""
         self._avancer(True)
         if self.net and self.md:                            # phrases de trop avant les tirets : gardées en chapeau
             dites = re.sub(r"\W+", "", self.dit)
-            reste = [p for p in phrases(oral(_ETIQ.sub("", _HORODATE.sub("", _PENSE.sub("", self.brut)[:self._fin_dit])))) if re.sub(r"\W+", "", p) not in dites]
+            reste = [p for p in phrases(oral(self._texte()[:self._fin_dit])) if re.sub(r"\W+", "", p) not in dites]
             if reste:
                 self.md = _chapeau(self.md, " ".join(reste))
         elif not self.md:                                   # réponse courte sans repère : tout a été dit
-            tout = re.sub(r"\s+", " ", oral(_ETIQ.sub("", _HORODATE.sub("", _PENSE.sub("", self.brut)))))
+            tout = re.sub(r"\s+", " ", oral(self._texte()))
             if len(tout) > len(self.dit.strip()) + 2:       # plus long que ce qui se dit : le reste s'affiche
-                self.md = nettoyer_md(_PENSE.sub("", self.brut), True)
+                self.md = nettoyer_md(self._texte(), True)
         self.dit = self.dit.strip()
         return self.dit, self.md
 
@@ -671,6 +740,23 @@ def reglage(config: dict) -> str:
     return v if v in ("auto", "documents", "jamais") else "auto"
 
 
+def _deballer(texte: str) -> str:
+    """Réponse rendue en JSON par un petit modèle ({"dire": "…", "document": "…"}) : remise dans la forme attendue."""
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", texte.strip())
+    if not (t.startswith("{") and t.endswith("}")):
+        return texte
+    try:
+        import json
+        d = json.loads(t, strict=False)
+    except ValueError:
+        return texte
+    mots = [str(v).strip() for v in d.values() if isinstance(v, str) and str(v).strip()]
+    if not mots:
+        return texte
+    long = max(mots, key=len)
+    return mots[0] + "\n---\n" + long if mots[0] != long and len(long) > 80 else long
+
+
 class Seance:
     CADENCE = 0.07                          # secondes entre deux mises à jour de l'encadré
 
@@ -682,7 +768,7 @@ class Seance:
         self.fini = False
         self.joint, self.partiel = 0, False         # longueur du document joint ; trop long, seul son début l'a été
         self.contenu, self._avant = False, True     # quelque chose y est écrit ; l'encadré était-il déjà ouvert ?
-        self.tronque = False                # le modèle s'est arrêté avant la fin
+        self.tronque, self._garde = False, ""       # le modèle s'est arrêté avant la fin ; début de réponse en JSON
         self.prete = False                  # la forme attendue est déjà dans la demande gardée par le cerveau
 
     # --- la demande
@@ -721,7 +807,11 @@ class Seance:
             self.relais(morceau)
 
     def recoit(self, morceau: str) -> None:
-        self.coupe.recoit(morceau)
+        if not self.coupe.brut and (self._garde + str(morceau or "")).lstrip()[:1] == "{":
+            self._garde += str(morceau)                 # du JSON : déballé à la fin, jamais lu tel quel
+            return
+        self.coupe.recoit(self._garde + str(morceau or ""))
+        self._garde = ""
 
     def _entier(self, md: str) -> str:
         if self.base is not None and self.modif[0] == "ajouter":
@@ -770,8 +860,11 @@ class Seance:
         """Range la réponse finale. Renvoie ce qui est dit (et noté dans la conversation)."""
         self.fini = True
         flux = self.coupe
+        if self._garde:
+            flux.recoit(_deballer(self._garde))
+            self._garde = ""
         dit, md = flux.fin() if flux.brut else ("", "")
-        reponse = str(reponse or "").strip()
+        reponse = _deballer(str(reponse or "").strip())
         if reponse and not coupee:
             net = Decoupeur()
             net.recoit(reponse)

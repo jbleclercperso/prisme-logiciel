@@ -288,6 +288,33 @@ def test_ouvert_tout_de_suite_referme_si_rien():
     assert it["donnees"]["md"].startswith("# Dune") and not it["donnees"]["vivant"] and "interrompue" in it["donnees"]["note"]
 
 
+def test_premiers_mots_sans_attendre():
+    """Vrai modèle de 26 milliards : la date recopiée seule sur sa ligne retenait la voix jusqu'aux tirets."""
+    for tete in ("", "Vendredi 25/12/2026 03:27\n\n", "[vendredi 25/12/2026 03:27] ", "Vendredi 25 décembre 2026.\n\n", "**À dire :** ", "À voix haute :\n",
+                 "D'abord une ou deux phrases à voix haute :\n", "### Voix haute\n", "<|channel>thought\nbon ---\n<channel|>", "---\n", "```markdown\n"):
+        recu, n, d = [], 0, None
+        d = D.Decoupeur(lambda m: recu.append((n, m)))
+        for x in (tete + DIT + "\n---\n" + DOC):
+            n += 1
+            d.recoit(x)
+        assert recu[0][0] - len(tete) < 30 and d.fin()[:1] == (DIT,), (tete, recu[:2])
+    code = "# Installer Python\n\n## Étapes\n1. **Télécharge** : le fichier\n\n```powershell\npython --version\n```\n\nVoilà ce qui doit s'afficher."
+    puces = ". ".join(("- Dune est un roman immense", "\n- C'est l'histoire de Paul")) + "."
+    for texte, dit, md in ((DIT + "\n\n" + code, DIT, code),                       # la fin d'un bloc de code n'est pas un séparateur
+                           ("**" + DIT + "**\n---\n" + DOC, DIT, DOC), ("**" + DIT + "** --- " + DOC, DIT, DOC),
+                           (puces + "\n---\n" + DOC, "Dune est un roman immense. C'est l'histoire de Paul.", DOC),
+                           ("1. " + DIT + "\n2. " + DOC, DIT, DOC)):
+        for pas in (1, 5, 10 ** 6):
+            d = D.Decoupeur()
+            for i in range(0, len(texte), pas):
+                d.recoit(texte[i:i + pas])
+            assert d.fin() == (dit, md), (pas, texte[:40], d.fin())
+    c, faux = coeur()                               # le petit modèle répond en JSON : déballé, rien n'est lu tel quel
+    faux.reponses = [json.dumps({"dire": DIT, "document": DOC}, ensure_ascii=False)]
+    dits = []
+    assert c.ask("résume-moi Dune", stream=dits.append) == DIT and A._etat["items"][-1]["donnees"]["md"] == DOC and "{" not in "".join(dits)
+
+
 def test_date_recopiee():
     """« [vendredi 25/12/2026 10:12] … » : la date glissée devant la demande n'est ni dite, ni un frein pour la voix."""
     c, faux = coeur()

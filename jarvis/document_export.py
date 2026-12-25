@@ -90,6 +90,7 @@ def ecrire_pdf(item: dict, md: str, chemin: Path) -> str:
         src, sortie = Path(tmp) / "page.html", Path(tmp) / "sortie.pdf"
         src.write_text(page, encoding="utf-8")
         cmd = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+               "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-pings",      # rien ne sort du PC
                f"--user-data-dir={Path(tmp) / 'profil'}", "--no-pdf-header-footer", "--virtual-time-budget=3000",
                f"--print-to-pdf={sortie}", src.as_uri()]
         if hasattr(os, "geteuid") and os.geteuid() == 0:    # essais sous Linux, en root
