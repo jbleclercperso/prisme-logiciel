@@ -424,8 +424,8 @@ def format_html(fragment: str) -> bytes:
 def presse_papiers(texte: str, html: str = "") -> bool:
     """Texte simple et version mise en forme, ensemble : chaque logiciel prend ce qu'il sait coller."""
     if sys.platform != "win32" or not html:
-        import pyperclip
-        pyperclip.copy(texte)
+        from . import presse
+        presse.copier(texte)
         return True
     import ctypes
     from ctypes import wintypes as w

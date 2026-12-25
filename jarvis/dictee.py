@@ -865,18 +865,18 @@ class Bureau:
         return pyautogui
 
     def ecrire(self, texte: str) -> str:
-        import pyperclip
+        from . import presse
         clavier = self._clavier()
         # dans un terminal, chaque retour à la ligne collé lancerait ce qui précède comme une commande
         terminal = self.u and re.search(r"cascadia|consolewindow|mintty|putty", str(self.classe(self.active())), re.I)
         texte = re.sub(r"\s*\n\s*", " ", texte) if terminal else texte.replace("\n", "\r\n")
         try:
-            avant = pyperclip.paste()
+            avant = presse.lire()
         except Exception:
             avant = None
         if avant is not None and avant != self._colle:
             self._ancien = avant                    # au début, ou s'il a copié autre chose entre-temps
-        pyperclip.copy(texte)
+        presse.copier(texte)
         self._colle, self._quand = texte, time.monotonic()
         clavier.hotkey("ctrl", "v")
         time.sleep(0.15)
@@ -891,9 +891,9 @@ class Bureau:
             return
         time.sleep(max(0.0, 1.0 - (time.monotonic() - self._quand)))
         try:
-            import pyperclip
-            if pyperclip.paste() == self._colle:
-                pyperclip.copy(self._ancien)
+            from . import presse
+            if presse.lire() == self._colle:
+                presse.copier(self._ancien)
         except Exception as e:
             print(f"[dictée] presse-papiers : {type(e).__name__}: {e}")
         self._ancien = self._colle = None
@@ -1074,8 +1074,8 @@ def _seance(core, listener, voice, beep, d: Depart, stop, bureau, propre, attent
     bilan = raison + s.bilan()
     if s.texte != s.tape:                           # rien ne se perd
         try:
-            import pyperclip
-            pyperclip.copy(s.texte)
+            from . import presse
+            presse.copier(s.texte)
             bilan += " Le texte est dans le presse-papiers."
         except Exception:
             bilan += " Le texte est dans ma fenêtre."

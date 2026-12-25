@@ -791,13 +791,13 @@ def _rendre_presse_papiers(ancien: str, le_mien: str) -> None:
     _prete.update(moi)
 
     def plus_tard() -> None:
-        import pyperclip
+        from .. import presse
         time.sleep(RENDRE_APRES)
         if _prete != moi:
             return                                  # un autre texte a été collé depuis : il s'en charge
         try:
-            if ancien and net(pyperclip.paste()) == net(le_mien):
-                pyperclip.copy(ancien)
+            if ancien and net(presse.lire()) == net(le_mien):
+                presse.copier(ancien)
         except Exception:
             pass
         _prete.update(mien=None, ancien="")
@@ -855,12 +855,12 @@ def taper_texte(texte: str, entree: bool = False) -> str:
         if fin:
             ok = e.appuyer("entree", len(fin)) and ok
     else:
-        import pyperclip
+        from .. import presse
         try:
-            ancien = pyperclip.paste()
+            ancien = presse.lire()
         except Exception:
             ancien = ""
-        pyperclip.copy(texte)
+        presse.copier(texte)
         ok = e.appuyer("maj+inser" if f.exe in bureau.TERMINAUX else "ctrl+v")
         time.sleep(0.15)
         _rendre_presse_papiers(ancien, texte)
@@ -902,11 +902,11 @@ def raccourci_clavier(touches: str, repetitions: int = 1) -> str:
 @tool("presse_papiers", "Lit ou remplace le contenu du presse-papiers.",
       {"action": {"type": "string", "enum": ["lire", "ecrire"]}, "texte": {"type": "string"}}, ["action"])
 def presse_papiers(action: str, texte: str = "") -> str:
-    import pyperclip
+    from .. import presse
     if action == "ecrire":
-        pyperclip.copy(texte)
+        presse.copier(texte)
         return "Copié dans le presse-papiers."
-    return pyperclip.paste()[:8000] or "(presse-papiers vide)"
+    return presse.lire()[:8000] or "(presse-papiers vide)"
 
 
 def window_box(titre: str):
