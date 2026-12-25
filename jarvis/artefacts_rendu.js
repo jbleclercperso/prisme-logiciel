@@ -18,30 +18,40 @@
   .p-photo .p-msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--doux); font-size:12px; z-index:1; }
   .p-chips { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:0 0 10px; }
   .p-chip { background:var(--verre); border:1px solid var(--bord); border-radius:12px; padding:7px 8px; text-align:center; min-width:0; }
-  .p-chip b { display:block; font:600 15px/1.15 "Segoe UI Variable Display","Segoe UI",sans-serif; font-variant-numeric:tabular-nums;
-              background:linear-gradient(90deg,#fff,#d9d4ff); -webkit-background-clip:text; color:transparent; }
-  .p-chip span { display:block; color:var(--doux); font-size:10.5px; letter-spacing:.04em; text-transform:uppercase; margin-top:2px; }
+  .p-chip b { display:block; font:600 15px/1.15 var(--titre); font-variant-numeric:tabular-nums;
+              color:var(--encre); }
+  .p-chip span { display:block; color:var(--doux); font-size:11.5px; margin-top:2px; }
   .p-carte { background:var(--verre); border:1px solid var(--bord); border-radius:14px; padding:10px 12px; margin-bottom:8px; }
-  .p-titre { font-size:11px; color:var(--doux); text-transform:uppercase; letter-spacing:.09em; font-weight:600; margin:0 0 7px;
+  .p-titre { font:600 14px/1.3 var(--titre); color:var(--encre); margin:0 0 8px;
              display:flex; justify-content:space-between; }
+  .p-titre span + span { color:var(--tres-doux); font-weight:400; font-size:12px; }
   .p-ingr { display:grid; grid-template-columns:1fr 1fr; gap:3px 12px; }
   .p-ingr div { display:flex; gap:7px; align-items:baseline; font-size:13px; min-width:0; cursor:pointer; }
-  .p-ingr i { flex:none; width:6px; height:6px; border-radius:50%; background:linear-gradient(135deg,var(--a1),var(--a2)); transform:translateY(-1px); }
-  .p-ingr div.coche { opacity:.4; text-decoration:line-through; }
+  .p-ingr i { flex:none; width:13px; height:13px; border-radius:4px; border:1.5px solid var(--tres-doux); transform:translateY(2px); }
+  .p-ingr div:hover i { border-color:var(--encre); }
+  .p-ingr div.coche i { background:var(--ok); border-color:var(--ok); }
+  .p-ingr div.coche span { color:var(--tres-doux); text-decoration:line-through; }
   .p-ingr small { color:var(--doux); font-size:11.5px; white-space:nowrap; }
   .p-etape { display:grid; grid-template-columns:24px 1fr; gap:9px; align-items:start; padding:5px 0; font-size:13px; line-height:1.42; }
   .p-etape + .p-etape { border-top:1px solid rgba(255,255,255,.045); }
-  .p-n { width:24px; height:24px; border-radius:8px; display:grid; place-items:center; font:700 12px "Segoe UI Variable Display","Segoe UI",sans-serif;
-         background:linear-gradient(135deg,rgba(139,124,255,.28),rgba(255,110,138,.22)); border:1px solid rgba(139,124,255,.35); }
-  .p-astuce { font-size:12.5px; color:var(--doux); padding:8px 11px; border-radius:12px; background:rgba(255,209,102,.07);
-              border:1px solid rgba(255,209,102,.18); }
-  .p-astuce b { color:#ffd166; font-weight:600; }
+  .p-n { width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font:600 12px var(--titre); color:var(--encre);
+         background:var(--verre2); }
+  .p-etape.fait .p-n { background:var(--ok); color:#06140d; } .p-etape.fait > div + div { color:var(--tres-doux); } .p-recette .p-etape { cursor:pointer; }
+  .p-etape > div + div { padding-top:2px; }
+  .p-astuce { margin-bottom:4px; }
+  @media (min-width:620px) {
+    .p-recette { display:grid; grid-template-columns:minmax(210px, 2fr) 3fr; gap:0 12px; align-items:start; }
+    .p-recette > .large { grid-column:1 / -1; } .p-recette .p-ingr { grid-template-columns:1fr; gap:7px; } .p-recette .p-photo { height:260px; }
+    .p-recette .p-etape, .p-recette .p-ingr div { font-size:14.5px; } .p-recette .p-carte { padding:14px 16px; }
+  }
+  .p-astuce { font-size:12.5px; color:var(--doux); padding:8px 11px; border-radius:12px; background:var(--surface); }
+  .p-astuce b { color:var(--encre); font-weight:600; }
   /* mémoire */
   .p-jauge { background:var(--verre); border:1px solid var(--bord); border-radius:14px; padding:9px 12px 10px; margin-bottom:7px; }
   .p-jauge .p-l { display:flex; align-items:baseline; gap:8px; }
   .p-jauge .p-l b { font-weight:600; font-size:13px; }
   .p-jauge .p-l span { color:var(--doux); font-size:11.5px; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .p-jauge .p-l em { font:600 18px/1 "Segoe UI Variable Display","Segoe UI",sans-serif; font-style:normal; font-variant-numeric:tabular-nums; }
+  .p-jauge .p-l em { font:600 18px/1 var(--titre); font-style:normal; font-variant-numeric:tabular-nums; }
   .p-rail { height:8px; border-radius:6px; background:rgba(255,255,255,.07); overflow:hidden; margin-top:7px; }
   .p-rail i { display:block; height:100%; width:0; border-radius:6px; transition:width 1.1s cubic-bezier(.2,.8,.2,1); }
   .p-rail.chaud i { box-shadow:0 0 12px rgba(255,110,138,.55); }
@@ -89,13 +99,13 @@
   .p-dos .p-nm small bdi { direction:ltr; unicode-bidi:isolate; }
   .p-dos .p-rail { height:6px; margin-top:6px; }
   .p-dos .p-val { text-align:right; white-space:nowrap; }
-  .p-dos .p-val b { display:block; font:600 14.5px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif; font-variant-numeric:tabular-nums; }
+  .p-dos .p-val b { display:block; font:600 14.5px/1.2 var(--titre); font-variant-numeric:tabular-nums; }
   .p-dos .p-val span { color:var(--doux); font-size:11.5px; font-variant-numeric:tabular-nums; }
   /* liste générique */
   .p-intro { font-size:13.5px; line-height:1.45; margin:0 0 9px; color:var(--encre); }
   .p-point { display:grid; grid-template-columns:10px 1fr; gap:9px; align-items:baseline; padding:5px 0; font-size:13px; line-height:1.42; }
   .p-point + .p-point { border-top:1px solid rgba(255,255,255,.045); }
-  .p-point i { width:6px; height:6px; border-radius:50%; background:linear-gradient(135deg,var(--a1),var(--a2)); transform:translateY(-2px); }
+  .p-point i { width:5px; height:5px; border-radius:50%; background:var(--tres-doux); transform:translateY(-2px); }
   .p-point b, .p-etape b { font-weight:600; }
   .p-table { width:100%; border-collapse:collapse; font-size:12.5px; }
   .p-table th { text-align:left; color:var(--doux); font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; font-weight:600;
@@ -111,9 +121,9 @@
   /* ------------------------------------------------------------------ recette */
   R.recette = function (item, el) {
     const d = item.donnees || {};
-    const photo = d.photo
+    const photo = !d.photo && d.photo_etat === "aucune" ? "" : d.photo        // pas de photo : pas de cadre vide
       ? `<div class="p-photo"><img src="${e(d.photo)}" alt="">${d.source_photo ? `<span class="p-src">${e(d.source_photo)}</span>` : ""}</div>`
-      : `<div class="p-photo${d.photo_etat === "aucune" ? "" : " attente"}"><div class="p-msg">${d.photo_etat === "aucune" ? "Pas de photo trouvée" : "Photo en préparation…"}</div></div>`;
+      : `<div class="p-photo attente"><div class="p-msg">Photo en préparation…</div></div>`;
     const chip = (v, l) => `<div class="p-chip"><b>${e(v || "—")}</b><span>${e(l)}</span></div>`;
     const chips = `<div class="p-chips entree" ${d8(1)}>${chip(d.preparation, "Préparation")}${chip(d.cuisson, "Cuisson")}${chip(d.portions, "Personnes")}</div>`;
     const ingr = (d.ingredients || []).map(x => typeof x === "string" ? { nom: x } : x);
@@ -123,8 +133,13 @@
     const etH = et.length ? `<div class="p-carte entree" ${d8(3)}><div class="p-titre"><span>Étapes</span><span>${et.length}</span></div>
       ${et.map((s, i) => `<div class="p-etape"><div class="p-n">${i + 1}</div><div>${gras(s)}</div></div>`).join("")}</div>` : "";
     const ast = d.astuce ? `<div class="p-astuce entree" ${d8(4)}><b>Astuce</b> · ${e(d.astuce)}</div>` : "";
-    el.innerHTML = `<div class="entree">${photo}</div>` + chips + ingrH + etH + ast;
-    el.querySelectorAll(".p-ingr div").forEach(x => x.onclick = () => x.classList.toggle("coche"));
+    el.innerHTML = `<div class="p-recette">${photo ? `<div class="entree large">${photo}</div>` : ""}<div class="large">${chips}</div>${ingrH}${etH}<div class="large">${ast}</div></div>`;
+    const vus = new Set(d.coches || []);                                      // ce qu'il a coché reste coché
+    const cocher = (sel, cl, p) => el.querySelectorAll(sel).forEach((x, i) => {
+      x.classList.toggle(cl, vus.has(p + i));
+      x.onclick = () => { const oui = x.classList.toggle(cl); vus[oui ? "add" : "delete"](p + i); d.coches = [...vus]; act("cocher", { ident:item.ident, cle:p + i, oui }); };
+    });
+    cocher(".p-ingr div", "coche", "i"); cocher(".p-etape", "fait", "e");
     const img = el.querySelector(".p-photo img");
     if (img) img.addEventListener("load", () => window.dispatchEvent(new Event("resize")));
   };

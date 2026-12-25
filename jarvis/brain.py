@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import gardes, tools
+from . import document, gardes, tools
 from .gardes import LECTURE, actions_manquantes, ordre_complexe      # noqa: F401  (repris par les tests et les bancs)
 from .tools.extras import load_memory
 
@@ -785,6 +785,8 @@ class OllamaBrain(Brain):
         """Caractères que la fenêtre peut recevoir, la place de la réponse (et de la réflexion) mise de côté."""
         long = re.search(r"en detail|\bexplique|\braconte|\bdeveloppe|\bhistoire|\betapes\b|\bredige|\becris", gardes.plat(getattr(self, "_demande", "")))
         reserve = 1800 if getattr(self, "_complexe", False) else 1400 if long else 800      # 800 jetons coupaient un long récit
+        if document.en_cours():                     # la place d'un document entier
+            reserve = 2300
         return int((self._window(model) - reserve) * self.ratio)
 
     def _fixe(self, sent_tools: list) -> int:
@@ -952,7 +954,7 @@ class OllamaBrain(Brain):
         if getattr(r, "status_code", 200) >= 400 or not (stream and hasattr(r, "iter_lines")):
             return {"reponse": r}
         msg, last, pense, mal = {"role": "assistant", "content": ""}, {}, "", ""
-        porte = self._porte = _Porte(self)
+        porte = self._porte = document.Porte(self) if document.en_cours() else _Porte(self)
         try:
             for raw in r.iter_lines():
                 if not raw:
@@ -973,7 +975,7 @@ class OllamaBrain(Brain):
                 if self._stop:
                     break
                 if chunk or part.get("thinking"):
-                    mal = gardes.defaut(msg["content"][-400:], self._demande) if chunk else \
+                    mal = gardes.defaut(document.prose(msg["content"][-400:]), self._demande) if chunk else \
                         ("boucle" if gardes.defaut(pense[-300:], self._demande) == "boucle" else "")
                     if chunk and not mal and not porte.pos and not self._refaites and len(msg["content"]) < 400 \
                             and gardes.anglais(msg["content"], self._langue) == "anglais":
@@ -1078,6 +1080,8 @@ class OllamaBrain(Brain):
         out["options"].update(self._tirage(out["think"], nom))
         if out["think"]:
             out["options"]["num_predict"] = int(c.get("reflexion_max_jetons", 2200))    # réflexion ET réponse
+        if document.en_cours():
+            out["options"]["num_predict"] = int(c.get("document_max_jetons", 2800)) + (1500 if out["think"] else 0)
         if getattr(self, "_abime", False):
             out["options"]["repeat_penalty"] = max(1.15, float(out["options"].get("repeat_penalty") or 0))   # réponse partie en boucle
         if nom in NO_THINK or getattr(self, "_think_omis", False):
@@ -1344,7 +1348,7 @@ class OllamaBrain(Brain):
     def _phrase(text: str, vraie: bool = True) -> str:
         """La phrase de JB, sans ce que le coeur a glissé devant (souvenirs, ordres directs, fichiers joints) : le choix
         des outils et la réflexion ne se décident que là-dessus."""
-        text = str(text or "").strip()
+        text = document.sans_consigne(text).strip()      # 0.45 : ni la forme attendue d'un document, ni celui qu'on retouche
         m = re.search(r"Sa demande était : « (.+?) »\. Il vient", text, re.S)
         if m:
             return m.group(1)
@@ -1375,6 +1379,8 @@ class OllamaBrain(Brain):
         if self._travail or getattr(self, "_permis", None):     # bilan, rapport du matin : un texte est attendu
             self._sorte = "question"
         self._complexe = bool(getattr(self, "reflexion_forcee", False)) or self._travail or (not controle and ordre_complexe(self._demande))
+        if document.en_cours():                     # un texte à écrire : il part tout de suite, et rien n'y est une action
+            self._sorte, self._complexe = "question", bool(getattr(self, "reflexion_forcee", False))
         self._appels: set = set()                   # outils appelés
         self._reussis: set = set()                  # outils qui ont RÉUSSI : seuls eux prouvent une action
         self._faits: dict = {}                      # (outil, arguments) déjà réussis -> (moment, a agi ?, résultat)
@@ -1593,7 +1599,11 @@ class OllamaBrain(Brain):
             sent = [t for t in self.tools if t["function"]["name"] in permis]
             self.picked = {t["function"]["name"] for t in sent}
         else:
+            if document.sans_outils_de_plus(self._demande):
+                mots = ""
             sent = self._pick(mots + joints)
+            if document.trop_long(self._limite() - self._fixe(sent)):
+                sent = []
         try:
             return self._boucle(text, sent)
         finally:
@@ -1639,13 +1649,20 @@ class OllamaBrain(Brain):
                     return "(interrompu)"
                 self._measure(data, chars)
                 fin = str(data.get("done_reason") or "")
-                content = gardes.propre(gardes.sans_balises(msg.get("content") or ""))
+                content = gardes.sans_balises(msg.get("content") or "")
+                content = content.strip() if document.en_cours() else gardes.propre(content)     # un document : tel qu'il est écrit
                 calls = appels_nets(msg.get("tool_calls"))
                 if not calls:
                     calls = appel_ecrit(content)
                     if calls:                       # action écrite en texte (« chercher_index "mails" ») : faite, pas lue
                         print(f"[local] action écrite en texte, exécutée : {calls[0]['function']}")
                         content = ""
+                if not calls and content and document.en_cours() and not (out.get("defaut") == "langue" and not self._porte.pos):
+                    # un texte à lire (« la lettre est envoyée ») : rien à contrôler, et ce qui est écrit reste écrit
+                    if out.get("defaut") or fin == "length":
+                        print(f"[local] document arrêté ({out.get('defaut') or 'longueur maximale'})")
+                        document.tronquer()
+                    return self._finir(content)
                 en_cours = bool(self._porte is not None and self._porte.pos)       # une partie est déjà dite
                 if not calls:
                     mal = out.get("defaut") or gardes.defaut(content, self._demande)
@@ -2197,7 +2214,7 @@ class MixteBrain(Brain):
 
     def ask(self, text: str) -> str:
         dite = str(tools.runtime.phrase or "").strip()      # 0.45 : sans la recherche Internet ou les souvenirs glissés devant,
-        dite = dite if dite and text.endswith(dite) and "[Fichiers joints" not in text else text   # dont les mots ne doivent ni l'agacer ni l'envoyer chez Claude
+        dite = dite if dite and document.sans_consigne(text).endswith(dite) and "[Fichiers joints" not in text else document.sans_consigne(text)   # dont les mots ne doivent ni l'agacer ni l'envoyer chez Claude
         if agace(dite):
             return self._agacement(text)
         if len(_fold(dite).split()) >= 3:
