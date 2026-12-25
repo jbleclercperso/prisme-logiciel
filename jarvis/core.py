@@ -439,6 +439,13 @@ class Core:
                     if answer is not None:
                         self.emit("jarvis", answer)
                         return answer
+                if note:                            # 0.45 : ComfyUI crée et aucun petit modèle : la demande attend son tour
+                    from . import attente
+                    if attente.concerne(self):
+                        self.voie = "attente"
+                        answer = attente.garder(self, text, channel, pieces)
+                        self.emit("jarvis", answer)
+                        return answer
                 self.emit("etat", "réfléchit")
                 from . import document              # 0.45 : résumé, comparaison, plan… : dit en bref, écrit dans l'encadré
                 doc = document.preparer(text, self.config, self.channel, self.brain) if note else None
@@ -748,6 +755,10 @@ class Core:
             habitudes.entendre(text)
         except Exception as e:
             print(f"[habitudes] {type(e).__name__}: {e}")
+        from . import attente
+        oublie = attente.oublier(text)              # « laisse tomber » : la demande qui attendait ComfyUI
+        if oublie:
+            return oublie
         try:                                        # « passe en local », « reviens sur Claude » : tout de suite
             kind = direct.mode_order(text)
         except Exception:

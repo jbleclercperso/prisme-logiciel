@@ -238,7 +238,7 @@ def _dedans(valeur: str, texte: str) -> bool:
 def refus(nom: str, args: dict) -> str:
     """« ERREUR : … » si cet appel enverrait sur Internet un secret ou un contenu privé, sinon ''."""
     texte = str((args or {}).get(SORTIES.get(nom, ""), "") or "")
-    if not texte:
+    if not texte or re.match(r"file:///(?!/)", texte.strip(), re.I):       # un fichier de ce PC (pas d'un serveur) : rien ne part
         return ""
     from urllib.parse import unquote_plus
     from . import coffre

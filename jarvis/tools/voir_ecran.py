@@ -110,6 +110,31 @@ def _motif_texte(ui, e):
         return None
 
 
+def _champ_brut(e) -> str:
+    """Repli pour les champs classiques de Windows (Bloc-notes d'avant 2022, vieux logiciels) qui n'offrent pas toujours le
+    motif « texte » : leur contenu demandé à la fenêtre du champ elle-même. Jamais un champ de mot de passe."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        h = e.CachedNativeWindowHandle
+        if not h or "edit" not in (e.CachedClassName or "").lower():
+            return ""
+        u = ctypes.WinDLL("user32")
+        u.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        if u.GetWindowLongW(h, -16) & 0x20:             # ES_PASSWORD
+            return ""
+        f = u.SendMessageTimeoutW                       # jamais bloqué par un logiciel figé
+        f.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
+        n = ctypes.c_size_t(0)
+        if not f(h, 0x000E, 0, None, 2, 500, ctypes.byref(n)) or not n.value:       # WM_GETTEXTLENGTH
+            return ""
+        buf = ctypes.create_unicode_buffer(min(n.value, LU_MAX) + 1)
+        f(h, 0x000D, len(buf), ctypes.cast(buf, ctypes.c_void_p), 2, 1000, ctypes.byref(n))        # WM_GETTEXT
+        return buf.value.replace("\r\n", "\n")
+    except Exception:
+        return ""
+
+
 def _selection(ui) -> str:
     """Le texte sélectionné, s'il y en a : lu à l'endroit du curseur, sans copier."""
     try:
@@ -171,12 +196,15 @@ def lire_fenetre() -> dict:
             r = d.CachedBoundingRectangle
             zones.append(((r.right - r.left) * (r.bottom - r.top), i, d))
         for _, _, d in sorted(zones, key=lambda z: -z[0])[:4]:
-            tp = _motif_texte(ui, d)
-            if tp is None:
-                continue
+            tp, t = _motif_texte(ui, d), ""
             try:
-                t = tp.DocumentRange.GetText(LU_MAX) or ""
+                t = (tp.DocumentRange.GetText(LU_MAX) or "") if tp is not None else ""
             except Exception:
+                pass
+            if not t.strip():
+                t = _champ_brut(d)
+                if len(t.strip()) > len(out["texte"]):
+                    out["texte"], out["visible"] = t.strip(), ""
                 continue
             if len(t.strip()) > len(out["texte"]):
                 out["texte"], out["visible"] = t.strip(), ""
@@ -198,7 +226,8 @@ def lire_fenetre() -> dict:
     if len(out["texte"]) < 80 and not nav:          # Bloc-notes classique et consorts : le texte est dans un champ
         fouiller(champs)
     if len(out["texte"]) < 80:
-        out["texte"] = "\n".join(_textes(ui, el))[:LU_MAX]
+        autour = "\n".join(t for t in _textes(ui, el) if t not in out["texte"])
+        out["texte"] = "\n".join(x for x in (out["texte"], autour) if x)[:LU_MAX]       # une note de deux mots reste lue : le reste s'y ajoute
     out["texte"], out["visible"] = cartes_applis.propre(out["texte"]), cartes_applis.propre(out["visible"])
     return out
 
