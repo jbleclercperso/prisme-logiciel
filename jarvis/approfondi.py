@@ -85,8 +85,8 @@ _dites: collections.deque = collections.deque(maxlen=5)
 def phrase_attente(genre: str, choix=None) -> str:
     """Une phrase courte, qui va avec le genre de demande et qu'elle n'a pas dite les dernières fois."""
     choix = choix or consignes.ATTENTES.get(genre) or consignes.ATTENTES["recherche"]
-    neuves = [p for p in choix if p not in _dites] or list(choix)
-    p = random.choice(neuves)
+    neuves = [p for p in choix if p not in _dites]
+    p = random.choice(neuves) if neuves else min(choix, key=lambda x: max(i for i, y in enumerate(_dites) if y == x))      # sinon la plus ancienne
     _dites.append(p)
     return p
 
@@ -98,9 +98,10 @@ _DEBUTS = re.compile(
     r"(?:j'ai|on a|c'est) un (?:gros |petit |vrai )?(?:souci|problème) (?:avec|de|sur|d')|je (?:ne )?sais pas si je (?:dois|devrais|fais bien de)|je me demande si je (?:dois|devrais)|j'hésite (?:entre|à|encore à)|"
     r"(?:si )?je (?:voudrais|veux|cherche(?: à)?|dois|devrais|vais|pense(?: à)?|compte)|j'aimerais(?: bien)?|il me fa(?:ut|udrait)|tu (?:crois|penses) que|aide[rs]?[- ]moi (?:à|pour)|"
     r"(?:va |vas )?(?:me )?(?:cherche|chercher|trouve|trouver|regarde|regarder|fouille|voir)(?:[- ]moi)?(?: sur (?:internet|le net|le web|google|les forums))?|(?:des |une |la |les )?solutions?(?: sur (?:internet|le net))?(?: (?:pour|à|contre))?|"
-    r"(?:à )?mon problème (?:de|d'|avec)|renseigne[- ]toi (?:bien )?sur|fais (?:une )?(?:vraie |bonne |grosse )?recherche sur|(?:ça|est[- ]ce que ça) vaut (?:vraiment )?(?:le coup|la peine)(?: de| d')?|c'est (?:rentable|intéressant|une bonne idée) (?:de|d')|"
+    r"(?:à )?mon problème (?:de|d'|avec)|compare[rz]?(?:[- ]moi)?|renseigne[- ]toi (?:bien )?sur|fais (?:une )?(?:vraie |bonne |grosse )?recherche sur|(?:ça|est[- ]ce que ça) vaut (?:vraiment )?(?:le coup|la peine)(?: de| d')?|c'est (?:rentable|intéressant|une bonne idée) (?:de|d')|"
     r"il (?:vaut|vaudrait) mieux|(?:est[- ]ce qu')?(?:il )?faut(?:[- ]il)?(?: avoir)?(?: une?| des)?|quel(?:le)?s? (?:est|sont) (?:les?|la)|quel(?:le)?s?|j'ai (?:de la|du|des|une?)|je|on)(?!\w))+")
 _FORMULES = [(re.compile(a, re.I), b) for a, b in (
+    (r"[ ,]+(?:je|on|et|que je|parce que je)(?: je)? (?:dois|doit|veux|veut|voudrais|pense|compte|vais|va|cherche à|hésite à) (?:m'|en |l'|les? |la )*(?:acheter|changer|choisir|prendre|racheter|remplacer|décider)(?: une?| des)?(?=\s*(?:$|[.,;?!]))", " "),
     (r"\btu (?:me )?(?:conseill\w+|recommand\w+|prendrais|ferais|choisirais|penses|crois)(?: (?:quoi|quelle?s?))?(?: comme)?\b", " "),
     (r"\btu (?:sais|saurais|as|aurais|peux|pourrais)(?: (?:pourquoi|comment(?: faire)?|une idée|ce que c'est|ce que ça peut être|d'où ça vient|m'aider|me dire))?(?!\w)|\bt'as une idée\b", " "),
     (r"\bqu'est[- ]ce (?:que je|qu'on|que ça|que c'est|qui se passe)(?: (?:peux|peut|dois|doit|devrais|fais|fait|pourrais|pourrait))?(?: (?:faire|être))?(?!\w)", " "),

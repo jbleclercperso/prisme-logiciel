@@ -697,6 +697,9 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
     orig = re.sub(r"\b(dossier|r[ée]pertoire)\s*,\s*(?:(?:mes|mon|ma|les|le|la|l')\s*)?", r"\1 ", orig, flags=re.I)
     f = fold(orig)
     use_carte = (shortcuts is None) if carte is None else carte
+    from . import fil_voix
+    if fil_voix.au_cerveau(f):                              # 0.45 : « va voir sur internet » : la question d'avant, pas Google
+        return None
     if use_carte:
         order = _choice_order(orig, f)                      # réponse à « lequel ? »
         if order is not None:

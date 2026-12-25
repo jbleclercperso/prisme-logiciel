@@ -155,6 +155,10 @@ RETOUR = (
     re.compile(_POLI + rf"{_SUR} ?(?P<x>.{{3,70}}?),? (?:tu (?:disais|avais dit|conseillais|m'as dit)|on (?:avait|a) (?:dit|decide)|on en etait) (?:quoi|ou)(?: deja)?\W*"))
 
 
+PRECISION = re.compile(r"(?:\W|(?:jarvis|ben|bah|euh+|alors|bon|donc)\b)*(?:c'est|ce sont|c'etait|oui|non|il|elle|ils|elles|ca|depuis|environ|a peu pres|et|mais|aussi|plutot|pas|"
+                       r"en|dans|sur|avec|sans|je (?:l'ai|les ai|crois|pense)|j'ai deja|on a deja|\d+)\b")
+
+
 def _il_y_a(t: float) -> str:
     m = (time.time() - t) / 60
     if m < 2:
@@ -230,24 +234,26 @@ def bloc(phrase: str, core=None, brain=None) -> str:
     return ""
 
 
-def sujet(brain, sauf: str = "") -> str:
-    """La dernière question de fond (pas « creuse » ni « oui ») : ce dont on parle quand il dit « cherche une solution »."""
+def sujet(brain, sauf: str = "", age: float = 0.0) -> str:
+    """La dernière question de fond (pas « creuse » ni « oui ») : ce dont on parle quand il dit « cherche une solution ».
+    age : seulement si le dernier échange date de moins de tant de secondes."""
     f0 = getattr(brain, "fil", None)
     if not isinstance(f0, Fil):
         return ""
     echanges = f0.fond() or list((precedent(f0) or {}).get("echanges") or [])
+    if age and not (echanges and time.time() - float(echanges[-1].get("t") or 0) < age):
+        return ""
     from . import effort
     pris: list[str] = []
     for e in reversed(echanges[-8:]):
         q = e["q"]
         if q == sauf or effort.juger(q).sans_sujet:
             continue
-        mots = [w for w in re.findall(r"[a-z]{4,}", fold(q))]
-        if len(mots) < 2 and not pris:
-            pris.append(q)                          # « C'est une Saunier Duval. » : une précision, on remonte encore
-            continue
         pris.append(q)
-        if len(mots) >= 3 or len(pris) >= 3:
+        f = fold(q)
+        precision = len(re.findall(r"[a-z]{4,}", f)) < 3 or (PRECISION.match(f) and "?" not in q and len(f.split()) <= 14
+                                                             and effort.juger(q).niveau != effort.APPROFONDI)
+        if not precision or len(pris) >= 3:         # « c'est une Saunier Duval » : une précision, on remonte encore
             break
     return " ".join(reversed(pris))[:300]
 

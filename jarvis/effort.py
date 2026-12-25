@@ -153,7 +153,7 @@ _AIDE = re.compile(r"\baide(?:s|r)?(?: moi| nous)? (?:a |pour )(?:resoudre|regle
 _CHERCHE = re.compile(
     r"\b(?:cherche|chercher|recherche|trouve|trouver|fouille|regarde|regarder|va (?:me )?(?:chercher|voir|fouiller|regarder)|vois|renseigne toi)\b.{0,30}\b(?:une? |des |la |les |l')?(?:solutions?|explications?|pistes?|cause|d'ou (?:ca|cela) vient|"
     r"ce que (?:ca peut etre|les gens (?:en )?(?:disent|pensent|conseillent))|comment (?:faire|regler|reparer|resoudre|on (?:fait|repare|regle)|s'en debarrasser)|(?:des |les )?(?:avis|retours|temoignages|conseils) (?:sur|de|a propos))|"
-    r"\brenseigne toi\b(?: (?:sur|a propos|pour))|\btrouve(?: moi)? (?:une|la|des) solutions?\b")
+    r"\brenseigne toi\b(?: (?:sur|a propos|pour)|$)|\btrouve(?: moi)? (?:une|la|des) solutions?\b")
 _SUR_LE_NET = re.compile(r"\b(?:cherche|regarde|fouille|va voir|va chercher|verifie|trouve)\b.{0,60}\b(?:sur (?:internet|le net|le web|google|les forums)|en ligne)\b")
 _FOND = re.compile(r"\b(?:comment|pourquoi|solutions?|avis|conseils?|comparatifs?|meilleure?s?|retours|que faire|quoi faire|les gens)\b")
 # « cherche une solution », « creuse », « va voir sur internet » : le sujet est dans ce qui vient d'être dit
@@ -179,7 +179,7 @@ def _genre(f: str, demande: bool) -> str:
     leger = bool(_LEGER.search(f))
     if _AFFAIRES.search(f):
         return ""
-    if _CHERCHE.search(f) or (_SUR_LE_NET.search(f) and _FOND.search(f)):
+    if _CHERCHE.search(f) or (_SUR_LE_NET.search(f) and (_FOND.search(f) or _sans_sujet(f))):
         return "" if leger and not _APPEL.search(f) else (
             "panne" if _PANNE.search(f) else "demarche" if _DEMARCHE.search(f) else "achat" if _ACHAT.search(f) else "recherche")
     if _ICI.search(f):
