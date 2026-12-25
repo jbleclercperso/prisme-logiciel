@@ -383,11 +383,14 @@ def _action_envoyer(d: dict) -> dict:
     ident, corps = str(d.get("id") or ""), str(d.get("corps") or "").strip()
     if not corps:
         raise ValueError("le brouillon est vide")
-    message = _envoyer_reponse(ident, corps)
-    if message.startswith("ERREUR"):
-        raise RuntimeError(message[9:])
-    _suivis.pop(ident, None)
-    _brouillons.pop(ident, None)
+    with _envoi:                                    # double clic, ou clic pendant un « envoie » dit : un seul départ
+        if ident not in _suivis:
+            raise LookupError("ce mail vient déjà de partir, ou il n'est plus dans la liste")
+        message = _envoyer_reponse(ident, corps)
+        if message.startswith("ERREUR"):
+            raise RuntimeError(message[9:])
+        _suivis.pop(ident, None)
+        _brouillons.pop(ident, None)
     return {"message": message, "reste": len(_suivis)}
 
 
@@ -480,7 +483,9 @@ def _preview(to: str, subject: str, body: str, attachments: list | None = None, 
                  html=paragraphs + extra, taille="moyenne")
     except Exception:
         pass
-    return "Ça te va, je l'envoie ?", f"À : {to} — {subject}\n{' '.join(body.split())[:220]}"
+    joints = f"avec {len(attachments)} fichier{'s' if len(attachments) > 1 else ''} joint{'s' if len(attachments) > 1 else ''} " if attachments else ""
+    return f"Ça te va, je l'envoie {joints}?", f"À : {to} — {subject}\n{' '.join(body.split())[:220]}" + (
+        "\nPièces jointes : " + ", ".join(str(a) for a in attachments)[:300] if attachments else "")
 
 
 def _send(msg: EmailMessage) -> None:
@@ -558,8 +563,11 @@ def _accord_oral(identifiant: str, corps: str) -> bool:
     from ..direct import fold
     from .registry import runtime
     shown = _brouillons.get(identifiant, "")
+    dit = fold(runtime.phrase or "")
+    if re.search(r"\b(?:pas|non|mais|sauf|plutot|attends?|avant|change[rz]?|jamais|demain|plus tard)\b|\bn'?envoie", dit):
+        return False                                # « oui mais n'envoie pas encore »
     return bool(shown) and " ".join(shown.split()) == " ".join(str(corps).split()) \
-        and bool(ACCORD_ORAL.search(fold(runtime.phrase or "")))
+        and bool(ACCORD_ORAL.search(dit))
 
 
 def _reply_preview(a: dict):
@@ -581,10 +589,15 @@ def _reply_preview(a: dict):
       {"identifiant": {"type": "string"}, "corps": {"type": "string"}}, ["identifiant", "corps"],
       always=True, confirm=_reply_preview)
 def repondre_email(identifiant: str, corps: str) -> str:
-    out = _envoyer_reponse(identifiant, corps)
-    if not out.startswith("ERREUR"):
-        _suivis.pop(identifiant, None)
-        _brouillons.pop(identifiant, None)
+    with _envoi:
+        cle = (identifiant, " ".join(corps.split()))
+        if cle in _partis:
+            return "Déjà envoyée à l'instant : je ne l'envoie pas deux fois."
+        out = _envoyer_reponse(identifiant, corps)
+        if not out.startswith("ERREUR"):
+            _partis.append(cle)
+            _suivis.pop(identifiant, None)
+            _brouillons.pop(identifiant, None)
     return out
 
 
@@ -624,6 +637,7 @@ def _envoyer_reponse(identifiant: str, corps: str) -> str:
 ROBOTS = re.compile(r"no.?reply|ne.?pas.?repondre|donotreply|notification|newsletter|mailer-daemon|postmaster|"
                     r"^(?:info|news|promo|marketing|expedition|suivi|alerte?s?|updates?)@", re.I)
 _envoi = threading.Lock()                # deux « envoie » à la fois : un seul départ
+_partis: list = []                      # (mail, texte) des réponses parties : jamais deux fois la même
 _attente: dict = {}                     # brouillon qui attend « envoie », « change… » ou « annule »
 FRAIS = 180                             # secondes : au-delà, « envoie » remontre le brouillon avant de partir
 ATTENTE_MAX = 900                       # secondes : passé un quart d'heure, « envoie » ne désigne plus ce brouillon

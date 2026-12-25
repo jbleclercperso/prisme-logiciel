@@ -11,6 +11,7 @@ from .. import chrono
 
 _depth = threading.local()
 accorde = threading.local()     # .outil : l'accord vient d'être donné de vive voix pour cet outil (direct.run), ne pas redemander
+                                # .direct : sa phrase elle-même, sans modèle ; .procedure : étape d'une procédure rejouée
 forcer = threading.local()      # .on = True : appel venu de Hermes (MCP), les questions des outils sont toujours posées
 
 
@@ -424,17 +425,32 @@ def _execute(name: str, args: dict | None) -> Any:
         refusal = runtime.garde(name, args)
         if refusal:
             return refusal
+    from .. import accords
+    refusal = accords.refus(name, args)
+    if refusal:
+        runtime.log("accord", f"{name} : rien n'est parti sur Internet")
+        return refusal
     try:
+        posee = False
         if t.confirm and (t.always or getattr(forcer, "on", False)
                           or runtime.config.get("securite", {}).get("confirmations", False)):
             question = t.confirm(args)
             detail = ""
             if isinstance(question, tuple):         # (question courte dite à voix haute, détail seulement affiché)
                 question, detail = question
+            posee = bool(question)
             if question and not (runtime.confirm(question, detail) if detail else runtime.confirm(question)):
                 return ("Action annulée : il a refusé." if not t.always or name == "alimentation" else
                         "Action annulée : il n'est pas d'accord avec cette version. Demande-lui en quelques "
                         "mots ce qu'il veut changer, puis propose une nouvelle version.")
+        if not posee:                               # 0.45 : ce qui ne se rattrape pas, ou qu'un texte lu a soufflé
+            question = accords.question(name, args)
+            if not question and t.confirm and getattr(forcer, "on", False) and accords.delicat(name):
+                question = f"Hermes veut utiliser {name}. D'accord ?", ", ".join(f"{k} = {str(v)[:60]}" for k, v in args.items())
+            question, detail = question if isinstance(question, tuple) else (question, "")
+            if question and not (runtime.confirm(question, detail) if detail else runtime.confirm(question)):
+                return "Action annulée : il a refusé."
+        procedure, accorde.procedure = getattr(accorde, "procedure", False), name == "refaire" or getattr(accorde, "procedure", False)
         try:
             result = t.func(**args)
         except Exception as first:                  # panne réseau passagère sur un outil de lecture : 2e essai
@@ -444,6 +460,11 @@ def _execute(name: str, args: dict | None) -> Any:
             import time
             time.sleep(1.5)
             result = t.func(**args)
+        finally:
+            accorde.procedure = procedure
+        texte = str(result.get("text", "") if isinstance(result, dict) else result or "")
+        if not texte.startswith("ERREUR"):
+            accords.apres(name, args, texte)
         if isinstance(result, str) and result.startswith("ERREUR"):
             runtime.log("erreur", f"{name} : {result[:300]}")
         return result if result not in (None, "") else "OK"

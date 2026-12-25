@@ -1986,7 +1986,9 @@ class MixteBrain(Brain):
         self.last_route = "local"
         if self._stuck(answer):
             if self.renfort():
-                answer = self._claude(text)
+                fait = [t[:160] for nom, ok, t in getattr(self.local, "_resultats", None) or [] if ok and nom not in LECTURE]
+                answer = self._claude(text if not fait else (       # calé en route : ce qui est fait n'est pas refait
+                    "[Déjà fait pour cette demande, à NE PAS refaire : " + " ; ".join(fait) + ". Fais seulement ce qui manque.]\n" + text))
             elif (DELEGATE in answer[:40].upper() or CALE.match(answer)) and not getattr(self.local, "_reussis", None) \
                     and not (self.on_text and getattr(self.local, "_dit", "")):       # déjà dit : trop tard
                 answer = self._refaire_en_local(text)           # 0.45 : jamais de proposition de passer par Claude

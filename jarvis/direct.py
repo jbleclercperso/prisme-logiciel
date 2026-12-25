@@ -1740,16 +1740,20 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
         result = ""
     elif order.background:
         box: dict = {}
-        worker = threading.Thread(target=lambda: box.setdefault("r", execute(order.tool, order.args)), daemon=True)
+        def travail() -> None:
+            accorde.direct = True                           # sa phrase, sans modèle (accords.py) : propre à ce fil
+            box["r"] = execute(order.tool, order.args)
+        worker = threading.Thread(target=travail, daemon=True)
         worker.start()
         worker.join(wait)
         result = box.get("r", "")                           # encore en cours (vérification de la fenêtre) : lancé
     else:
         accorde.outil = order.tool if order.confirmer and not deja else ""     # l'outil ne repose pas la même question
+        accorde.direct = True
         try:
             result = execute(order.tool, order.args)
         finally:
-            accorde.outil = ""
+            accorde.outil, accorde.direct = "", False
     text = result.get("text", "") if isinstance(result, dict) else str(result or "")
     if order.verbatim and text.startswith("Action annulée"):
         return "D'accord, je ne le fais pas."

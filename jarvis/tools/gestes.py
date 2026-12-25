@@ -521,10 +521,15 @@ def _question(a: dict) -> str:
 
 
 def question_envoi(f) -> str:
-    """Entrée dans une messagerie envoie : accord demandé, sauf s'il vient de dire lui-même d'appuyer ou d'envoyer."""
+    """Entrée dans une messagerie envoie, dans un terminal (ou la boîte « Exécuter ») lance une commande : accord demandé,
+    sauf s'il vient de dire lui-même d'appuyer ou d'envoyer."""
+    from ..accords import dite
+    dit = bureau.fold(dite())
+    if f.exe in bureau.TERMINAUX or (f.classe == "#32770" and re.match(r"(?:executer|run)\b", bureau.fold(f.titre))):
+        return "" if re.search(r"\b(?:entree|valide[rs]?|execute[rs]?|lance[rs]? (?:la|cette) commande)\b", dit) else \
+            f"J'appuie sur Entrée dans {bureau.nom(f)} ? Ça lance la commande."
     if not (f.exe in MESSAGERIES or (f.exe in bureau.NAVIGATEURS and MESSAGERIES_WEB.search(f.titre))):
         return ""
-    dit = bureau.fold(runtime.phrase)
     if re.search(r"\b(?:entree|valide[rs]?|envoie[rs]?|envoyer)\b", dit) and not re.search(
             r"\b(?:n'?|ne l'|ne )envoie|\b(?:sans|pas|avant (?:de|d')) ?(?:l'|les? )?(?:envoyer|envoie|valide)", dit):
         return ""

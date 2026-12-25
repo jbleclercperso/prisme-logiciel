@@ -133,6 +133,44 @@ def _target(page, numero, texte):
     raise ValueError("indique 'numero' (de la dernière lecture) ou 'texte'")
 
 
+# ce que ce clic, ou cette touche Entrée, déclenche : le nom du bouton visé, ou de celui qui valide le formulaire
+CIBLE = """(el) => {
+  const nom = e => e ? (e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.alt || '').trim() : '';
+  if (el && el !== document.body && ENTREE) {
+    if (el.matches('button,a,[role=button],input[type=submit],input[type=button],input[type=image]')) return nom(el);
+    if (el.isContentEditable) return '(message)';
+    const f = el.form || el.closest('form');
+    if (!f || el.tagName === 'TEXTAREA') return '';
+    if (f.querySelector('[autocomplete^="cc-"],[name*="card" i],[name*="cvc" i],[name*="cvv" i]')) return 'Payer';
+    return nom(f.querySelector('button[type=submit],input[type=submit],button:not([type])'));
+  }
+  const b = el && !ENTREE ? (el.closest('button,a,[role=button],input,label') || el) : null;
+  return nom(b) || nom(b && b.querySelector('[aria-label],[title],img[alt]'));
+}"""
+_CAISSE = re.compile(r"paiement|payment|checkout|panier|cart|commande|order|caisse|virement", re.I)
+_VALIDER = re.compile(r"^\W*(?:valide[rz]?|confirme[rz]?|continue[rz]?|terminer|suivant|ok|oui|continue|confirm|next|finish)\b", re.I)
+
+
+def _question_page(page, action: str, numero, texte, valeur, entree) -> str:
+    """La question à poser avant ce geste sur la page (payer, publier, envoyer, supprimer…), ou ''."""
+    from .gestes import MESSAGERIES_WEB
+    from .numeros import risque
+    touche = action == "touche" and re.search(r"(?:^|\+)(?:enter|return|entree|entrée|space| )$", valeur or "Enter", re.I)
+    if not (action == "cliquer" or touche or (action == "remplir" and entree)):
+        return ""
+    js = CIBLE.replace("ENTREE", "false" if action == "cliquer" else "true")
+    if touche:
+        nom = page.evaluate("() => (" + js + ")(document.activeElement)")
+    else:
+        nom = _target(page, numero, texte).evaluate(js)
+    nom, ici = " ".join(str(nom or "").split())[:80], f"{page.title()} {page.url}"
+    if nom == "(message)":
+        return f"J'appuie sur Entrée dans « {page.title()[:40]} » ? Ça peut envoyer le message." if MESSAGERIES_WEB.search(ici) else ""
+    if risque(nom, "Button") or risque(texte, "Button") or (_VALIDER.match(nom) and _CAISSE.search(ici)):
+        return f"Je clique sur « {(nom or texte)[:60]} » sur la page « {page.title()[:40]} » ?"
+    return ""
+
+
 @tool("navigateur",
       "Pilote un vrai navigateur web pour AGIR sur un site (pas seulement l'ouvrir) : se rendre sur une page, "
       "la lire, cliquer, remplir un formulaire, valider. Enchaîne : 'ouvrir' (renvoie le texte et les éléments "
@@ -198,6 +236,10 @@ def navigateur(action: str, url: str = "", numero: int = 0, texte: str = "", val
         return f"ERREUR : action inconnue '{action}'."
 
     try:
+        if action in ("cliquer", "remplir", "touche"):
+            question = _do(lambda: _question_page(_page(), action, numero, texte, valeur, entree))
+            if question and not runtime.confirm(question):
+                return "Action annulée : il a refusé, rien n'est cliqué ni validé sur la page."
         return _do(run)
     except ImportError:
         return "ERREUR : module playwright manquant (relancer install.bat)."
