@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from pathlib import Path
 
 import yaml
@@ -189,6 +190,23 @@ PROFILS = {
 LOCAL = ("ollama", "mixte")
 
 
+def ecrire_texte(path: Path, texte: str) -> None:
+    """Écrit un fichier de data/ d'un coup, jamais à moitié : à côté, puis à sa place. Windows refuse le remplacement tant
+    qu'un autre fil (ou l'antivirus) lit le fichier : réessayé 0,4 s."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(texte, encoding="utf-8")
+    for essai in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if essai == 19:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.02)
+
+
 def resolve(config: dict, user: dict | None = None) -> dict:
     """Complète la configuration du cerveau : profils de modèles, et sens de « fournisseur: auto ».
     auto = local d'abord ; mais une installation déjà en service sur le forfait Claude (une conversation
@@ -309,20 +327,9 @@ def profile(config: dict, name: str | None = None) -> dict:
 
 
 def ecrire_json(path: Path, data, indent: int = 1) -> None:
-    """Jamais de fichier à moitié écrit : à côté, puis à sa place d'un coup (Windows refuse si quelqu'un le lit : réessayé)."""
+    """Jamais de fichier à moitié écrit (ecrire_texte)."""
     import json
-    import time
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=indent), encoding="utf-8")
-    for essai in range(20):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if essai == 19:
-                raise
-            time.sleep(0.02)
+    ecrire_texte(path, json.dumps(data, ensure_ascii=False, indent=indent))
 
 
 def lire_json(path: Path, vide):

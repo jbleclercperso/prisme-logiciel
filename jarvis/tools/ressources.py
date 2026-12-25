@@ -25,20 +25,34 @@ def ressources(action: str, cible: str = "tout") -> str:
     return out
 
 
+def _question_retour(a: dict) -> str:
+    """Remettre l'ancienne version se confirme ; tout le reste de l'outil se fait sans question."""
+    if a.get("action") != "version_precedente":
+        return ""
+    from .. import maj
+    version = maj.precedente()
+    return f"Je remets la version {version}, celle d'avant la mise à jour ?" if version else ""
+
+
 @tool("services",
       "Les services dont Jarvis dépend (Ollama, Hermes, serveur d'outils, ComfyUI) et son démarrage avec Windows. "
       "Action 'etat' : ce qui tourne. 'relancer' : relance un service arrêté (nom : ollama, hermes, outils, "
       "comfyui ; vide = tous ceux qui sont utiles). 'demarrage_windows' : avec actif oui/non, Jarvis se lance "
       "ou non à l'ouverture de session ; sans 'actif', dit l'état. 'reprendre' : relance le travail interrompu "
       "par un arrêt du PC. 'version' : dit si une version plus récente est prête. 'mettre_a_jour' : "
-      "installe la version validée et relance Jarvis (réglages et mémoire gardés).",
-      {"action": {"type": "string", "enum": ["etat", "relancer", "demarrage_windows", "reprendre", "version", "mettre_a_jour"]},
+      "installe la version validée et relance Jarvis (réglages et mémoire gardés). 'version_precedente' : remet la version "
+      "d'avant la dernière mise à jour.",
+      {"action": {"type": "string", "enum": ["etat", "relancer", "demarrage_windows", "reprendre", "version", "mettre_a_jour",
+                                             "version_precedente"]},
        "nom": {"type": "string", "description": "Service à relancer."},
-       "actif": {"type": "boolean", "description": "Pour demarrage_windows."}}, ["action"])
+       "actif": {"type": "boolean", "description": "Pour demarrage_windows."}}, ["action"],
+      confirm=lambda a: _question_retour(a), always=True)
 def services(action: str, nom: str = "", actif: bool | None = None) -> str:
     config = runtime.config
-    if action in ("version", "mettre_a_jour"):
+    if action in ("version", "mettre_a_jour", "version_precedente"):
         from .. import maj
+        if action == "version_precedente":
+            return maj.revenir()
         return maj.text() if action == "version" else maj.lancer()
     if action == "etat":
         auto = S.autostart()

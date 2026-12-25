@@ -2064,6 +2064,9 @@ def run(config: dict, audio: bool = True) -> int:
     step("Voir l'écran : page ouverte lue et triée", t_voir_ecran, optional=True)
     step("Bloc-notes : ouvrir, taper, relire, fermer", t_bloc_notes)
     step("Pilotage d'un logiciel par les noms, appris puis rejoué", t_pilotage)
+    from .autotest_windows import ETAPES
+    for titre, etape in ETAPES:                 # 0.45 : dictée, gestes, numéros, fermeture, lecture, tri, son, Web, pour de vrai
+        step(titre, etape)
     step("Souris (coordonnées de capture)", t_souris)
     step("Réglages Windows et notification", t_reglages)
     step("Volume et touches multimédia", t_volume)

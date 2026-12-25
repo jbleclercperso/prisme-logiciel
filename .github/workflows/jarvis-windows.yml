@@ -9,6 +9,29 @@ concurrency:
   group: jarvis-windows
   cancel-in-progress: false
 jobs:
+  rapide:                         # verdict en une dizaine de minutes : essais 0.45 et étapes réelles (fenêtres, clavier, Web)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      JARVIS_CI: "1"
+      PYTHONIOENCODING: "utf-8"   # et pas PYTHONUTF8 : fichiers lus et écrits comme chez JB
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Installation
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-voix.txt
+      - name: Tests de la 0.45, trois à la fois
+        run: python outils/tests_paralleles.py "tests/test_045_*.py"
+      - name: Étapes réelles (Bloc-notes, dictée, gestes, numéros, fermeture, lecture, tri, son, Web)
+        if: always()
+        timeout-minutes: 12
+        run: python -m jarvis.autotest_windows
   windows:
     runs-on: windows-latest
     timeout-minutes: 110
@@ -55,6 +78,19 @@ jobs:
           del "%JARVIS_INSTALL_DOSSIER%\data\version-installee.txt"
           call "%JARVIS_INSTALL_DOSSIER%\Jarvis-Installer.bat" || exit /b 1
           findstr /c:"reglage: garde" "%JARVIS_INSTALL_DOSSIER%\config.yaml" || exit /b 1
+          echo --- ajout et retouche faits sur ce PC : gardes, copie de secours, retour en arriere ---
+          echo print("ajout")> "%JARVIS_INSTALL_DOSSIER%\jarvis\ajout_local.py"
+          echo # retouche locale>> "%JARVIS_INSTALL_DOSSIER%\jarvis\qr.py"
+          del "%JARVIS_INSTALL_DOSSIER%\data\version-installee.txt"
+          call "%JARVIS_INSTALL_DOSSIER%\Jarvis-Installer.bat" > "%RUNNER_TEMP%\maj.txt" || (type "%RUNNER_TEMP%\maj.txt" & exit /b 1)
+          type "%RUNNER_TEMP%\maj.txt"
+          findstr /c:"ajout_local.py" "%RUNNER_TEMP%\maj.txt" || (echo ajout local non signale & exit /b 1)
+          findstr /c:"qr.py" "%RUNNER_TEMP%\maj.txt" || (echo retouche locale non signalee & exit /b 1)
+          if not exist "%JARVIS_INSTALL_DOSSIER%\jarvis\ajout_local.py" (echo ajout local efface & exit /b 1)
+          findstr /c:"retouche locale" "%JARVIS_INSTALL_DOSSIER%\jarvis\qr.py" && (echo ancien fichier reste en place & exit /b 1)
+          call "%JARVIS_INSTALL_DOSSIER%\Revenir-en-arriere.bat" || (echo retour en arriere rate & exit /b 1)
+          findstr /c:"retouche locale" "%JARVIS_INSTALL_DOSSIER%\jarvis\qr.py" || (echo la version d avant n est pas revenue & exit /b 1)
+          "%JARVIS_INSTALL_DOSSIER%\.venv\Scripts\python.exe" -m jarvis --diagnostic || exit /b 1
       - name: Tests unitaires
         run: python tests/test_core.py
       - name: Diagnostic

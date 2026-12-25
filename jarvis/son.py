@@ -55,11 +55,9 @@ class Sortie:
     def __init__(self) -> None:
         import ctypes
 
+        from .bureau import com_fil
+        com_fil()
         import comtypes
-        try:
-            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
-        except OSError:
-            pass                                    # fil déjà prêt, d'une autre façon
         Volume, Aiguille, Enumerateur = _interfaces()
         enum = comtypes.CoCreateInstance(comtypes.GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"), Enumerateur,
                                          comtypes.CLSCTX_INPROC_SERVER)

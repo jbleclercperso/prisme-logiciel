@@ -80,10 +80,7 @@ def load() -> dict:
 
 def save(data: dict) -> None:
     p = _path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, p)                      # jamais de fichier à moitié écrit si le PC s'éteint
+    _config.ecrire_texte(p, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def _racine() -> Path:

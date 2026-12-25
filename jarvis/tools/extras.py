@@ -189,6 +189,7 @@ def _plain(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 
 
+_illisible = False                  # la dernière lecture de la mémoire a échoué alors que le fichier existe
 _mem = threading.RLock()            # la voix, la fenêtre et la relecture de fond écrivent la même mémoire
 
 
@@ -205,10 +206,17 @@ def load_facts() -> list[dict]:
     """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »). En plus, s'il y a
     lieu (0.45) : appui « suppose » (Jarvis l'a déduit, il ne l'a pas dit) et avant (versions remplacées, datées).
     Les anciennes mémoires, de simples textes, sont lues telles quelles."""
+    global _illisible
     try:
         with _mem:
             raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
-    except OSError:
+            _illisible = False
+    except FileNotFoundError:
+        _illisible = False
+        return []
+    except OSError as e:                            # tenu un instant par un antivirus ou OneDrive : là, mais illisible
+        print(f"[mémoire] illisible ({type(e).__name__}: {e})")
+        _illisible = True
         return []
     except ValueError:                              # fichier abîmé : mis de côté, jamais écrasé par une mémoire vide
         try:
@@ -233,6 +241,8 @@ def load_memory() -> list[str]:
 
 def _save_memory(items: list) -> None:
     with _mem:
+        if _illisible:                              # « items » part d'une mémoire crue vide : l'écrire effacerait tout
+            raise OSError("la mémoire est tenue par un autre programme, réessaie dans un instant")
         ecrire_json(MEMORY_FILE, items)
 
 
