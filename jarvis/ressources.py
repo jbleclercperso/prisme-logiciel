@@ -325,13 +325,15 @@ def _installes(config: dict) -> dict:
     import requests
     if time.time() - _tailles["t"] < 60 and _tailles["mo"]:
         return _tailles["mo"]
+    if _tailles["t"] < 0 and time.time() + _tailles["t"] < 5:       # Ollama vient de ne pas répondre : Windows met deux secondes à
+        return _tailles["mo"]                                       # le dire, et une seule question le demande dix fois
     try:
         tags = requests.get(local.base(config) + "/api/tags", timeout=3).json().get("models", [])
         _tailles["mo"] = {str(t.get("name")): round(int(t.get("size") or 0) / MO) for t in tags
                           if local.conversation(str(t.get("name")))}     # ni index (bge-m3), ni modèle en ligne
         _tailles["t"] = time.time()
     except Exception:
-        pass
+        _tailles["t"] = -time.time()
     return _tailles["mo"]
 
 
@@ -398,11 +400,16 @@ def est_moe(config: dict, nom: str) -> bool:
 
 # --- débit réel, retenu d'une fois sur l'autre (data/debits.json) : la mesure passe avant toute règle de famille
 _debits: dict = {"lu": None, "d": {}}
-_debits_lock = threading.Lock()
+_debits_lock = threading.RLock()
 
 
 def _debits_lire() -> dict:
     """Relu quand le fichier change : « teste mes modèles » l'écrit depuis un autre programme."""
+    with _debits_lock:                                  # sous Windows, un fichier en cours de remplacement ne se lit pas
+        return _debits_relire()
+
+
+def _debits_relire() -> dict:
     path = _config.DATA / "debits.json"
     try:
         vu = (str(path), path.stat().st_mtime_ns)
@@ -710,6 +717,15 @@ def _choix(config: dict, principal: str, contexte: int, seul: bool = False) -> d
     if not res or local.same(res, principal):
         if seul and (comfy_genere(config) or grand.comfy_en_usage(config)):
             return {**out, "modele": ""}                # pas de résident : au principal, le gros ne vient pas maintenant
+        if not res and not seul:
+            part = _part(local.loaded(config), principal)
+            if part is None or part < PART_DENSE:       # pas chargé, ou à cheval sur la mémoire vive : une carte pleine le rend inutilisable
+                etat = rendre_carte(config, principal, contexte)
+                if etat:
+                    print(f"[ressources] {etat}")
+                if part is not None and cartes(cache=3) and chargeable(config, principal, contexte)[1] >= PART_DENSE \
+                        and not comfy_genere(config) and _essai_permis(principal, False):
+                    local.unload(config, principal)     # Ollama garderait la même répartition : il revient en entier
         return out
     loaded = local.loaded(config)
     repli = {**out, "modele": res, "raison": "resident",
@@ -763,6 +779,76 @@ def _choix(config: dict, principal: str, contexte: int, seul: bool = False) -> d
         n = _ignore.get("n", 0) if _ignore.get("nom") == principal else 0
         _ignore.update(nom=principal, motif=motif, resident=res, n=n + 1)
     return {**repli, "precharger": principal if ok else ""}
+
+
+def _comfy_adresses(config: dict) -> list[str]:
+    port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
+    return list(dict.fromkeys([comfy_url(config).rstrip("/"), f"http://127.0.0.1:{port}"]))
+
+
+def _comfy_files(config: dict) -> dict:
+    """{adresse d'un ComfyUI ouvert: travaille-t-il (en cours ou en file) ?}. Un ComfyUI ouvert qui ne répond pas à temps
+    est compté au travail : en pleine génération, il met parfois plus d'une seconde."""
+    import requests
+    out, now = {}, time.time()
+    for url in _comfy_adresses(config):
+        if now - _vu_comfy["ferme"].get(url, 0) < 15:
+            continue
+        try:
+            q = requests.get(url + "/queue", timeout=(0.05, 2)).json()
+            out[url] = bool(q.get("queue_running") or q.get("queue_pending"))
+        except requests.ReadTimeout:
+            out[url] = True
+        except (requests.ConnectTimeout, requests.ConnectionError):
+            _vu_comfy["ferme"][url] = now
+        except Exception:
+            continue
+    return out
+
+
+def doit_attendre(config: dict, principal: str) -> bool:
+    """Sans petit modèle résident, ComfyUI au travail : rien ne se charge par-dessus, la demande attend (attente.py)."""
+    if not settings(config)["partage"] or config["cerveau"].get("choix_auto", True) is False or resident(config):
+        return False
+    return any(_comfy_files(config).values())
+
+
+ATTENTE_CARTE_S = 12
+
+
+def rendre_carte(config: dict, nom: str, contexte: int) -> str:
+    """ComfyUI ouvert mais au repos garde ses modèles (14 Go sur 16) : si `nom` ne tient pas à côté, il rend la carte tout
+    de suite, sans attendre les trois minutes de comfy_repos, et on attend que la place soit vraiment là. Dit ce qui a été
+    fait, '' sinon. Jamais pendant un travail : /free viderait les modèles entre deux créations."""
+    import requests
+    cards = cartes(cache=0)
+    if not cards or not cards[0].get("total") or chargeable(config, nom, contexte, cache=30)[1] >= PART_DENSE:
+        return ""
+    files = _comfy_files(config)
+    if not files or any(files.values()):
+        return ""
+    rendu = []
+    for url in files:
+        try:
+            if requests.post(url + "/free", json={"unload_models": True, "free_memory": True}, timeout=(0.5, 10)).status_code == 200:
+                rendu.append(url)
+                if url in _repos:
+                    _repos[url]["rendu"] = True
+        except Exception:
+            continue
+    if not rendu:
+        return ""
+    t0, avant, stable = time.monotonic(), cards[0]["utilise"], 0
+    while time.monotonic() - t0 < ATTENTE_CARTE_S:
+        time.sleep(0.4)
+        cards = cartes(cache=0)
+        if chargeable(config, nom, contexte, cache=30)[1] >= PART_DENSE:
+            break
+        stable = stable + 1 if cards and cards[0]["utilise"] >= avant - 50 else 0
+        avant = cards[0]["utilise"] if cards else avant
+        if stable >= 8:                                 # plus rien ne bouge depuis 3 s : la carte sert à autre chose
+            break
+    return f"ComfyUI était au repos : il a rendu la carte pour {_nom(nom)} ({time.monotonic() - t0:.1f} s)."
 
 
 _repos: dict = {}                       # url ComfyUI -> {"id": dernier travail vu, "t": dernière activité, "rendu": bool}

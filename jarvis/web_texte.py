@@ -300,6 +300,9 @@ def extraire(source: str) -> Page:
             if time.monotonic() > fin:
                 break
         else:
+            # Python 3.12.10 (celui que pose l'installateur) relit tout le reste à chaque « < » d'une balise jamais fermée : au
+            # carré, des minutes. Corrigé dans les versions suivantes, sans installateur Windows : le reste est borné ici.
+            p.rawdata = p.rawdata[:20000]
             p.close()
     except Exception:                               # HTMLParser peut lever sur une déclaration tordue : on garde le début
         pass

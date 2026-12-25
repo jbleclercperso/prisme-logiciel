@@ -42,6 +42,13 @@ def pose(chemin: str, taille: float = 0.01, jours: float = 0, contenu: bytes = b
             f.truncate(int(taille * MO))
     t = time.time() - jours * 86400
     os.utime(p, (t, t))
+    if sys.platform == "win32":                     # Windows retient aussi la date d'arrivée du fichier : la même
+        import pywintypes
+        import win32con
+        import win32file
+        h = win32file.CreateFile(str(p), win32con.GENERIC_WRITE, 0, None, win32con.OPEN_EXISTING, 0, None)
+        win32file.SetFileTime(h, pywintypes.Time(t), None, None)
+        h.Close()
     return p
 
 
