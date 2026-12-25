@@ -377,7 +377,7 @@
   const maj = t => t.charAt(0).toUpperCase() + t.slice(1);
   const note = (q, t, cl, viv) => `<div class="d-note ${cl}"><b class="q">${e(fr(maj(q)))}</b>${t.split(/\n/).filter(x => x.trim()).map(p => `<p>${ligne(maj(p), viv)}</p>`).join("")}</div>`;
 
-  const TYPES = { resume:"Résumé", comparaison:"Comparaison", chronologie:"Chronologie", biographie:"Biographie", tutoriel:"Tutoriel", programme:"Programme", plan:"Plan", texte:"Texte",
+  const TYPES = { resume:"Résumé", comparaison:"Comparaison", chronologie:"Chronologie", recit:"Histoire", biographie:"Biographie", tutoriel:"Tutoriel", programme:"Programme", plan:"Plan", texte:"Texte",
                   idees:"Idées", methode:"Méthode", liste:"Liste", explication:"Explication", traduction:"Traduction" };
 
   const quand = it => {                                 // d'aujourd'hui : l'heure ; plus ancien : le jour aussi

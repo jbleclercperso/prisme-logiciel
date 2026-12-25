@@ -17,11 +17,12 @@ from .direct import fold
 
 # --------------------------------------------------------------------------- reconnaître la demande
 _TETE = re.compile(
-    r"^(?:\W|(?:ok|bon|alors|dis|hey|et|euh|ah|oui|du coup|sinon|maintenant|ensuite|apres|stp|svp|jarvis|s'il te plait|"
+    r"^(?:\W|(?:ok(?:ay)?|bon|ben|bah|alors|dis|hey|he|eh|et|euh|heu|hum|ah|oh|oui|allez|aller|vas y|du coup|sinon|maintenant|ensuite|apres|en fait|tiens|ecoute|stp|svp|jarvis|s'il te plait|"
     r"est ce que|dis moi|"
     r"(?:tu|vous) (?:peux|pourrais|pouvez|pourriez|veux bien|voudrais bien|saurais)|(?:peux|pourrais|sais) tu|"
-    r"j'aimerais(?: bien)?(?: que tu)?|je (?:voudrais|veux|souhaite|cherche)(?: bien)?(?: que tu)?|j'ai besoin (?:d'|de |que tu )|"
-    r"il me (?:faut|faudrait))(?!\w))+")
+    r"(?:j'|je )(?:aimerais|voudrais|veux|souhaite|souhaiterais|cherche)(?: bien)?(?: que tu)?|j'ai (?:besoin|envie) que tu|"
+    r"il me (?:faut|faudrait))(?!\w)|j'ai (?:besoin|envie) (?:d'|de ))+")
+_TU_ME = re.compile(r"^tu (?:me |m'|nous )(\w+)")           # « tu me résumes Dune », « tu m'expliques »… : dit comme un ordre
 
 # Ce que la demande touche dans le PC, la vie de JB ou la création d'images : jamais un document
 _PC = re.compile(
@@ -56,7 +57,7 @@ _FORCE = re.compile(r"\b(?:dans|sous forme d'|avec|en|fais(?: moi)?|cree(?: moi)
 _LECON = r"(?:une? |des |le |la |les |l'|un petit |une petite |un bon |une bonne |un vrai |une vraie |\d+ |quelques |plusieurs |deux |trois |quatre |cinq |six |sept |huit |dix |quinze |vingt )"
 _QUALIF = r"(?:(?:petite?|grande?|bonn?e?s?|belle?|jolie?|vraie?|meilleure?s?|courte?|longue?|simple|complet|complete|nouveaux|premiere?s?|principa(?:le|ux|les)|grandes?|vraies?|autres?) )*"
 _NOMS = (
-    ("resume", r"resumes?|syntheses?|synopsis|fiches? de lecture"),
+    ("resume", r"resumes?|syntheses?|synopsis|fiches? de lecture|(?:l')?intrigue"),
     ("comparaison", r"comparaisons?|comparatifs?|tableaux? comparatifs?|differences?|avantages?|inconvenients|points? forts?"),
     ("chronologie", r"chronologies?|frises?(?: chronologiques?)?|dates? (?:cles?|importantes?|de l'histoire|de la|du)"),
     ("biographie", r"biographies?|bio\b"),
@@ -68,11 +69,11 @@ _NOMS = (
     ("idees", r"idees|suggestions|propositions|activites|cadeaux|prenoms|noms? (?:de|pour)"),
     ("methode", r"methodes?|conseils?|astuces?|techniques?|exercices?|etapes|facons? de|strategies"),
     ("liste", r"listes? (?:des?|d'|complete)|check ?lists?|tableaux? (?:des?|d'|avec|recapitulatif|qui)|top \d+|classements? (?:des?|d')|fiches? (?:de revision|revision|sur|technique|recap\w*)"),
-    ("explication", r"explications?|explication detaillee|analyses?|presentations? (?:de|du|des|sur)|introduction (?:a|au|aux)|"
+    ("explication", r"topos?|tours? d'horizon|explications?|explication detaillee|analyses?|presentations? (?:de|du|des|sur)|introduction (?:a|au|aux)|"
                     r"causes?|consequences?|raisons|origines?|quiz|questions? (?:sur|de)"),
 )
 _CREE = (r"(?:fais|fait|faire|ecris|ecrire|redige|rediger|prepare|preparer|donne|donner|propose|proposer|cree|creer|dresse|dresser|etablis|trouve|trouver|"
-         r"construis|elabore|me faire|m'ecrire|m'ecrives|me fasses|me donnes|me donner|me rediger|me prepares|me trouver|compose|composer|invente|inventer|montre|sors|organise|organiser|imagine|affiche|concocte|bricole|pond|ponds|planifie|suggere|"
+         r"construis|elabore|file|balance|me faire|m'ecrire|m'ecrives|me fasses|me donnes|me donner|me rediger|me prepares|me trouver|compose|composer|invente|inventer|montre|sors|organise|organiser|imagine|affiche|concocte|bricole|pond|ponds|planifie|suggere|"
          r"conseille|avoir|genere|generer|cherche|chercher|recherche)")
 _AMORCE = re.compile(rf"^(?:{_CREE}(?: moi| nous)? )?(?:{_LECON})?{_QUALIF}")
 _VERBE_CREE = re.compile(rf"^{_CREE}\b")
@@ -81,14 +82,21 @@ _PANNE = re.compile(r"^pourquoi .*\b(?:pc|ordi(?:nateur)?|windows|wi ?fi|volume|
                     r"bluetooth|reseau|connexion|chrome|spotify|appli(?:cation)?|logiciel|mise a jour|ventilateur|jarvis)\b")
 _PROGRAMME_VIE = re.compile(r"\b(?:entrainement|muscu\w*|sport\w*|course|courir|revisions?|regime|repas|menage|formation|vacances|sejour|voyage|semaine|journee|"
                             r"jardin\w*|yoga|fitness|forme|lecture|poids|minceur|etirements?|natation|velo|soiree|activites|week end|remise|abdos?|gainage|marche|sommeil|detox)\b")
+_OEUVRE = r"(?:films?|livres?|romans?|bouquins?|serie|series|bd|manga|piece)"
 _VERBES = (
     ("resume", re.compile(r"^(?:resume|resumer|synthetise|me resumer|me resumes|fais le resume)\b")),
     ("comparaison", re.compile(r"^(?:compare|comparer|me compare[rs]?)\b|\b(?:difference|differences) entre\b.+\bet\b|\bavantages (?:et|ou) (?:les |des )?inconvenients\b|"
                                r"\b(?:les )?pour et (?:les )?contre\b")),
     ("explication", re.compile(r"^(?:explique|expliquer|m'explique[rs]?|detaille|developpe|decris|decrypte|vulgarise|analyse|presente|parle(?: moi| nous)? (?:de|du|des|d')|me parler (?:de|du|des|d')|"
                                r"(?:dis |raconte )?(?:moi )?tout (?:ce que tu sais |savoir )?sur|apprends(?: moi)?|fais moi comprendre|comprendre|en savoir plus sur|savoir plus sur)")),
-    ("biographie", re.compile(r"^(?:raconte|retrace)(?: moi| nous)? la vie\b")),
-    ("chronologie", re.compile(r"^(?:raconte|retrace)(?: moi| nous)? (?:l'histoire (?:de|du|des|d')|les grandes)")),
+    ("biographie", re.compile(r"(?:^|, ?| et )(?:raconte|retrace)(?: moi| nous)? (?:la|sa|leur) vie\b")),
+    ("chronologie", re.compile(r"^(?:raconte|retrace)(?: moi| nous)? les grandes")),
+    ("resume", re.compile(rf"^(?:raconte|c'est quoi|quelle est|donne)(?: moi| nous)? (?:l'intrigue (?:de|du|des|d')|(?:l'histoire )?(?:le |la |l'|du |de la |de l'|de |d')?{_OEUVRE}\b)|"
+                          r"^(?:c'est quoi|quelle est) l'histoire (?:de |du |des |d')(?!(?:ce|cet|cette|ces|mon|ma|mes|ton|ta|tes)\b)|"
+                          r"^(?:de quoi (?:ca )?(?:parle(?:nt)?|raconte)|(?:ca|il|elle) (?:parle de quoi|raconte quoi))\b(?!,? ?(?:ce|cet|cette|ces|ton|ta|tes|tu|on|vous|la)\b)")),
+    ("recit", re.compile(r"^(?:raconte|retrace)(?: moi| nous)? (?:un peu )?l'histoire (?:de|du|des|d')")),
+    ("explication", re.compile(r"^(?:(?:dis|dites|donne) )?(?:m'en|moi en) (?:un peu )?plus (?:sur|a propos)")),
+    ("programme", re.compile(r"^(?:organise|planifie|prepare|imagine|concocte|propose)(?: moi| nous)? (?:un |une |mon |notre )(?:petite? |beau |belle )?(?:voyages?|sejours?|week ends?|road ?trips?|escapades?|vacances)\b(?!.*\b(?:pas cher|billets?|vols?)\b)")),
     ("texte", re.compile(r"^(?:redige|rediger|me rediger)\b")),
     ("traduction", re.compile(r"^(?:traduis|traduire)(?: moi)? (?:ce|cet|cette|le) (?:texte|document|article|paragraphe|lettre)\b")),
     ("methode", re.compile(r"^aide(?: moi| nous)? a (?:preparer|organiser|rediger|choisir|reviser|comprendre|trouver des|planifier|ecrire|apprendre|progresser)")),
@@ -111,7 +119,7 @@ _PAS = re.compile(
     r"^(?:raconte|dis)(?: moi)? (?:une? |ta |ton |ce que|des? )(?:blagues?|histoires? (?:drole|courte)|devinette|bonjour|journee)?|"
     r"\b(?:une?|des) (?:blague|devinette|charade|fait insolite|anecdote)s?\b|\brecettes?\b|\brepas\b|\bmenu\b|"
     r"\b(?:sms|textos?|messages?|mails?|e ?mails?|courriels?|whatsapp) (?:a|pour|de|au|aux)\b|\bun (?:sms|texto|message|mail|e ?mail|courriel)\b|"
-    r"\bparle(?: moi)? (?:moins|plus) (?:vite|fort|bas|lentement)|^parle(?: moi)? (?:de toi|en )|\bdonne(?: moi)? (?:l'heure|la date|le |la |l'|ton |ta |tes )(?!liste|recapitul|plan\b|programme d|tableau|chronolog|resume|methode|definition detail|comparat|differen)|"
+    r"\bparle(?: moi)? (?:moins|plus) (?:vite|fort|bas|lentement)|^parle(?: moi)? (?:de toi|en )|\bdonne(?: moi)? (?:l'heure|la date|le |la |l'|ton |ta |tes )(?!liste|recapitul|plan\b|programme d|tableau|chronolog|resume|synopsis|intrigue|methode|definition detail|comparat|differen|top \d|classement|guide|topo|tuto|mode d'emploi|biograph)|"
     r"\bdefinition\b|^(?:plus|moins) |\brapport du matin\b|\bpoint du jour\b|\bhistoire (?:de|du|des) (?:navigation|recherches|commandes)\b|\bhistorique\b")
 _RECITE = re.compile(r"^(?:\W|jarvis|bon|allez|alors|tu peux(?: me)?|peux tu(?: me)?)*(?:dis|dire|recite|reciter|raconte|raconter|chante|chanter|declame)(?: moi| nous)? (?:une? |des |le |la |les |l')?"
                      r"(?:petite? |belle |bel |beau |jolie? )?(?:poemes?|poesies?|comptines?|contes?|fables?|histoires? (?!de|du|des|d')|chansons?|vers|berceuse|priere)\b")    # à entendre, pas à lire
@@ -122,7 +130,8 @@ _PETITS = {"un", "une", "des", "le", "la", "les", "l", "d", "de", "du", "moi", "
 def _nettoyer(phrase: str) -> str:
     f = " ".join(re.sub(r"[«»\"“”!?.;:]+", " ", fold(" ".join(str(phrase or "").replace("’", "'").split()))).split())
     f = re.sub(r"[ ,]+(?:s'il te plait|stp|svp|merci|jarvis)$", "", f)
-    return _TETE.sub("", f).strip(" ,") if _TETE.match(f) else f
+    f = _TETE.sub("", f).strip(" ,") if _TETE.match(f) else f
+    return _TU_ME.sub(lambda m: re.sub(r"(?<=[a-z]e)s$", "", m.group(1)), f)
 
 
 def type_demande(phrase: str) -> str:
@@ -135,7 +144,10 @@ def type_demande(phrase: str) -> str:
     if len(mots) < 2 or _COURT.search(f) or _RECITE.match(fold(brut)):
         return ""
     force = _FORCE.search(f)
-    if not force and (_ACTION.match(f) or _PAS.search(f) or _PC.search(f)):
+    pc = _PC.search(f)
+    if pc and pc.group(0).startswith("programme") and _PROGRAMME_VIE.search(f):
+        pc = None                                                        # « un programme pour courir » n'est pas un logiciel
+    if not force and (_ACTION.match(f) and not re.search(r"\braconte(?: moi| nous)? (?:la|sa|leur) vie\b", f) or _PAS.search(f) or pc):
         return ""
     if re.search(r"\b(?:pdf|interactif|approfondie?)\b", f) and re.search(r"\b(?:rapport|dossier|recherche|guide)\b", f):
         return ""                                                        # tâche longue (orchestre.py)
@@ -145,7 +157,7 @@ def type_demande(phrase: str) -> str:
         if m:
             reste = f[m.end():].strip(" ,") if m.start() == 0 else f
             reste = re.sub(r"^(?:moi|nous) ?", "", reste)
-            if reste in _PETITS or (not reste and nom != "comparaison"):
+            if reste in _PETITS or (not reste and nom != "comparaison") or re.match(r"(?:quoi|qui)\b(?: \S+)?$", reste):
                 return ""
             trouve = nom
             break
@@ -235,6 +247,8 @@ _SQUELETTES = {
                 "(s'il y a des lignes à taper, un bloc entre ``` et ```, avec le langage)\n## Si ça coince\n- **Problème** : solution\n> Astuce : une phrase",
     "chronologie": "# Titre\n*période*\n## Les dates\n- **année ou date** : ce qui se passe, en une phrase\n(huit à douze dates, dans l'ordre)\n"
                    "## Pourquoi ça compte\nun paragraphe\n> À retenir : une phrase",
+    "recit": "# Titre\n*le sujet en une ligne*\n## En bref\nun court paragraphe\n(puis l'histoire, dans l'ordre, en trois à cinq parties, chacune avec un titre ## et un ou deux paragraphes)\n"
+             "## Dates clés (seulement pour des faits réels)\n- **année** : ce qui se passe, en une phrase\n> À retenir : une phrase",
     "biographie": "# Nom\n*dates, métier*\n## En bref\nun paragraphe\n## Dates clés\n- **année** : fait\n## Ce qu'on lui doit\n- **Œuvre ou fait** : une phrase\n> À retenir : une phrase",
     "programme": "# Titre\n*durée et objectif*\n| Quand | Quoi | Combien |\n|---|---|---|\n| … | … | … |\n## Conseils\n- **Mot clé** : une phrase\n> À retenir : une phrase",
     "plan": "# Titre\n*objectif*\n## 1. Première partie\n- [ ] action concrète\n## 2. Deuxième partie\n- [ ] …\n(trois à six parties)\n> À retenir : une phrase",
@@ -257,6 +271,11 @@ def _forme(phrase: str, genre: str) -> str:
         if re.search(r"https?|\b(?:article|document|pdf|page|texte|mail|rapport|video|reunion|cours|chapitre|site|conference|discours|loi|debat|fichier|podcast|emission)\b", f):
             return _SQUELETTES["synthese"]
         sujet = re.sub(r"^.*?\b(?:r[ée]sum\w*|synth\w*)(?:[- ]moi)?\s*(?:de |du |des |d'|sur )?", "", str(phrase).replace("’", "'"), flags=re.I).strip()
+        m = re.search(r"\bl'histoire (de |du |des |d')(.*)$", str(phrase).replace("’", "'"), re.I)
+        if m:                                                # « l'histoire de la tour Eiffel » : un récit ; « l'histoire du Parrain » : une œuvre
+            sujet = ("le " if m.group(1).lower() in ("du ", "des ") else "") + m.group(2)
+            if re.match(r"(?:la |les |le |l')[a-zà-ÿ]", sujet) and not re.search(r"\b(?:livre|roman|film|serie|bd|manga|piece)\b", f):
+                return _SQUELETTES["recit"]
         oeuvre = re.search(r"\b(?:livre|roman|film|serie|piece|bd|manga|conte|nouvelle|saison|episode|tome|auteur)\b", f)
         if not oeuvre and re.match(r"(?:la |les |le |l'|un |une )[a-zà-ÿ]", sujet):        # « la révolution française » : un sujet, pas une œuvre
             return _SQUELETTES["synthese"]

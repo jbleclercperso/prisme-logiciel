@@ -66,11 +66,26 @@ def _phrases(t):
     return [p for l in t.splitlines() for p in l.split("|") if p]
 
 
+# comme on parle vraiment : « tu me fais », « balance-moi », « j'ai besoin d'un », « de quoi parle »
+OUI_PARLE = """tu me fais un résumé de Dune|tu me résumes Dune|j'ai besoin d'un résumé de Dune|vas-y résume-moi Dune|euh résume-moi euh Dune|balance-moi un résumé de Dune
+j'voudrais comprendre comment marche un trou noir|tu peux me faire un topo sur les trous noirs|c'est quoi l'histoire de Harry Potter|de quoi parle le film Inception
+raconte-moi le film Inception|ça raconte quoi, Le Parrain|c'est quoi l'intrigue de Matrix|dis-m'en plus sur Napoléon|qui était Marie Curie, raconte-moi sa vie
+raconte-moi l'histoire du Petit Chaperon rouge|donne-moi un programme pour courir un semi-marathon|donne-moi le top 10 des plus grandes villes du monde
+organise-moi un voyage à Rome de trois jours|tu m'écris une lettre pour mon propriétaire|tu m'expliques la relativité|j'ai envie de comprendre la crypto, explique-moi"""
+NON_PARLE = """tu me racontes quoi|tu me fais rire|tu me parles de quoi là|c'est quoi l'histoire avec ce bug|c'est quoi l'histoire de ce fichier|raconte ta journée|file-moi le lien
+balance le son|organise mes fichiers|propose-moi un film|il parle de quoi ce mail|de quoi parle cet article|j'ai besoin d'aide|j'ai besoin de toi|donne-moi le top
+planifie une réunion demain à dix heures|ouvre le film Inception|tu me donnes la météo|tu me fais une image de chat|tu me crées un logo|fais un topo de mes mails
+tu m'envoies ça par mail|j'ai besoin que tu ouvres Blender|trouve-moi un voyage pas cher pour Rome|dis-m'en plus|c'est quoi ce film|raconte-moi ce que tu as fait
+fais un programme pour gérer mes factures|allez, ferme tout|vas-y continue"""
+
+
 def test_quand_un_document():
     oui, non = _phrases(OUI), _phrases(NON)
     assert len(oui) >= 50 and len(non) >= 50, (len(oui), len(non))
     manques = [p for p in oui if not D.veut_document(p)]
     trop = [(p, D.type_demande(p)) for p in non if D.veut_document(p)]
+    assert not manques and not trop, (manques, trop)
+    manques, trop = [p for p in _phrases(OUI_PARLE) if not D.veut_document(p)], [p for p in _phrases(NON_PARLE) if D.veut_document(p)]
     assert not manques and not trop, (manques, trop)
     assert D.type_demande("Résume-moi Dune") == "resume" and D.type_demande("Compare le café et le thé") == "comparaison"
     for p in ("[Instruction planifiée « x »] résume l'actualité", "", "résume " * 200):
@@ -391,6 +406,8 @@ def test_forme_selon_le_sujet():
     assert "Personnages" in f("résume-moi Dune") and "Personnages" in f("fais-moi le résumé du Comte de Monte-Cristo")
     for p in ("résume-moi la révolution française", "résume l'article https://exemple.fr", "résume ce document"):
         assert "Points clés" in f(p).replace("points", "Points") and "Personnages" not in f(p), p
+    assert "Personnages" in f("c'est quoi l'histoire de Harry Potter") and "Dates clés" in f("c'est quoi l'histoire de la tour Eiffel")
+    assert "Dates clés (seulement" in f("raconte-moi l'histoire du Petit Chaperon rouge") and "Personnages" in f("de quoi parle le film Inception")
     assert "Objet" in f("écris-moi une lettre de résiliation") and "Repères" in f("parle-moi du Portugal")
     assert "Dates clés" in f("raconte-moi la vie de Napoléon") and "| Critère |" in f("compare le café et le thé")
 
