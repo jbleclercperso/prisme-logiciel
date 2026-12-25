@@ -1473,7 +1473,11 @@ class OllamaBrain(Brain):
         mots = gardes.sans_citation(self._demande)
         if self._ecran:                             # le texte de l'écran est joint : ni souris, ni clavier, ni fichiers
             mots = "mail" if re.search(r"\br[ée]pon", mots, re.I) else ""
-        sent = [] if document.sans_outils() else self._pick(mots + joints)
+        if document.sans_outils_de_plus(self._demande):
+            mots = ""
+        sent = self._pick(mots + joints)
+        if document.trop_long(self._limite() - self._fixe(sent)):
+            sent = []
         try:
             return self._boucle(text, sent)
         finally:

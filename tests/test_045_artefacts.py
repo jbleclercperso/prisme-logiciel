@@ -56,7 +56,7 @@ Montre-moi mes photos de vacances|Fais-moi un tableau Excel avec mes dépenses|O
 Range mon bureau|Je suis fatigué|Quel est le programme télé ce soir ?|Affiche les cinq plus gros dossiers|Parle moins fort
 Qui est le président de la République ?|Note que le code du portail est 1234|Le mode d'emploi du four est sur le PC ?|Pourquoi le PC redémarre tout seul ?
 Pourquoi le volume est si bas ?|Programme de TF1 ce soir ?|Trouve-moi un tuto soudure sur YouTube|Trouve une idée de cadeau pour ma femme
-Fais les jeux avec les enfants|Ajoute une partie de tennis à mon agenda|Compare ça"""
+Fais les jeux avec les enfants|Dis-moi un poème|Récite-moi une fable de La Fontaine|Raconte-moi une histoire|Tu peux me raconter une histoire ?|Ajoute une partie de tennis à mon agenda|Compare ça"""
 DOC = ("# Dune\n*Frank Herbert, 1965*\n## En bref\nUne famille noble arrive sur une planète de sable. Tout le monde veut l'épice.\n"
        "## Personnages\n- **Paul** : l'héritier.\n- **Jessica** : sa mère.\n> À retenir : le pouvoir a un prix.")
 DIT = "Dune, c'est l'histoire de Paul Atréides, un héritier qui devient un messie. C'est grand et politique."
@@ -228,6 +228,26 @@ def test_document_en_direct():
     assert not D.en_cours()
 
 
+def test_cache_du_modele_menage():
+    """Consigne et outils (relus du cache d'Ollama) ne bougent pas quand une demande devient un document."""
+    c, faux = coeur()
+    c.reset()
+    faux.recus.clear()
+    demandes = ["Quelle est la capitale de l'Australie ?", "résume-moi Dune", "Qui a peint la Joconde ?", "compare le café et le thé", "C'est quoi un quasar ?"]
+    faux.reponses = ["Canberra, pas Sydney.", DIT + "\n---\n" + DOC * 6, "Léonard de Vinci.", DIT + "\n---\n" + DOC * 6, "Le noyau d'une galaxie."]
+    for q in demandes:
+        c.ask(q)
+    assert len(faux.recus) == 5
+    rendus = [json.dumps(r["tools"], ensure_ascii=False) + "".join(f"<{m['role']}>{m['content']}" for m in r["messages"]) for r in faux.recus]
+    assert all(r["tools"] == faux.recus[0]["tools"] and r["messages"][0] == faux.recus[0]["messages"][0] for r in faux.recus)
+    for avant, r in zip(rendus, rendus[1:]):        # ce qui est nouveau à lire reste petit, même après un long document
+        commun = next((i for i, (x, y) in enumerate(zip(avant, r)) if x != y), min(len(avant), len(r)))
+        assert len(r) - commun < 1500, len(r) - commun
+    faux.reponses = [DIT + "\n---\n" + DOC]
+    c.ask("résume l'article https://exemple.fr/actu")
+    assert "lire_page_web" in str(faux.recus[-1]["tools"]), "un document tiré d'une page a besoin de ses outils"
+
+
 def test_ouvert_tout_de_suite_referme_si_rien():
     """L'encadré s'ouvre dès la demande, avec le titre ; si la réponse n'a pas de document, il s'en va sans laisser de trace."""
     c, faux = coeur()
@@ -339,13 +359,17 @@ def test_modifier_le_document():
     faux.reponses = ["Plus court.\n---\n# Dune\nUn désert, une épice, un messie."]
     c.ask("raccourcis-le")
     assert A._etat["items"][-1]["donnees"]["md"].endswith("un messie.") and A._etat["items"][-1]["donnees"]["version"] == 3
-    A._etat["items"][-1]["donnees"]["md"] = "# Long\n" + "Une phrase assez longue pour compter dans la fenêtre. " * 80
+    A._etat["items"][-1]["donnees"]["md"] = "# Long\n" + "Une phrase assez longue pour compter dans la fenêtre. " * 130
     faux.recus.clear()
     faux.reponses = ["Voilà.\n---\n# Long\nTexte."]
     c.ask("traduis-le en anglais")                  # long document réécrit : toute la fenêtre du modèle pour la réponse
     assert faux.recus[0]["tools"] == [] and faux.recus[0]["options"]["num_predict"] > 2000
+    assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
     s = D.Seance("continue le document", "", ("suite", ""), {"ident": "x", "titre": "T", "donnees": {"md": "# T\ndébut\n" + "a\n" * 4000 + "la fin"}})
     assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000
+    s = D.Seance("traduis-le en anglais", "", ("traduire", "anglais"), {"ident": "x", "titre": "T", "donnees": {"md": "# T\n" + "mot " * 5000}})
+    s.demande("traduis-le en anglais")
+    assert s.partiel and s.joint < 9100
     for p, g in (("refais-le en tableau", "tableau"), ("traduis-le en anglais", "traduire"), ("fais plus court", "raccourcir"),
                  ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
                  ("agrandis la photo", ""), ("corrige le bug du site", ""),

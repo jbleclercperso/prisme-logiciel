@@ -113,6 +113,8 @@ _PAS = re.compile(
     r"\b(?:sms|textos?|messages?|mails?|e ?mails?|courriels?|whatsapp) (?:a|pour|de|au|aux)\b|\bun (?:sms|texto|message|mail|e ?mail|courriel)\b|"
     r"\bparle(?: moi)? (?:moins|plus) (?:vite|fort|bas|lentement)|^parle(?: moi)? (?:de toi|en )|\bdonne(?: moi)? (?:l'heure|la date|le |la |l'|ton |ta |tes )(?!liste|recapitul|plan\b|programme d|tableau|chronolog|resume|methode|definition detail|comparat|differen)|"
     r"\bdefinition\b|^(?:plus|moins) |\brapport du matin\b|\bpoint du jour\b|\bhistoire (?:de|du|des) (?:navigation|recherches|commandes)\b|\bhistorique\b")
+_RECITE = re.compile(r"^(?:\W|jarvis|bon|allez|alors|tu peux(?: me)?|peux tu(?: me)?)*(?:dis|dire|recite|reciter|raconte|raconter|chante|chanter|declame)(?: moi| nous)? (?:une? |des |le |la |les |l')?"
+                     r"(?:petite? |belle |bel |beau |jolie? )?(?:poemes?|poesies?|comptines?|contes?|fables?|histoires? (?!de|du|des|d')|chansons?|vers|berceuse|priere)\b")    # à entendre, pas à lire
 _PETITS = {"un", "une", "des", "le", "la", "les", "l", "d", "de", "du", "moi", "ca", "cela", "lui", "eux", "elle", "il", "le moi", "la moi",
            "ce truc", "tout", "tout ca", "rien", "quelque chose", "autre chose", "plus", "encore", "la suite", "suite"}
 
@@ -130,7 +132,7 @@ def type_demande(phrase: str) -> str:
         return ""
     f = _nettoyer(brut)
     mots = f.split()
-    if len(mots) < 2 or _COURT.search(f):
+    if len(mots) < 2 or _COURT.search(f) or _RECITE.match(fold(brut)):
         return ""
     force = _FORCE.search(f)
     if not force and (_ACTION.match(f) or _PAS.search(f) or _PC.search(f)):
@@ -604,9 +606,21 @@ def en_cours() -> bool:
     return _encours["seance"] is not None
 
 
-def sans_outils() -> bool:
+_OUTILS = re.compile(r"https?|\b(?:documents?|pdf|fichiers?|pages?|articles?|mails?|courriels?|site|ecran|photos?|images?|captures?|presse papiers?|notes?|agenda|joints?|"
+                     r"dossiers?|excel|word|youtube|video|actualites?|infos?|internet|web)\b")
+
+
+def sans_outils_de_plus(phrase: str) -> bool:
+    """Un document écrit de tête (« résume-moi Dune ») garde la liste d'outils de la demande d'avant : ce qu'Ollama a déjà
+    lu reste en cache et les premiers mots viennent aussi vite. « Résume ce PDF », lui, a besoin des siens."""
+    return en_cours() and not _OUTILS.search(fold(phrase))
+
+
+def trop_long(place: float) -> bool:
+    """Le document à réécrire ne tient pas à côté des outils (la moitié de la fenêtre du modèle local) : on s'en passe,
+    plutôt que d'en couper le milieu."""
     s = _encours["seance"]
-    return s is not None and s.sans_outils
+    return s is not None and s.joint > 0 and s.joint + 1500 > place
 
 
 def tronquer() -> None:
@@ -666,30 +680,25 @@ class Seance:
         self.relais = None                  # fonction(morceau) : la voix et la fenêtre
         self.coupe = Decoupeur(self._dire, self._ecrire)
         self.fini = False
+        self.joint, self.partiel = 0, False         # longueur du document joint ; trop long, seul son début l'a été
         self.contenu, self._avant = False, True     # quelque chose y est écrit ; l'encadré était-il déjà ouvert ?
         self.tronque = False                # le modèle s'est arrêté avant la fin
         self.prete = False                  # la forme attendue est déjà dans la demande gardée par le cerveau
 
     # --- la demande
-    LONG = 3000                             # caractères : au-delà, réécrire le document demande toute la fenêtre du modèle
-
-    @property
-    def sans_outils(self) -> bool:
-        """Réécrire en entier un long document : les outils (la moitié de la fenêtre du modèle local) ne servent à rien et
-        prendraient la place de la réponse."""
-        return self.base is not None and self.modif[0] not in ("ajouter", "suite") and len(self.base["donnees"].get("md") or "") > self.LONG
-
     def demande(self, texte: str) -> str:
         """La demande telle que le cerveau la reçoit : le document à reprendre devant, la forme attendue derrière."""
         if self.prete:
             return texte
         joint = ""
         if self.base is not None:
-            md, place = str(self.base["donnees"].get("md") or ""), 12000 if self.sans_outils else 6500
+            md, place = str(self.base["donnees"].get("md") or ""), 6500 if self.modif[0] == "ajouter" else 9000
             if self.modif[0] == "suite" and len(md) > 5000:     # pour continuer, c'est la fin qui compte
                 md = md.split("\n", 1)[0] + "\n…\n" + md[-4500:].split("\n", 1)[-1]
             elif len(md) > place:
                 md = md[:place].rsplit("\n", 1)[0] + "\n…"
+                self.partiel = self.modif[0] != "ajouter"
+            self.joint = len(md)
             joint = f"{JOINT}, celui dont il parle :\n{md}\n{_FIN}\n"
         return joint + texte + consigne(self.phrase, self.genre, self.modif)
 
@@ -777,7 +786,8 @@ class Seance:
             md = flux.md
         if md and not (self._carte_riche() and len(md) < 500):
             tronque = coupee or self.tronque or _tronque(md)
-            self._publier(self._entier(md), False, "Écriture interrompue : dis « continue le document »." if tronque else "")
+            self._publier(self._entier(md), False, "Écriture interrompue : dis « continue le document »." if tronque else
+                          "Le document était très long : seul son début a été repris. L'ancienne version est juste avant, flèche ‹." if self.partiel else "")
         else:
             if self.ident:                                  # ouvert puis rien à y mettre (réponse courte, panne) : il s'en va
                 from . import artefacts

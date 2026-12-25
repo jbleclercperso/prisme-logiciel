@@ -335,6 +335,8 @@ def familles(text: str) -> list[str]:
     """Les outils que la demande évoque, une question générale mise à part (voir _GENERALE)."""
     from ..gardes import nature
     out, f = _familles(text), _replie(text).strip()
+    if "://" in f and "lire_page_web" in TOOLS:     # une adresse donnée : c'est cette page-là qu'il faut lire
+        return ["lire_page_web"] + [n for n in out if n != "lire_page_web"]
     genre = nature(text) if out else "action"
     if genre == "action":
         return out

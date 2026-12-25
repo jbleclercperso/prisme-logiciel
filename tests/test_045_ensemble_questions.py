@@ -35,6 +35,7 @@ def ensemble(script, sorties=None, directs=False):
     b.warm = lambda: None
     cfg = copy.deepcopy(T.CFG)
     cfg.update(ordres_directs=directs)
+    cfg["artefacts"] = {**(cfg.get("artefacts") or {}), "reponses": "jamais"}      # ici, la réponse brute ; les documents : test_045_artefacts.py
     cfg["hermes"]["actif"] = False
     faits, sorties = [], sorties or {}
     funcs = {n: (t.func, t.confirm) for n, t in registry.TOOLS.items()}
