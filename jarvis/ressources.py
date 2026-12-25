@@ -605,7 +605,7 @@ def essai_en_cours() -> bool:
         return False
 
 
-_vu_comfy = {"t": 0.0, "gen": False}
+_vu_comfy = {"t": 0.0, "gen": False, "ferme": {}}     # ferme : adresse -> heure où personne n'y écoutait
 
 
 def comfy_genere(config: dict) -> bool:
@@ -620,11 +620,15 @@ def comfy_genere(config: dict) -> bool:
     port = int((config.get("creation") or {}).get("port_jarvis") or 8189)
     gen = False
     for url in dict.fromkeys([comfy_url(config), f"http://127.0.0.1:{port}"]):
-        try:
-            q = requests.get(url + "/queue", timeout=0.3).json()
+        if now - _vu_comfy["ferme"].get(url, 0) < 15:   # ComfyUI met plus de 15 s à démarrer
+            continue
+        try:                                        # 0.45 : Windows réessaie un port fermé ; deux fois 0,3 s à CHAQUE demande
+            q = requests.get(url + "/queue", timeout=(0.05, 0.3)).json()
             if q.get("queue_running"):
                 gen = True
                 break
+        except (requests.ConnectTimeout, requests.ConnectionError):
+            _vu_comfy["ferme"][url] = now
         except Exception:
             continue
     _vu_comfy.update(t=now, gen=gen)

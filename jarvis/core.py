@@ -252,6 +252,14 @@ class Core:
 
     def warm(self) -> None:
         """Cerveau local : consigne et outils lus d'avance, en fond (première réponse rapide)."""
+        def modules() -> None:                      # 0.45 : ordres vocaux chargés d'avance (0,2 à 0,5 s sur la 1re demande)
+            try:
+                from . import gardes, second_cerveau, web_voix  # noqa: F401
+                from .tools import repondre_web, voir_ecran  # noqa: F401
+                direct._modules_voix()
+            except Exception as e:
+                print(f"[préchauffage] {type(e).__name__}: {e}")
+        threading.Thread(target=modules, daemon=True, name="prechauffage-ordres").start()
         target = getattr(self.brain, "local", None) or self.brain
         if hasattr(target, "warm"):
             threading.Thread(target=target.warm, daemon=True, name="prechauffage").start()
