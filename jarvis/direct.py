@@ -413,6 +413,20 @@ def mode_order(text: str) -> str | None:
     return "mixte" if mixte else ("ollama" if local else "forfait")
 
 
+MODULES_VOIX = ("gestes_voix", "composes_voix")             # chacun : match(phrase, phrase repliée, config) -> Order | None
+_voix_charges: list | None = None
+
+
+def _modules_voix() -> list:
+    global _voix_charges
+    if _voix_charges is None:
+        import importlib
+        import importlib.util
+        _voix_charges = [importlib.import_module(f"{__package__}.{n}") for n in MODULES_VOIX
+                         if importlib.util.find_spec(f"{__package__}.{n}")]
+    return _voix_charges
+
+
 def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None = None) -> Order | None:
     """L'ordre direct reconnu dans cette phrase, ou None (le cerveau s'en chargera).
     carte : consulter la carte du PC (dossiers, applications, fichiers récents, tolérante aux fautes) ; par défaut
@@ -426,6 +440,14 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
     use_carte = (shortcuts is None) if carte is None else carte
     if use_carte:
         order = _choice_order(orig, f)                      # réponse à « lequel ? »
+        if order is not None:
+            return order
+    for mod in _modules_voix():                             # 0.45 : gestes, dictée, fichiers et médias composés
+        try:
+            order = mod.match(orig, f, config)
+        except Exception as e:
+            print(f"[direct] {mod.__name__} : {type(e).__name__}: {e}")
+            order = None
         if order is not None:
             return order
     for kind, rule in RULES:

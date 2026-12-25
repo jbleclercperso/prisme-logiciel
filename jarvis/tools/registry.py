@@ -22,6 +22,7 @@ class Tool:
     func: Callable[..., Any]
     confirm: Callable[[dict], str] | None = None  # renvoie la question à poser
     always: bool = False            # demander l'accord même quand les confirmations sont coupées
+    court: str = ""                 # 0.45 : description courte (140 caractères) pour les modèles locaux ; vide = l'autre
 
 
 @dataclass
@@ -47,7 +48,8 @@ dirty = False           # passe à True quand un outil est ajouté ou retiré en
 
 
 def tool(name: str, description: str, params: dict | None = None,
-         required: list | None = None, confirm: Callable[[dict], str] | None = None, always: bool = False):
+         required: list | None = None, confirm: Callable[[dict], str] | None = None, always: bool = False,
+         court: str = ""):
     props, req = dict(params or {}), list(required or [])
     if props.get("type") == "object" and isinstance(props.get("properties"), dict):
         req = req or list(props.get("required") or [])      # schéma JSON complet fourni : on le déplie
@@ -63,7 +65,7 @@ def tool(name: str, description: str, params: dict | None = None,
         raise ValueError(f"outil {name} : paramètres obligatoires non déclarés : {missing}")
 
     def deco(func):
-        TOOLS[name] = Tool(name, description, props, req, func, confirm, always)
+        TOOLS[name] = Tool(name, description, props, req, func, confirm, always, court)
         return func
     return deco
 
@@ -79,7 +81,7 @@ def anthropic_tools() -> list[dict]:
 
 def ollama_tools(names=None) -> list[dict]:
     return [{"type": "function",
-             "function": {"name": t.name, "description": t.description, "parameters": schema(t)}}
+             "function": {"name": t.name, "description": t.court or t.description, "parameters": schema(t)}}
             for t in sorted(TOOLS.values(), key=lambda t: t.name) if names is None or t.name in names]
 
 
@@ -177,7 +179,7 @@ _CONNUS = set(SOCLE) | {n for _, names in FAMILLES for n in names}
 
 def _weight(name: str) -> int:
     t = TOOLS.get(name)
-    return len(t.description) + len(str(t.params)) + 120 if t else 0
+    return len(t.court or t.description) + len(str(t.params)) + 120 if t else 0
 
 
 def pick(text: str, budget: int, keep=()) -> set[str] | None:
