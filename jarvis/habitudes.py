@@ -437,7 +437,7 @@ def actions_de(p: T.Phrase, trace: list[dict], quand: dt.datetime | None = None)
                 return [], "", pourquoi
             gab[k] = g
             servies |= T.marques(g)
-        if secret(json.dumps(a, ensure_ascii=False)):
+        if any(isinstance(v, str) and (secret(v) or _masque(v)) for v in a.values()):
             return [], "", "un secret"
         act = {"outil": outil, "arguments": gab}
         if act not in out:
@@ -461,6 +461,12 @@ def actions_de(p: T.Phrase, trace: list[dict], quand: dt.datetime | None = None)
     if manque and not (manque == ["répondre ou envoyer"] and out[0]["outil"] in OUVRIR | {"tele", "media", "lire_media"}):     # « envoie Spotify »
         return [], "", "tout n'est pas fait"
     return out, risque, ""
+
+
+def _masque(texte: str) -> bool:
+    """Contient-il la valeur d'un code ou d'un mot de passe ? (celles du coffre aussi, voir accords.py)"""
+    from . import accords
+    return accords.masquer(texte) != str(texte)
 
 
 def _dans(dit: str, texte: str) -> bool:
@@ -535,10 +541,11 @@ def apprenable(phrase: str, reponse: str = "") -> tuple[T.Phrase, str]:
         return p, "une négation"
     if "question" in (gardes.nature(phrase), gardes.nature(p.texte)) or re.match(r"(?:qui|que|quoi|quel|quelle|combien|comment|pourquoi|quand|ou est)\b", p.plate):
         return p, "une question"
-    if secret(phrase):
+    if secret(phrase) or _masque(phrase):
         return p, "un secret"
     if str(reponse).rstrip(" »\"").endswith("?") or re.search(
-            r"\bje n'ai pas (?:pu|reussi|trouve)|\bpas reussi|\bimpossible\b|\bintrouvable\b|\bje ne (?:trouve|peux|sais) pas\b|\bn'a pas marche", fold(reponse)):
+            r"\bje n'(?:ai|arrive) pas (?:pu|reussi|trouve|a)|\bpas reussi|\bimpossible\b|\bintrouvable\b|\bje ne (?:trouve|peux|sais) pas\b|\bn'a pas (?:marche|repondu|abouti)|"
+            r"\b(?:n'est|ne s'est) pas (?:apparue?|ouverte?|affichee?|installee?)|\bn'apparait pas|\bne repond pas|\bechou|\ben erreur\b", fold(reponse)):
         return p, "la réponse n'était pas une réussite"
     if p.cle in donnees()["bloques"]:
         return p, "change de sens à chaque fois"
@@ -547,12 +554,17 @@ def apprenable(phrase: str, reponse: str = "") -> tuple[T.Phrase, str]:
 
 # --------------------------------------------------------------------------- apprendre
 def observer(phrase: str, reponse: str, trace: list[dict]) -> str:
-    """Appelé après une demande réussie par le modèle. Rien n'est gardé avant une minute sans correction. Renvoie ce qui
-    a été mis de côté, ou pourquoi rien ne l'est (journal des essais)."""
-    if not actif() or not trace:
+    """Appelé après chaque réponse du modèle. Rien n'est gardé avant une minute sans correction. Renvoie ce qui
+    a été mis de côté, ou pourquoi rien ne l'est (essais)."""
+    from . import gardes
+    if not actif():
         return "rien à apprendre"
     with _verrou:
-        t = _maintenant().timestamp()
+        t, avant = _maintenant().timestamp(), _etat["dernier"]
+        question = str(reponse).rstrip(" »\"").endswith("?")
+        if not trace:                                       # « Laquelle ? » : la suite dira ce que voulait dire la première phrase
+            _etat["dernier"] = {"t": t, "phrase": phrase, "voie": "modele", "ident": "", "actions": [], "question": question}
+            return "rien à apprendre"
         faits = [(str(x.get("outil", "")).replace("mcp__jarvis__", ""), x.get("arguments") or {}) for x in trace if x.get("ok") and not x.get("dans")]
         faits = [x for x in faits if x[0] in OUTILS]
         for outil, a in faits:
@@ -560,11 +572,13 @@ def observer(phrase: str, reponse: str, trace: list[dict]) -> str:
         c = _etat["corrige"]
         p, non = apprenable(phrase, reponse)
         acts, risque, pourquoi = actions_de(p, trace)
-        _etat["dernier"] = {"t": t, "phrase": phrase, "voie": "modele", "ident": "", "actions": acts,
-                            "question": str(reponse).rstrip(" »\"").endswith("?")}
+        _etat["dernier"] = {"t": t, "phrase": phrase, "voie": "modele", "ident": "", "actions": acts, "question": question}
+        if avant and avant["question"] and avant["voie"] == "modele" and t - avant["t"] <= SUITE and (non or gardes.nature(phrase) != "action"):
+            dit = _preciser(avant, reponse, trace, t)       # « ouvre la compta », « Laquelle ? », « celle de 2026 »
+            if dit:
+                return dit
         if c and t - c["t"] <= SUITE:
-            _etat["corrige"] = None
-            dit = _apprendre_origine(c, trace, t)
+            dit = _apprendre_origine(c, trace, t, phrase)
             if non or dit:                                  # « non, celle de 2026 » n'apprend rien par elle-même
                 return dit or non
         a = _index()["cles"].get(p.cle) if p.utiles else None
@@ -581,6 +595,17 @@ def observer(phrase: str, reponse: str, trace: list[dict]) -> str:
             return non or pourquoi
         lu = any(str(x.get("outil", "")).replace("mcp__jarvis__", "") in _DEHORS for x in trace)
         return _de_cote(p, acts, risque, "modele", t, phrase, lu)
+
+
+def _preciser(avant: dict, reponse: str, trace: list[dict], t: float) -> str:
+    """Elle a demandé une précision, il l'a donnée, elle a ouvert ou allumé la chose : c'est ce que disait la première phrase."""
+    p, non = apprenable(avant["phrase"], reponse)
+    if non:
+        return ""
+    acts, risque, _ = actions_de(p, trace)
+    if not acts or any(x["outil"] not in OUVRIR | {"maison", "tele"} for x in acts):
+        return ""                                           # « mets un rappel », « à quelle heure ? » : l'heure changera
+    return _de_cote(p, acts, risque, "precise", t, avant["phrase"])
 
 
 def _dite(p: T.Phrase) -> str:
@@ -643,7 +668,19 @@ def _annee_dite(p: T.Phrase, nom: str) -> bool:
     return bool(n) and set(n) <= set(re.findall(r"\d+", p.plate))
 
 
-def _apprendre_origine(c: dict, trace: list[dict], t: float) -> str:
+def _rapport(p: T.Phrase, suite: str, c: dict, neuf: list[dict], t: float) -> int:
+    """La demande d'après a-t-elle un rapport avec celle qu'il a refusée ? 2 : oui (« non, la calculatrice », les mêmes mots, le
+    nom de la chose) ; 1 : peut-être (la même sorte d'action, aussitôt) ; 0 : il est passé à autre chose."""
+    if (correction(suite) or ("", ""))[0] in ("nue", "suite") or 0 <= t - _etat.get("attend", 0.0) <= 30:
+        return 2
+    s, x = _lire(suite), cible(neuf[0]["outil"], neuf[0]["arguments"])
+    if {w.classe for w in p.utiles[1:] or p.utiles} & {w.classe for w in s.utiles[1:] or s.utiles} or x and x["genre"] and lien(p, x["nom"]) >= 0.5:
+        return 2
+    vieux = (c.get("actions") or [{}])[0].get("outil")
+    return 1 if t - c["t"] <= 45 and (vieux == neuf[0]["outil"] or {vieux, neuf[0]["outil"]} <= OUVRIR) else 0
+
+
+def _apprendre_origine(c: dict, trace: list[dict], t: float, suite: str) -> str:
     """Il a refusé la première action, puis celle-ci a marché : c'est elle que voulait dire la première phrase."""
     p, non = apprenable(c["phrase"])
     if non:
@@ -651,6 +688,10 @@ def _apprendre_origine(c: dict, trace: list[dict], t: float) -> str:
     acts, risque, pourquoi = actions_de(p, trace)
     if not acts:
         return ""
+    rapport = _rapport(p, suite, c, acts, t)
+    if not rapport:
+        return ""                                           # « non ! », puis « mets pause » : rien à voir, on attend encore la bonne
+    _etat["corrige"] = None
     vieux, neuf = c.get("actions") or [], acts
     if c["voie"] == "direct" and vieux and vieux[0]["outil"] in OUTILS and not (vieux[0]["outil"] in OUVRIR and neuf[0]["outil"] in OUVRIR):
         return ""                                           # « monte le son », « non, baisse » : il change d'avis
@@ -666,7 +707,12 @@ def _apprendre_origine(c: dict, trace: list[dict], t: float) -> str:
     if deja >= 2:
         _bloquer(p)
         return "change de sens à chaque fois"
-    return _de_cote(p, acts, risque, "corrige", t)
+    dit = _de_cote(p, acts, risque, "corrige", t)
+    if rapport < 2:                                         # « ouvre Chrome » juste après : pas sûr que ce soit la même demande
+        item = donnees()["attente"][-1]
+        item.update(besoin=2, source="modele")
+        item.pop("mot", None)
+    return dit
 
 
 def _bloquer(p: T.Phrase) -> None:
@@ -1059,7 +1105,7 @@ def _ordre(a: dict, dites: dict, p: T.Phrase, score: float) -> Order | None:
         if spec is None or spec[0] == "accord" and a.get("risque") != "accord" or not _valide(x, a):
             return None
         for k in ("a_qui", "appareil", "nom"):              # « ma sœur » → Léa
-            if k in x["arguments"] and (m := donnees()["mots"].get(_lire(str(x["arguments"][k]), False).cle)) and m["genre"] in ("personne", "mot"):
+            if k in x["arguments"] and (m := donnees()["mots"].get(_lire(str(x["arguments"][k]), False).cle)) and m["genre"] in ("personne", "mot", "appareil"):
                 x["arguments"][k] = m["vers"]
     if len(acts) > 1:
         reply = direct.ensemble([replique(x, p)[0] or "C'est parti." for x in acts])
@@ -1288,8 +1334,9 @@ def _par_le_sens(p: T.Phrase) -> dict | None:
     return notes[0][1] if notes[0][0] - autre >= 0.04 else None
 
 
-def preparer_sens() -> int:
-    """En fond, au calme : les vecteurs des phrases apprises (jamais pendant une demande)."""
+def preparer_sens(present: bool = True) -> int:
+    """En fond, au calme : les vecteurs des phrases apprises (jamais pendant une demande). present : il s'en est servi il y a
+    peu ; sinon le modèle de sens n'est pas tenu en mémoire pour rien."""
     from . import second_cerveau
     s = _etat["sens"]
     s.setdefault("v", {})
@@ -1298,7 +1345,7 @@ def preparer_sens() -> int:
     phrases = [x for a in donnees()["appris"] if a.get("risque") == "libre" and not a.get("trous") and not a.get("vers") for x in a["phrases"]]
     manquent = [x for x in phrases if x not in s["v"]][:64]
     if not manquent:
-        if time.time() - s.get("chaud", 0) > 480 and phrases and second_cerveau.vecteurs(["ouvre"], timeout=60.0):
+        if present and time.time() - s.get("chaud", 0) > 480 and phrases and second_cerveau.vecteurs(["ouvre"], timeout=60.0):
             s["chaud"] = time.time()                        # gardé prêt : la réponse tient alors dans les 120 ms
         return 0
     vs = second_cerveau.vecteurs(manquent, timeout=60.0)
@@ -1393,10 +1440,12 @@ def _corriger(last: dict, t: float) -> None:
     d = donnees()
     p = _lire(last["phrase"])
     d["attente"] = [x for x in d["attente"] if x.get("phrase") != _dite(p) and x.get("ident") != (last.get("ident") or "-")]
-    if last.get("ident"):
-        a = next((x for x in d["appris"] if x["id"] == last["ident"]), None)
-        if a is not None:
-            _retirer(a, "corrigé")
+    a = next((x for x in d["appris"] if x["id"] == last["ident"]), None) if last.get("ident") else None
+    if a is None and last["voie"] == "modele" and last.get("actions"):       # retenue entre-temps (redite, relecture des journaux)
+        a = next((x for x in d["appris"] if x.get("source") != "dit" and x.get("fois", 0) <= 1 and _memes(x["actions"], last["actions"])
+                  and any(_lire(y).cle == p.cle for y in x["phrases"])), None)
+    if a is not None:
+        _retirer(a, "corrigé")
     elif last["voie"] == "direct":
         for k, m in list(d["mots"].items()):                # un surnom appris l'a égaré
             if m.get("source") != "dit" and _contient(p, k):
@@ -1428,10 +1477,8 @@ def fait(suite, dits: list[str]) -> None:
             return
         o, texte = faits[-1]
         c = _etat["corrige"]
-        if c and t - c["t"] <= SUITE and len(faits) == 1 and o.kind not in ("choix", "choix_annule"):
-            _etat["corrige"] = None
-            if o.tool != "habitudes":
-                _apprendre_origine(c, [{"outil": o.tool, "arguments": o.args, "ok": True}], t)
+        if c and t - c["t"] <= SUITE and len(faits) == 1 and o.kind not in ("choix", "choix_annule") and o.tool != "habitudes":
+            _apprendre_origine(c, [{"outil": o.tool, "arguments": o.args, "ok": True}], t, texte)
         _etat["dernier"] = {"t": t, "phrase": texte, "voie": "appris" if o.kind == "appris" else "direct", "question": False, "kind": o.kind,
                             "ident": rejoue if o.kind == "appris" else "",
                             "actions": [{"outil": o.tool, "arguments": o.args}] if o.tool != "habitudes" else []}
@@ -1472,6 +1519,13 @@ def _mot_nouveau(p: T.Phrase, acts: list[dict]) -> dict | None:
     if outil == "projet" and not T.marques(a.get("nom")):
         x = re.sub(r"(?i)^(?:le |mon )?projet (?:de |du |des |d')?", "", _objet(p))
         return {"dit": x, "genre": "projet", "vers": str(a["nom"]), "nom": str(a["nom"])} if x and not _dans(str(a["nom"]), x) else None
+    if outil == "maison" and a.get("appareil") and not T.marques(a["appareil"]):       # « allume le sapin » : la guirlande
+        x = re.sub(r"(?i)^[- ]*(?:moi\b)?\s*", "", p.texte[p.utiles[0].j:]).strip(" .!?,") if p.utiles and p.utiles[0].i == 0 else ""
+        q = _lire(x, False)
+        if x and 1 <= len(q.utiles) <= 3 and all(y.genre == "mot" for y in q.utiles) and not lien(p, str(a["appareil"])) \
+                and not any(T._pareil(y, z, frozenset(), frozenset()) for y in _lire(str(a["appareil"]), False).utiles for z in p.utiles):
+            return {"dit": x, "genre": "appareil", "vers": str(a["appareil"]), "nom": str(a["appareil"])}
+        return None
     if outil not in OUVRIR:
         return None
     x = _objet(p)
@@ -1552,7 +1606,7 @@ def _a_jour(m: dict) -> str:
         v = carte_pc.plus_recent(m["vers"]) if a.get("voisin") else ""
         if v and v != a["voisin"]:
             return f"jusqu'ici {m['nom']}, mais « {v} » vient d'apparaître à côté ({os.path.dirname(m['vers'])})"
-    genre = {"app": "le logiciel ", "dossier": "le dossier ", "fichier": "le fichier ", "site": "le site ", "projet": "le projet "}.get(m["genre"], "")
+    genre = {"app": "le logiciel ", "dossier": "le dossier ", "fichier": "le fichier ", "site": "le site ", "projet": "le projet ", "appareil": "l'appareil "}.get(m["genre"], "")
     return f"{genre}{m['nom']}" + (f" ({m['vers']})" if m["vers"] != m["nom"] else "")
 
 
@@ -1580,6 +1634,13 @@ def _avec_ses_mots(p: T.Phrase) -> Order | None:
         if m["genre"] == "site":
             if _VERBE_OUVRIR.fullmatch(p.utiles[0].cle) and ou == (1, len(p.utiles)):
                 return Order("appris", "ouvrir_url", {"url": m["vers"]}, f"J'ouvre {m['nom']}.", apres=lambda k=k: _mot_servi(k))
+        elif m["genre"] == "appareil":                      # « éteins le sapin » quand « éteins la guirlande » est connu
+            i = p.utiles[ou[0]].i
+            neuf = re.sub(r"(?i)(?:\b(?:le|la|les|mon|ma|mes) |\bl')$", "", p.texte[:i]) + m["vers"] + p.texte[p.utiles[ou[1] - 1].j:]
+            a, score, dites = chercher(neuf)
+            o = _ordre(a, dites, p, score) if a is not None and a.get("actions") and a["actions"][0]["outil"] == "maison" else None
+            if o is not None:
+                return o
         elif m["genre"] == "mot":
             i, j = p.utiles[ou[0]].i, p.utiles[ou[1] - 1].j
             i -= len(re.search(r"(?i)(?:\b(?:le|la|les|mon|ma|mes) |\bl')?$", p.texte[:i])[0])
@@ -1595,6 +1656,15 @@ def _mot_servi(cle: str) -> None:
     if m:
         m["fois"], m["dernier"] = m.get("fois", 0) + 1, _jour()
         _change(False)
+
+
+def vocabulaire(maxi: int = 10) -> list[str]:
+    """Ses mots les plus employés, soufflés à la transcription (« la compta », « le truc de vidéo », « Blender »)."""
+    if not actif():
+        return []
+    with _verrou:
+        mots = sorted((m for m in donnees()["mots"].values() if m.get("fois", 0) >= 2 or m.get("source") == "dit"), key=lambda m: -m.get("fois", 0))
+        return [m["dit"] for m in mots[:maxi] if len(m["dit"]) <= 30]
 
 
 def bloc(phrase: str) -> str:
@@ -1705,6 +1775,11 @@ MOMENTS = (("matin", 5, 12, "Tous les matins", "au boulot"), ("midi", 12, 14, "T
            ("apres-midi", 14, 18, "Tous les après-midi", "on reprend"), ("soir", 18, 24, "Tous les soirs", "ma soirée"))
 
 
+def _mot_libre(mot: str) -> bool:
+    """Ce mot ne sert encore à rien d'autre (procédure, raccourci, ordre connu)."""
+    return key(mot) not in direct._procedures() and _lire(mot).cle not in _index()["cles"] and _direct(mot) is None
+
+
 def routine_vue(quand: dt.datetime | None = None) -> dict | None:
     """Au moins trois choses demandées une par une, au même moment, cinq jours sur les sept derniers jours actifs."""
     now = quand or _maintenant()
@@ -1733,8 +1808,8 @@ def routine_vue(quand: dt.datetime | None = None) -> dict | None:
     if any(r["id"] == ident or r["moment"] == moment[0] and len(set(r["cles"]) & set(choisies)) >= 2 for r in d["routines"]):
         return None                                         # déjà proposée (acceptée ou non) : on n'insiste jamais
     eteint = sum(str(d["usage"][c]["action"]["arguments"].get("action")) in ("eteindre", "fermer") for c in choisies)
-    return {"id": ident, "moment": moment[0], "cles": choisies, "dit": moment[3],
-            "mot": "mode nuit" if moment[0] == "soir" and 2 * eteint > len(choisies) else moment[4]}
+    mots = (["mode nuit"] if moment[0] == "soir" and 2 * eteint > len(choisies) else []) + [moment[4], f"ma routine du {moment[0]}", "comme d'habitude"]
+    return {"id": ident, "moment": moment[0], "cles": choisies, "dit": moment[3], "mot": next((m for m in mots if _mot_libre(m)), mots[-1])}
 
 
 _LIEUX = ("app", "dossier", "fichier", "site")
@@ -1785,6 +1860,7 @@ def routine_en_attente() -> dict | None:
 
 def repondre_routine(oui: bool, mot: str = "") -> str:
     from .tools import savoir
+    from .tools.registry import runtime
     with _verrou:
         r = routine_en_attente()
         if r is None:
@@ -1795,6 +1871,10 @@ def repondre_routine(oui: bool, mot: str = "") -> str:
             return "D'accord, je ne te le proposerai plus."
         mot = " ".join(mot.split()).strip(" .!?,«»\"") or r["mot"]
         nom = re.sub(r"[^a-z0-9]+", "_", fold(mot)).strip("_")[:40]
+        if not nom or not _mot_libre(mot):
+            r.update(quand=_maintenant().timestamp(), demande=int(runtime.demande or 0))
+            _change(False)
+            return f"« {mot} » sert déjà à autre chose. Redis oui, avec un autre mot."
         out = savoir.apprendre_procedure(nom, f"Sa routine ({r['moment']}) : {r['fait']}.", [
             {"outil": e["outil"], "arguments": e["arguments"]} for e in r["etapes"]])
         if out.startswith("ERREUR"):
@@ -2093,17 +2173,18 @@ def importer(dossier: Path | None = None) -> dict:
     ech = [e for e in ech if e["t"] >= limite and not e["phrase"].startswith("[")]
     vus: dict[str, list] = {}
     n_usage = 0
-    with _verrou:
-        d = donnees()
-        for i, e in enumerate(ech):
-            suivant = ech[i + 1] if i + 1 < len(ech) else None
-            corrige = suivant is not None and suivant["t"] - e["t"] <= CORRIGE and (
-                correction(suivant["phrase"]) is not None or _lire(suivant["phrase"]).cle == _lire(e["phrase"]).cle)
+    for i, e in enumerate(ech):                             # le verrou est rendu entre deux échanges : il peut parler pendant ce temps
+        suivant = ech[i + 1] if i + 1 < len(ech) else None
+        if not e["outils"]:
+            continue
+        corrige = suivant is not None and suivant["t"] - e["t"] <= CORRIGE and (
+            correction(suivant["phrase"]) is not None or _lire(suivant["phrase"]).cle == _lire(e["phrase"]).cle)
+        with _verrou:
             for o in e["outils"]:
                 if o["ok"] and o["arguments"]:
-                    _compter(o["outil"], _args(o["outil"], o["arguments"]) or {}, e["t"])
+                    _compter(o["outil"], _args(o["outil"], o["arguments"]) or {}, e["t"], e["phrase"] if len(e["outils"]) == 1 else "")
                     n_usage += 1
-            if e["direct"] or not e["sur"] or corrige or not e["outils"]:
+            if e["direct"] or not e["sur"] or corrige:
                 continue
             p, non = apprenable(e["phrase"], e["reponse"])
             if non:
@@ -2111,8 +2192,10 @@ def importer(dossier: Path | None = None) -> dict:
             acts, risque, non = actions_de(p, e["outils"], dt.datetime.fromtimestamp(e["t"]))
             if not non:
                 vus.setdefault(p.cle, []).append((e, p, acts, risque))
-        gardes_ = 0
-        for cle, xs in vus.items():
+    gardes_ = 0
+    for cle, xs in vus.items():
+        with _verrou:
+            d = donnees()
             if any(not _memes(xs[0][2], x[2]) for x in xs[1:]) or cle in d["bloques"]:
                 d["bloques"][cle] = _jour()
                 continue
@@ -2129,7 +2212,8 @@ def importer(dossier: Path | None = None) -> dict:
             if a is not None:
                 a["fois"] = max(a.get("fois", 1), len(xs))
             gardes_ += 1
-        d["importe"] = _jour()
+    with _verrou:
+        donnees()["importe"] = _jour()
         _change()
     return {"echanges": len(ech), "appris": gardes_, "usage": n_usage}
 
@@ -2194,4 +2278,4 @@ def tour(core) -> None:
     proposer(core)
     if now - _etat.get("sens_t", 0) > 120:
         _etat["sens_t"] = now
-        preparer_sens()
+        preparer_sens(now - float(getattr(core, "last", 0) or 0) < 900)

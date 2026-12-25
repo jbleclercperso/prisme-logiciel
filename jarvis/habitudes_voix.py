@@ -56,6 +56,8 @@ def _regler(valeur: bool):
 
 
 def match(orig: str, f: str, config: dict) -> Order | None:
+    if getattr(habitudes._garde, "n", 0):                   # habitudes cherche l'ordre d'origine : pas de détour par ici
+        return None
     if REAPPRENDS.fullmatch(f):
         return Order("habitudes_oui", reply="D'accord, je retiens de nouveau ce que tu me demandes souvent.", apres=_regler(True))
     if not habitudes.actif(config):
@@ -88,7 +90,7 @@ def match(orig: str, f: str, config: dict) -> Order | None:
     o = _enseigne(orig, f, dit)
     if o is not None:
         return o
-    o = _corrige(orig)
+    o = _corrige(orig) or _reponse(orig, f)
     return o if o is not None else habitudes.prioritaire(orig, config)
 
 
@@ -125,6 +127,15 @@ def _corrige(orig: str) -> Order | None:
         if o is None and ouvrait and len(x.split()) <= 6:
             o = habitudes._direct("ouvre " + re.sub(r"(?i)^(?:ouvre|lance|mets)(?:[- ]moi)? ", "", x))
         return o
+    note = lambda: habitudes._etat.update(attend=habitudes._maintenant().timestamp() if ouvrait else 0.0)                       # noqa: E731
     if last["voie"] == "appris":
-        return Order("corrige", reply="D'accord, j'oublie ce raccourci. Tu voulais quoi ?")
-    return Order("corrige", reply="D'accord. Tu voulais quoi ?") if ouvrait else None
+        return Order("corrige", reply="D'accord, j'oublie ce raccourci. Tu voulais quoi ?", apres=note)
+    return Order("corrige", reply="D'accord. Tu voulais quoi ?", apres=note) if ouvrait else None
+
+
+def _reponse(orig: str, f: str) -> Order | None:
+    """« Tu voulais quoi ? », « la calculatrice » : il répond d'un nom, elle l'ouvre."""
+    if not 0 <= habitudes._maintenant().timestamp() - habitudes._etat.get("attend", 0.0) <= 30 or len(f.split()) > 6 or f.rstrip().endswith("?"):
+        return None
+    x = re.sub(r"(?i)^\W*(?:(?:euh|bah|ben|jarvis|je voulais(?: dire)?|c'est|c'était|plutôt)\W+)*", "", orig)
+    return None if habitudes._direct(x) is not None else habitudes._direct("ouvre " + x)
