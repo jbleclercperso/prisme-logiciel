@@ -368,6 +368,24 @@ def test_outil_ecrit_en_toutes_lettres():
         assert bool(vus) == passe and (not passe or "".join(vus) == t), (t, vus)
 
 
+def test_precision_demandee():
+    """« Résume-moi un livre. — Lequel ? — Dune » : la précision donne le document."""
+    c, faux = coeur()
+    faux.reponses = ["Lequel veux-tu que je résume ?"]
+    n = len(A._etat["items"])
+    assert c.ask("résume-moi un livre") == "Lequel veux-tu que je résume ?" and len(A._etat["items"]) in (n, A.GARDER)
+    faux.reponses = [DIT + "\n---\n" + DOC]
+    assert c.ask("Dune, de Frank Herbert") == DIT
+    it = A._etat["items"][-1]
+    assert it["donnees"]["md"] == DOC and it["donnees"]["type"] == "resume"
+    for suite in ("non laisse tomber", "merci", "quelle est la capitale du Pérou ?", "ouvre Chrome", "Dune, de Frank Herbert, mais raconte-moi plutôt autre chose de plus long"):
+        D._encours["attente"] = ("resume", time.time())
+        assert D.preparer(suite, C.load_config()) is None, suite
+        assert D.preparer("Dune", C.load_config()) is None, "la précision ne sert qu'une fois"
+    D._encours["attente"] = ("resume", time.time() - 300)
+    assert D.preparer("Dune", C.load_config()) is None
+
+
 def test_forme_selon_le_sujet():
     f = lambda p: D._forme(p, D.type_demande(p))
     assert "Personnages" in f("résume-moi Dune") and "Personnages" in f("fais-moi le résumé du Comte de Monte-Cristo")
@@ -751,6 +769,7 @@ for(const i of ['a','b','c']){await p.evaluate(x=>aller(x),i);await p.waitForTim
  out[i]=await p.evaluate(()=>({pirate:window.PIRATE||0,liens:[...document.querySelectorAll('#vue a[href]')].map(a=>a.getAttribute('href')),mal:document.querySelectorAll('#vue script,#vue iframe,#vue img,#vue [onmouseover],#vue svg').length,
  temps:document.querySelectorAll('.d-temps time').length,gens:document.querySelectorAll('.d-gens > div').length,etapes:document.querySelectorAll('.d-ol > li').length,large:document.getElementById('defile').scrollWidth-document.getElementById('defile').clientWidth}));}
 await p.evaluate(()=>document.querySelector('.d-ol .n').click());out.coche=await p.evaluate(()=>document.querySelectorAll('.d-ol li.fait').length);
+out.typo=await p.evaluate(()=>["Vers 1789, l'abbé vit au XVIIIe siècle.","Le 1er mars, `l'an 2e`"].map(x=>window.marquer(x)));
 console.log(JSON.stringify(out));await b.close()})().catch(e=>{console.log(JSON.stringify({plante:String(e)}));process.exit(0)})""", encoding="utf-8")
     r = subprocess.run([outil[0], str(js), f.as_uri()], env=outil[1], capture_output=True, text=True, timeout=90)
     d = json.loads(r.stdout.strip().splitlines()[-1])
@@ -761,6 +780,7 @@ console.log(JSON.stringify(out));await b.close()})().catch(e=>{console.log(JSON.
         assert d[i]["pirate"] == 0 and d[i]["mal"] == 0 and d[i]["large"] <= 0, (i, d[i])
         assert all(h.startswith("https://") or h.startswith("#") for h in d[i]["liens"]), d[i]["liens"]
     assert d["c"]["temps"] == 3 and d["c"]["gens"] == 2 and d["c"]["etapes"] == 2 and d["coche"] == 1, d
+    assert d["typo"] == ["Vers 1789, l’abbé vit au XVIII<sup>e</sup> siècle.", "Le 1<sup>er</sup> mars, <code>l&#39;an 2e</code>"], d["typo"]
 
 
 if __name__ == "__main__":

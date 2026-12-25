@@ -934,10 +934,23 @@ def _choisir(phrase: str, config: dict, cerveau=None) -> Seance | None:
         base = artefacts.document_courant(FRAIS if nomme else 300.0)
         if base is not None and (artefacts.au_premier_plan(900) or not _autre_travail(phrase, config)):   # un projet ouvert garde ses « corrige… »
             return Seance(phrase, str(base["donnees"].get("type") or ""), modif, base)
-    genre = type_demande(phrase)
+    genre = type_demande(phrase) or _precision(phrase)
     if not genre or (not (genre == "programme" and _PROGRAMME_VIE.search(fold(phrase))) and _autre_travail(phrase, config)):
         return None
     return Seance(phrase, genre)
+
+
+_AUTRE_CHOSE = re.compile(r"^(?:non|oui|ok|d'accord|merci|rien|laisse|annule|oublie|stop|tant pis|peu importe|aucune?|je (?:ne |n')?(?:sais|veux)|arrete|attends|plus tard|bonjour|salut|bonne)\b")
+
+
+def _precision(phrase: str) -> str:
+    """« Résume-moi un livre. — Lequel ? — Dune. » : la réponse à la question qu'elle vient de poser, donc le document."""
+    attente, _encours["attente"] = _encours.get("attente"), None
+    f = _nettoyer(phrase)
+    if not attente or time.time() - attente[1] > 120 or not f or len(f.split()) > 9 or _AUTRE_CHOSE.match(f) or _ACTION.match(f) or _PC.search(f):
+        return ""
+    from .rendu import attendue
+    return "" if attendue(phrase) or str(phrase).strip().endswith("?") or str(phrase).startswith(("[", "(")) else attente[0]
 
 
 def _autre_travail(phrase: str, config: dict) -> bool:
@@ -960,6 +973,8 @@ def conclure(seance: Seance, reponse: str, coupee: bool = False, cerveau=None) -
     if seance.fini:
         return reponse
     dit = seance.finir(reponse, coupee)
+    if not seance.montre and not coupee and seance.base is None and dit.rstrip(" »\")").endswith("?"):
+        _encours["attente"] = (seance.genre, time.time())       # elle a demandé une précision : voir _precision()
     try:
         if cerveau is not None and seance.montre:
             alleger(cerveau, seance, dit)
