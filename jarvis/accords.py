@@ -153,6 +153,8 @@ SENSIBLES = {
                lambda a: a.get("action") not in ("lister", "etat")),
     "refaire": (r"refai|procedure|fais|lanc|recommenc|comme", "je rejoue la procédure « {nom} »", None),
     "oublier": (r"oubli|effac|supprim|retir|enlev", "j'oublie ce que je sais sur « {texte} »", None),
+    "habitudes": (r"quand je|veut dire|veux dire|voulais dire|raccourci|appris|apprend|retiens|oubli", "je retiens un nouveau raccourci, « {nom} »",
+                  lambda a: a.get("action") in ("enseigner", "oublier", "routine")),
 }
 
 

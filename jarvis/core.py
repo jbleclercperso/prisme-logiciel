@@ -11,7 +11,7 @@ import unicodedata
 from pathlib import Path
 
 from . import config as _cfgmod
-from . import accords, chrono, direct, tools
+from . import accords, chrono, direct, habitudes, tools
 from .brain import make_brain
 from .config import DATA
 from .tools import registry
@@ -87,6 +87,7 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "trier_fichiers": "Je m'occupe des fichiers", "fichier_recent": "Je prends le dernier", "lire_media": "Je lance {titre}",
     "ecrire_mail": "Je rédige le mail", "suite_mail": "Je m'occupe du brouillon", "calculer_et_noter": "Je calcule",
     "creer_document": "Je crée le document", "preparer_journee": "Je fais le point", "resumer_fichier": "Je lis le document",
+    "habitudes": "Je fais comme d'habitude",
 }
 
 
@@ -463,6 +464,11 @@ class Core:
                     registry.dirty = False
                     self.brain.reload_tools()
                 asked = attached + text
+                if note:
+                    try:                        # 0.45 : ses mots à lui, appris, si la phrase en contient
+                        asked = habitudes.bloc(text) + asked
+                    except Exception as e:
+                        print(f"[habitudes] {type(e).__name__}: {e}")
                 if note and self.config.get("rappel_automatique", True):
                     t1 = time.monotonic()
                     try:                        # ce qu'elle sait déjà sur le sujet, glissé devant la demande
@@ -518,7 +524,7 @@ class Core:
                     self.brain.on_text = doc.recoit
                 self.late = False
                 guard = self._deadline(text + (" prends ton temps" if doc is not None else ""), note)
-                answer = ""
+                avant, answer = len(trace), ""      # 0.45 : ce qui a été tenté en direct, sans succès, n'est pas de lui
                 try:
                     answer = self.brain.ask(asked)
                 finally:
@@ -557,6 +563,8 @@ class Core:
                         return answer
                     tools.souvenirs.note(text, answer)
                     tools.competences.note(text, answer, trace)     # manipulation réussie : à proposer en procédure
+                    if not attached:                    # 0.45 : la prochaine fois, sans le modèle
+                        habitudes.observer(text, answer, trace[avant:])
                 except Exception:
                     pass
                 return answer
@@ -727,6 +735,10 @@ class Core:
 
     def _direct(self, text: str) -> str | None:
         """Ordre simple reconnu sur place : exécuté sans le cerveau. None = au cerveau (doute ou échec)."""
+        try:                                        # 0.45 : « non, pas ça » retire ce qu'elle avait appris
+            habitudes.entendre(text)
+        except Exception as e:
+            print(f"[habitudes] {type(e).__name__}: {e}")
         try:                                        # « passe en local », « reviens sur Claude » : tout de suite
             kind = direct.mode_order(text)
         except Exception:
@@ -778,6 +790,10 @@ class Core:
                 reste = ""
                 break
         answer = direct.ensemble(dits)
+        try:
+            habitudes.fait(suite, dits)             # 0.45 : ce qu'il fait souvent, et quand
+        except Exception as e:
+            print(f"[habitudes] {type(e).__name__}: {e}")
         journal("direct", f"{'+'.join(o.kind for o in suite.ordres)} en {(time.monotonic() - t0) * 1000:.0f} ms"
                 + (f" ; suite au cerveau : {reste}" if reste else "") + (f" ; laissé de côté : {suite.ignore}" if suite.ignore else ""))
         if chrono.current is not None:

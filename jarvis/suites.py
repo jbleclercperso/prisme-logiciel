@@ -25,6 +25,11 @@ def _rappel(orig: str, f: str) -> bool:
     return bool((memoire_voix.OUI.fullmatch(f) or memoire_voix.NON.fullmatch(f)) and engagements.en_attente())
 
 
+def _routine(orig: str, f: str) -> bool:
+    from . import habitudes, habitudes_voix as v
+    return bool((v.OUI.fullmatch(f) or v.NON.fullmatch(f)) and habitudes.routine_en_attente())
+
+
 def _modeles(orig: str, f: str) -> bool:
     from . import modeles_voix as m
     p = m._plat(f)
@@ -57,7 +62,7 @@ def repond(text: str) -> bool:
     if not f or len(f.split()) > 20:
         return False
     with _prochaine_demande():
-        for essai in (_numeros_ou_defilement, _mail, _rappel, _modeles, _souvenir):
+        for essai in (_numeros_ou_defilement, _mail, _rappel, _routine, _modeles, _souvenir):
             try:
                 if essai(orig, f):
                     return True

@@ -59,11 +59,11 @@ MEDIA = re.compile(rf"^\W*(?:jarvis\W*)?(?:{v('lance', 'ouvre', 'mets', 'joue', 
                    rf"(?P<opts>(?:{re.sub(r'[?]P<[a-z0-9]+>', '?:', OPTION)})*)(?: s'il te plait| stp)?[\s.!]*$")
 MUSIQUE = full(r"(?:mets|joue|lance|lis)(?: moi)? (?P<quoi>(?:la musique|la chanson|le morceau|l'album) (?P<nom>[^,]{2,60}?))(?: (?P<pc>du pc|de mon pc|de mes musiques))?")
 
-QUI = r"(?P<qui>(?:ma |mon )?[^\W\d_][\w'.@+-]*(?: [^\W\d_][\w'.@+-]*){0,2}?)"
+QUI = r"(?P<qui>(?:ma |mon )?[^\W\d_][\w'.@+-]*(?: (?!(?:pour|que|de|en|a|et|qui|dans|sur|par)\b)[^\W\d_][\w'.@+-]*){0,2}?)"      # « Paul pour dire » n'est pas un nom
 DIRE = r"(?P<msg>(?:que |qu'|pour (?:lui |leur )?(?:dire |demander |confirmer |proposer |annoncer |rappeler |souhaiter )).{3,})"
 MAIL = r"(?:un |une |le )?(?:mail|e mail|email|courriel)"
 ECRIRE = re.compile(rf"^\W*(?:jarvis\W*)?(?:tu peux |peux tu )?(?:{v('ecris', 'envoie', 'redige', 'prepare')})(?:-| )?(?:moi )?{MAIL} a {QUI},? {DIRE}$")
-ECRIRE_A = re.compile(rf"^\W*(?:jarvis\W*)?(?:tu peux |peux tu )?(?:{v('ecris')}) a {QUI} (?P<msg>(?:que |qu'|pour lui (?:dire|demander|confirmer|proposer) ).{{3,}})$")
+ECRIRE_A = re.compile(rf"^\W*(?:jarvis\W*)?(?:tu peux |peux tu )?(?:{v('ecris')}) a {QUI} (?P<msg>(?:que |qu'|pour (?:lui |leur )?(?:dire|demander|confirmer|proposer) ).{{3,}})$")
 REPONDRE = re.compile(rf"^\W*(?:jarvis\W*)?(?:tu peux |peux tu )?(?:reponds|repondre) (?:(?:au|a son) (?:dernier )?(?:mail|e mail|email|message) de |a ){QUI},? {DIRE}$")
 REPONDRE_DERNIER = re.compile(rf"^\W*(?:jarvis\W*)?(?:reponds|repondre) (?:au dernier (?:mail|e mail|email)|a ce mail),? {DIRE}$")
 PAS_UNE_PERSONNE = re.compile(r"^(?:ta|ton|tes|sa|son|ses|notre|votre|leur|la|le|les|l'|un|une|cette|ce|cet|ma question|mon (?:mail|message)|tout|tous|toutes|moi|quoi|ca|cela|qui|"
