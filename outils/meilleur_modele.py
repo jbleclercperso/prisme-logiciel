@@ -42,8 +42,9 @@ import essai_modeles as E  # noqa: E402
 RESERVE_GO = 15             # à laisser libre sur le disque
 # Mo pris sur la carte en service par Windows, l'écran et Whisper (estimation). Au-delà du maximum, c'est un programme de
 # passage (jeu, navigateur) : la vérification après chargement tranchera.
-OCCUPE_MIN, OCCUPE_MAX = 2600, 3600
+OCCUPE_MIN, OCCUPE_MAX = 2600, 3300
 MARGE_CARTE = 1024          # llama.cpp garde cette place vide (LLAMA_ARG_FIT_TARGET pour la changer)
+MARGE_CALCUL = 300          # un 27 milliards prend 700 Mo pour calculer (RTX 5080, mesure d'un tiers) ; besoin_mo en compte 400
 ESSAIS = 4                  # téléchargement coupé : reprises avant d'abandonner
 ATTENTE_CARTE = 2 * 3600    # ComfyUI génère au moment de mesurer : on attend qu'il ait fini, deux heures au plus
 OUTIL = [{"type": "function", "function": {
@@ -53,6 +54,11 @@ OUTIL = [{"type": "function", "function": {
 
 class Arret(Exception):
     """Installation arrêtée proprement ; le texte est la phrase à dire."""
+
+
+def court(err: str) -> str:
+    """Les erreurs s'écrivent « ce qui se dit | le détail » : le détail reste dans le journal."""
+    return err.split(" | ")[0]
 
 
 def _f(nom: str) -> Path:
@@ -144,7 +150,7 @@ def place_carte(config: dict) -> int:
 def besoin(poids: int, contexte: int) -> int:
     """Poids + conversation + calcul. Cache de conversation en 8 bits (réglage d'Ollama) : il prend moitié moins."""
     huit = local.reglage_pose("OLLAMA_KV_CACHE_TYPE").lower().startswith("q8")
-    return ressources.besoin_mo(poids, contexte // 2 if huit else contexte)
+    return ressources.besoin_mo(poids, contexte // 2 if huit else contexte) + MARGE_CALCUL
 
 
 # --------------------------------------------------------------------------- les candidats
@@ -328,11 +334,14 @@ def copier(config: dict, c: dict, gabarit: str, brouillon: bool = True) -> str:
             err = f"{type(e).__name__} : {str(e)[:150]}"
         if not err and fiche(config, c["nom"]):
             return ""
-    return err or "Ollama ne montre pas la copie"
+    vieux = re.search(r"unknown (?:renderer|parser)|unsupported", err, re.I)
+    return ("ton Ollama ne sait pas le régler, mets-le à jour" if vieux else "Ollama refuse la copie") + f" | {err or 'copie absente'}"
 
 
 def supprimer(config: dict, nom: str) -> bool:
     import requests
+    if any(local.same(m["nom"], nom) for m in local.loaded(config)):
+        local.unload(config, nom)                           # Windows ne supprime pas un fichier ouvert
     try:
         ok = requests.delete(local.base(config) + "/api/delete", json={"model": nom}, timeout=60).status_code < 400
     except requests.RequestException:
@@ -356,13 +365,14 @@ def poser(nom: str, taille_go: float | None) -> None:
 
 
 def perdants(config: dict) -> list[dict]:
-    """[{nom, go, role}] : ce que ce programme a téléchargé et qui n'est pas le modèle retenu. Jamais un modèle venu d'ailleurs."""
+    """[{nom, go, role}] : ce que ce programme a téléchargé et qui n'est pas le modèle retenu, avec le mode où il sert encore.
+    Jamais un modèle venu d'ailleurs."""
     la = local.models(config)
     p = {n: _config.profile(config, n)["modele"] for n in config["cerveau"].get("profils") or {}}
-    dev = p.pop("developpement", "")
+    roles = {p.pop("gros", ""): "gros", p.pop("developpement", ""): "développement"}
     gardes = [str(config["cerveau"].get("grand") or ""), ressources.resident(config) or "", *p.values()]
-    return [{"nom": n, "go": float(t or 0), "role": "sert au mode développement" if local.same(n, dev) else ""} for n, t in poses().items()
-            if local.present(n, la) and not any(g and local.same(n, g) for g in gardes)]
+    return [{"nom": n, "go": float(t or 0), "role": next((r for m, r in roles.items() if m and local.same(n, m)), "")}
+            for n, t in poses().items() if local.present(n, la) and not any(g and local.same(n, g) for g in gardes)]
 
 
 # --------------------------------------------------------------------------- marche-t-il vraiment ?
@@ -378,15 +388,15 @@ def essayer_outil(config: dict, nom: str, contexte: int) -> str:
             corps.pop("think")
             r = requests.post(local.base(config) + "/api/chat", json=corps, timeout=240)
         if r.status_code >= 400:
-            return "il ne répond pas : " + r.text[:150]
+            return "il ne répond pas | " + r.text[:150]
         msg = r.json().get("message") or {}
     except (requests.RequestException, ValueError) as e:
-        return f"il ne répond pas ({type(e).__name__})"
+        return f"il ne répond pas | {type(e).__name__}"
     for x in msg.get("tool_calls") or []:
         f = x.get("function") or {}
         if f.get("name") == "meteo" and "lyon" in json.dumps(f.get("arguments") or {}).lower():
             return ""
-    return "il n'appelle pas les outils"
+    return "il n'appelle pas les outils | " + repr(str(msg.get("content") or "")[:120])
 
 
 def loger(config: dict, c: dict, fen: int, gabarit: str = "") -> tuple[str, int, float | None, bool]:
@@ -403,16 +413,22 @@ def loger(config: dict, c: dict, fen: int, gabarit: str = "") -> tuple[str, int,
 
     def charger(f: int, brouillon: bool) -> str:
         nonlocal pose
+        attendre_carte(config)
+        E.etat(en_cours=True)                               # Jarvis répond avec ce qui est chargé, sans rien déplacer
         if brouillon != pose:
             err = copier(config, c, gabarit, brouillon)
             if err:
                 return err
             pose = brouillon
-        return E.charger(config, c["nom"], f)
+        err = E.charger(config, c["nom"], f)
+        if not err and any(m["carte"] and not local.est_index(m["nom"]) and not local.same(m["nom"], c["nom"]) for m in local.loaded(config)):
+            local.unload(config, c["nom"])                  # JB a parlé à Jarvis à ce moment-là : un autre modèle a pris de la
+            err = E.charger(config, c["nom"], f)            # place, la mesure serait fausse
+        return err
     for f, brouillon in essais:
         err = charger(f, brouillon)
         if err and not vus:
-            return f"il ne se charge pas ({err[:100]})", f, None, brouillon
+            return f"il ne se charge pas | {err}", f, None, brouillon
         part = None if err else ressources._part(local.loaded(config), c["nom"])
         if not err:
             vus.append((1.0 if part is None else part, -len(vus), f, brouillon))
@@ -427,8 +443,7 @@ def loger(config: dict, c: dict, fen: int, gabarit: str = "") -> tuple[str, int,
 def preparer(config: dict, c: dict, fen: int, dire=print) -> tuple[str, int]:
     """Rend le candidat utilisable : copie réglée, logé sur la carte, outil vérifié. (ce qui cloche ou « », sa fenêtre)."""
     la = local.present(c["nom"], local.models(config))
-    vue = _config.fenetre_de(config, c["nom"])
-    err, f = "", vue or fen
+    err, f = "", fen
     for gabarit in [""] if la or not c["copie"] else c["copie"]["renderer"]:
         err = copier(config, c, gabarit) if gabarit else ""
         if gabarit and err and "draft" in err:              # Ollama qui ne connaît pas encore le brouillon
@@ -436,7 +451,7 @@ def preparer(config: dict, c: dict, fen: int, dire=print) -> tuple[str, int]:
             err = copier(config, c, gabarit)
         if err:
             continue
-        err, f, part, brouillon = loger(config, c, vue or fen, gabarit)
+        err, f, part, brouillon = loger(config, c, fen, gabarit)
         err = err or essayer_outil(config, c["nom"], f)
         if not err and part is not None and part < 0.9 and not ressources.est_moe(config, c["nom"]):
             err = f"il déborde de la carte ({part * 100:.0f} % dessus)"
@@ -484,15 +499,20 @@ def departager(config: dict, resultats: list[dict], ordre: list[str]) -> dict | 
     return min(haut, key=lambda r: next((i for i, n in enumerate(ordre) if local.same(n, r["nom"])), 99))
 
 
-def retenir(config: dict, nom: str, sans_filtre: bool = False) -> None:
-    """Le gagnant est gardé dans data/reglages_voix.json (il prime sur config.yaml)."""
-    profil = "abliterated" if sans_filtre else "gros"
-    _config.save_model(profil, nom)
-    config["cerveau"]["profils"].setdefault(profil, {})["modele"] = nom
+def retenir(config: dict, nom: str, sans_filtre: bool = False, actuel: str = "") -> bool:
+    """Le gagnant est gardé dans data/reglages_voix.json (il prime sur config.yaml). False : son modèle d'aujourd'hui, un
+    moyen, reste le meilleur ; il continue avec le petit à côté, et aucun gros ne prend sa place."""
+    mo = next((v for k, v in ressources._installes(config).items() if local.same(k, nom)), 0)
+    change = sans_filtre or not local.same(nom, actuel) or grand.rang(nom, mo) is not None
+    if change:
+        profil = "abliterated" if sans_filtre else "gros"
+        _config.save_model(profil, nom)
+        config["cerveau"]["profils"].setdefault(profil, {})["modele"] = nom
     if not sans_filtre:
-        for cle, v in (("grand", nom), ("intelligence", "max")):
+        for cle, v in (("grand", nom if change else "non"), ("intelligence", "max")):
             _config.save_setting("cerveau", cle, v)
             config["cerveau"][cle] = v
+    return change
 
 
 def codeur(config: dict, liste: list[dict], resultats: list[dict], noms: list[str]) -> str:
@@ -514,14 +534,14 @@ def phrase(out: dict, resultats: list[dict], actuel: str, soucis: list[str]) -> 
            f"Le meilleur sur ton PC : {grand.nom_dit(r['nom'])}") + f", {round(100 * E.note(r))} % de juste"
     if r.get("premier") is not None:
         dit += f", premier mot en {go(r['premier'])} seconde{'s' if r['premier'] >= 2 else ''}"
-    dit += (". Dis « passe en mode sans filtre » pour t'en servir." if out["sans_filtre"] else ". Il répond dès que ComfyUI est fermé.")
+    dit += (". Dis « passe en mode sans filtre » pour t'en servir." if out["sans_filtre"] else
+            ". Il répond dès que ComfyUI est fermé." if out["change"] else ". Je ne change rien.")
     autres = [x for x in resultats if x["faits"] and x is not r]
     if autres:
         dit += " Les autres : " + ", ".join(f"{grand.nom_dit(x['nom'])} {round(100 * E.note(x))} %" for x in autres) + "."
     if out["code"] and out["code"] != out["gagnant"]:
         dit += f" Pour le code, « passe en mode développement » : c'est {grand.nom_dit(out['code'])}."
-    if soucis:
-        dit += " " + soucis[0] + "."
+    dit += "".join(f" {s}." for s in soucis[:2])
     if out["perdants"]:
         dit += f" Pour récupérer {go(sum(p['go'] for p in out['perdants']))} gigas, dis « supprime les modèles perdants »."
     return dit
@@ -558,13 +578,12 @@ def installer(config: dict, sans_filtre: bool = False, tous: bool = False, telec
         for c in liste:
             attendre_carte(config, dire)
             etat(en_cours=True, etape="reglage", modele=grand.nom_dit(c["nom"]))
-            E.etat(en_cours=True)                           # Jarvis répond avec ce qui est chargé, sans rien déplacer
             E.liberer_comfy(config)
             dire(f"Réglage et vérification : {grand.nom_dit(c['nom'])}…")
             err, f = preparer(config, c, fen, dire)
             petit = {**c["plus_petites"][0], "plus_petites": []} if "déborde" in err and c["plus_petites"] else None
             if petit and telecharger and (local.present(petit["nom"], noms_avant) or petit["go"] <= disque_libre(config) - RESERVE_GO):
-                dire(f"  {err} : j'essaie la version en dessous, {petit['source']}.")
+                dire(f"  {court(err)} : j'essaie la version en dessous, {petit['source']}.")
                 suivi = Progres(petit["go"], dire)
                 e2 = tirer(config, petit["source"], lambda faits: suivi(grand.nom_dit(petit["nom"]), min(faits, petit["go"])))
                 if not e2:
@@ -575,7 +594,7 @@ def installer(config: dict, sans_filtre: bool = False, tous: bool = False, telec
                     c = petit
             if err:
                 dire(f"  écarté : {err}")
-                soucis.append(f"{grand.nom_dit(c['nom'])} est écarté : {err}")
+                soucis.append(f"{grand.nom_dit(c['nom'])} est écarté : {court(err)}")
                 continue
             prets.append(c)
             out["fenetres"][c["nom"]] = f
@@ -600,6 +619,7 @@ def installer(config: dict, sans_filtre: bool = False, tous: bool = False, telec
         finally:
             E.etat(en_cours=False)
     out["resultats"] = resultats
+    soucis += [f"{grand.nom_dit(r['nom'])} : {r['note']}" for r in resultats if not r["faits"] and r.get("note") and not arret]
     habituelle = _config.profile(config, profil)["contexte"] if sans_filtre else fen
     vues = {n: f for n, f in (config["cerveau"].get("fenetres") or {}).items() if n not in out["fenetres"]}
     vues.update({n: f for n, f in out["fenetres"].items() if f != habituelle})
@@ -613,10 +633,10 @@ def installer(config: dict, sans_filtre: bool = False, tous: bool = False, telec
                          "pour recommencer la comparaison, sans rien retélécharger.")
         return out
     out["gagnant"] = gagne["nom"]
-    retenir(config, gagne["nom"], sans_filtre)
+    out["change"] = retenir(config, gagne["nom"], sans_filtre, actuel)
     if not sans_filtre:
         out["code"] = codeur(config, prets, resultats, noms_avant)
-    out["perdants"] = [p for p in perdants(config) if not p["role"]]
+    out["perdants"] = [p for p in perdants(config) if p["nom"] != out["code"]]
     out["phrase"] = phrase(out, resultats, actuel, soucis)
     return out
 
@@ -643,6 +663,9 @@ def main(argv: list[str] | None = None) -> int:
         with contextlib.suppress(Exception):
             flux.reconfigure(encoding="utf-8", errors="replace")
     os.environ.pop("JARVIS_OLLAMA_MODELE", None)
+    if not args.voix and en_cours():                        # son journal et son état sont à elle
+        print("Une installation de modèle est déjà en cours.")
+        return 2
     config = _config.load_config()
     _config.DATA.mkdir(exist_ok=True)
     with _f("meilleur-modele.txt").open("w", encoding="utf-8") as journal:
@@ -653,10 +676,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             non = refus(config, args.voix)
             if non:
-                if args.voix or not en_cours():             # l'état appartient à l'installation qui tourne déjà
-                    finir({"gagnant": "", "phrase": non}, dire)
-                else:
-                    dire(non)
+                finir({"gagnant": "", "phrase": non}, dire)
                 return 2
             local.adopt(config)
             if args.verifier:

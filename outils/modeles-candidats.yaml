@@ -40,7 +40,7 @@ candidats:
     - modele: "hf.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf"
       taille_go: 11.4
       code: true                                               # perdant ou non, il prend le mode developpement s'il est libre
-      versions:                                                # la premiere demande le cache 8 bits (Installer-local.bat --reglages)
+      versions:                                                # sur 16 Go : la seconde ; la premiere pour une carte plus grande
         - {modele: "hf.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf", poids_mo: 11559, taille_go: 13.1}
         - {modele: "hf.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf", poids_mo: 9959, taille_go: 11.4}
       copie:

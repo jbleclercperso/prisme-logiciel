@@ -162,6 +162,7 @@ ressources:                    # memoire du PC et de la carte graphique (0.37)
   periode: 8
   partage: true                # un seul gros occupant sur la carte : le modele local OU ComfyUI
   liberer_comfyui: true        # apres une image ou une video, ComfyUI rend la carte (le modele local y revient)
+  comfy_repos_s: 180           # ComfyUI ouvert mais sans creation depuis 3 min : le gros modele peut reprendre la carte ; 0 = jamais tant qu'il est ouvert
   alerte_ram: 92               # % de memoire vive a partir duquel Jarvis previent
   alerte_carte: 97
 

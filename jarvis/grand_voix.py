@@ -38,7 +38,7 @@ EQUILIBRE = re.compile(DEBUT + rf"{PASSE}(?:(?:le )?mode (?:intelligence )?|(?:l
 FRAIS = 30 * 86400          # au-delà, le dernier résultat ne se redit plus
 
 _suivi: threading.Thread | None = None
-_vu = {"t": 0.0}
+_vu = {"t": 0.0, "arret": 0.0}         # dernier état suivi ; « arrête l'installation » : la fin ne se redit pas
 
 
 def match(orig: str, f: str, config: dict):
@@ -184,23 +184,45 @@ def _attendre(core, proc, debut: float, pas: float = 2.0) -> None:
     try:
         if core is not None:
             prendre(core.config, d, core)
+            montrer(d, d.get("gagnant") or "")
+    except Exception as e:
+        print(f"[meilleur modèle] {type(e).__name__}: {e}")
     finally:
-        _parler(core, d.get("phrase") or "L'installation du modèle est finie.")
+        if _vu["arret"] < debut:
+            _parler(core, d.get("phrase") or "L'installation du modèle est finie.")
+
+
+def montrer(d: dict, gagnant: str = "") -> bool:
+    """La comparaison dans l'encadré : un modèle par ligne, le meilleur d'abord, celui qui est gardé en gras."""
+    from . import artefacts, grand
+    rs = [r for r in d.get("resultats") or [] if isinstance(r, dict) and r.get("prevus")]
+    if len(rs) < 2:
+        return False
+    go = _module().go
+    lignes = [[f"**{grand.nom_dit(r['nom'])}**" if r["nom"] == gagnant else grand.nom_dit(r["nom"]),
+               f"{round(100 * r['juste'] / r['prevus'])} %" if r.get("faits") else "pas testé",
+               "—" if r.get("premier") is None else f"{go(r['premier'])} s", f"{r['debit']:.0f} jetons/s" if r.get("debit") else "—",
+               "—" if r.get("part") is None else f"{100 * r['part']:.0f} %"] for r in sorted(rs, key=lambda r: -r["juste"] / r["prevus"])]
+    artefacts.montrer("liste", "Quel modèle pour ton PC ?", {
+        "style": "tableau", "colonnes": ["Modèle", "Juste", "Premier mot", "Vitesse", "Sur la carte"], "lignes": lignes,
+        "intro": "Les mêmes questions à chacun, outils simulés. Un écart de 4 % ne veut rien dire.",
+        "conclusion": "Leurs réponses à la même question, pour juger le français toi-même : data/essai-modeles.txt."},
+        sous_titre=f"{len(rs)} modèles comparés chez toi", ident="modeles")
+    return True
 
 
 def prendre(config: dict, d: dict, core=None) -> None:
     """Met le résultat en service tout de suite (le programme l'a déjà écrit dans data/reglages_voix.json)."""
     from . import local, ressources
     c = config["cerveau"]
+    garde = _module().lire("reglages_voix.json").get("cerveau") or {}
     if d.get("gagnant"):
-        c["profils"].setdefault("abliterated" if d.get("sans_filtre") else "gros", {})["modele"] = d["gagnant"]
-        if not d.get("sans_filtre"):
-            c.update(grand=d["gagnant"], intelligence="max")
-        if d.get("code"):
-            c["profils"].setdefault("developpement", {})["modele"] = d["code"]
-    vues = _garde("fenetres")
-    if isinstance(vues, dict):
-        c["fenetres"] = vues
+        c.update({k: garde[k] for k in ("grand", "intelligence") if k in garde})
+        for profil in ("gros", "abliterated", "developpement"):
+            if (garde.get("profils") or {}).get(profil, {}).get("modele"):
+                c["profils"].setdefault(profil, {})["modele"] = garde["profils"][profil]["modele"]
+    if isinstance(garde.get("fenetres"), dict):
+        c["fenetres"] = garde["fenetres"]
     ressources._tailles.update(t=0.0)                                   # la liste des modèles installés a changé
     local.adopt(config)
     if core is None:
@@ -211,11 +233,6 @@ def prendre(config: dict, d: dict, core=None) -> None:
         brain.set_profile(c["profil"])                                  # il est en mode gros, sans filtre… : le nouveau modèle
     if hasattr(core, "warm"):
         core.warm()
-
-
-def _garde(cle: str):
-    """Un réglage du cerveau écrit dans data/reglages_voix.json."""
-    return (_module().lire("reglages_voix.json").get("cerveau") or {}).get(cle)
 
 
 # --------------------------------------------------------------------------- où ça en est, arrêter
@@ -245,6 +262,7 @@ def arreter() -> str:
     e = mm.en_cours()
     if not e:
         return "Aucune installation de modèle n'est en cours."
+    _vu["arret"] = time.time()
     (_config.DATA / "meilleur-modele.stop").write_text("stop", encoding="utf-8")
     if e.get("etape") == "mesure":
         (_config.DATA / "essai-modeles.stop").write_text("stop", encoding="utf-8")
@@ -289,7 +307,7 @@ def question_perdants(config: dict) -> str:
     p = mm.perdants(config)
     if not p:
         return ""
-    noms = _liste([grand.nom_dit(x["nom"]) + (f", qui {x['role']}" if x["role"] else "") for x in p])
+    noms = _liste([grand.nom_dit(x["nom"]) + (f", qui sert au mode {x['role']}" if x["role"] else "") for x in p])
     return f"Je supprime {noms} ? Ça libère {mm.go(sum(x['go'] for x in p))} gigas."
 
 

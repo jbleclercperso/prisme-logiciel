@@ -412,7 +412,7 @@ class Hud(Channel):
 
     def models(self) -> dict:
         """Moteur en service et profils de modèles locaux, tels que la configuration les donne : rien n'est présumé."""
-        from . import local
+        from . import grand, local
         cfg = self.core.config
         c = cfg["cerveau"]
         names = local.models(cfg)
@@ -421,6 +421,8 @@ class Hud(Channel):
         profils = []
         for name in c.get("profils") or {}:
             p = _config.profile(cfg, name)
+            if name == "generaliste" and up:            # 0.45, intelligence max : le gros qui répond à sa place
+                p["modele"] = grand.cible(cfg)[0] or p["modele"]
             profils.append({"nom": name, "modele": p["modele"], "pour": p["pour"],
                             "present": local.present(p["modele"], names) if up and p["modele"] else None,
                             "actif": name == c.get("profil")})

@@ -51,7 +51,7 @@ class Monde:
         self.ligne["hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_XXS-mtp.gguf"] = \
             self.fiche(9959, "6", 885)
         self.modeles = {n: dict(self.ligne[n]) for n in installes}
-        self.charges, self.autres, self.disque0, self.brouillon = {}, autres, disque, brouillon
+        self.charges, self.total, self.autres, self.disque0, self.brouillon = {}, TOTAL, autres, disque, brouillon
         self.pannes, self.journal, self.vieux, self.genere, self.muets = [], [], False, False, set()
         self.sur_pull = lambda nom, i: None
         for n in charges:
@@ -71,7 +71,7 @@ class Monde:
         if nom in self.charges and self.charges[nom]["ctx"] == ctx:
             return
         besoin = m["mo"] + m["proj"] + ctx * 72 // 1000 + 350 + (self.brouillon if m["params"].get("draft_num_predict") else 0)
-        libre = TOTAL - self.autres - 1024
+        libre = self.total - self.autres - 1024
         if besoin + sum(c["mo"] for n, c in self.charges.items() if n != nom) > libre:
             self.charges = {}                                           # Ollama chasse les autres
         self.charges[nom] = {"ctx": ctx, "mo": besoin, "part": min(1.0, libre / besoin)}
@@ -186,7 +186,7 @@ def monde(**k):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     avant = [(o, n, getattr(o, n)) for o, n in ((R, "cartes"), (R, "ram_libre_mo"), (R, "comfy_genere"), (G, "comfy_ouvert"), (M, "disque_libre"),
                                                 (E, "liberer_comfy"), (local, "reglage_pose"), (C, "DATA"), (time, "sleep"), (temoin, "jouer"))]
-    R.cartes = lambda cache=0: [{"nom": "RTX 5080 Laptop", "total": TOTAL, "utilise": m.utilise()}]
+    R.cartes = lambda cache=0: [{"nom": "RTX 5080 Laptop", "total": m.total, "utilise": m.utilise()}]
     R.ram_libre_mo = lambda: 16000
     R.comfy_genere = lambda config: m.genere
     G.comfy_ouvert = lambda config: m.genere or getattr(m, "ouvert", False)
@@ -213,10 +213,11 @@ def monde(**k):
 def neuf():
     R._tailles.update(t=0.0, mo={}), R._debits.update(lu=None, d={}), R._ignore.clear(), R._essais.clear(), R._repos.clear()
     R._vu_comfy.update(t=0.0, gen=False, ferme=0.0), R.dernier.clear(), R._moe_vu.clear()
-    G._comfy.update(etat="", t=0.0, actif=0.0), G._charge.update(nom="", t=0.0), G._dit.update(etat=""), G._vie.update(t=0.0)
+    G._comfy.update(etat="", t=0.0, actif=0.0, jeu=False), G._charge.update(nom="", t=0.0), G._dit.update(etat=""), G._vie.update(t=0.0)
     G._reponses["n"] = 0
     G._voix.set(), G._file.clear()
-    V._vu["t"], V._suivi = 0.0, None
+    V._vu.update(t=0.0, arret=0.0)
+    V._suivi = None
 
 
 def attendre(cond, maxi=5.0):
@@ -323,6 +324,26 @@ def test_comfyui_ouvert_genere_ferme():
         assert not G.comfy_en_usage(cfg, now + 200)     # trois minutes sans rien faire : le gros peut revenir
         cfg["ressources"]["comfy_repos_s"] = 0
         assert G.comfy_en_usage(cfg, now + 9999)        # 0 = jamais tant qu'il est ouvert
+
+
+def test_un_jeu_en_plein_ecran_a_la_carte():
+    with monde(installes=(G26, G12, Q4)) as (m, cfg, d):
+        core, vrai = Coeur(cfg), G.jeu
+        m.charger(G26, 16384)
+        G.tour(core, {"modeles": local.loaded(cfg)})
+        try:
+            G.jeu = lambda: True
+            G.tour(core, {"modeles": local.loaded(cfg)})
+            assert G26 not in m.charges and core.chauffes == 1 and "Un jeu occupe l'écran" in G.etat_dit(cfg), G.etat_dit(cfg)
+            G._comfy["actif"] -= 900
+            G.tour(core, {"modeles": local.loaded(cfg)})
+            assert G.comfy_en_usage(cfg) and core.chauffes == 1                                   # tant qu'il joue, le gros ne revient pas
+            G.jeu = lambda: False
+            G.tour(core, {"modeles": local.loaded(cfg)})
+            assert not G.comfy_en_usage(cfg) and core.chauffes == 2
+        finally:
+            G.jeu = vrai
+        assert G.jeu() is False                         # hors de Windows : rien à demander
 
 
 def test_jamais_au_milieu_d_une_reponse():
@@ -455,8 +476,11 @@ def test_version_qui_tient_sur_la_carte():
         m.autres, m.ouvert = 9000, True                 # ComfyUI ouvert : ce qu'il tient, il le rendra
         assert M.place_carte(cfg) == TOTAL - 2600 - 1024
         m.autres, m.ouvert = 2600, False
+        plein = M.besoin(9959, 16384)
         local.reglage_pose = lambda nom: "q8_0" if nom == "OLLAMA_KV_CACHE_TYPE" else ""
-        assert noms() == [G26, Q27S]                    # cache de conversation en 8 bits : une version plus fine entre
+        assert plein - M.besoin(9959, 16384) == 655     # cache de conversation en 8 bits : moitié moins
+        local.reglage_pose = lambda nom: "512" if nom == "LLAMA_ARG_FIT_TARGET" else ""
+        assert M.place_carte(cfg) == TOTAL - 2600 - 512
         local.reglage_pose = lambda nom: ""
         R.cartes = lambda cache=0: [{"nom": "RTX 4070", "total": 12282, "utilise": 2600}]
         assert noms() == [G26]                          # 12 Go : aucun dense n'entre, celui à experts reste
@@ -511,8 +535,7 @@ def test_un_dense_doit_tenir_en_entier():
         assert essai.fenetres[Q27] == 16384 and "draft_num_predict" not in m.modeles[Q27]["params"]
         assert "fenetres" not in json.loads((d / "reglages_voix.json").read_text(encoding="utf-8"))["cerveau"]
     with monde(installes=(G12, Q4)) as (m, cfg, d), essayer({G26: (20, 60.0), Q27: (27, 40.0), G12: (20, 70.0)}):
-        local.reglage_pose = lambda nom: "q8_0" if nom == "OLLAMA_KV_CACHE_TYPE" else ""
-        m.ligne[HF + "IQ3_S-mtp.gguf"]["mo"] = 14500          # plus lourde que prévu sur la vraie carte
+        m.total, m.ligne[HF + "IQ3_S-mtp.gguf"]["mo"] = 17500, 16000          # une carte plus grande, mais plus lourd que prévu
         M.installer(cfg, dire=muet)
         assert Q27 in m.modeles and Q27S not in m.modeles and HF + "IQ3_S-mtp.gguf" not in m.modeles, list(m.modeles)
         assert set(M.poses()) == {G26, Q27}
@@ -528,7 +551,7 @@ def test_gabarit_inconnu_brouillon_inconnu_outil_muet():
         out = M.installer(cfg, dire=muet)
         assert essai.noms == [G26, G12] and Q27 not in m.modeles, essai.noms                      # une copie muette ne reste pas là
         assert out["gagnant"] == G12 and "Ton modèle actuel reste le meilleur" in out["phrase"] and "n'appelle pas les outils" in out["phrase"]
-        assert G.cible(cfg)[0] == G12                   # le gagnant sert, même si un plus gros est installé
+        assert "Je ne change rien." in out["phrase"] and G.cible(cfg) == ("", 0)                  # le 26b installé ne prend pas sa place
         assert [p["nom"] for p in out["perdants"]] == [G26, HF + "IQ3_XXS-mtp.gguf"] and "supprime les modèles perdants" in out["phrase"]
 
 
@@ -743,6 +766,7 @@ def test_lancer_suivre_et_mettre_en_service():
         def fin():
             m.modeles[G26] = dict(m.ligne[G26])
             C.save_setting("cerveau", "fenetres", {G26: 12288})
+            C.save_setting("cerveau", "grand", G26)
             M.finir({"gagnant": G26, "code": "", "phrase": "Le meilleur sur ton PC : Gemma 4 26b."}, muet)
         dl = {"etape": "telechargement", "modele": "Gemma 4 26b", "total": 27.9}
         etapes = [{**dl, "faits": 1, "pct": 3, "reste_s": 1500}, {**dl, "faits": 14, "pct": 51, "reste_s": 700}, {"etape": "mesure"}]
@@ -758,8 +782,37 @@ def test_lancer_suivre_et_mettre_en_service():
         assert G.cible(cfg) == (G26, 12288) and not M.en_cours() and vrai() - V._vu["t"] < 5      # sans redémarrer
         assert V.lancer(cfg, core, popen=lambda *a, **k: Proc(a, [], fin)).startswith("J'installe Qwen 3.8 27b")
         V._suivi.join(5)
+        core.dits.clear()                               # arrêté à la voix : c'est dit tout de suite, pas une deuxième fois à la fin
+        V.lancer(cfg, core, popen=lambda *a, **k: Proc(a, [dl], lambda: M.finir({"phrase": "J'ai arrêté l'installation, rien n'a changé."}, muet)))
+        assert V.arreter().startswith("J'arrête l'installation")
+        V._suivi.join(5)
+        assert core.dits == [] and not (d / "meilleur-modele.stop").exists()
         M.etat(en_cours=True)
         assert V.lancer(cfg, core, popen=None).startswith("ERREUR : Une installation")
+
+
+def test_la_comparaison_s_affiche():
+    from jarvis import artefacts
+    r = lambda n, j, **k: {"nom": n, "juste": j, "prevus": 29, "faits": 29, "premier": 0.6, "debit": 58.2, "part": 0.76, **k}       # noqa: E731
+    vus, vrai = [], artefacts.montrer
+    artefacts.montrer = lambda *a, **k: vus.append((a, k))
+    try:
+        assert not V.montrer({"resultats": [r(G26, 20)]}) and not V.montrer({}) and not V.montrer({"resultats": [1, 2]})
+        assert V.montrer({"resultats": [r(G12, 23), r(G26, 27), r(Q27, 0, faits=0, premier=None, debit=None, part=None)]}, G26)
+        (genre, titre, d), k = vus[-1]
+        assert genre == "liste" and d["style"] == "tableau" and k["sous_titre"].startswith("3 modèles")
+        assert d["lignes"][0] == ["**Gemma 4 26b**", "93 %", "0,6 s", "58 jetons/s", "76 %"] and d["lignes"][-1][1] == "pas testé", d["lignes"]
+    finally:
+        artefacts.montrer = vrai
+
+
+def test_on_peut_juger_le_francais_soi_meme():
+    r = {"nom": G26, "mo": 9000, "juste": 27, "prevus": 29, "faits": 29, "questions": [24, 24], "ordres": [3, 5], "premier": 0.6, "debit": 58.0, "part": 1.0,
+         "vram_mo": 9000, "vides": 0, "chinois": 0, "rates": [], "note": "", "textes": {"conseil": "Couche-toi à heure fixe.\nPas d'écran."}}
+    conseil = {"principal": "", "resident": "", "actuel_principal": G12, "actuel_resident": ""}
+    t = E.tableau([r, {**r, "nom": G12, "textes": {"conseil": "Compte les moutons."}}], conseil)
+    assert "Pour juger le français toi-même" in t and f"{G26} : Couche-toi à heure fixe. Pas d'écran." in t and "Compte les moutons." in t, t
+    assert set(E.A_LIRE) <= set(__import__("banc_questions").CAS)
 
 
 def test_programme_plante_ou_lance_par_le_bat():
@@ -776,9 +829,21 @@ def test_programme_plante_ou_lance_par_le_bat():
         V.surveiller(core)
         assert V._suivi.is_alive() and not core.dits
         m.modeles[G26] = dict(m.ligne[G26])
+        C.save_setting("cerveau", "grand", G26)
         M.finir({"gagnant": G26, "phrase": "Voilà."}, muet)
         V._suivi.join(5)
         assert core.dits == ["Voilà."] and G.cible(cfg)[0] == G26
+
+
+def test_l_interface_montre_le_modele_qui_repond():
+    from jarvis.hud import Hud
+    with monde(installes=(G26, G12, Q4)) as (m, cfg, d):
+        h = Hud.__new__(Hud)
+        h.core = Coeur({**cfg, "hermes": {"actif": False}})
+        vu = lambda: {p["nom"]: p for p in h.models()["profils"]}["generaliste"]     # noqa: E731
+        assert vu()["modele"] == G26 and vu()["present"] and vu()["actif"]
+        cfg["cerveau"]["intelligence"] = "equilibre"
+        assert vu()["modele"] == G12
 
 
 def test_intelligence_max_ou_equilibree():

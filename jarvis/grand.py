@@ -7,7 +7,7 @@ La place sur le PC de JB (RTX 5080 Laptop, 16 303 Mo), en Mo :
 Un 27 milliards en 3 bits (10 400 de poids, 1 700 pour 16 000 jetons de conversation, le calcul et le brouillon) y tient
 EN ENTIER, mais seul : avec un petit résident à côté (3 000 à 6 000) il déborderait. D'où la règle :
 - ComfyUI fermé, ou au repos depuis trois minutes (il a rendu la carte) : le gros modèle, seul ; le résident s'en va ;
-- ComfyUI s'ouvre ou génère : le gros s'en va, le petit résident répond ;
+- ComfyUI s'ouvre ou génère, ou un jeu passe en plein écran : le gros s'en va, le petit résident répond ;
 - jamais au milieu d'une réponse ; le gros revient en fond ; deux notes du témoin (temoin.py) le disent, sans phrase.
 
 Réglages : cerveau.intelligence (max | equilibre), cerveau.grand (un nom ; vide = automatique ; non = aucun). Un modèle que
@@ -19,6 +19,7 @@ import functools
 import os
 import re
 import socket
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
@@ -161,7 +162,19 @@ def voix_prete() -> None:
 
 
 # --------------------------------------------------------------------------- ComfyUI : fermé, ouvert, en train de générer
-_comfy: dict = {"etat": "", "t": 0.0, "actif": 0.0}     # dernier regard, dernière activité (ouverture, génération)
+_comfy: dict = {"etat": "", "t": 0.0, "actif": 0.0, "jeu": False}       # dernier regard, dernière activité (ouverture, génération)
+
+
+def jeu() -> bool:
+    """Un jeu en plein écran (Direct3D, Windows le dit lui-même) : il a besoin de la carte, autant que ComfyUI."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    try:
+        etat = ctypes.c_int(0)
+        return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(etat)) == 0 and etat.value == 3
+    except (OSError, AttributeError):
+        return False
 
 
 def comfy_ouvert(config: dict) -> bool:
@@ -179,13 +192,15 @@ def comfy_ouvert(config: dict) -> bool:
 
 
 def regarder_comfy(config: dict, maintenant: float | None = None) -> str:
-    """ferme | ouvert | genere, et l'heure de sa dernière activité."""
+    """ferme | ouvert | genere, et l'heure de sa dernière activité. Un jeu en plein écran vaut ComfyUI ouvert et actif."""
     from . import ressources as R
     now = time.time() if maintenant is None else maintenant
-    etat = "genere" if R.comfy_genere(config) else "ouvert" if comfy_ouvert(config) else "ferme"
-    if etat == "genere" or (etat == "ouvert" and _comfy["etat"] in ("", "ferme")):
+    etat, joue = "genere" if R.comfy_genere(config) else "ouvert" if comfy_ouvert(config) else "ferme", jeu()
+    if etat == "genere" or joue or (etat == "ouvert" and _comfy["etat"] in ("", "ferme")):
         _comfy["actif"] = now
-    _comfy.update(etat=etat, t=now)
+    if joue and etat == "ferme":
+        etat = "ouvert"
+    _comfy.update(etat=etat, t=now, jeu=joue)
     R._vu_comfy["ferme"] = time.time() + 12 if etat == "ferme" else 0.0     # inutile de l'interroger à chaque demande
     return etat
 
@@ -333,11 +348,11 @@ def pause(config: dict, duree: float) -> None:
 
 
 def fermer(config: dict) -> None:
-    """Jarvis s'arrête : le gros ne garde pas la carte pour rien (un jeu, ComfyUI lancé sans Jarvis)."""
+    """Jarvis s'arrête : aucun gros, quel que soit son profil, ne garde la carte pour rien (un jeu, ComfyUI lancé sans lui)."""
     with contextlib.suppress(Exception):
-        g = cible(config)[0]
-        if g and any(local.same(m["nom"], g) for m in local.loaded(config)):
-            local.unload(config, g)
+        for m in local.loaded(config):
+            if _est_cible(config, m["nom"]) or rang(m["nom"], 1) is not None:
+                local.unload(config, m["nom"])
 
 
 # --------------------------------------------------------------------------- ce qui se dit
@@ -374,7 +389,8 @@ def etat_dit(config: dict) -> str:
     if en_charge(g):
         return f"{nom_dit(g)} se charge en ce moment, encore quelques secondes."
     if comfy_en_usage(config):
-        return (f"ComfyUI est ouvert : {petit} répond. {nom_dit(g)} revient dès que tu le fermes, ou trois minutes après "
+        return (f"Un jeu occupe l'écran : {petit} répond, {nom_dit(g)} revient quand tu auras fini." if _comfy["jeu"] else
+                f"ComfyUI est ouvert : {petit} répond. {nom_dit(g)} revient dès que tu le fermes, ou trois minutes après "
                 "sa dernière création.")
     motif = R._ignore.get("motif") if local.same(str(R._ignore.get("nom") or ""), g) else ""
     return f"{petit} répond pour l'instant ; {nom_dit(g)} " + (f"ne peut pas venir : {motif}." if motif else "se prépare à la prochaine demande.")

@@ -37,6 +37,7 @@ from jarvis import local, ressources  # noqa: E402
 
 ORDRES = ["ambiance", "capture_paint", "tva_fichier", "mail_reponse", "web_calcul"]    # extrait du banc croisé
 COURT = ["capitale", "calcul_tete", "volume_oral", "bitcoin"]
+A_LIRE = ["conseil", "explique_simple", "opinion"]        # réponses gardées en entier : le français se juge en lisant, pas en pour cent
 LIMITE_QUESTION, LIMITE_ORDRE = 45, 90          # secondes au plus par question, par ordre
 CHINOIS = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 VIDE = re.compile(r"^\W*$|^je n'ai pas compris\. redis", re.I)
@@ -169,7 +170,7 @@ def mesurer(config: dict, m: dict, budget: float, stop, avance=lambda *a: None, 
     for i, o in enumerate(ordres):                  # un ordre toutes les 4 questions : un essai coupé reste parlant
         cas.insert(min(len(cas), 3 + 5 * i), o)
     r = {"nom": nom, "mo": m["mo"], "juste": 0.0, "prevus": len(cas), "faits": 0, "questions": [0, 0], "ordres": [0.0, 0],
-         "premier": None, "debit": None, "part": None, "vram_mo": None, "vides": 0, "chinois": 0, "rates": [], "note": ""}
+         "premier": None, "debit": None, "part": None, "vram_mo": None, "vides": 0, "chinois": 0, "rates": [], "textes": {}, "note": ""}
     manque = manque_ram(config, m, contexte)
     if manque:
         r["note"] = f"pas testé : il manque {ressources._go(manque)} de mémoire vive libre"
@@ -215,6 +216,8 @@ def mesurer(config: dict, m: dict, budget: float, stop, avance=lambda *a: None, 
         r["chinois"] += bool(CHINOIS.search(rep))
         if ok < 0.99:
             r["rates"].append({"cas": k, "reponse": rep[:200]})
+        if k in A_LIRE:
+            r["textes"][k] = rep[:900]
         durees.append(x.get("total_s") or 0)
         if x.get("premier_s") is not None and not x.get("outils"):
             premiers.append(x["premier_s"])
@@ -320,6 +323,12 @@ def tableau(resultats: list[dict], conseil: dict, arret: str = "", minutes: floa
     for r in resultats:
         out += [f"  {r['nom']}"] + [f"    {x['cas']} : {' '.join(x['reponse'].split())[:160] or '(réponse vide)'}" for x in r["rates"]] \
             if r["rates"] else []
+    if any(r.get("textes") for r in resultats):
+        import banc_questions as BQ
+        out += ["", "Pour juger le français toi-même, la même question à chacun :"]
+        for k in A_LIRE:
+            dits = [(r["nom"], r["textes"][k]) for r in resultats if (r.get("textes") or {}).get(k)]
+            out += ["", f"« {BQ.CAS[k][0][-1]} »"] + [f"  {nom} : {' '.join(t.split())}" for nom, t in dits] if dits else []
     return "\n".join(out) + "\n"
 
 

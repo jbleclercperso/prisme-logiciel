@@ -559,7 +559,7 @@ Ctrl+Alt+M lui rend la voix. Le réglage est gardé d'un lancement à l'autre (`
   petit modèle répond. Jamais au milieu d'une réponse ; deux petites notes le signalent. « Intelligence max », « mode
   équilibré », « quel modèle tu utilises ? » (`cerveau.intelligence`, `cerveau.grand`).
 - **« Installe le meilleur modèle »** (ou `Installer-gros-modele.bat`) : vérifie le disque et la carte, télécharge en
-  fond les gros modèles qui y tiennent (≈ 28 Go), les règle, les compare au modèle actuel avec les mêmes questions et
+  fond les gros modèles qui y tiennent (≈ 27 Go), les règle, les compare au modèle actuel avec les mêmes questions et
   garde le meilleur, sans redémarrer. « Où en est l'installation du modèle ? », « arrête l'installation »,
   « supprime les modèles perdants » (après un oui, et seulement ceux qu'il a téléchargés). Variante : « installe le
   meilleur modèle sans filtre ». Ce qu'on peut en attendre, code compris : `docs/MODELES-LOCAUX.md`.
