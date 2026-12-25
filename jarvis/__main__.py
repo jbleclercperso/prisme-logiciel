@@ -328,6 +328,8 @@ class VoiceChannel(Channel):
             ear.watch = True                        # « stop » est guetté pendant tout le travail, pas seulement la parole
             if ear.barge is not None:
                 ear.barge.reset()
+            if getattr(ear, "garde", None):
+                ear.garde.clear()                   # rien de resté d'une demande précédente
         try:
             return self.core.ask(text, channel=self, **kw)
         finally:

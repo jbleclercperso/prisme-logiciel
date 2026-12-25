@@ -1391,10 +1391,11 @@ def _cut_at(words: list[str], i: int, cuts: list):
     return None
 
 
-def spot_cut(text: str, said: str = "", loud: bool = True, extra=(), strict: bool = False) -> str | None:
+def spot_cut(text: str, said: str = "", loud: bool = True, extra=(), strict: bool = False, parle: bool = True) -> str | None:
     """Y a-t-il un mot de coupure dans ce que le micro vient d'entendre ? said = ce que Jarvis est en train
     de dire : un mot qu'elle prononce elle-même ne compte pas (écho des enceintes). strict = tous les mots
-    doivent être dits plus fort que l'écho (réglage coupure: fort). Renvoie 'stop', 'tais' ou None."""
+    doivent être dits plus fort que l'écho (réglage coupure: fort). parle = elle parle vraiment : sinon (elle
+    réfléchit), « merci » ou « attends » dits dans la pièce ne font pas perdre sa réponse. Renvoie 'stop', 'tais' ou None."""
     words = [t for t, _ in _tokens(text)]
     own = {t for t, _ in _tokens(said)}
     cuts = _cut_list(extra)
@@ -1408,10 +1409,13 @@ def spot_cut(text: str, said: str = "", loud: bool = True, extra=(), strict: boo
         kind, n, weak = found
         if all(w in own for w in words[i:i + n]):
             continue
+        if words[i] in ("attends", "merci", "pause") and (not parle or (words[i] == "merci" and any(
+                w not in CUT_FILLER for w in words[i + 1:]))):
+            continue                                        # « merci papa » : à quelqu'un d'autre
         if (weak and (i != first or not loud)) or (strict and not loud):
             continue
         return kind
-    if loud and any(tuple(words[first:first + len(o)]) == o for o in CUT_ORDRES):
+    if loud and parle and any(tuple(words[first:first + len(o)]) == o for o in CUT_ORDRES):
         return "tais"
     return None
 
@@ -1666,7 +1670,7 @@ class BargeIn:
         try:
             import numpy as np
             text = self.transcribe(np.concatenate(frames).astype("float32") / 32768.0)
-            kind = spot_cut(text, self.said(), loud, self.extra, self.strict) if text else None
+            kind = spot_cut(text, self.said(), loud, self.extra, self.strict, parle=speaking) if text else None
             if not kind and self.phrase is not None:        # phrase ordinaire : plus fort que l'écho, comprise deux fois
                 net = bool(speaking and loud and text and self.phrase(text))        # de suite (un écho mal entendu, non)
                 self._vues = self._vues + 1 if net else 0

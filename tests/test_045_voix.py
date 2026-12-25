@@ -242,6 +242,8 @@ def test_coupure_garde_les_ordres():
                           ("Arrête, la météo de Caen.", "la météo de Caen."), ("Mais non, à Marseille.", "à Marseille.")):
         assert follow_up(phrase, dit) == reste, (phrase, follow_up(phrase, dit))
     assert spot_cut("Attends.", dit) == "tais" and spot_cut("Moins fort !", dit) == "tais" and spot_cut("merci", dit) == "tais"
+    assert spot_cut("Merci papa.", dit) is None                                 # à quelqu'un d'autre
+    assert spot_cut("Attends.", dit, parle=False) is None and spot_cut("Stop.", dit, parle=False) == "stop"     # elle réfléchit
     assert spot_cut("Attends.", dit, loud=False) is None and spot_cut("je t'attends demain", dit) is None
 
 
