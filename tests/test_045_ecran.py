@@ -625,8 +625,9 @@ types_ns = types.SimpleNamespace
 
 def test_lecture_par_accessibilite_simulee():
     """Le chemin Windows de lire_fenetre, avec de faux objets : essais répétés, plus grande zone, sélection, replis."""
-    vrais = V.sys, V._fenetre, V._uia
+    vrais = V.sys, V._fenetre, V._uia, V._devant
     try:
+        V._devant = lambda h: True                              # sous Windows, la vraie fenêtre active n'est pas la 42
         V.sys = types_ns(platform="win32")
         V._fenetre = lambda: (42, "Marée noire", "chrome")
         ui = FauxUIA(PAGE)
@@ -647,7 +648,7 @@ def test_lecture_par_accessibilite_simulee():
         except LookupError:
             pass
     finally:
-        V.sys, V._fenetre, V._uia = vrais
+        V.sys, V._fenetre, V._uia, V._devant = vrais
 
 
 def test_voir_ecran_outil_et_bloc():

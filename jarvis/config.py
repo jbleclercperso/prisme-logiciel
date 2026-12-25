@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from pathlib import Path
 
 import yaml
@@ -183,6 +185,23 @@ PROFILS = {
                        "lourd", "gros modele", "grand modele", "26", "26 milliards", "27", "27 milliards", "32 milliards", "complet"]},
 }
 LOCAL = ("ollama", "mixte")
+
+
+def ecrire_texte(path: Path, texte: str) -> None:
+    """Écrit un fichier de data/ d'un coup, jamais à moitié : à côté, puis à sa place. Windows refuse le remplacement tant
+    qu'un autre fil (ou l'antivirus) lit le fichier : réessayé 0,4 s."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(texte, encoding="utf-8")
+    for essai in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if essai == 19:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.02)
 
 
 def resolve(config: dict, user: dict | None = None) -> dict:

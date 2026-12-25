@@ -157,6 +157,17 @@ def diagnostic(config: dict) -> None:
 
 
 # --------------------------------------------------------------------------- démarrage commun
+def _module(nom: str):
+    return importlib.import_module(f"{__package__}.{nom}")
+
+
+def _service(nom: str, lancer) -> None:
+    try:
+        lancer()
+    except Exception as e:
+        print(f"[{nom}] service non lancé ({type(e).__name__}: {e}).")
+
+
 def boot(config: dict) -> Core:
     """Crée le coeur et lance les services de fond (extensions, rappels, planning, Telegram)."""
     from . import telegram                  # avant le coeur : déclare l'outil envoyer_sur_telephone
@@ -169,32 +180,19 @@ def boot(config: dict) -> Core:
     except Exception as e:
         print(f"[ressources] priorité non posée : {e}")
     core = Core(config)
-    planning.start(core)
-    try:                                    # catalogue des logiciels dressé tout de suite, en arrière-plan
-        from .tools import system
-        system.app_catalog(wait=False)
-    except Exception as e:
-        print(f"[applications] {type(e).__name__}: {e}")
-    from .tools import souvenirs
-    souvenirs.start(core)
-    from .tools import index
-    index.start(core)                       # index du PC : mis à jour au calme
-    from .tools import travaux
-    travaux.start(core)                     # travaux longs : une étape à la fois, au calme
-    from . import orchestre
-    orchestre.start(core)                   # tâches longues orchestrées (0.40) : reprise après un arrêt
-    from . import ressources, services
-    ressources.start(core)                  # mémoire vive et carte graphique : mesure, alertes, partage avec ComfyUI
-    from . import alertes
-    alertes.start(core)                     # 0.40 : alertes à seuils (forfait Claude, disque, mails suivis)
-    try:
-        from . import generations
-        generations.start(core)             # 0.42 : barre « Générations du Studio » (lecture seule du Studio)
-    except Exception as e:
-        print(f"[générations] suivi indisponible ({type(e).__name__}: {e}).")
-    services.start(core)                    # garde des services (relance) et battement de la session
-    from . import maj
-    maj.start(core)                         # version validée plus récente : annoncée, installée sur demande
+    from .tools import system
+    # chaque service à part : une panne de l'un (fichier abîmé, Windows qui refuse) ne doit jamais empêcher le lancement
+    _service("planning", lambda: planning.start(core))
+    _service("applications", lambda: system.app_catalog(wait=False))    # catalogue des logiciels, en arrière-plan
+    _service("mémoire", lambda: _module("tools.souvenirs").start(core))
+    _service("index", lambda: _module("tools.index").start(core))       # index du PC : mis à jour au calme
+    _service("travaux", lambda: _module("tools.travaux").start(core))   # travaux longs : une étape à la fois, au calme
+    _service("orchestre", lambda: _module("orchestre").start(core))     # tâches longues (0.40) : reprise après un arrêt
+    _service("ressources", lambda: _module("ressources").start(core))   # mémoire vive et carte : mesure, partage avec ComfyUI
+    _service("alertes", lambda: _module("alertes").start(core))         # 0.40 : alertes à seuils (forfait, disque, mails suivis)
+    _service("générations", lambda: _module("generations").start(core))     # 0.42 : barre « Générations du Studio »
+    _service("services", lambda: _module("services").start(core))       # garde des services et battement de la session
+    _service("mise à jour", lambda: _module("maj").start(core))         # version validée plus récente : annoncée
     threading.Thread(target=hermes_boot, args=(config,), daemon=True).start()
     if telegram.start(core):
         print("Telegram : bot actif, Jarvis est joignable depuis le téléphone.")

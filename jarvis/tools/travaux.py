@@ -8,7 +8,6 @@ Rien d'irréversible n'est fait sans accord : l'étape s'arrête et la question 
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 import time
@@ -72,11 +71,7 @@ def save(data: dict) -> None:
     done = [t for t in data["travaux"] if t["etat"] not in OPEN]
     for old in done[:-KEEP]:
         data["travaux"].remove(old)
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    draft = path.with_suffix(".tmp")            # écrit à côté puis remplacé : jamais de fichier à moitié écrit
-    draft.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(draft, path)
+    _config.ecrire_texte(_path(), json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def _key(name: str) -> str:

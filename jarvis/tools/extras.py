@@ -14,7 +14,7 @@ import webbrowser
 from email.message import EmailMessage
 from pathlib import Path
 
-from ..config import DATA
+from ..config import DATA, ecrire_texte
 from .files import resolve
 from .registry import runtime, tool
 
@@ -189,22 +189,12 @@ def _plain(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 
 
+_illisible = False                  # la dernière lecture de la mémoire a échoué alors que le fichier existe
 _mem = threading.RLock()            # la voix, la fenêtre et la relecture de fond écrivent la même mémoire
 
 
 def ecrire_json(path, data) -> None:
-    """Jamais de fichier à moitié écrit : à côté, puis à sa place d'un coup (Windows refuse si quelqu'un le lit : réessayé)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    for essai in range(20):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if essai == 19:
-                raise
-            time.sleep(0.02)
+    ecrire_texte(path, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def _seul(f):
@@ -220,10 +210,17 @@ def load_facts() -> list[dict]:
     """Les faits retenus : texte, catégorie, date, source (« dit » par lui ou retenu en « auto »). En plus, s'il y a
     lieu (0.45) : appui « suppose » (Jarvis l'a déduit, il ne l'a pas dit) et avant (versions remplacées, datées).
     Les anciennes mémoires, de simples textes, sont lues telles quelles."""
+    global _illisible
     try:
         with _mem:
             raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
-    except OSError:
+            _illisible = False
+    except FileNotFoundError:
+        _illisible = False
+        return []
+    except OSError as e:                            # tenu un instant par un antivirus ou OneDrive : là, mais illisible
+        print(f"[mémoire] illisible ({type(e).__name__}: {e})")
+        _illisible = True
         return []
     except ValueError:                              # fichier abîmé : mis de côté, jamais écrasé par une mémoire vide
         try:
@@ -248,6 +245,8 @@ def load_memory() -> list[str]:
 
 def _save_memory(items: list) -> None:
     with _mem:
+        if _illisible:                              # « items » part d'une mémoire crue vide : l'écrire effacerait tout
+            raise OSError("la mémoire est tenue par un autre programme, réessaie dans un instant")
         ecrire_json(MEMORY_FILE, items)
 
 
