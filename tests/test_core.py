@@ -952,7 +952,7 @@ def test_wake_by_name_and_two_ports():
     assert find_wake("Jarvis, ouvre Chrome et mets le son à trente") == (True, "ouvre Chrome et mets le son à trente")
     assert find_wake("Et Jarvis !")[0] and find_wake("Hé Jarvis, quelle heure est-il ?")[1] == "quelle heure est-il ?"
     assert find_wake("Dis Jarvis")[0] and find_wake("Djarvis")[0] and find_wake("Jarvice")[0] and find_wake("jervis")[0]
-    assert find_wake("Jarvis merci") == (True, "")                      # un seul mot après : pas une demande
+    assert find_wake("Jarvis merci") == (True, "merci")                 # 0.45 : un seul mot après est une demande
     assert not find_wake("J'arrive dans cinq minutes")[0]
     assert not find_wake("Il a parlé de Jarvis hier soir")[0]            # « Jarvis » au milieu d'une phrase
     assert not find_wake("")[0] and not find_wake("Bonjour tout le monde")[0]

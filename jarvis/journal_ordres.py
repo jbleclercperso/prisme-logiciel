@@ -71,6 +71,7 @@ def noter(c) -> None:
                 "voie": c.voie,
                 "modele": getattr(c, "modele", ""),
                 "transcription_s": round(e["transcription"], 2) if e.get("transcription") is not None else None,
+                "ressenti_s": round(c.ressenti(), 2) if c.ressenti() is not None else None,   # fin de parole → 1er son
                 "premier_outil_s": round(c.outils_detail[0][1], 2) if c.outils_detail else None,
                 "premiers_mots_s": round(c.voix_debut - c.t0, 2) if c.voix_debut is not None else None,
                 "reponse_s": round(getattr(c, "fin_reponse", fin) - c.t0, 2),
@@ -107,7 +108,8 @@ def bilan(chemin=None) -> str:
     for m, xs in sorted(g.items(), key=lambda kv: -len(kv[1])):
         ram = [x["etat"].get("ram_pct") for x in xs if x.get("etat", {}).get("ram_pct") is not None]
         vram = [x["etat"].get("vram_go") for x in xs if x.get("etat", {}).get("vram_go") is not None]
-        out.append(f"- {m} : {len(xs)} ordres, premier outil {med(xs, 'premier_outil_s')}, réponse {med(xs, 'reponse_s')}"
+        out.append(f"- {m} : {len(xs)} ordres, premier outil {med(xs, 'premier_outil_s')}, réponse {med(xs, 'reponse_s')}, "
+                   f"délai ressenti {med(xs, 'ressenti_s')}"
                    + (f", RAM {round(st.mean(ram))} %" if ram else "") + (f", VRAM {st.mean(vram):.1f} Go" if vram else ""))
     return "\n".join(out)
 

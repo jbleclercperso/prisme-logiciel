@@ -79,7 +79,8 @@ STRONG = set("et ou mais donc car or ni que qu qui dont de du des d le la les l 
              "sous puis alors euh heu hum hmm parce comme quand lorsque mon ma mes ton ta tes ses ce cet cette ces "
              "par vers chez entre je tu il ne n".split())
 # mots qui laissent la phrase en suspens seulement si rien ne la ponctue
-HANGING = STRONG | set("a ben bah enfin si son sa en elle on nous vous ils elles est sont ai as avons plus tres aussi "
+# (0.45 : « baisse le son », « quel âge il a », « tu en as » sont finies, même sans point : son, sa, a, as, en retirés)
+HANGING = STRONG | set("ben bah enfin si elle on nous vous ils elles est sont ai avons plus tres aussi "
                        "c'est-a-dire genre style".split())
 
 
@@ -110,7 +111,9 @@ def join(first: str, more: str) -> str:
     first = re.sub(r"(?:\.\.\.|…|[,;:—-])$", "", first).strip()
     if first.endswith((".", "!", "?")):
         return f"{first} {more}"
-    return f"{first} {more[0].lower() + more[1:] if more[:1].isupper() and not more[:2].isupper() else more}"
+    if more[:1].isupper() and (more[1:2] in (" ", "'", "’") or not more[:2].isupper()):     # « À Lyon », pas « PDF »
+        more = more[0].lower() + more[1:]
+    return f"{first} {more}"
 
 
 # --------------------------------------------------------------------------- transcription en direct
@@ -171,6 +174,60 @@ class Live:
             self.on_text(shown)
         except Exception:
             pass
+
+
+class Avance:
+    """Transcription lancée dès le premier silence (0,24 s), pendant qu'on attend encore la fin de phrase (0,55 s) :
+    le texte est souvent prêt quand la phrase est finie. S'il reprend la parole, elle est jetée. Une à la fois, et
+    trois jetées au plus par phrase : la carte sert aussi au modèle et à ComfyUI."""
+    SILENCE = 3                             # trames de 80 ms de silence avant de lancer
+
+    def __init__(self, transcribe, threaded: bool = True, jetees_max: int = 3):
+        self.transcribe, self.threaded, self.jetees_max = transcribe, threaded, jetees_max
+        self._fil = None
+        self.debut()
+
+    def debut(self) -> None:
+        """Nouvelle phrase."""
+        self.n = self.jetees = 0
+        self._boite: dict = {}
+
+    def lancer(self, chunks: list) -> bool:
+        if self.n or self.jetees >= self.jetees_max or (self._fil is not None and self._fil.is_alive()):
+            return False
+        import numpy as np
+        self.n, self._boite = len(chunks), {}
+        audio, boite = np.concatenate(chunks).astype("float32") / 32768.0, self._boite
+
+        def calcule() -> None:
+            try:
+                boite["texte"] = self.transcribe(audio)
+            except Exception as e:
+                print(f"[voix] transcription anticipée ratée ({type(e).__name__}: {e}).")
+        if self.threaded:
+            self._fil = threading.Thread(target=calcule, daemon=True, name="transcription-anticipee")
+            self._fil.start()
+        else:
+            calcule()
+        return True
+
+    def jeter(self) -> None:
+        """Il a repris la parole : ce calcul ne vaut plus rien."""
+        if self.n:
+            self.n, self._boite = 0, {}
+            self.jetees += 1
+
+    def prendre(self, total: int, silence: float | None = None):
+        """Le texte, si le calcul couvre toute la parole ; sinon None (il faut transcrire). total : trames de la phrase
+        finie ; silence : secondes sans parole à la fin, vues par le détecteur de voix (une fin de mot dite tout bas,
+        sous le seuil de volume, n'est donc pas perdue)."""
+        if not self.n or (silence is not None and (total - self.n) * FRAME / SR > silence + 0.01):
+            self.n = 0
+            return None
+        if self._fil is not None:
+            self._fil.join(8)
+        self.n = 0
+        return self._boite.get("texte")
 
 
 # --------------------------------------------------------------------------- touches sans crochet clavier
