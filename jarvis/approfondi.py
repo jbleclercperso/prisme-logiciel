@@ -658,9 +658,7 @@ def _preparer(core, cerveau, t: Travail, sujet: str, devant: str) -> str:
     fond = consignes._FOND.format(besoin=besoin, outil=outil)
     if not t.ecran:
         return dossier + consignes.ORAL.format(fond=fond, manque=manque)
-    t.document = _seance_document(t.phrase, genre)
-    if t.document is None:
-        t.coupe = Coupe()
+    t.document, t.coupe = _seance_document(t.phrase, genre), Coupe()
     return dossier + consignes.ECRAN.format(fond=fond, manque=manque, mots="150 à 200" if 0 < _debit(cerveau) < 18 else "250 à 350")
 
 
@@ -678,20 +676,15 @@ def a_dire(morceau: str) -> str:
         return morceau
     with _verrou:
         t.commence = True
-    if not t.ecran:
+    if not t.ecran or t.coupe is None:
         return morceau
-    if t.document is not None:
-        dits: list[str] = []
+    if t.document is not None:                      # l'encadré s'écrit pendant qu'elle parle ; ce qui se dit, c'est `coupe` qui le tranche
         try:
-            t.document.relais = dits.append
             t.document.recoit(morceau)
-            return "".join(dits)
         except Exception as e:                      # le lot artefacts a changé : on finit en texte ordinaire
             print(f"[approfondi] document : {type(e).__name__}: {e}")
-            deja = getattr(getattr(t.document, "coupe", None), "brut", "")
-            t.document, t.coupe = None, Coupe()
-            t.coupe.recoit(deja.removesuffix(morceau))
-    return t.coupe.recoit(morceau) if t.coupe is not None else morceau
+            t.document = None
+    return t.coupe.recoit(morceau)
 
 
 _PANNE_IA = re.compile(r"^(?:Je n'arrive pas à joindre l'IA locale|Mon modèle local n'a pas répondu|Mon IA locale ne répond pas|\(interrompu\)|Je n'ai pas compris\. Redis)")
@@ -738,7 +731,7 @@ def conclure(core, reponse: str, doc=None) -> str:
         except Exception as e:
             print(f"[approfondi] document non affiché : {type(e).__name__}: {e}")
             rendu = ""
-    alleger(_cerveau_local(core), t)
+    alleger(_cerveau_local(core), t, dit, ecrit)
     print(f"[approfondi] réponse complète en {time.monotonic() - t.t0:.1f} s")
     if rendu:
         return dit or rendu
@@ -758,11 +751,16 @@ def arret(coupe: bool) -> None:
     _fermer(t)
 
 
-def alleger(cerveau, t: Travail) -> None:
-    """Le dossier (des milliers de caractères) quitte la conversation, une ligne en garde la trace : la fenêtre reste aux échanges."""
+def alleger(cerveau, t: Travail, dit: str = "", ecrit: str = "") -> None:
+    """Le dossier (des milliers de caractères) quitte la conversation, une ligne en garde la trace : la fenêtre reste aux
+    échanges. Le détail affiché y reste en phrases : revoir ses titres et ses tirets lui donnerait envie d'en remettre partout."""
     messages = getattr(cerveau, "messages", None)
     if not isinstance(messages, list):
         return
+    m = messages[-1]
+    if dit and ecrit and m.get("role") == "assistant" and Coupe.SEP.search(str(m.get("content") or "")):
+        nu = " ".join(oral.lignes(_CITE.sub("", ecrit.split("\n## Sources")[0])).split())
+        messages[-1] = {**m, "content": f"{dit}\n(Le détail est affiché à l'écran : {nu if len(nu) <= 1200 else nu[:1200].rsplit(' ', 1)[0] + '…'})"}
     for i in range(len(messages) - 1, 0, -1):
         m = messages[i]
         texte = str(m.get("content") or "")

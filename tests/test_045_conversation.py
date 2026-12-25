@@ -3,6 +3,7 @@ choisie une fois au chargement, fil de la conversation, réponses qui se disent.
 Lancer : python tests/test_045_conversation.py"""
 import contextlib
 import copy
+import importlib.util
 import json
 import os
 import re
@@ -135,6 +136,7 @@ def cfg(modele=GRAND, **cerveau) -> dict:
     c["cerveau"].update(fournisseur="ollama", renfort_claude=False, profil="generaliste", ollama_url=f"http://127.0.0.1:{OLLAMA.server_port}", **cerveau)
     c["cerveau"]["profils"]["generaliste"] = {"modele": modele}
     c["rappel_automatique"] = False
+    c.setdefault("artefacts", {})["reponses"] = "jamais"        # texte ordinaire ; avec un document : test_approfondi_vrai_document
     return c
 
 
@@ -710,6 +712,8 @@ def test_approfondi_de_bout_en_bout():
     garde_ = [m["content"] for m in c.brain.messages if m["role"] == "user"]
     assert len(garde_) == 1 and "[Tu as cherché pour lui sur Internet : " in garde_[0] and sans_date(garde_[0]).endswith(CHAUDIERE) and len(garde_[0]) < 300, garde_
     assert "[Dossier" not in json.dumps(c.brain.messages) and c.brain.fil.fond()[-1]["q"] == CHAUDIERE
+    dernier = c.brain.messages[-1]["content"]                                                          # le détail reste, en phrases : « et l'étape deux ? » marche
+    assert dernier.startswith(oralite) and "Remonte à 1,5 bar" in dernier and not re.search(r"^#|^---|\[\d\]|https?:", dernier, re.M), dernier
     assert rw.DERNIERS["items"][0]["url"] in PAGES                                                     # « ouvre la première source » marche
     OLLAMA.neuf("Alors ajoute de l'eau.")
     demande(c, "elle affiche 0,6 bar")
@@ -864,20 +868,51 @@ def test_approfondi_un_conseil_jamais_une_action():
     assert approfondi.garde("envoyer_mail", {}) == ""                                                  # hors d'une réponse approfondie : tout passe
 
 
+VRAI_DOCUMENT = importlib.util.find_spec("jarvis.document") is not None
+
+
+def test_approfondi_vrai_document():
+    """Avec le lot artefacts : la recommandation est dite, le détail s'écrit dans l'encadré, avec ses vraies sources."""
+    if not VRAI_DOCUMENT:
+        return
+    from jarvis import artefacts
+    c = coeur()
+    c.config["artefacts"]["reponses"] = "auto"
+    c.reset()
+    with Toile():
+        OLLAMA.neuf(PLAN, {"content": REPONSE.format(n=1), "pause": 0.002})
+        r = demande(c, CHAUDIERE)
+    it = artefacts._etat["items"][-1]
+    md = it["donnees"]["md"]
+    assert r.rep.startswith("Regarde d'abord la pression") and r.rep.endswith("combien, là ?") and "#" not in r.rep, r.rep
+    assert it["genre"] == "document" and it["donnees"]["vivant"] is False and "Ta chaudière" in it["titre"] and "1. Lis le manomètre" in md
+    assert "inventée" not in md and "[9]" not in md and md.count("## Sources") == 1 and "](https://" in md, md
+    dit = "".join(m for _, m in r.flux[1:])
+    assert dit.strip().endswith("combien, là ?") and "#" not in dit and "[Dossier" not in json.dumps(c.brain.messages)
+    n = len(artefacts._etat["items"])
+    c.reset()                                                   # « compare… » : la forme est celle du lot artefacts, le dossier et les sources viennent d'ici
+    fiche = "Prends la Saunier Duval.\n\n---\n\n# Deux chaudières\n\n| Critère | A | B |\n|---|---|---|\n| Prix | 2 000 € | 2 400 € |\n\n" + "Une phrase de plus sur la différence entre les deux. " * 6
+    with Toile() as w:
+        OLLAMA.neuf(PLAN, fiche)
+        r = demande(c, "compare les chaudières Saunier Duval et Frisquet, je dois en acheter une")
+    recu, md = OLLAMA.demandes[-1]["messages"][-1]["content"], artefacts._etat["items"][-1]["donnees"]["md"]
+    assert w.cherche and "[Dossier préparé" in recu and "Comment répondre à cette demande" not in recu and len(artefacts._etat["items"]) == n + 1
+    assert r.rep.startswith("Prends la Saunier Duval") and "| Prix |" in md and md.count("## Sources") == 1 and "](https://" in md, (r.rep, md)
+    assert "[Dossier" not in json.dumps(c.brain.messages, ensure_ascii=False)
+
+
 def test_approfondi_un_seul_document_si_le_lot_artefacts_est_la():
+    if VRAI_DOCUMENT:
+        return
     recus = []
 
     class Seance:
         def __init__(self, phrase, genre, *a):
-            self.phrase, self.genre, self.relais, self.brut, self.fini = phrase, genre, None, "", []
+            self.phrase, self.genre, self.brut, self.fini = phrase, genre, "", []
             recus.append(self)
 
         def recoit(self, m):
-            avant = self.brut.split("\n---")[0]
             self.brut += m
-            dit = self.brut.split("\n---")[0]
-            if self.relais and len(dit) > len(avant) and "\n-" not in self.brut:
-                self.relais(dit[len(avant):])
 
         def finir(self, reponse, coupee=False):
             self.fini.append((reponse, coupee))
@@ -897,6 +932,7 @@ def test_approfondi_un_seul_document_si_le_lot_artefacts_est_la():
         assert len(recus) == 1 and s.genre == "tutoriel" and r.rep.startswith("Regarde d'abord") and oral.COUPURE not in r.rep and "#" not in r.rep, r.rep
         entier, coupee = s.fini[-1]
         assert not coupee and entier.count("\n---\n") == 1 and f"]({THELIA})" in entier and "inventée" not in entier                  # l'encadré a les vraies sources
+        assert s.brut.startswith("Regarde d'abord") and "## Pourquoi" in s.brut                          # il s'écrit pendant qu'elle parle
         dit = "".join(m for _, m in r.flux[1:])
         assert dit.strip().endswith("combien, là ?") and "#" not in dit, dit
         c.reset()                                                                                      # « compare… » : la forme vient du lot artefacts, on n'apporte que le dossier

@@ -598,7 +598,8 @@ class Core:
                 limit = max(limit, _config.profile(self.config).get("delai_max") or 0)
             except Exception:
                 pass
-        if not note or re.search(r"prends? (?:tout )?(?:ton|le) temps", plain(text)):
+        from .effort import juger                       # « réfléchis bien », « creuse » : autant que « prends ton temps »
+        if not note or re.search(r"prends? (?:tout )?(?:ton|le) temps", plain(text)) or juger(text).force == "bien":
             limit = max(limit, 300.0)
         done = threading.Event()
 
