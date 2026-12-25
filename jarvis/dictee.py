@@ -14,9 +14,10 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 
-from .direct import PRE, SUF, UNITS, fold, key
+from .direct import PRE, SUF, UNITS, fold, key, number
 
 NBSP = "\u00a0"
 D = r"dict(?:ees?|er|ez|es?)"                       # « dictée » tel que Whisper l'écrit : dictée, dicter, dicté…
@@ -37,7 +38,7 @@ class Depart:
 
 
 _TETE = rf"^\W*(?:(?:dis |hey |ok )?jarvis\W+)?{PRE}(?:je (?:veux|voudrais|vais|peux) )?"
-_ECRIS = r"(?:ecris|ecrire|ecrit|ecrivez|tape|tapes|taper|note|noter)"
+_ECRIS = r"(?:ecris|ecrire|ecrit|ecrivez|tape|tapes|taper)"
 _CURSEUR = re.compile(
     _TETE + r"(?:" + D + r"(?: ici| au curseur| un texte| du texte| quelque chose)|(?P<douce>je (?:te )?" + D + r"|(?:prends|prend|prendre) (?:en |sous )" + D + r"|"
     r"(?:(?:passe|mets toi|bascule) en |active |lance |demarre |commence |reprends |fais |on fait )?(?:le |la |une )?(?:mode )?" + D +
@@ -48,7 +49,10 @@ _CURSEUR = re.compile(
     + _ECRIS + r" (?:ici )?sous ma " + D +
     r")(?: jarvis)?(?P<suite>.*)$")
 _NOTE = re.compile(_TETE + r"(?:mode )?(?:notes? dictees?|(?:prends|prend|prendre) (?:une |des |en )?notes?|"
-                   + D + r" (?:moi )?une note)(?: jarvis)?(?P<suite>.*)$")
+                   + D + r" (?:moi )?une note|(?:note|noter) (?:ici )?(?:tout )?ce que (?:je (?:te |vais (?:te )?)?(?:dis|dire|dicte|dicter)))(?: jarvis)?(?P<suite>.*)$")
+# « dictée », « la dictée », « je dicte » sans verbe d'ordre : peut n'être qu'un sujet de conversation
+_NU = re.compile(rf"^\W*(?:(?:dis |hey |ok )?jarvis\W+)?(?:(?P<art>le |la |une )?(?:mode )?(?:{D}|mode clavier)|je (?:te )?{D})(?: vocale)?$")
+_BAVARDE = re.compile(r"(?:c|ce|cela|ca|il|elle|ils|elles|on|mais|et|ou|donc|quoi|qui|que|quel|quelle|pas|ni|bof|non|oui)\b")
 _DANS = re.compile(r"^ (?:dans|sur) (?:(?:le|la|les|mon|ma|mes|un|une|ce|cette) |l')?(?P<ou>[^.,;:!?]+)(?P<suite>.*)$")
 _CONSIGNE = re.compile(r"^(?:c'est |pour |fais en |fais |mets |envoie |range |enregistre |copie |ajoute )?.*"
                        r"\b(?:mails?|e mails?|courriels?|messages?|sms|fichiers?|notes?|fiches?|lettres?|presse papiers?|"
@@ -77,6 +81,13 @@ def depart(text: str) -> Depart | None:
     if not m:
         return None
     suite, ou = orig[m.start("suite"):], ""
+    nu = _NU.match(f[:m.start("suite")].rstrip())
+    apres = fold(suite).lstrip(" .,:;!?…")
+    if nu and apres and not re.fullmatch(SUF + r"[\s.!?]*", " " + apres) and not suite.startswith(" ") \
+            and (nu.group("art") or suite[0] in ",?!" and _BAVARDE.match(apres)):
+        return None                                 # « la dictée, c'était dur » : il en parle
+    if nu and suite.rstrip().endswith("?") and not apres:
+        return None                                 # « la dictée ? »
     if re.match(r"[\w']", suite):                   # le mot n'était pas fini (« dictes-moi », « dicteur »)
         return None
     d = _DANS.match(fold(suite))
@@ -85,7 +96,7 @@ def depart(text: str) -> Depart | None:
         ou = ou[:len(ou) - len(m2.group(0))] if (m2 := re.search(SUF + r"$", fold(ou))) and m2.group(0) else ou
         if _AUTRE_USAGE.search(fold(ou)):           # « écris ce que je dis dans un fichier » : note, puis le cerveau range
             return Depart("note", consigne="mets-le" + suite)
-        if len(ou.split()) > 5:
+        if len(ou.split()) > 5 or re.search(r"\b(?:et|puis)\b", fold(ou)):       # « … dans Word et ouvre Chrome »
             return None
         if _ICI.match(fold(ou)):
             ou = ""
@@ -123,9 +134,10 @@ _DET = set("un une le la les l ce cet cette ces de du des d mon ma mes ton ta te
 _PAS_POINT = _DET | set("rond mi fait faire fais faisons mise ne marque marquer cuit a quel ni".split())
 _APRES_POINT = set("important importants fort forts faible faibles commun communs noir noirs mort morts culminant central "
                    "cle cles critique critiques essentiel essentiels positif positifs negatif negatifs sensible sensibles "
-                   "precis g zero info relais presse de d".split())
+                   "precis g zero relais presse".split())
 _PAS_DEUX_POINTS = _DET | set("marque marques marquer gagne gagner gagnes perdu perdre perds ajoute ajouter retire vaut a ont "
-                              "as ai avec sur obtenu entre aborder voir vu reste encore ces trente quarante "
+                              "as ai avec sur obtenu entre aborder aborde abordes souleve soulever evoque evoquer discute discuter "
+                              "traite traiter manque manquait voir vu reste encore ces trente quarante "
                               "vingt".split())
 _PAS_LIGNE = set("va vas aller allez alle passe passer passez reviens revenir retourne retour peche pecher pecheur attention "
                  "jusqu est sera".split())
@@ -133,6 +145,9 @@ _APRES_LIGNE = set("de du des d numero verte rouge bleue droite directe".split()
 _APRES_PUCE = set("electronique sim gps graphique rfid savante".split())
 _SUJET = set("faut de d a pour je tu il elle on vous nous doit doivent peut peux va vais".split())
 _TLD = {"com", "fr", "net", "org", "eu", "io", "be", "ch", "ca", "co", "info"}
+_SITE = {"com", "fr", "net", "org", "eu", "io"}     # hors adresse mail : « point ça va », « point info » sont des phrases
+_FICHIER = {"pdf", "docx", "xlsx", "pptx", "txt", "zip", "jpg", "jpeg", "png", "mp3", "mp4", "csv", "html", "json"}
+_TOUJOURS_MOT = re.compile(r"point (?:par point|barre\b|de (?!toute|toutes|plus|rien|temps|mon cote)\w|d'(?!ailleurs|accord|abord|ici|apres)\w)")
 _PONCT = ".,;:!?…"
 # mots de tous les jours : seuls eux perdent la majuscule que Whisper met au début de chaque morceau (un nom propre la garde)
 _COURANTS = set("je j tu t il elle on nous vous ils elles le la les l un une des du de d et ou mais donc or ni car que qu qui "
@@ -159,7 +174,7 @@ class _Bout:
 
 def _decoupe(brut: str) -> list[_Bout]:
     out: list[_Bout] = []
-    text = str(brut or "").replace("’", "'").replace("...", "…").replace(NBSP, " ").replace("\u202f", " ")
+    text = unicodedata.normalize("NFC", str(brut or "")).replace("’", "'").replace("...", "…").replace(NBSP, " ").replace("\u202f", " ")
     text = re.sub(r"\b(point)-(virgule)\b", r"\1 \2", text, flags=re.I)
     for c in text.split():
         m = re.match(r"^([«“(\[]*)(.*?)([.,;:!?…»”)\]]*)$", c, flags=re.S)
@@ -174,7 +189,7 @@ def _decoupe(brut: str) -> list[_Bout]:
 
 
 def _nombre(mot: str) -> bool:
-    return bool(re.fullmatch(r"\d+", mot)) or mot in UNITS and mot not in ("un", "une")
+    return bool(mot) and mot not in ("un", "une") and number(mot) is not None
 
 
 def _tete(mot: str) -> str:
@@ -182,7 +197,7 @@ def _tete(mot: str) -> str:
     return mot.split("'")[0]
 
 
-def _garde(signe: str, mots: str, avant: str, apres: str, seul: bool, liste: bool = False) -> bool:
+def _garde(signe: str, mots: str, avant: str, apres: str, seul: bool, liste: bool = False, suite: str = "") -> bool:
     """Le mot est-il ici un vrai mot (« un point important », « la virgule manque ») plutôt qu'une ponctuation ?"""
     if seul:
         return False
@@ -190,10 +205,11 @@ def _garde(signe: str, mots: str, avant: str, apres: str, seul: bool, liste: boo
     if signe == ",":
         return prec in _DET or apres == "flottante"
     if signe == "." and mots == "point":
-        return apres not in _TLD and (prec in _PAS_POINT or _nombre(prec) or _tete(apres) in _APRES_POINT
+        return apres not in _TLD and (prec in _PAS_POINT or prec in ("0", "1", "zero") or _nombre(prec) and _nombre(apres)
+                                      or _tete(apres) in _APRES_POINT or bool(_TOUJOURS_MOT.match("point " + suite))
                                       or not avant and apres in ("sur", "du", "des"))
     if signe == ":":
-        return prec in _PAS_DEUX_POINTS or _nombre(prec) or _tete(apres) in _APRES_POINT
+        return prec in _PAS_DEUX_POINTS or _nombre(prec) or _tete(apres) in _APRES_POINT or _tete(apres) in ("de", "d")
     if signe == "\n" and mots.endswith("a la ligne"):
         return prec in _PAS_LIGNE or bool(avant) and mots != "a la ligne" or _tete(apres) in _APRES_LIGNE or apres.isdigit()
     if signe == "•":
@@ -230,12 +246,17 @@ def _reperer(items: list[_Bout], veille: str) -> list[_Bout]:
             avant = out[-1].f if out and out[-1].mot else ("" if out else veille)
             suivant = items[i + n] if i + n < len(items) else None
             apres = suivant.f if suivant is not None and suivant.mot else ""
-            if signe == "," and avant.isdigit() and apres.isdigit():     # « 3 virgule 5 »
-                out[-1] = _Bout(mot=f"{out[-1].mot},{suivant.mot}")
-                i += n + 1
-                continue
+            va = 1 if avant in ("un", "une") else number(avant) if avant else None
+            vp = number(apres) if apres else None
+            if (signe == "," or signe == "." and avant.isdigit() and apres.isdigit()) and va is not None and vp is not None \
+                    and not (len(out) > 1 and out[-2].mot and number(out[-2].f) is not None):    # « 3 virgule 5 »
+                if out and out[-1].mot and out[-1].f == avant:
+                    out[-1] = _Bout(mot=f"{avant if avant.isdigit() else va}{signe}{suivant.mot if apres.isdigit() else vp}")
+                    i += n + 1
+                    continue
             if not (signe == "," and _nombre(avant) and _nombre(apres)) and not _garde(
-                    signe, mots, avant, apres, seuls, liste=any(b.signe == "•" for b in out)):
+                    signe, mots, avant, apres, seuls, liste=any(b.signe == "•" for b in out),
+                    suite=" ".join(b.f for b in items[i + n:i + n + 3] if b.mot)):
                 out.append(_Bout(signe=signe, dit=True))
                 i += n
                 continue
@@ -261,6 +282,11 @@ def _que_des_signes(items: list[_Bout]) -> bool:
     return True
 
 
+def _adresse(mot: str) -> str:
+    """Un morceau d'adresse : sans accents ni majuscules, traits d'union gardés."""
+    return "".join("-" if c == "-" else f for c, f in zip(mot, fold(mot)))
+
+
 def _adresses(items: list[_Bout]) -> list[_Bout]:
     """« jean point dupont arobase gmail point com » → « jean.dupont@gmail.com » ; « jarvis point com » → « jarvis.com »."""
     lien = {".": ".", "_": "_", "-": "-", "– ": "-"}
@@ -276,11 +302,13 @@ def _adresses(items: list[_Bout]) -> list[_Bout]:
             while z + 2 < len(out) and out[z].f.split(".")[-1] not in _TLD and out[z + 1].dit \
                     and out[z + 1].signe in lien and out[z + 2].mot:
                 z += 2
-            mot = "".join(b.f if b.mot else lien.get(b.signe, b.signe) for b in out[a:z + 1])
+            mot = "".join(_adresse(b.mot) if b.mot else lien.get(b.signe, b.signe) for b in out[a:z + 1])
             out[a:z + 1] = [_Bout(mot=mot, brut=True)]
             i = a
-        elif out[i].signe == "." and out[i].dit and 0 < i < len(out) - 1 and out[i - 1].mot and out[i + 1].f in _TLD:
-            out[i - 1:i + 2] = [_Bout(mot=f"{out[i - 1].mot}.{out[i + 1].f}", brut=True)]
+        elif out[i].signe == "." and out[i].dit and 0 < i < len(out) - 1 and out[i - 1].mot and out[i + 1].mot \
+                and (out[i + 1].f in _SITE | _FICHIER or out[i - 1].f == "www"):
+            out[i - 1:i + 2] = [_Bout(mot=f"{out[i - 1].mot}.{_adresse(out[i + 1].mot)}", brut=True)]
+            i -= 1                                  # « www point google point com » : la suite s'y ajoute
         i += 1
     return out
 
@@ -394,10 +422,18 @@ def formater(brut: str, avant: str = "", auto: bool = False, phrase: bool = True
 _CA = r"(?:ca|sa|cela|le|la)"
 _EFFACE = r"(?:non )?(?:efface[srz]?|effacer|supprime[srz]?|enleve[srz]?|retire[srz]?)"
 _FIN = rf"(?:fin de (?:la )?{D}|{D} terminee?|stop(?:pe)? (?:la |le )?(?:{D}|mode clavier)|" \
-       rf"(?:arrete[srz]?|termine[srz]?|quitte[srz]?|coupe[srz]?|finis|ferme[srz]?) (?:de )?(?:la |le |ma )?(?:mode )?{D}|(?:arrete[srz]?|termine[srz]?|quitte[srz]?|coupe[srz]?) (?:le )?mode clavier)"
+       rf"(?:arrete[srz]?|termine[srz]?|quitte[srz]?|coupe[srz]?|finis|ferme[srz]?) (?:de )?(?:la |le |ma )?(?:mode )?{D}|" \
+       rf"(?:arrete[srz]?|termine[srz]?|quitte[srz]?|coupe[srz]?) (?:le )?mode clavier)"
+# isolée par la ponctuation, la fin peut avoir un mot devant : « bon, on arrête la dictée », « dictée finie »
+_FIN_SEULE = rf"(?:(?:bon|allez|ok|voila|on) )*(?:{_FIN}|(?:c'est |j'ai )?finie? (?:de )?(?:la |le |ma )?{D}|{D} finie?)"
+# « il a arrêté la dictée », « il faut arrêter la dictée » : du texte
+_RECIT = set("a ai as ont avons avez avait avais aurait ete est sont faut va vais vas veut veux peut peux doit dois d de pour il elle "
+             "ils elles je tu nous vous ne n qui que pas jamais faire fait".split())
+_VAGUE = set("tout toute tous toutes ca cela le la les l toi moi vous rien".split())
+_CASSE = re.compile(r"(?:mets|met|mettez|ecris) (?:une (?:majuscule|maj) (?:a|sur) (?P<y>.+)|(?P<x>.+?) en (?P<quoi>majuscules?|minuscules?|capitales))")
 # reconnus aussi au milieu d'un morceau, s'ils sont isolés par la ponctuation
 _MILIEU = [
-    ("fin", re.compile(_m(_FIN) + r"(?:\W+jarvis)?")),
+    ("fin", re.compile(_m(_FIN_SEULE) + r"(?:\W+jarvis)?")),
     ("effacer", re.compile(_m(rf"{_EFFACE} {_CA}"))),
     ("phrase", re.compile(_m(rf"{_EFFACE} (?:la |ma )(?:derniere )?phrase(?: precedente)?"))),
     ("mots", re.compile(_m(rf"{_EFFACE} (?:le |les |mes )?(?P<n>\w+ )?derniers? mots?|{_EFFACE} le mot(?: precedent)?"))),
@@ -407,7 +443,7 @@ _MILIEU = [
 ]
 # reconnus seulement si le morceau entier ne dit que cela : « j'ai fini le devis », « annule le rendez-vous » sont du texte
 _SEULS = [
-    ("fin", re.compile(_m(r"(?:stop|j'ai fini|j'ai termine|c'est fini|merci jarvis|c'est bon jarvis|stop jarvis)"))),
+    ("fin", re.compile(_m(r"(?:stop|arrete(?: toi)?|j'ai fini|termine|j'ai termine|c'est fini|merci jarvis|c'est bon jarvis|stop jarvis)"))),
     ("annuler", re.compile(_m(r"(?:annule[srz]?|annuler|reviens en arriere|annule (?:ca|sa|la correction))"))),
     ("relire", re.compile(_m(r"(?:relis|relit|relire|relie|relis (?:moi )?(?:ca|sa|tout|le texte)|relis moi|qu'est ce que j'ai dit)"))),
     ("tout", re.compile(_m(rf"{_EFFACE} tout"))),
@@ -428,13 +464,21 @@ def ordres(brut: str, dicte: str = "") -> list[tuple[str, dict]]:
     for genre, rule in _SEULS:
         if rule.fullmatch(entier):
             return [(genre, {})]
+    m = _CASSE.fullmatch(entier)                    # « mets Paul en majuscules », « mets une majuscule à monde »
+    if m:
+        g = "x" if m.group("x") else "y"
+        d0 = f.index(entier)
+        x = orig[d0 + m.start(g):d0 + m.end(g)]
+        if _trouver(dicte, x):
+            y = _majuscule(x, True) if g == "y" else x.lower() if m.group("quoi").startswith("min") else x.upper()
+            return [("remplacer", {"x": x, "y": y, "partout": False, "tel": True})]
     out: list[tuple[str, dict]] = []
     debut = 0                                       # début du texte pas encore rendu
     for m in re.finditer(r"[^.,;:!?…]+", f):        # chaque groupe entre deux ponctuations
         g = m.group(0)
         clause = g.strip()
         a = m.start() + len(g) - len(g.lstrip())
-        if a < debut:
+        if a < debut or not clause:                 # « Quoi ? ! » : rien entre deux signes
             continue
         trouve = None
         for genre, rule in _MILIEU:
@@ -450,17 +494,21 @@ def ordres(brut: str, dicte: str = "") -> list[tuple[str, dict]]:
             if genre == "remplacer":
                 infos = {"x": orig[a + r.start("x"):a + r.end("x")].strip(" \"«»,"),
                          "y": orig[a + r.start("y"):a + r.end("y")].strip(" \"«»,"), "partout": bool(r.group("partout"))}
+                if not r.group("sur") and fold(infos["x"]) in _VAGUE:
+                    continue                        # « change tout en bleu » : du texte
                 if not (_trouver(dicte, infos["x"]) or r.group("sur") and " par " in clause and fin >= len(f.rstrip(" .,;:!?…")) and not a):
                     continue                        # rien de tel dans le texte : c'est du texte à taper
             elif genre == "mots":
                 n = (r.groupdict().get("n") or "").strip()
                 nombre = int(n) if n.isdigit() else UNITS.get(n, 1)
                 infos = {"n": max(1, min(nombre, 50))}
+            if genre not in ("fin", "remplacer") and re.search(r":\W*$|\"\s*$", f[:a]):
+                continue                            # « il m'a dit : efface ça » : une citation
             trouve = (genre, infos, fin)
             break
         if trouve is None and clause:               # « … et voilà fin de dictée » : la fin ferme aussi sans ponctuation
             r = re.search(r"\s(" + _m(_FIN) + r")$", clause)
-            if r and not f[m.end():].strip(" .,;:!?…"):
+            if r and not f[m.end():].strip(" .,;:!?…") and key(clause[:r.start()] or "x").split()[-1] not in _RECIT:
                 avant = orig[debut:a + r.start()].strip()
                 return out + ([("texte", {"brut": avant})] if avant else []) + [("fin", {})]
         if trouve is None:
@@ -481,17 +529,23 @@ def ordres(brut: str, dicte: str = "") -> list[tuple[str, dict]]:
 
 def _trouver(texte: str, x: str) -> list[tuple[int, int]]:
     """Où se trouve x (mots entiers, sans accents ni majuscules) dans le texte dicté."""
-    cherche = r"[\s\-]+".join(re.escape(w) for w in fold(x).strip(" .,;:!?…").split())
+    # « cœur » plié donne « cor » : le « oe » de l'un vaut le « œ » de l'autre
+    cherche = r"[\s\-]+".join(re.escape(w).replace("oe", "oe?") for w in
+                              fold(x.replace("œ", "oe").replace("Œ", "oe")).strip(" .,;:!?…").split())
     if not cherche or not texte:
         return []
     return [m.span() for m in re.finditer(rf"(?<!\w){cherche}(?!\w)", fold(texte))]
 
 
-def _remplacer(texte: str, x: str, y: str, partout: bool = False) -> str:
+def _remplacer(texte: str, x: str, y: str, partout: bool = False, tel: bool = False) -> str:
     places = _trouver(texte, x)
+    y = y.strip(" .,;:!?…")
+    y = y if tel else formater(y, phrase=False)[0]  # « par Pierre virgule »
     for a, z in reversed(places if partout else places[-1:]):
-        neuf = y.strip(" .,;:!?…")
-        if texte[a:a + 1].isupper() and _fin_de_phrase(texte[:a]):
+        neuf = y
+        if tel:
+            pass
+        elif texte[a:a + 1].isupper() and _fin_de_phrase(texte[:a]):
             neuf = _majuscule(neuf, True)
         elif neuf[:1].isupper() and _tete(fold(neuf)) in _COURANTS and not _fin_de_phrase(texte[:a]):
             neuf = _majuscule(neuf, False)
@@ -507,7 +561,7 @@ def _sans_mots(texte: str, n: int) -> str:
 
 def _sans_phrase(texte: str) -> str:
     t = re.sub(r"[\s.!?…»)\u00a0]+$", "", texte)
-    fins = [m.end() for m in re.finditer(r"[.!?…]+(?:\u00a0?[»)])*(?=[\s\u00a0])|\n", t)]
+    fins = [m.end() for m in re.finditer(r"(?<!\bM)(?<!\bMM)(?<!\bDr)(?<!\bSt)[.!?…]+(?:\u00a0?[»)])*(?=[\s\u00a0])|\n", t)]
     return texte[:fins[-1]] if fins else ""
 
 
@@ -616,9 +670,9 @@ class Dictee:
             if not _trouver(self.texte, infos["x"]):
                 self.dire(f"Je ne trouve pas « {infos['x']} » dans ce que tu as dicté.")
                 return
-            neuf = _remplacer(self.texte, infos["x"], infos["y"], infos["partout"])
+            neuf = _remplacer(self.texte, infos["x"], infos["y"], infos["partout"], infos.get("tel", False))
             self._changer(neuf, self.auto)          # les repères d'« efface ça » suivent, sinon l'ancien mot reviendrait
-            self.ajouts = [(a if neuf.startswith(a) else _remplacer(a, infos["x"], infos["y"], infos["partout"]), auto)
+            self.ajouts = [(a if neuf.startswith(a) else _remplacer(a, infos["x"], infos["y"], infos["partout"], infos.get("tel", False)), auto)
                            for a, auto in self.ajouts]
         elif genre == "propre":
             self._montrer()
@@ -630,7 +684,7 @@ class Dictee:
             if not neuf:
                 self.dire("Je n'ai pas pu mettre au propre. Ton texte n'a pas bougé.")
                 return
-            self._changer(neuf)
+            self._changer(neuf + re.search(r"\s*$", self.texte).group(0))        # « … à la ligne » : le retour reste
             self.ajouts = []
 
     def bilan(self) -> str:
@@ -735,7 +789,7 @@ class Bureau:
         try:
             import psutil
             ligne = " ".join(psutil.Process(pid).cmdline()).lower().replace("/", "\\")
-            return any(x in ligne for x in ("jarvis.apercu", "\\jarvis\\fenetre", "\\jarvis\\apercu"))
+            return any(x in ligne for x in ("jarvis.apercu", "\\jarvis\\fenetre", "\\jarvis\\apercu", "\\jarvis\\cartes"))
         except Exception:
             return self.titre(h) == self.nom
 
@@ -795,15 +849,52 @@ class Bureau:
                 time.sleep(0.04)
         return self.devant(h)
 
-    @staticmethod
-    def ecrire(texte: str) -> str:
-        from .tools import system
-        return system.taper_texte(texte)
+    # La dictée colle elle-même, retours à la ligne compris : une vraie touche Entrée enverrait le message dans une
+    # messagerie, et une frappe lettre à lettre déclencherait les corrections automatiques de Word (les retours
+    # arrière ne tomberaient plus juste). Le presse-papiers n'est rendu qu'à la fin : rendu tout de suite, une
+    # application lente collait l'ancien contenu.
+    _ancien: str | None = None                      # ce qu'il avait copié, à lui rendre
+    _colle: str | None = None                       # ce que la dictée y a mis en dernier
+    _quand = 0.0
 
-    @staticmethod
-    def effacer(n: int) -> None:
+    def _clavier(self):
         import pyautogui
-        pyautogui.press("backspace", presses=n)
+        pyautogui.FAILSAFE = False                  # souris dans un coin : ce n'est pas un arrêt d'urgence ici
+        if self.u and self.classe(self.active()) == "XLMAIN":
+            pyautogui.press("f2")                   # Excel : sans cela, coller ou effacer remplace toute la cellule
+        return pyautogui
+
+    def ecrire(self, texte: str) -> str:
+        import pyperclip
+        clavier = self._clavier()
+        texte = texte.replace("\n", "\r\n")
+        try:
+            avant = pyperclip.paste()
+        except Exception:
+            avant = None
+        if avant is not None and avant != self._colle:
+            self._ancien = avant                    # au début, ou s'il a copié autre chose entre-temps
+        pyperclip.copy(texte)
+        self._colle, self._quand = texte, time.monotonic()
+        clavier.hotkey("ctrl", "v")
+        time.sleep(0.15)
+        return "Texte tapé."
+
+    def effacer(self, n: int) -> None:
+        self._clavier().press("backspace", presses=n)
+
+    def rendre(self) -> None:
+        """Fin de la dictée : son presse-papiers d'avant revient, sauf s'il a copié autre chose depuis."""
+        if self._colle is None or self._ancien is None:
+            return
+        time.sleep(max(0.0, 1.0 - (time.monotonic() - self._quand)))
+        try:
+            import pyperclip
+            if pyperclip.paste() == self._colle:
+                pyperclip.copy(self._ancien)
+        except Exception as e:
+            print(f"[dictée] presse-papiers : {type(e).__name__}: {e}")
+        self._ancien = self._colle = None
 
 
 def hors_jarvis() -> None:
@@ -811,30 +902,46 @@ def hors_jarvis() -> None:
     if sys.platform != "win32":
         return
     b = Bureau()
+    a = b.active()
+    if a and b.classe(a) in _SYSTEME:
+        raise RuntimeError("aucune fenêtre où écrire n'est devant")          # bureau, barre des tâches : rien ne serait tapé
+    if not a or not b.a_jarvis(a):
+        return
     h = b.cible()
-    if h and not b.devant(h) and not b.revenir(h):
+    if not h:
+        raise RuntimeError("aucune autre fenêtre que la mienne où écrire")
+    if not b.revenir(h):
         raise RuntimeError("je n'arrive pas à revenir dans la fenêtre où écrire")
 
 
 # --------------------------------------------------------------------------- au micro
 ATTENTE = 60.0                                      # secondes de silence qui arrêtent la dictée
-FIN_NOTE = re.compile(rf"\b{_m(_FIN)}(?: jarvis)?\b")   # sur le texte sans accents ni majuscules (note dictée)
+# note dictée, sur le texte sans accents ni majuscules : « fin de dictée » n'importe où, les autres formules à la fin
+# seulement (« il a arrêté la dictée hier » reste dans la note)
+FIN_NOTE = re.compile(rf"\b(?:fin de (?:la )?{D}|{D} terminee)\b"
+                      rf"|(?:^|[.,;:!?…] |(?<! a)(?<! ai)(?<! as)(?<! ont)(?<! il)(?<! faut)(?<! de) ){_m(_FIN)}(?: jarvis)?(?=[\s.!?]*$)")
 en_attente: Depart | None = None                    # dictée demandée par écrit : la boucle vocale la prend
 lancer = None                                       # posé par la boucle vocale : la réveille
+prevenir = None                                     # posé par la boucle vocale : prevenir(texte) l'écrit dans la fenêtre
 
 
-def demander(d: Depart, essais: int = 20, pas: float = 0.5) -> None:
+def demander(d: Depart, essais: int = 60, pas: float = 0.5) -> None:
     """Dépose la demande et réveille le micro, plusieurs fois s'il le faut : la boucle vocale oublie un réveil
     reçu pendant qu'elle referme la conversation d'avant."""
     global en_attente
     en_attente = d
 
     def reveiller() -> None:
+        global en_attente
         for _ in range(essais):
             if en_attente is not d or lancer is None:
                 return
             lancer()
             time.sleep(pas)
+        if en_attente is d:                         # jamais prise : oubliée, sinon elle partirait au prochain « Jarvis »
+            en_attente = None
+            if prevenir is not None:
+                prevenir("Je n'ai pas pu commencer la dictée : le micro est occupé. Redemande-la-moi.")
     threading.Thread(target=reveiller, daemon=True, name="dictee").start()
 
 
@@ -873,6 +980,22 @@ def ecouter(listener, attente: float = ATTENTE) -> str | None:
 
 
 def seance(core, listener, voice, beep, d: Depart, stop=None, bureau=None, propre=None, attente: float = ATTENTE) -> Dictee | None:
+    """La dictée, sans jamais faire tomber la boucle vocale : une panne imprévue est dite et l'écoute continue."""
+    try:
+        return _seance(core, listener, voice, beep, d, stop, bureau, propre, attente)
+    except Exception as e:
+        print(f"[dictée] {type(e).__name__}: {e}")
+        core.emit("dictee", "")
+        core.emit("etat", "repos")
+        core.emit("jarvis", "La dictée s'est arrêtée sur une panne.")
+        voice.say("La dictée s'est arrêtée sur une panne.")
+        return None
+    finally:
+        listener.cut = None                         # sa voix (le bilan) ne doit pas être prise pour une demande
+        listener._keep = False
+
+
+def _seance(core, listener, voice, beep, d: Depart, stop, bureau, propre, attente: float) -> Dictee | None:
     """Toute la dictée, du « prends la dictée » au bilan. Rien ne dépend de la voix de Jarvis : coupée, l'écran le dit."""
     bureau = bureau or Bureau(nom=core.config["assistant"]["nom"])
     cible = bureau.cible(d.ou)                      # avant de parler ou d'afficher quoi que ce soit
@@ -912,6 +1035,7 @@ def seance(core, listener, voice, beep, d: Depart, stop=None, bureau=None, propr
     beep(660)
     listener._keep = False
     afficher()
+    vu = time.monotonic()                           # dernière fois qu'il a dit quelque chose
     try:
         if d.debut:
             s.recevoir(d.debut)
@@ -919,7 +1043,13 @@ def seance(core, listener, voice, beep, d: Depart, stop=None, bureau=None, propr
             if stop is not None and stop.is_set():
                 break
             listener.prefix = "✎ " + s.texte[-160:].replace("\n", " ") if s.texte else "✎"
-            morceau = ecouter(listener, attente)
+            muet = time.monotonic() - vu            # un bruit sans paroles (ventilateur, choc) ne prolonge pas l'attente
+            try:
+                morceau = ecouter(listener, attente if muet < 1.0 else attente - muet) if muet < attente else None
+            except Exception as e:                  # reconnaissance en panne : le texte déjà dit n'est pas perdu
+                print(f"[dictée] écoute : {type(e).__name__}: {e}")
+                raison = "Je n'arrive plus à t'entendre, j'arrête. "
+                break
             if morceau is None:
                 if not listener.cancel.is_set():
                     raison = "Je n'entends plus rien, j'arrête. "
@@ -927,6 +1057,7 @@ def seance(core, listener, voice, beep, d: Depart, stop=None, bureau=None, propr
             if morceau.strip():
                 s.recevoir(morceau)
                 core.emit("dictee", "✎ " + s.texte[-300:])
+                vu = time.monotonic()
     finally:
         listener.prefix = ""
         core.emit("dictee", "")
@@ -942,6 +1073,8 @@ def seance(core, listener, voice, beep, d: Depart, stop=None, bureau=None, propr
         except Exception:
             bilan += " Le texte est dans ma fenêtre."
             core.emit("jarvis", s.texte)
+    else:
+        bureau.rendre()
     if s.texte.strip():                             # « résume ce que je viens de dicter » : le cerveau est au courant
         core.aside = (list(getattr(core, "aside", [])) + [f"dictée {'dans « ' + nom + ' »' if nom else ''} : « {s.texte[:1500]} »"])[-8:]
     core.emit("jarvis", bilan)

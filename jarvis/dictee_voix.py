@@ -20,7 +20,14 @@ _CONSIGNE = set("moi lui leur nous toi me te m t l y le la les un une des du de 
                 "correctement lentement encore pas rien tout tous toute quelque chose autre et ou ni puis jusqu seulement "
                 "dedans dessus dessous maintenant quand si des lorsque "
                 "entree echap echappe tab tabulation espace suppr retour f5 ctrl controle alt maj majuscule gros grand petit "
-                "fort court long texte poeme code python html resume article histoire".split())
+                "fort court long fleche supprimer inser insert windows win origine page barre propre davantage tel telle chaque plusieurs "
+                "texte poeme code python html resume article histoire "
+                "phrase paragraphe slogan titre chanson roman haiku biographie commentaire reponse description introduction "
+                "conclusion discours blague devinette dialogue scenario nouvelle conte essai synthese traduction annonce "
+                "legende critique lettre courrier cv citation dissertation scene chapitre".split())
+_COMMENT = re.compile(r"\ben (?:anglais|francais|espagnol|italien|allemand|portugais|arabe|chinois|japonais|russe|latin|neerlandais|"
+                      r"majuscules?|minuscules?|gras|italique|rouge|bleu|vert|noir|gros|petit|grand|toutes lettres|chiffres|"
+                      r"une phrase|\d+ mots)\b|\b(?:\w+|\d+) fois[\s.!]*$")
 _AILLEURS = re.compile(
     r"\b(?:fichiers?|dossiers?|mails?|e mails?|emails?|courriels?|notes?|fiches?|lettres?|sms|messages?|post|tweet|"
     r"documents?|liste|agenda|calendrier|presse papiers?|memo|script|programme|word|excel|powerpoint|bloc notes?|notepad|"
@@ -28,6 +35,9 @@ _AILLEURS = re.compile(
     r"facebook|instagram|slack|teams|mot de passe|clavier|terminal|powershell)\b")
 _ENCHAINE = re.compile(r"\b(?:et|puis|ensuite)(?: ensuite| puis)? (?:l'|le |la |les |tu )?(?:ouvre|lance|envoie|valide|appuie|ferme|"
                        r"mets|enregistre|sauvegarde|cherche|imprime|traduis|corrige|entree|fais|va|clique|copie)\b")
+# « tape bonjour. Ferme la fenêtre. » : une seconde demande suit
+_SECONDE = re.compile(r"[.!?;] +(?:jarvis\W+)?(?:ouvre|lance|envoie|valide|appuie|ferme|enregistre|sauvegarde|cherche|imprime|traduis|corrige|"
+                      r"clique|copie|efface|supprime|mets)\b")
 _RETENIR = re.compile(rf"^\W*(?:jarvis\W+)?{PRE}(?:prends|prend|prendre) (?:bien )?note (?:que |qu')(?P<x>.+?)[\s.!]*$")
 
 
@@ -53,10 +63,16 @@ def match(orig: str, f: str, config: dict) -> Order | None:
     premier = re.split(r"[\s'.,;:!?]+", fx)[0]
     if premier.startswith("de") and fx.startswith("de passe"):
         return None
-    if not net and premier in _CONSIGNE:
+    if not net and (premier in _CONSIGNE or premier.rstrip("s") in _CONSIGNE or premier.endswith("ment") and premier != "comment"
+                    or m.group("v").startswith("ecri") and re.match(r"\d+ [a-z]", fx)):       # « écris 3 idées de titres »
         return None
-    if _AILLEURS.search(fx) or _ENCHAINE.search(fx) or re.search(r"\b(?:dans|sur) (?:le |la |l'|mon |ma )?[A-Z]", x):
+    if not net and _COMMENT.search(fx):                     # « écris merci en japonais », « tape bonjour dix fois »
         return None
+    if re.fullmatch(r"f ?\d{1,2}[\s.!]*", fx):              # « tape F11 » : une touche
+        return None
+    if _AILLEURS.search(re.sub(r"(?:\barobase|@)\s*[\w.-]+", "", fx)) or _ENCHAINE.search(fx) or _SECONDE.search(fx) or re.search(r"\b(?:dans|sur) (?:le |la |l'|mon |ma )?[A-Z]", x):
+        return None
+    x = re.sub(r"(?:\s*,)?(?:\s+merci)?\s*,?\s+jarvis[\s.!]*$", "", x, flags=re.I) or x        # il lui parle, ce n'est pas du texte
     if x.endswith("?") and re.search(r"\b(?:peux|pourrais|veux bien)\b", f[:m.start("v")]):
         x = x.rstrip("? ")                                  # « tu peux écrire bonjour ? » : la question n'est pas le texte
     texte, _ = dictee.formater(x.strip("\"«» "), phrase=False)

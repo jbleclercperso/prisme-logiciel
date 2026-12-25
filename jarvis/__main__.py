@@ -466,6 +466,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     carry = ""                                      # ce qu'il a dit en la coupant, à traiter comme une demande
     from . import dictee
     dictee.lancer = getattr(listener, "_on_hotkey", None)             # « dictée » écrite dans la fenêtre : le micro s'ouvre
+    dictee.prevenir = lambda t: core.emit("jarvis", t)
     voice.say(f"{name} en ligne.")
     announce_missed(core)
     try:
@@ -596,6 +597,7 @@ def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        dictee.lancer = None                        # plus de boucle vocale : « dictée » écrite irait dans le vide
         listener.close()
 
 

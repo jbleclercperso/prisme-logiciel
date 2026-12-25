@@ -452,6 +452,207 @@ def test_boucle_vocale():
     assert demandes[1].startswith("Prends note que")                            # plus une dictée : au cœur, qui retient
 
 
+# --------------------------------------------------------------------------- contre-essais (relecture du lot)
+def test_ponctuation_contre_essais():
+    cas = {
+        "Il fait beau point ça va": "Il fait beau. Ça va",              # « ça » plié = « ca » : ce n'est pas un site canadien
+        "C'est bon point info à suivre": "C'est bon. Info à suivre",
+        "Mon mail c'est contact arobase prisme-logiciel.fr": "Mon mail c'est contact@prisme-logiciel.fr",
+        "Écris à jean-paul arobase free point fr": "Écris à jean-paul@free.fr",
+        "Va sur www point google point com virgule c'est bien": "Va sur www.google.com, c'est bien",
+        "Le fichier rapport underscore final point pdf": "Le fichier rapport_final.pdf",
+        "Vingt-trois virgule cinq pour cent": "23,5 pour cent", "J'ai un virgule cinq kilo": "J'ai 1,5 kilo",
+        "C'est quatre vingt deux virgule cinq": "C'est quatre vingt deux virgule cinq", "La version 3 point 5": "La version 3.5",
+        "Le numéro est le 06 12 34 56 78 point": "Le numéro est le 06 12 34 56 78.",
+        "On est le 12 point je viens": "On est le 12. Je viens",
+        "Je viens demain point de toute façon il pleut": "Je viens demain. De toute façon il pleut",
+        "On se voit demain point d'ailleurs j'amène le vin": "On se voit demain. D'ailleurs j'amène le vin",
+        "Cafe\u0301 virgule the\u0301": "Café, thé", "Virgule.": ",", "Point.": ".",
+    }
+    for dit, attendu in cas.items():
+        assert D.formater(dit)[0] == attendu, (dit, D.formater(dit)[0])
+    for t in ("On a abordé deux points à la réunion", "On avance point par point", "Il n'y a qu'un point d'eau", "C'est tout point barre",
+              "Deux points de vente ont fermé", "Où est la virgule", "Il manque deux points à la moyenne"):
+        assert D.formater(t)[0] == t, (t, D.formater(t)[0])
+
+
+def test_ordres_contre_essais():
+    cas = [
+        (["Bonjour. Je vois M. Dupont demain.", "Efface la dernière phrase."], "Bonjour."),
+        (["Il m'a dit : efface ça, et je l'ai fait."], f"Il m'a dit{S}: efface ça, et je l'ai fait."),
+        (["Élan du cœur", "Remplace coeur par corps"], "Élan du corps"),
+        (["Élan du coeur", "Remplace cœur par corps"], "Élan du corps"),
+        (["Bonjour Paul", "Remplace Paul par Pierre virgule"], "Bonjour Pierre,"),
+        (["J'ai tout repeint.", "Change tout en bleu."], "J'ai tout repeint. Change tout en bleu."),
+        (["Bonjour paul", "Mets paul en majuscules."], "Bonjour PAUL"),
+        (["Je vais à monde", "Mets une majuscule à monde"], "Je vais à Monde"),
+        (["Mets le son en majuscules"], "Mets le son en majuscules"),
+        (["Je t'écris de Remy", "Remplace Remy par R\\1my"], "Je t'écris de R\\1my"),
+        (["Il a arrêté la dictée."], "Il a arrêté la dictée."),
+        (["Les enfants ont fini la dictée."], "Les enfants ont fini la dictée."),
+        (["Il faut arrêter la dictée"], "Il faut arrêter la dictée"),
+    ]
+    for morceaux, attendu in cas:
+        s, _, _ = _seance(*morceaux)
+        assert s.texte == attendu and not s.fini, (morceaux, s.texte)
+    for t in ("On arrête la dictée.", "Bon, on arrête la dictée", "C'est fini la dictée.", "Dictée finie.", "Jarvis, arrête.", "Terminé."):
+        s, _, _ = _seance("Bonjour.", t)
+        assert s.fini and s.texte == "Bonjour.", (t, s.texte)
+    s, _, _ = _seance("Quoi ? ! Vraiment , , oui.")         # plantait : rien entre deux signes
+    assert s.texte.startswith("Quoi")
+    s, _, _ = _seance("C'est bon fin de dictée")
+    assert s.fini and s.texte == "C'est bon"
+    s, _, _ = _seance("Bonjour paul", "À la ligne", "Mets au propre", propre=lambda t: "Bonjour Paul.")
+    assert s.texte == "Bonjour Paul.\n"
+    for t, fin in {"il a arrete la dictee hier": False, "il a arrete la dictee": False, "acheter du pain, stop la dictee.": True,
+                   "et voila fin de dictee, merci": True, "arrete la dictee jarvis": True}.items():
+        assert bool(D.FIN_NOTE.search(t)) is fin, t
+
+
+def test_parler_de_dictee_ne_la_lance_pas():
+    for t in ("La dictée, c'était dur aujourd'hui.", "Une dictée, c'est difficile.", "Dictée, elle a eu 12 sur 20.", "La dictée ?",
+              "Le mode clavier, ça marche pas", "Dicter, c'est pratique", "La dictée. Zéro faute.",
+              "Prends la dictée dans Chrome et ouvre Word", "Tu as eu ta dictée ?", "Arrête la dictée"):
+        assert D.depart(t) is None, (t, D.depart(t))
+    assert D.depart("Dictée. Bonjour Paul.").debut == "Bonjour Paul." and D.depart("Dictée, bonjour Paul").debut == "bonjour Paul"
+    assert D.depart("Dictée s'il te plaît").genre == D.depart("On fait une dictée ?").genre == "curseur"
+    assert D.depart("Note ce que je dis").genre == "note"
+
+
+def test_ecris_reste_au_cerveau():
+    cfg = C.load_config()
+
+    def m(t):
+        o = direct.match(t, cfg, shortcuts={})
+        return o.args["texte"] if o is not None and o.tool == "taper_texte" else None
+    for t in ("écris 3 idées de titres", "écris 10 slogans pour ma boutique", "écris merci en japonais", "écris bonjour en majuscules",
+              "écris lisiblement", "écris rapidement un résumé", "écris haïku sur la mer", "écris slogans percutants",
+              "écris réponse à Paul", "tape bonjour dix fois", "tape flèche gauche", "tape supprimer", "tape F11",
+              "tape bonjour. Ferme la fenêtre.", "écris bonjour. Envoie-le à Paul."):
+        assert m(t) is None, (t, m(t))
+    for t, attendu in {"tape 1234": "1234", "tape 50 euros": "50 euros", "écris je t'aime": "je t'aime",
+                       "tape bonjour Paul, merci Jarvis": "bonjour Paul",
+                       "tape jean point dupont arobase gmail point com": "jean.dupont@gmail.com"}.items():
+        assert m(t) == attendu, (t, m(t))
+
+
+def test_fin_de_seance_propre():
+    """Après le bilan, sa propre voix n'est pas prise pour une demande ; un bruit sans paroles ne prolonge pas la dictée ;
+    une reconnaissance en panne ne fait pas tomber la boucle vocale et garde le texte."""
+    s, e, ev, dit, mic, *_ = _jouer(D.depart("Dictée"), ["Bonjour.", "Fin de dictée."])
+    assert mic._keep is False and mic.cut is None
+    vieux = Micro.record
+
+    def bruit(self, **kw):                          # un ventilateur : des enregistrements sans fin, sans un mot
+        self.demandes.append((kw, self._keep))
+        time.sleep(0.02)
+        return ""
+    Micro.record = bruit
+    try:
+        e, mic = Ecran(), Micro([])
+
+        class Core:
+            config, aside, brain = {"assistant": {"nom": "Jarvis"}}, [], None
+
+            def emit(self, *a):
+                pass
+
+        class Voix:
+            def say(self, t):
+                pass
+        t0 = time.monotonic()
+        s = D.seance(Core(), mic, Voix(), lambda *a: None, D.Depart("curseur", debut="Bonjour."), bureau=Fenetres(e), attente=0.3)
+        assert time.monotonic() - t0 < 2 and s.texte == "Bonjour." and len(mic.demandes) > 3
+
+        def panne(self, **kw):
+            raise RuntimeError("CUDA out of memory")
+        Micro.record = panne
+        s = D.seance(Core(), mic, Voix(), lambda *a: None, D.Depart("curseur", debut="Bonjour."), bureau=Fenetres(e))
+        assert s.texte == "Bonjour." and s.tape == s.texte
+
+        class Casse(Fenetres):
+            def cible(self, ou=""):
+                raise OSError("user32")
+        assert D.seance(Core(), mic, Voix(), lambda *a: None, D.Depart("curseur"), bureau=Casse(e)) is None
+    finally:
+        Micro.record = vieux
+
+
+def test_collage_et_presse_papiers():
+    """Vraie frappe de Bureau, faux pyautogui et pyperclip : jamais de touche Entrée, F2 dans Excel, presse-papiers rendu."""
+    import types
+    touches, presse = [], {"t": "mon code secret"}
+    gui = types.ModuleType("pyautogui")
+    gui.FAILSAFE = True
+    gui.hotkey = lambda *k: touches.append("+".join(k) + ":" + presse["t"])
+    gui.press = lambda k, presses=1: touches.append(f"{k}x{presses}")
+    clip = types.ModuleType("pyperclip")
+    clip.paste, clip.copy = lambda: presse["t"], lambda t: presse.update(t=t)
+    avant = {k: sys.modules.get(k) for k in ("pyautogui", "pyperclip")}
+    sys.modules.update(pyautogui=gui, pyperclip=clip)
+    try:
+        b = D.Bureau()
+        b.ecrire("Bonjour")
+        b.ecrire("\n- pain")
+        b.effacer(3)
+        assert touches == ["ctrl+v:Bonjour", "ctrl+v:\r\n- pain", "backspacex3"] and gui.FAILSAFE is False
+        assert presse["t"] == "\r\n- pain"          # pas rendu tout de suite : une appli lente collerait l'ancien
+        b.rendre()
+        assert presse["t"] == "mon code secret"
+        b.ecrire("Un")
+        presse["t"] = "copié pendant la dictée"
+        b.rendre()
+        assert presse["t"] == "copié pendant la dictée"
+        touches.clear()
+        b.u, b.active, b.classe = object(), lambda: 5, lambda h: "XLMAIN"
+        b.ecrire("Total")
+        assert touches == ["f2x1", "ctrl+v:Total"]
+    finally:
+        for k, v in avant.items():
+            sys.modules.pop(k) if v is None else sys.modules.__setitem__(k, v)
+
+
+def test_taper_depuis_la_fenetre_de_jarvis():
+    """« C'est tapé » n'est jamais dit si la seule fenêtre est celle de Jarvis, ou si rien n'est devant."""
+    class B:
+        a, classe_, autre, ok = 2, "Chrome_WidgetWin_1", 0, True
+
+        def active(self): return self.a
+        def classe(self, h): return self.classe_
+        def a_jarvis(self, h): return h == 2
+        def cible(self): return self.autre
+        def revenir(self, h): return self.ok
+
+    def essai(**kw):
+        vrai, plateforme = D.Bureau, sys.platform
+        b = B()
+        b.__dict__.update(kw)
+        D.Bureau, sys.platform = lambda: b, "win32"
+        try:
+            D.hors_jarvis()
+            return True
+        except RuntimeError:
+            return False
+        finally:
+            D.Bureau, sys.platform = vrai, plateforme
+    assert essai(a=7) and essai(autre=7) and not essai() and not essai(autre=7, ok=False) and not essai(a=9, classe_="Progman")
+
+
+def test_dictee_par_ecrit_jamais_prise():
+    """Le micro n'a pas pu s'ouvrir : la demande est oubliée et c'est dit ; elle ne part pas des heures plus tard."""
+    dit = []
+    D.lancer, D.prevenir = lambda: None, dit.append
+    try:
+        D.demander(D.Depart("curseur"), essais=2, pas=0.01)
+        for _ in range(100):
+            if dit:
+                break
+            time.sleep(0.01)
+        assert dit and D.prendre() is None
+    finally:
+        D.lancer = D.prevenir = D.en_attente = None
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):
