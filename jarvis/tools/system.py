@@ -17,14 +17,8 @@ from .files import _norm
 from .registry import accorde, runtime, tool
 
 IS_WIN = sys.platform == "win32"
-SCREEN_SCALE = 1.0      # pixels écran par pixel de la dernière capture envoyée au modèle
+SCREEN_SCALE = 1.0      # pixels écran par pixel de la dernière capture envoyée au modèle (en pixels réels : voir bureau._creer)
 
-if IS_WIN:              # coordonnées souris et captures en pixels réels, quel que soit le zoom Windows
-    try:
-        import ctypes
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
-    except Exception:
-        pass
 NO_WINDOW = 0x08000000 if IS_WIN else 0
 
 # --- touches multimédia (aucune dépendance) ---------------------------------
