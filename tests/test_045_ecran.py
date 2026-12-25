@@ -305,7 +305,11 @@ def test_memoire_jamais_de_secret():
     assert relire(core, "le code du portail c'est 4512 au fait") == [] and not core.asked     # n'atteint même pas le modèle
     souvenirs._write_pending([{"quand": time.time(), "lui": "il faut faire le portail 4512 un jour", "elle": ""}])
     assert souvenirs.run(core) == [] and not any("4512" in t for _, _, t in souvenirs._sources())
+    dite, registry.runtime.phrase = registry.runtime.phrase, "qu'est-ce qui ne va pas avec le portail ?"
+    assert tools.execute("memoriser", {"information": "Le code du portail est 4512"}).startswith("Non retenu")      # idée du modèle : non
+    registry.runtime.phrase = "retiens que le code du portail c'est 4512"
     tools.execute("memoriser", {"information": "Le code du portail est 4512"})                 # il le demande : retenu, et rappelé
+    registry.runtime.phrase = dite
     assert "4512" in souvenirs.recall_block("C'est quoi le code de mon portail ?")
 
 

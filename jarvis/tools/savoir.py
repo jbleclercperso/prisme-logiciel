@@ -21,15 +21,11 @@ def _file():
 
 
 def load() -> list[dict]:
-    try:
-        return json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    return _config.lire_json(_file(), [])
 
 
 def _save(items: list[dict]) -> None:
-    _file().parent.mkdir(exist_ok=True)
-    _file().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    _config.ecrire_json(_file(), items, 2)
     refresh()
     registry.dirty = True               # les cerveaux relisent la liste des procédures
 
@@ -149,7 +145,7 @@ def refaire(nom: str, valeurs: dict | None = None) -> str:
         system.SCREEN_SCALE = saved_scale
     proc["echecs" if failed else "reussites"] = proc.get("echecs" if failed else "reussites", 0) + 1
     try:
-        _file().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+        _config.ecrire_json(_file(), items, 2)
     except OSError:
         pass
     if failed:

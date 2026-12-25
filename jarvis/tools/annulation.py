@@ -47,6 +47,21 @@ def restore(saved: Path, target: Path) -> None:
         shutil.copy2(saved, target)
 
 
+def remettre(saved: Path, target: Path) -> None:
+    """Rend un fichier jeté ou déplacé, sans écraser ce qui a pris sa place entre-temps."""
+    if target.exists():
+        raise FileExistsError(f"un autre {target.name} est à sa place, je n'écrase rien")
+    restore(saved, target)
+
+
+def ramener(src: Path, dst: Path) -> None:
+    """Défait un déplacement : même garde, et le dossier d'origine est refait s'il a disparu."""
+    if src.exists():
+        raise FileExistsError(f"un autre {src.name} est à sa place, je n'écrase rien")
+    src.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(dst), str(src))
+
+
 def discard(path: Path) -> None:
     """Retire ce que Jarvis a créé (à la corbeille si possible, sinon suppression simple)."""
     if not path.exists():

@@ -778,9 +778,11 @@ def _rendre_presse_papiers(ancien: str, le_mien: str) -> None:
 def _accord_frappe(a: dict) -> str:
     """Taper puis Entrée dans une messagerie, c'est envoyer : accord, sauf s'il l'a dit lui-même."""
     from .gestes import question_envoi
-    if bureau.ecran is None or not (a.get("entree") or str(a.get("texte") or "").endswith("\n")):
+    if bureau.ecran is None or not (a.get("entree") or "\n" in str(a.get("texte") or "")):
         return ""
     f = bureau.cible(touche=True)
+    if f and not a.get("entree") and not str(a.get("texte")).endswith("\n") and f.exe not in bureau.TERMINAUX:
+        return ""                       # collé d'un bloc : seules les lignes données à un terminal s'exécutent
     return question_envoi(f) if f else ""
 
 

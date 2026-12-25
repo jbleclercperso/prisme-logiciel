@@ -867,7 +867,9 @@ class Bureau:
     def ecrire(self, texte: str) -> str:
         import pyperclip
         clavier = self._clavier()
-        texte = texte.replace("\n", "\r\n")
+        # dans un terminal, chaque retour à la ligne collé lancerait ce qui précède comme une commande
+        terminal = self.u and re.search(r"cascadia|consolewindow|mintty|putty", str(self.classe(self.active())), re.I)
+        texte = re.sub(r"\s*\n\s*", " ", texte) if terminal else texte.replace("\n", "\r\n")
         try:
             avant = pyperclip.paste()
         except Exception:

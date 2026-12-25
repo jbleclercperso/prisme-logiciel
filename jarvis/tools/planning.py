@@ -20,15 +20,11 @@ def _file():
 
 
 def _load() -> list[dict]:
-    try:
-        return json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    return _config.lire_json(_file(), [])
 
 
 def _save(items: list[dict]) -> None:
-    _file().parent.mkdir(exist_ok=True)
-    _file().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    _config.ecrire_json(_file(), items, 2)
 
 
 def _parse_days(jours: str) -> list[int]:
@@ -71,8 +67,15 @@ def planning(action: str, nom: str = "") -> str:
     with _lock:
         items = _load()
         if action == "supprimer":
+            if not nom.strip():
+                return "ERREUR : quelle planification ? Il me faut son nom."
             kept = [i for i in items if nom.lower() not in i["nom"].lower()]
-            _save(kept)
+            partis = [i for i in items if i not in kept]
+            if partis:
+                _save(kept)
+                from . import annulation
+                annulation.record(f"suppression de « {partis[0]['nom']} » du planning",
+                                  lambda: _save(_load() + [i for i in partis if i not in _load()]))
             return f"{len(items) - len(kept)} planification(s) supprimée(s)."
     return "\n".join(f"- {i['nom']} : {i['heure']} ({', '.join(JOURS[d] for d in i['jours'])}) — {i['instruction']}"
                      for i in items) or "Rien de planifié."

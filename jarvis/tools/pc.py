@@ -6,6 +6,7 @@ import re
 import os
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from .. import config as _config
 from ..config import DATA
 from . import system
 from .files import resolve
-from .registry import tool
+from .registry import runtime, tool
 from .system import IS_WIN, NO_WINDOW, _powershell
 
 
@@ -49,6 +50,11 @@ def souris(action: str, x: int | None = None, y: int | None = None, x2: int | No
         return f"Défilement de {quantite} crans."
     if pos is None:
         return "ERREUR : x et y sont nécessaires."
+    if action in ("clic", "double_clic"):
+        from .numeros import _nom_au_point, risque
+        nom = _nom_au_point(*pos)
+        if risque(nom) and not runtime.confirm(f"Je clique sur « {nom[:60]} » ?"):
+            return "Action annulée : il a refusé le clic."
     if action == "clic":
         pyautogui.click(*pos)
     elif action == "double_clic":
@@ -220,7 +226,10 @@ def telecharger(url: str, dossier: str = "telechargements", nom: str = "") -> st
         if not Path(name).suffix:
             name += mimetypes.guess_extension(kind) or ""
         name = re.sub(r'[<>:"/\\|?*]', "_", name)
-        path = dest / name
+        path, n = dest / name, 1
+        while path.exists():                        # jamais par-dessus un fichier à lui (un « facture.pdf » d'hier)
+            n += 1
+            path = dest / f"{Path(name).stem} ({n}){Path(name).suffix}"
         size = 0
         with open(path, "wb") as f:
             for chunk in r.iter_content(1 << 16):
@@ -419,10 +428,9 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
 # --- cerveau local : profils de modèles, renfort de Claude et mémoire de la carte graphique
 def said_by_user(pattern: str) -> bool:
     """Vrai si la phrase que l'utilisateur vient de dire contient ce mot : certains accords doivent venir de lui."""
-    import re
+    from ..accords import dite
     from ..direct import fold
-    from .registry import runtime
-    return bool(re.search(rf"\b(?:{pattern})\b", fold(runtime.phrase or "")))
+    return bool(re.search(rf"\b(?:{pattern})\b", fold(dite())))
 
 
 def find_profile(cfg: dict, wanted: str) -> str | None:
@@ -535,35 +543,45 @@ def _tasks_file() -> Path:
     return DATA / "taches.json"
 
 
+_taches = threading.RLock()             # l'encadré et la voix cochent la même liste
+
+
 def _load_tasks() -> list[dict]:
-    try:
-        return json.loads(_tasks_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    return _config.lire_json(_tasks_file(), [])
 
 
 @tool("taches", "Liste de choses à faire de l'utilisateur : ajouter, lister, terminer (cocher) ou supprimer.",
       {"action": {"type": "string", "enum": ["ajouter", "lister", "terminer", "supprimer"]},
        "texte": {"type": "string", "description": "La tâche, ou un extrait pour la retrouver."}}, ["action"])
 def taches(action: str, texte: str = "") -> str:
+    with _taches:
+        return _changer_taches(action, texte)
+
+
+def _changer_taches(action: str, texte: str) -> str:
+    from . import annulation
     items = _load_tasks()
     if action == "ajouter":
         items.append({"texte": texte.strip(), "fait": False, "date": time.strftime("%d/%m/%Y")})
-        from . import annulation
-        annulation.record(f"tâche « {texte.strip()[:50]} »", lambda: _tasks_file().write_text(json.dumps(
-            [t for t in _load_tasks() if t["texte"] != texte.strip()], ensure_ascii=False, indent=2), encoding="utf-8"))
+        annulation.record(f"tâche « {texte.strip()[:50]} »", lambda: _config.ecrire_json(
+            _tasks_file(), [t for t in _load_tasks() if t["texte"] != texte.strip()], 2))
     elif action in ("terminer", "supprimer"):
+        if not texte.strip():
+            return "ERREUR : quelle tâche ? Il me faut quelques mots de son texte."
         hits = [t for t in items if texte.lower() in t["texte"].lower()]
         if not hits:
             return f"ERREUR : aucune tâche contenant '{texte}'."
+        partis = [dict(t) for t in hits]
+        textes = {t["texte"] for t in partis}
+        annulation.record(f"{'tâche cochée' if action == 'terminer' else 'suppression de la tâche'} « {partis[0]['texte'][:50]} »",
+                          lambda: _config.ecrire_json(_tasks_file(), [t for t in _load_tasks() if t["texte"] not in textes] + partis, 2))
         for t in hits:
             if action == "terminer":
                 t["fait"] = True
             else:
                 items.remove(t)
     if action != "lister":
-        _tasks_file().parent.mkdir(exist_ok=True)
-        _tasks_file().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+        _config.ecrire_json(_tasks_file(), items, 2)
     todo = [t for t in items if not t["fait"]]
     return (f"{len(todo)} tâche(s) à faire :\n" + "\n".join(f"- {t['texte']} (ajoutée le {t['date']})" for t in todo)
             if todo else "Aucune tâche en attente.")

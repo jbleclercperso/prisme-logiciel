@@ -75,7 +75,7 @@ def routes():
 
 
 # --------------------------------------------------------------------------- 1. mode mixte d'origine
-def test_mixte_d_origine_si_connexion_claude():
+def test_local_d_origine_meme_connecte_a_claude():
     saved = (cfgmod.DATA, cfgmod._ollama_ready, os.environ.get("CLAUDE_CONFIG_DIR"))
     try:
         cfgmod._ollama_ready = lambda c: True
@@ -88,22 +88,29 @@ def test_mixte_d_origine_si_connexion_claude():
         (cfgmod.DATA / "session.json").write_text('{"id": "x", "quand": 0}', encoding="utf-8")
         c = cfgmod.load_config()["cerveau"]
         assert not cfgmod.claude_connecte() and c["fournisseur"] == "ollama" and c["renfort_claude"] is False
-        # Connexion-Claude.bat faite (jeton) et déjà servi : mixte d'origine, renfort automatique
+        # Connexion-Claude.bat faite (jeton) et déjà servi : toujours 100 % local (0.45), Claude seulement s'il choisit le mixte
         (home / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"refreshToken": "r"}}), encoding="utf-8")
         (cfgmod.DATA / "cerveau_auto.json").unlink(missing_ok=True)
         c = cfgmod.load_config()["cerveau"]
-        assert cfgmod.claude_connecte() and c["fournisseur"] == "mixte" and c["renfort_claude"] is True, c
+        assert cfgmod.claude_connecte() and c["fournisseur"] == "ollama" and c["renfort_claude"] is False, c
+        assert not brainmod.claude_autorise({"cerveau": c})
+        cfgmod.save_setting("cerveau", "fournisseur", "mixte")          # « passe en mode mixte », puis oui
+        c = cfgmod.load_config()["cerveau"]
+        assert c["fournisseur"] == "mixte" and c["renfort_claude"] is True, c
         assert brainmod.claude_autorise({"cerveau": c})
         # jeton présent mais Jarvis n'a jamais parlé à Claude (pas de session) : reste local
         (cfgmod.DATA / "session.json").unlink()
         assert not cfgmod.claude_connecte()
         (cfgmod.DATA / "session.json").write_text("{}", encoding="utf-8")
-        # « tout local » choisi à la voix avant la 0.40 : devient mixte une fois, ensuite son choix prime
+        # « tout local » choisi à la voix, changé d'office en mixte par la 0.40 : rendu une fois, ensuite son choix prime
         cfgmod.save_setting("cerveau", "fournisseur", "ollama")
-        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "mixte"
-        assert json.loads((cfgmod.DATA / "reglages_voix.json").read_text(encoding="utf-8"))["cerveau"]["fournisseur"] == "mixte"
-        cfgmod.save_setting("cerveau", "fournisseur", "ollama")          # « passe en mode local » après la 0.40
         assert cfgmod.load_config()["cerveau"]["fournisseur"] == "ollama"
+        (cfgmod.DATA / "mixte_040.json").write_text('{"fait": true, "avant": "ollama"}', encoding="utf-8")
+        cfgmod.save_setting("cerveau", "fournisseur", "mixte")
+        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "ollama"
+        cfgmod.save_setting("cerveau", "fournisseur", "mixte")          # choisi pour de bon ensuite
+        assert cfgmod.load_config()["cerveau"]["fournisseur"] == "mixte"
+        cfgmod.save_setting("cerveau", "fournisseur", "ollama")
         assert brainmod.claude_autorise({"cerveau": {"fournisseur": "ollama"}}) is False
         # renfort explicitement coupé dans la config : il demande à chaque fois
         cfg = cfgmod.resolve(cfgmod._merge(cfgmod.DEFAULTS, {"cerveau": {"fournisseur": "mixte", "renfort_claude": False}}))
