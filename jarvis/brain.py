@@ -803,7 +803,7 @@ class OllamaBrain(Brain):
         long = re.search(r"en detail|\bexplique|\braconte|\bdeveloppe|\bhistoire|\betapes\b|\bredige|\becris", gardes.plat(getattr(self, "_demande", "")))
         reserve = 1800 if getattr(self, "_complexe", False) else 1400 if long else 800      # 800 jetons coupaient un long récit
         if document.en_cours():                     # la place d'un document entier
-            reserve = 2300
+            reserve = 2300 if self._window(model) < 12000 else document.jetons(self._window(model))
         return int((self._window(model) - reserve) * self.ratio)
 
     def _fixe(self, sent_tools: list) -> int:
@@ -1110,7 +1110,7 @@ class OllamaBrain(Brain):
         if out["think"]:
             out["options"]["num_predict"] = int(c.get("reflexion_max_jetons", 2200))    # réflexion ET réponse
         if document.en_cours():
-            out["options"]["num_predict"] = int(c.get("document_max_jetons", 2800)) + (1500 if out["think"] else 0)
+            out["options"]["num_predict"] = document.jetons(self._window(), int(c.get("document_max_jetons", 2800))) + (1500 if out["think"] else 0)
         if getattr(self, "_abime", False):
             out["options"]["repeat_penalty"] = max(1.15, float(out["options"].get("repeat_penalty") or 0))   # réponse partie en boucle
         if nom in NO_THINK or getattr(self, "_think_omis", False):

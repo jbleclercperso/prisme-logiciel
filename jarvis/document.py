@@ -204,7 +204,7 @@ _RANG = r"(?:(?:tout )?(?:premiere?|deuxieme|seconde?|troisieme|quatrieme|cinqui
 _MORCEAU = r"(?:parties?|sections?|paragraphes?|chapitres?|colonnes?|points?|etapes?|conclusion|introduction|intro|personnages|themes|dates|exemples?|phrases?|passages?|debut|fin|titres?|sous titres?|chapeau)"
 _MODIFS = (
     ("passage", re.compile(rf"^(?:reformule|reecris|refais|reprends|simplifie|raccourcis|developpe|detaille|corrige|ameliore|modifie|change|allonge|rallonge|precise|approfondis|enrichis|complete|condense|resume)"
-                           rf"(?: moi)? (?:le |la |les |l'){_RANG}{_MORCEAU}\b.*$")),
+                           rf"(?: moi)?(?: un peu| encore| davantage| mieux)? (?:le |la |les |l'){_RANG}{_MORCEAU}\b.*$")),
     ("ajouter", re.compile(r"^(?:ajoute|rajoute|insere|mets|complete)(?: y| lui| moi)? (?:avec )?(?:une? |des |le |la |les |aussi |encore |en plus )*"
                            r"(?:autres? |petite? |nouvelles? |nouveaux? )?(?:parties?|sections?|paragraphes?|chapitres?|colonnes?|lignes?|points?|exemples?|etapes?|conclusion|introduction|intro|anecdotes?|chiffres?|dates?|citations?|sources?|personnages?|details|tableau)\b(?P<x>.*)$")),
     ("raccourcir", re.compile(rf"^(?:raccourcis|resume|condense|abrege|allege)(?: {_LE})?(?: (?:en )?(?:plus (?:court|concis)|de moitie|un peu|encore|beaucoup|en (?:une|deux|trois|quatre|cinq|\d+) (?:lignes?|phrases?|points?|paragraphes?)))*$|"
@@ -352,7 +352,7 @@ def _longueur(f: str, genre: str) -> str:
     return "200 à 400 mots" if genre in ("texte", "liste") else "400 à 650 mots"
 
 
-def consigne(phrase: str, genre: str = "", modif: tuple = ("", "")) -> str:
+def consigne(phrase: str, genre: str = "", modif: tuple = ("", ""), passage: dict | None = None) -> str:
     """La forme attendue. Placée en fin de demande ; aucun mot n'y appelle un outil ni ne la fait passer pour un
     ordre compliqué (vérifié par les essais)."""
     f = _nettoyer(phrase)
@@ -363,6 +363,12 @@ def consigne(phrase: str, genre: str = "", modif: tuple = ("", "")) -> str:
             "---\n")
     if modif[0] == "ajouter":
         corps = ("Puis seulement le morceau à ajouter, sans répéter le reste : un titre « ## », puis son texte, dans le même style.")
+    elif passage:
+        corps = {"titre": "Puis seulement le nouveau titre, sur une ligne qui commence par « # ».",
+                 "encadre": "Puis seulement l'encadré final refait, sur une ligne qui commence par « > ».",
+                 "tableau": "Puis seulement le tableau refait, | Colonne | Colonne |, sans répéter le reste du texte.",
+                 "paragraphe": f"Puis seulement ce paragraphe, refait comme il le demande, sans titre, sans répéter le reste du texte : celui qui commence par « {passage['nom']}… »."}.get(
+            passage["sorte"], f"Puis seulement la partie « {passage['nom']} », refaite en entier comme il le demande, en commençant par « ## {passage['nom']} », sans répéter les autres parties.")
     elif modif[0] == "suite":
         corps = "Puis seulement la suite, à partir de l'endroit où le texte s'arrête, sans répéter ce qui précède."
     elif modif[0]:
@@ -717,6 +723,133 @@ def inserer(md: str, morceau: str) -> str:
     return "\n".join(blocs[:i]).rstrip() + "\n\n" + ajout + ("\n\n" + "\n".join(blocs[i:]).strip() if i < len(blocs) else "")
 
 
+# --- retoucher un seul passage : le modèle n'écrit que lui, le reste ne bouge pas (et la réponse vient en quelques secondes)
+_ORDRE = {"premier": 1, "premiere": 1, "deuxieme": 2, "second": 2, "seconde": 2, "troisieme": 3, "quatrieme": 4, "cinquieme": 5, "sixieme": 6, "avant dernier": -2,
+          "avant derniere": -2, "dernier": -1, "derniere": -1}
+_CIBLE = re.compile(rf"^[a-z]+(?: moi)?(?: un peu| encore| davantage| mieux)? (?:le |la |les |l'|du |de la |de l'|des )(?:tout )?(?P<rang>{'|'.join(sorted(_ORDRE, key=len, reverse=True))})? ?(?P<quoi>{_MORCEAU}|tableau)\b(?P<suite>.*)$")
+_MOTS_VIDES = set("sur de du des la le les l d qui que dont ou parle parlent parlant a au aux avec pour dans en un une plus moins et ce cette il elle je tu est sont concernant propos "
+                  "facon simple simplement court courte detail details encore peu toi stp".split())
+
+
+def _parties(md: str) -> list[tuple[int, int, str]]:
+    """(première ligne, ligne après la dernière, titre) de chaque partie « ## » ; l'encadré « > » final n'est à aucune."""
+    L = md.split("\n")
+    code, tetes = False, []
+    for i, x in enumerate(L):
+        if x.lstrip().startswith("```"):
+            code = not code
+        elif not code and re.match(r"##[ \t]+\S", x):
+            tetes.append(i)
+    out = []
+    for k, i in enumerate(tetes):
+        fin = tetes[k + 1] if k + 1 < len(tetes) else len(L)
+        if k + 1 == len(tetes):
+            while fin > i + 1 and (not L[fin - 1].strip() or L[fin - 1].lstrip().startswith(">")):
+                fin -= 1
+        out.append((i, fin, oral(re.sub(r"^##[ \t]+", "", L[i])).strip(" :")))
+    return out
+
+
+def _paragraphes(md: str) -> list[tuple[int, int, str]]:
+    L, out, i, code = md.split("\n"), [], 0, False
+    while i < len(L):
+        x = L[i].strip()
+        if x.startswith("```"):
+            code = not code
+        if code or not x or re.match(r"#|>|\||```|[-*•+][ \t]|\d{1,3}[.)][ \t]|\*[^*]+\*$|(?:[-_*=]\s*){3,}$", x):
+            i += 1
+            continue
+        j = i
+        while j < len(L) and L[j].strip() and not re.match(r"\s*(?:#|>|\||```|[-*•+][ \t]|\d{1,3}[.)][ \t])", L[j]):
+            j += 1
+        out.append((i, j, " ".join(oral(" ".join(L[i:j])).split()[:9])))
+        i = j
+    return out
+
+
+def cible(phrase: str, md: str) -> dict | None:
+    """Le passage dont parle « développe la partie sur l'épice », « reformule le deuxième paragraphe », « enlève la
+    conclusion » : {"sorte": partie | paragraphe | titre | tableau, "debut", "fin", "nom"}. None : pas trouvé, ou pas sûr."""
+    m = _CIBLE.match(_imperatif(_nettoyer(phrase)))
+    if not m or not md:
+        return None
+    quoi, rang, L = m.group("quoi"), _ORDRE.get(m.group("rang") or "", 0), md.split("\n")
+    mots = [w for w in re.findall(r"[a-z0-9]{2,}", m.group("suite")) if w not in _MOTS_VIDES]
+    faire = lambda sorte, x: {"sorte": sorte, "debut": x[0], "fin": x[1], "nom": x[2]}                 # noqa: E731
+    vu = lambda w, t: re.search(rf"\b{re.escape(w[:max(4, len(w) - 1)])}", fold(t))                    # noqa: E731
+    if re.match(r"titre", quoi) and not rang and not mots:
+        i = next((k for k, x in enumerate(L) if re.match(r"#[ \t]+\S", x)), None)
+        return faire("titre", (i, i + 1, titre_de(md))) if i is not None else None
+    if quoi == "tableau":
+        tables, i = [], 0
+        while i < len(L):
+            j = i
+            while j < len(L) and L[j].lstrip().startswith("|"):
+                j += 1
+            if j > i + 1:
+                tables.append((i, j, "tableau"))
+            i = max(j, i + 1)
+        return faire("tableau", tables[rang - 1 if rang > 0 else rang]) if tables and abs(rang or 1) <= len(tables) and (rang or len(tables) == 1) else None
+    parag = quoi.startswith("paragraphe")
+    choix = _paragraphes(md) if parag else _parties(md)
+    if not choix:
+        return None
+    if re.match(r"parties?|sections?|chapitres?|paragraphes?", quoi):
+        if rang:
+            return faire("paragraphe" if parag else "partie", choix[rang - 1 if rang > 0 else rang]) if abs(rang) <= len(choix) else None
+        textes = ["\n".join(L[a:b]) for a, b, _ in choix]
+        for ou in ([n for _, _, n in choix], textes):                       # le titre d'abord, le texte ensuite
+            notes = [sum(1 for w in mots if vu(w, t)) for t in ou]
+            haut = max(notes) if mots else 0
+            if haut and notes.count(haut) == 1 and haut >= len(mots) * 0.5:
+                return faire("paragraphe" if parag else "partie", choix[notes.index(haut)])
+        return None
+    if mots or rang:                                                        # « le premier exemple », « l'introduction de Dune » : au doute, tout le texte
+        return None
+    noms = {"conclusion": r"conclusion|pour conclure|en resume|a retenir|bilan|le mot de la fin", "introduction": r"introduction|en bref|resume|apercu|presentation", "intro": r"introduction|en bref|resume|apercu|presentation",
+            "personnages": r"personnages?", "themes": r"themes?", "dates": r"dates?|chronologie|reperes", "exemples": r"exemples?", "exemple": r"exemples?", "etapes": r"etapes?|methode", "points": r"points?"}.get(quoi)
+    if noms:
+        vus = [x for x in choix if re.search(rf"\b(?:{noms})\b", fold(x[2]))]
+        if len(vus) == 1:
+            return faire("partie", vus[0])
+        if quoi == "conclusion" and not vus:                                # pas de partie de ce nom : l'encadré « à retenir » de la fin
+            b = len(md.rstrip().split("\n"))
+            a = b
+            while a and L[a - 1].lstrip().startswith(">"):
+                a -= 1
+            return faire("encadre", (a, b, "encadré final")) if a < b else None
+    return None
+
+
+def raccorder(md: str, c: dict, neuf: str) -> str:
+    """Le document avec ce passage-là remplacé par ce que le modèle vient d'écrire."""
+    neuf = nettoyer_md(neuf).strip("\n")
+    if c["sorte"] == "partie":
+        siennes = _parties(neuf)
+        if len(siennes) > 1:                                                # il a tout réécrit : on n'en prend que la partie voulue
+            meme = [x for x in siennes if fold(x[2]) == fold(c["nom"])]
+            if meme:
+                neuf = "\n".join(neuf.split("\n")[meme[0][0]:meme[0][1]]).strip("\n")
+        neuf = re.sub(r"\A#{1,6}[ \t]*", "## ", neuf) if re.match(r"#{1,6}[ \t]*\S", neuf) else f"## {c['nom']}\n{neuf}"
+    elif c["sorte"] == "titre":
+        t = next((x for x in neuf.split("\n") if x.strip()), "")
+        neuf = "# " + (oral(t).strip(" .«»\"") or c["nom"])
+    elif c["sorte"] == "encadre":
+        neuf = "\n".join("> " + re.sub(r"^\s*(?:>|#{1,6})\s*", "", x) for x in neuf.split("\n") if x.strip())
+    elif c["sorte"] == "paragraphe":
+        neuf = "\n".join(x for x in neuf.split("\n") if not re.match(r"#{1,6}[ \t]", x)).strip("\n")
+    if not neuf.strip():
+        return md
+    L = md.split("\n")
+    suite = L[c["fin"]:]
+    return "\n".join(L[:c["debut"]] + [neuf] + ([""] if suite and suite[0].strip() and c["sorte"] != "titre" else []) + suite)
+
+
+def enlever(md: str, c: dict) -> str:
+    L = md.split("\n")
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(L[:c["debut"]] + L[c["fin"]:])).strip("\n")
+
+
 # --------------------------------------------------------------------------- lire à voix haute
 def a_lire(md: str) -> str:
     """Le document en phrases à dire : titres suivis d'un point, tableaux dits ligne par ligne, code passé."""
@@ -784,6 +917,14 @@ def trop_long(place: float) -> bool:
     return s is not None and s.joint > 0 and s.joint + 1500 > place
 
 
+def jetons(fenetre: int, base: int = 2800) -> int:
+    """La longueur permise à la réponse : un long document traduit ou corrigé doit ressortir en entier, si la fenêtre du
+    modèle le permet."""
+    s = _encours["seance"]
+    joint = s.joint if s is not None and s.modif[0] not in ("ajouter", "suite") and s.passage is None else 0
+    return int(max(base, min(joint / 2.4 + 500, fenetre * 0.4)))
+
+
 def tronquer() -> None:
     """Le modèle s'est arrêté avant la fin (longueur maximale, boucle) : le document le dira."""
     if _encours["seance"] is not None:
@@ -849,6 +990,16 @@ def _deballer(texte: str) -> str:
     return mots[0] + "\n---\n" + long if mots[0] != long and len(long) > 80 else long
 
 
+def _couper(md: str, place: int) -> str:
+    """Le début du texte, arrêté à une fin de paragraphe si elle n'est pas trop loin, sinon de phrase, sinon de mot."""
+    t = md[:place]
+    for fin in ("\n", ". ", " "):
+        i = t.rfind(fin)
+        if i > place * 0.7:
+            return t[:i + (fin == ". ")]
+    return t
+
+
 class Seance:
     CADENCE = 0.07                          # secondes entre deux mises à jour de l'encadré
 
@@ -858,6 +1009,7 @@ class Seance:
         self.relais = None                  # fonction(morceau) : la voix et la fenêtre
         self.coupe = Decoupeur(self._dire, self._ecrire)
         self.fini = False
+        self.passage = cible(phrase, str(base["donnees"].get("md") or "")) if base is not None and modif[0] in ("passage", "raccourcir", "allonger", "simplifier", "corriger") else None
         self.joint, self.partiel = 0, False         # longueur du document joint ; trop long, seul son début l'a été
         self.contenu, self._avant = False, True     # quelque chose y est écrit ; l'encadré était-il déjà ouvert ?
         self.tronque, self._garde = False, ""       # le modèle s'est arrêté avant la fin ; début de réponse en JSON
@@ -874,11 +1026,11 @@ class Seance:
             if self.modif[0] == "suite" and len(md) > 5000:     # pour continuer, c'est la fin qui compte
                 md = md.split("\n", 1)[0] + "\n…\n" + md[-4500:].split("\n", 1)[-1]
             elif len(md) > place:
-                md = md[:place].rsplit("\n", 1)[0] + "\n…"
-                self.partiel = self.modif[0] != "ajouter"
+                md = _couper(md, place) + "\n…"
+                self.partiel = self.modif[0] != "ajouter" and self.passage is None
             self.joint = len(md)
             joint = f"{JOINT}, celui dont il parle :\n{md}\n{_FIN}\n"
-        return joint + texte + consigne(self.phrase, self.genre, self.modif)
+        return joint + texte + consigne(self.phrase, self.genre, self.modif, self.passage)
 
     def ouvrir(self) -> None:
         """L'encadré s'ouvre à l'instant où il demande, avec le titre : il voit que c'est parti. (Une retouche laisse le
@@ -908,6 +1060,8 @@ class Seance:
     def _entier(self, md: str) -> str:
         if self.base is not None and self.modif[0] == "ajouter":
             return inserer(self.base["donnees"]["md"], md)
+        if self.passage is not None and not (re.match(r"\s*#[ \t]+\S", md) and len(_parties(md)) > 1 and len(_parties(md)) >= len(_parties(self.base["donnees"]["md"]))):
+            return raccorder(self.base["donnees"]["md"], self.passage, md)
         if self.base is not None and self.modif[0] == "suite":
             return self.base["donnees"]["md"].rstrip() + "\n\n" + nettoyer_md(md)
         return md

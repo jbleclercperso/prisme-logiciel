@@ -19,7 +19,6 @@ import sys
 import threading
 import time
 import urllib.request
-from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 MINI = (320, 180)               # taille minimale, pixels logiques
@@ -189,10 +188,12 @@ class Cadre:
         if voulu != ex:
             self._long[1](self.hwnd, -20, voulu)
 
-    def clavier(self) -> None:
-        """JB remplit un champ ou a sélectionné un texte à copier : là, et là seulement, la fenêtre prend le clavier."""
-        self._sans_clavier(False)
-        self.u.SetForegroundWindow(self.hwnd)
+    def clavier(self, oui: bool = True) -> None:
+        """JB remplit un champ ou a sélectionné un texte à copier : là, et là seulement, la fenêtre prend le clavier. Le
+        champ quitté (panneau du Studio), un clic ne le lui prend plus."""
+        self._sans_clavier(not oui)
+        if oui:
+            self.u.SetForegroundWindow(self.hwnd)
 
     def arrondir(self) -> None:
         try:
@@ -434,10 +435,10 @@ def main(url: str, avant: int = 0, cachee: str = "") -> None:
                 return "normal"
             return c.caler(str(cote))
 
-        def clavier(self, oui=True):            # panneau du Studio : rendu dès qu'il a fini d'écrire
+        def clavier(self, oui=True):
             c = cadre()
             if c is not None:
-                c.clavier() if oui else c._sans_clavier(True)
+                c.clavier(bool(oui))
 
     p = place(300)
     win = webview.create_window("Jarvis · Aperçu", url + (f"#{cachee}" if cachee else ""), js_api=Api(), width=int(p["w"]), height=int(p["h"]),

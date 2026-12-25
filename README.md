@@ -536,6 +536,22 @@ haut de la fenêtre de Jarvis) : une ligne par création, avec son état, son av
 Quand une création finit : une bulle le signale, et un clic sur sa ligne ouvre l'image ou la vidéo. La croix retire
 une ligne finie ; sans rien à montrer, la barre disparaît. Réglages : `generations` dans `config.yaml`.
 
+### Documents et encadré (0.45)
+
+« Résume-moi Dune », « compare le café et le thé », « fais-moi un programme de musculation », « de quoi parle Inception » :
+elle dit l'essentiel en deux phrases pendant que le document s'écrit dans l'encadré. Une question simple ouvre une petite
+carte, qui s'efface toute seule.
+
+| Pour | Faire ou dire |
+|---|---|
+| Déplacer, redimensionner | tirer l'en-tête, un bord ou un coin ; double-clic sur l'en-tête : agrandir ; contre un bord de l'écran : elle s'aimante |
+| À la voix | « agrandis-le », « mets-le à gauche », « en plein écran », « descends », « écris plus gros », « ferme-le », « remets-le à sa place » |
+| Écouter | « lis-le-moi » |
+| Retoucher | « raccourcis-le », « ajoute une partie sur… », « refais-le en tableau », « traduis-le en anglais », « remplace Paul par Jean », « reviens à la version d'avant » |
+| Garder | « enregistre-le en PDF » (ou en Word, ou « sur mon bureau »), « copie-le », « imprime-le » ; sans autre indication : `Documents\Jarvis` |
+| Retrouver | « remontre-moi le résumé du livre d'hier » |
+| Régler | « arrête d'ouvrir des encadrés », « remets les encadrés » ; dans `config.yaml` : `artefacts.reponses` (auto, documents, jamais), `theme`, `duree_carte` |
+
 ### Couper sa voix (0.41)
 Elle parle d'origine. Pour qu'elle se taise et réponde seulement par écrit : dire « mode muet » (ou « coupe la
 voix », « réponds par écrit »), appuyer sur **Ctrl+Alt+M**, ou clic droit sur la forme → « Voix coupée ». Elle

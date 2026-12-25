@@ -34,7 +34,7 @@ GARDER = 20                                 # artefacts gardés (flèches ‹ �
 GARDER_DISQUE = 200                         # artefacts gardés dans data/artefacts
 RETENUS = ("document", "reponse", "recette", "liste", "html", "liens")     # ceux qu'on peut redemander plus tard
 RICHES = ("recette", "meteo", "agenda", "taches", "memoire", "machine", "dossiers", "fichiers", "classement", "choix", "appli",
-          "mails_suivis", "html")           # fiches d'outils : une réponse du cerveau ne les remplace pas
+          "mails_suivis", "html", "studio_demande")           # fiches d'outils : une réponse du cerveau ne les remplace pas
 
 # Actions déclenchées depuis l'encadré (POST /action {nom, donnees}) : nom → fonction(donnees) → réponse JSON.
 # Les modules s'y inscrivent (ex. carte_pc : « ouvrir_choix »). Seul l'encadré, avec le jeton, peut les appeler.
@@ -427,6 +427,20 @@ def remplacer(vieux: str, neuf: str) -> int:
     return n
 
 
+def enlever(phrase: str) -> str:
+    """« Enlève la partie sur les personnages » : le nom de ce qui est parti, ou « » (introuvable)."""
+    from . import document
+    it = courant()
+    if it is None or it["genre"] != "document" or it["donnees"].get("vivant"):
+        return ""
+    md = str(it["donnees"].get("md") or "")
+    c = document.cible(phrase, md)
+    if c is None or c["sorte"] == "titre":
+        return ""
+    nouvelle_version(it, document.enlever(md, c), "retirer")
+    return c["nom"]
+
+
 def renommer(titre: str) -> str:
     """Donne un nouveau titre au document affiché. Le titre mis, ou « »."""
     it = courant()
@@ -456,12 +470,12 @@ def copier(d=None) -> dict:
 
 
 def enregistrer(d=None) -> dict:
-    """Enregistre l'artefact dans Documents\\Jarvis : {"format": pdf | docx | md} → {"ok", "chemin", "message"}."""
+    """Enregistre l'artefact dans Documents\\Jarvis, ou {"lieu": bureau | telechargements} : {"format": pdf | docx | md} → {"ok", "chemin", "message"}."""
     from . import document_export
     it = _item_de(d)
     if it is None:
         return {"ok": False, "message": "Rien n'est affiché."}
-    return document_export.enregistrer(it, str((d or {}).get("format") or "pdf"))
+    return document_export.enregistrer(it, str((d or {}).get("format") or "pdf"), str((d or {}).get("lieu") or ""))
 
 
 def bouger() -> None:

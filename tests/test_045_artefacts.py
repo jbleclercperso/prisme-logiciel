@@ -440,18 +440,30 @@ def test_modifier_le_document():
     c.ask("raccourcis-le")
     assert A._etat["items"][-1]["donnees"]["md"].endswith("un messie.") and A._etat["items"][-1]["donnees"]["version"] == 3
     A._etat["items"][-1]["donnees"]["md"] = "# Long\n" + "Une phrase assez longue pour compter dans la fenêtre. " * 130
-    faux.recus.clear()
-    faux.reponses = ["Voilà.\n---\n# Long\nTexte."]
-    fenetre, c.brain._window = c.brain._window, lambda model=None: 8192
-    c.ask("traduis-le en anglais")                  # long document réécrit : toute la fenêtre du modèle pour la réponse
-    assert faux.recus[0]["tools"] == [] and faux.recus[0]["options"]["num_predict"] > 2000
-    assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
-    c.brain._window = fenetre
+    long, vraie = A._etat["items"][-1]["ident"], c.brain._window
+    for fenetre in (8192, 16384):                   # petite fenêtre, long document : les outils laissent leur place au texte
+        faux.recus.clear()
+        A._ecouter_page({"ident": long})
+        A._etat["touche_a"] = time.time()
+        c.brain._window = lambda model=None, n=fenetre: n
+        faux.reponses = ["Voilà.\n---\n# Long\nTexte."]
+        try:
+            c.ask("traduis le document en anglais")
+        finally:
+            c.brain._window = vraie
+        assert (faux.recus[0]["tools"] == []) == (fenetre == 8192) and faux.recus[0]["options"]["num_predict"] > 2500, (fenetre, faux.recus[0]["options"])
+        assert faux.recus[0]["messages"][-1]["content"].count("Une phrase assez longue") == 130, "rien n'est coupé au milieu"
+    A._etat["page"] = {}
     s = D.Seance("continue le document", "", ("suite", ""), {"ident": "x", "titre": "T", "donnees": {"md": "# T\ndébut\n" + "a\n" * 4000 + "la fin"}})
     assert "la fin" in s.demande("continue le document") and len(s.demande("x")) < 7000 * D._ampleur()
     s = D.Seance("traduis-le en anglais", "", ("traduire", "anglais"), {"ident": "x", "titre": "T", "donnees": {"md": "# T\n" + "mot " * 5000}})
     s.demande("traduis-le en anglais")
     assert s.partiel and s.joint < 9100 * D._ampleur()
+    D._encours["seance"] = s
+    s.joint = 15000
+    assert 6000 < D.jetons(16384) < 7000 and D.jetons(8192) == 3276, "un long document réécrit peut ressortir en entier"
+    D._encours["seance"] = None
+    assert D.jetons(16384) == 2800
     for p, g in (("refais-le en tableau", "tableau"), ("traduis-le en anglais", "traduire"), ("fais plus court", "raccourcir"),
                  ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
                  ("agrandis la photo", ""), ("corrige le bug du site", ""),
@@ -478,6 +490,68 @@ def test_modifier_le_document():
                  ("traduis en espagnol", "traduire"), ("remplace le premier exemple par un autre", "corriger"), ("mets un titre plus accrocheur", "passage"),
                  ("plus fort", ""), ("moins fort", ""), ("monte le son", ""), ("remplace le fichier par l'autre", ""), ("change de musique", ""), ("plus vite", "")):
         assert D.modification(p, True)[0] == g, ("devant", p, D.modification(p, True))
+
+
+LONG = """# Dune
+*Frank Herbert, 1965*
+
+## En bref
+Une famille noble arrive sur une planète de sable. Tout le monde veut l'épice.
+
+## Personnages
+- **Paul** : l'héritier.
+- **Jessica** : sa mère.
+
+## L'histoire
+Paul arrive sur Arrakis avec les siens.
+
+La trahison vient de l'intérieur, et le désert devient son refuge.
+
+## L'épice et le pouvoir
+| Qui | Quoi |
+|---|---|
+| Guilde | voyages |
+
+Sans elle, plus de voyage.
+
+> À retenir : le pouvoir a un prix."""
+
+
+def test_retoucher_un_seul_passage():
+    """Le modèle n'écrit que la partie dont JB parle : plus rapide, et le reste ne bouge pas d'une lettre."""
+    for p, sorte, nom in (("développe la partie sur l'épice", "partie", "L'épice et le pouvoir"), ("tu peux développer un peu la partie sur l'histoire", "partie", "L'histoire"),
+                          ("raccourcis l'introduction", "partie", "En bref"), ("détaille les personnages", "partie", "Personnages"), ("simplifie la troisième partie", "partie", "L'histoire"),
+                          ("développe la partie sur la trahison", "partie", "L'histoire"), ("reformule le deuxième paragraphe", "paragraphe", "Paul arrive sur Arrakis avec les siens."),
+                          ("reformule le dernier paragraphe", "paragraphe", "Sans elle, plus de voyage."), ("change le titre", "titre", "Dune"), ("refais le tableau", "tableau", "tableau"),
+                          ("supprime la conclusion", "encadre", "encadré final"), ("enlève la partie sur les personnages", "partie", "Personnages")):
+        c = D.cible(p, LONG)
+        assert c and (c["sorte"], c["nom"]) == (sorte, nom), (p, c)
+    for p in ("raccourcis-le", "corrige le premier exemple", "réécris la partie sur les dragons", "développe la septième partie", "traduis-le en anglais"):
+        assert D.cible(p, LONG) is None, p
+    c = D.cible("développe la partie sur l'histoire", LONG)
+    avant, apres = LONG.split("## L'histoire")[0], LONG[LONG.index("## L'épice"):]
+    for neuf in ("## L'histoire\nTout commence.\n\nTout finit.", "### L'histoire\nTout commence.\n\nTout finit.", "Tout commence.\n\nTout finit.",
+                 avant + "## L'histoire\nTout commence.\n\nTout finit.\n\n" + apres):     # il a tout réécrit : on ne prend que sa partie
+        assert D.raccorder(LONG, c, neuf) == avant + "## L'histoire\nTout commence.\n\nTout finit.\n\n" + apres, neuf[:40]
+    assert D.raccorder(LONG, D.cible("change le titre", LONG), "# Les sables").startswith("# Les sables\n*Frank Herbert")
+    assert D.raccorder(LONG, D.cible("reformule la conclusion", LONG), "À retenir : tout se paie.").endswith("plus de voyage.\n\n> À retenir : tout se paie.")
+    c, faux = coeur()
+    A.montrer("document", "Dune", {"md": LONG, "question": "résume-moi Dune", "type": "resume", "vivant": False}, ident="passage-1")
+    A._etat["vu"] = time.time()
+    A._ecouter_page({"visible": True, "ident": "passage-1"})
+    faux.recus.clear()
+    faux.reponses = ["J'ai détaillé la trahison.\n---\n## L'histoire\nTout commence sur Caladan.\n\nUn médecin trahit."]
+    assert c.ask("développe la partie sur l'histoire") == "J'ai détaillé la trahison."
+    demande = faux.recus[0]["messages"][-1]["content"]
+    assert "seulement la partie « L'histoire »" in demande and LONG in demande and faux.recus[0]["options"]["num_predict"] <= 2800
+    it = A._etat["items"][-1]
+    assert it["donnees"]["md"] == avant + "## L'histoire\nTout commence sur Caladan.\n\nUn médecin trahit.\n\n" + apres and it["donnees"]["version"] == 2
+    # « enlève la partie… » : sans modèle du tout
+    A._ecouter_page({"visible": True, "ident": it["ident"]})
+    faux.recus.clear()
+    assert "Personnages" in c.ask("enlève la partie sur les personnages") and not faux.recus
+    assert "## Personnages" not in A._etat["items"][-1]["donnees"]["md"] and "Un médecin trahit." in A._etat["items"][-1]["donnees"]["md"]
+    A._etat["page"] = {}
 
 
 def test_cartes_de_reponse():
@@ -537,19 +611,31 @@ def test_ordres_a_la_voix():
     A.montrer("document", "Dune", {"md": DOC, "question": "résume-moi Dune", "type": "resume"}, ident="voix-0")
     A.montrer("document", "Dune", {"md": DOC, "question": "résume-moi Dune", "type": "resume"}, ident="voix-1")
     A._etat["vu"] = time.time()
-    A._ecouter_page({"visible": True, "ident": "voix-1", "deborde": True})
+    A._ecouter_page({"visible": True, "ident": "voix-1", "deborde": True, "agrandi": True})
     for p, attendu in {
         "réduis l'encadré": ("agrandir", "moins"), "mets-le en plein écran": ("agrandir", "plein"), "mets-le à gauche": ("caler", "gauche"),
         "mets-le à droite": ("caler", "droite"), "ferme-le": ("fermer", ""), "remontre-le": ("montrer", ""), "le précédent": ("precedent", ""),
         "enregistre-le en PDF": ("enregistrer", "pdf"), "enregistre-le en Word": ("enregistrer", "docx"), "copie-le": ("copier", ""),
         "imprime-le": ("imprimer", ""), "écris plus gros": ("zoom", "1"), "descends": ("defiler", "bas"), "remonte": ("defiler", "haut"),
         "tout en bas": ("defiler", "fin"), "quitte le plein écran": ("agrandir", "retablir"), "lis-le-moi": ("encadre_lire", ""),
+        "agrandis un peu": ("agrandir", "plus"), "décale-le un peu à droite": ("caler", "droite"), "dégage-le": ("fermer", ""), "c'est écrit trop petit": ("zoom", "1"),
+        "agrandis le texte": ("zoom", "1"), "laisse-le affiché": ("epingler", "oui"), "fond blanc": ("theme", "clair"), "copie tout": ("copier", ""), "document précédent": ("precedent", ""),
+        "fais-en un PDF": ("enregistrer", "pdf"), "enregistre-le en Word sur mon bureau": ("enregistrer", "docx bureau"), "enregistre ça dans mes téléchargements": ("enregistrer", "pdf telechargements"),
+        "rouvre le dernier document": ("montrer", ""), "montre-moi le résumé de Dune": ("retrouver", "le resume de dune"),
         "arrête d'ouvrir des encadrés": ("reponses", "jamais"), "remets les encadrés": ("reponses", "auto")}.items():
         assert _dire(p) == attendu, (p, _dire(p))
     lu = direct.match("lis-le-moi", C.load_config(), shortcuts={}).reply
     assert "Paul : l'héritier." in lu and not re.search(r"[#*>|]", lu)
-    for p in ("baisse le volume", "ouvre Chrome", "mets en pause", "quelle heure est-il", "ferme Chrome", "raccourcis-le", "suivant"):
+    for p in ("baisse le volume", "ouvre Chrome", "mets en pause", "quelle heure est-il", "ferme Chrome", "raccourcis-le", "suivant", "ferme la fenêtre", "zoome", "appelle la banque",
+              "montre-moi le résumé de Germinal", "montre-moi le dernier document"):
         assert _dire(p) is None, p
+    A._ecouter_page({"survol": True})                                  # la souris est dessus : c'est de lui qu'on parle
+    assert _dire("ferme la fenêtre") == ("fermer", "") and _dire("zoome") == ("zoom", "1") and _dire("dézoome") == ("zoom", "-1")
+    A._ecouter_page({"survol": False, "agrandi": False})
+    A._etat["montre_a"] = A._etat["touche_a"] = time.time() - 100      # il fait autre chose : la sélection, la vidéo de devant
+    for p in ("copie ça", "mets en plein écran", "quitte le plein écran", "enregistre"):
+        assert _dire(p) is None, p
+    assert _dire("copie le document affiché") == ("copier", "") and _dire("descends") == ("defiler", "bas")
     # « reviens à la version d'avant » : celle du document retouché ; sinon, la mise à jour de Jarvis (services)
     avant = ("reviens à la version d'avant", "remets l'ancienne version", "annule la modification", "remets-le comme avant", "c'était mieux avant")
     assert not any((_dire(p) or ("",))[0] == "precedent" for p in avant), "pas de retouche : rien à reprendre ici"
@@ -634,6 +720,27 @@ def test_place_retenue():
     finally:
         A.ancre = None
         A.noter(pos=None, doc=None, petit=None, theme=None, zoom=None)
+
+
+def test_place_d_avant_reprise():
+    """La place que JB avait donnée à l'encadré avant la 0.45 (apercu_place.json) n'est pas perdue."""
+    vieux, garde = C.DATA / "apercu_place.json", dict(A._memo_cache)
+    vieux.write_text(json.dumps({"x": 900, "y": 120, "w": 520, "h": 400}), encoding="utf-8")
+    f = C.DATA / "artefacts" / "fenetre.json"
+    texte = f.read_text(encoding="utf-8") if f.exists() else None
+    f.unlink(missing_ok=True)
+    A._memo_cache.update(f=None, d=None)
+    try:
+        assert A.memo()["pos"] == [900, 120] and A.place(200)["w"] == 520 and A.place(200)["pos"] == [900, 120]
+        A.noter(pos=None)                           # « remets-le à sa place » : oubliée pour de bon
+        A._memo_cache.update(f=None, d=None)
+        assert "pos" not in A.memo()
+    finally:
+        vieux.unlink(missing_ok=True)
+        f.unlink(missing_ok=True)
+        if texte is not None:
+            f.write_text(texte, encoding="utf-8")
+        A._memo_cache.update(garde)
 
 
 def test_geometrie_de_la_fenetre():
@@ -738,6 +845,17 @@ def test_enregistrer():
         assert r["ok"] and Path(r["chemin"]).read_bytes()[:4] == b"%PDF", r
 
 
+def test_enregistrer_ailleurs():
+    garde, E.DOSSIER = E.DOSSIER, None
+    try:
+        for dit, ou in (("bureau", "sur le bureau"), ("telechargements", "dans Téléchargements")):
+            d, mots = E._lieu(dit)
+            assert mots == ou and d.name.lower() in ("desktop", "bureau", "downloads", "téléchargements"), d
+        assert E._lieu("")[0].name == "Jarvis" and E._lieu("ailleurs")[1] == "dans Documents, dossier Jarvis"
+    finally:
+        E.DOSSIER = garde
+
+
 def test_repli_sans_webview2():
     """L'encadré s'arrête aussitôt lancé (WebView2 absent) : la page s'ouvre dans Edge, et plus jamais dans le vide."""
     try:
@@ -826,18 +944,20 @@ def test_page_rien_ne_s_injecte():
                                   {"genre": "reponse", "titre": "x", "ident": "b", "donnees": {"question": "<script>window.PIRATE=12</script>", "texte": "<img src=x onerror=window.PIRATE=13>", "cle": "<b>"}},
                                   {"genre": "document", "titre": "Dates", "ident": "c", "donnees": {"md": chrono}}]), encoding="utf-8")
     js = TMP / "page.js"
-    js.write_text("""const {chromium}=require('playwright');(async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:360,height:600}});
+    js.write_text("""const {chromium}=require('playwright');(async()=>{let b;try{b=await chromium.launch()}catch(e){console.log(JSON.stringify({absent:String(e)}));return}
+const p=await b.newPage({viewport:{width:360,height:600}});
 const err=[];p.on('pageerror',e=>err.push(e.message));await p.goto(process.argv[2]);const out={err};
 for(const i of ['a','b','c']){await p.evaluate(x=>aller(x),i);await p.waitForTimeout(150);
  out[i]=await p.evaluate(()=>({pirate:window.PIRATE||0,liens:[...document.querySelectorAll('#vue a[href]')].map(a=>a.getAttribute('href')),mal:document.querySelectorAll('#vue script,#vue iframe,#vue img,#vue [onmouseover],#vue svg').length,
  temps:document.querySelectorAll('.d-temps time').length,gens:document.querySelectorAll('.d-gens > div').length,etapes:document.querySelectorAll('.d-ol > li').length,large:document.getElementById('defile').scrollWidth-document.getElementById('defile').clientWidth}));}
 await p.evaluate(()=>document.querySelector('.d-ol .n').click());out.coche=await p.evaluate(()=>document.querySelectorAll('.d-ol li.fait').length);
 out.typo=await p.evaluate(()=>["Vers 1789, l'abbé vit au XVIIIe siècle.","Le 1er mars, `l'an 2e`"].map(x=>window.marquer(x)));
-console.log(JSON.stringify(out));await b.close()})().catch(e=>{console.log(JSON.stringify({plante:String(e)}));process.exit(0)})""", encoding="utf-8")
+console.log(JSON.stringify(out));await b.close()})().catch(e=>{console.log(JSON.stringify({plante:String(e).slice(0,400)}));process.exit(0)})""", encoding="utf-8")
     r = subprocess.run([outil[0], str(js), f.as_uri()], env=outil[1], capture_output=True, text=True, timeout=90)
     d = json.loads(r.stdout.strip().splitlines()[-1])
-    if "plante" in d:
-        return print("   (navigateur absent : page non essayée ici)", d["plante"][:80])
+    if "absent" in d:
+        return print("   (navigateur absent : page non essayée ici)", d["absent"][:80])
+    assert "plante" not in d, d
     assert not d["err"], d["err"]
     for i in "abc":
         assert d[i]["pirate"] == 0 and d[i]["mal"] == 0 and d[i]["large"] <= 0, (i, d[i])

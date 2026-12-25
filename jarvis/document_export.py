@@ -46,7 +46,18 @@ def _libre(chemin: Path) -> Path:
     return p
 
 
-def enregistrer(item: dict, fmt: str = "pdf", ouvrir: bool = False) -> dict:
+def _lieu(lieu: str) -> tuple[Path, str]:
+    """« sur mon bureau », « dans mes téléchargements » : le dossier, et comment le dire. D'origine : Documents, dossier Jarvis."""
+    if lieu in ("bureau", "telechargements", "documents") and DOSSIER is None:
+        try:
+            from .tools.files import _known_folders
+            return Path(_known_folders()[lieu]), {"bureau": "sur le bureau", "telechargements": "dans Téléchargements", "documents": "dans Documents"}[lieu]
+        except (ImportError, KeyError):
+            pass
+    return dossier(), "dans Documents, dossier Jarvis"
+
+
+def enregistrer(item: dict, fmt: str = "pdf", lieu: str = "") -> dict:
     from . import artefacts
     fmt = {"word": "docx", "doc": "docx", "markdown": "md", "texte": "md", "txt": "md"}.get(fmt.lower().strip(" ."), fmt.lower().strip(" ."))
     if fmt not in ("pdf", "docx", "md"):
@@ -54,7 +65,7 @@ def enregistrer(item: dict, fmt: str = "pdf", ouvrir: bool = False) -> dict:
     md = artefacts.en_markdown(item)
     if not md:
         return {"ok": False, "message": "Cet encadré ne s'enregistre pas."}
-    d = dossier()
+    d, ou = _lieu(lieu)
     try:
         d.mkdir(parents=True, exist_ok=True)
         chemin = _libre(d / f"{nom_fichier(item.get('titre', ''))}.{fmt}")
@@ -68,11 +79,11 @@ def enregistrer(item: dict, fmt: str = "pdf", ouvrir: bool = False) -> dict:
                 chemin = _libre(d / f"{nom_fichier(item.get('titre', ''))}.docx")
                 ecrire_docx(md, chemin, item.get("titre", ""))
                 return {"ok": True, "chemin": str(chemin), "nom": chemin.name,
-                        "message": f"{erreur} Je l'ai enregistré en Word, dans Documents, dossier Jarvis."}
+                        "message": f"{erreur} Je l'ai enregistré en Word, {ou}."}
     except OSError as e:
         return {"ok": False, "message": f"Je n'ai pas pu l'enregistrer : {e.strerror or e}."}
     nom = {"pdf": "en PDF", "docx": "en Word", "md": "en Markdown"}[fmt]
-    return {"ok": True, "chemin": str(chemin), "nom": chemin.name, "message": f"Enregistré {nom} dans Documents, dossier Jarvis."}
+    return {"ok": True, "chemin": str(chemin), "nom": chemin.name, "message": f"Enregistré {nom} {ou}.", "ou": ou}
 
 
 # --------------------------------------------------------------------------- PDF

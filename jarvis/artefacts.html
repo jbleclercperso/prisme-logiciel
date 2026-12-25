@@ -586,7 +586,8 @@ function recevoir(liste) {
   const ici = () => Math.max(0, items.findIndex(x => avant && x.ident === avant.ident));
   if (nouveau && !premier && avant && visible) {
     if (epingle) { pos = ici(); proposer(dernier); return afficherSi(change, avant); }
-    if (dernier.genre === "reponse" && PAGE(avant)) { pos = ici(); glisser(dernier); return afficherSi(change, avant); }
+    const occupe = PAGE(avant) || avant.genre === "studio_demande";                             // il lit, ou il remplit le panneau du Studio
+    if (dernier.genre === "reponse" && occupe) { pos = ici(); glisser(dernier); return afficherSi(change, avant); }
   }
   const montre = dernier && change.has(dernier.ident) && (nouveau || premier || auBout) && !(connus[dernier.ident] && (dernier.donnees || {}).vivant !== undefined);
   if (nouveau || premier || (auBout && avant && !items.some(x => x.ident === avant.ident))) pos = items.length - 1;
