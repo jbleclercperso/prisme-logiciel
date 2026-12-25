@@ -594,7 +594,8 @@ def tableau(etiqs: list[str]) -> None:
         print(f"\n— {e} / {m.split('/')[-1]} : ordre, réussite par passage, temps médian, RAM, VRAM, carte")
         for s_ in [k for k in SCENARIOS if any(x["scenario"] == k for x in r)]:
             xs = [x for x in r if x["scenario"] == s_]
-            print(f"  {s_:26} {' '.join(f'{x['note']:3d}%' for x in xs):18} {st.median(x['total_s'] for x in xs):6.1f}s "
+            notes = " ".join(f"{x['note']:3d}%" for x in xs)
+            print(f"  {s_:26} {notes:18} {st.median(x['total_s'] for x in xs):6.1f}s "
                   f"RAM {round(st.median(x['etat'].get('ram', 0) for x in xs))}% "
                   f"VRAM {st.median(x['etat'].get('vram_go', 0) for x in xs):.1f} Go  {_place(xs[0])}")
 
