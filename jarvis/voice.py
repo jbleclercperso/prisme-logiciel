@@ -132,7 +132,7 @@ SEUIL_MAX = 350.0       # avec le détecteur de voix, le plancher ne monte jamai
 
 # mots seuls acceptés en conversation ouverte (sans mot de réveil) : réponses et ordres courants
 SHORT_OK = set("oui non merci ok d'accord daccord stop arrete annule continue ensuite suivant precedent pause "
-               "encore exactement parfait voila bien super vas-y".split())
+               "encore exactement parfait voila bien super vas-y envoie change".split())
 DICT_END = re.compile(r"\b(fin de (la )?dictee|dictee terminee|fin de dictee jarvis)\b")
 
 

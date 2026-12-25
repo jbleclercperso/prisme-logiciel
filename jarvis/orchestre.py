@@ -810,7 +810,8 @@ def etape_redaction(t: dict, e: dict) -> str:
         raise ValueError(e["note"])
     best.write_text(text, encoding="utf-8")
     e["note"] = ""
-    return f"{len(re.findall(r'\w+', text))} mots"
+    nb = len(re.findall(r"\w+", text))         # hors de la f-string : Python 3.11 y refuse la barre oblique
+    return f"{nb} mots"
 
 
 def etape_synthese(t: dict, e: dict) -> str:

@@ -67,7 +67,8 @@ ACTIONS = {     # ce que la bulle affiche pendant qu'un outil travaille
     "archive": "Je prépare l'archive", "telecharger": "Je télécharge", "afficher": "Je prépare la fiche",
     "envoyer_email": "Je prépare l'e-mail", "lire_emails": "Je lis tes e-mails",
     "emails_a_traiter": "Je regarde tes mails suivis", "repondre_email": "Je prépare la réponse", "capture_ecran": "Je regarde l'écran",
-    "souris": "Je clique", "taper_texte": "J'écris", "raccourci_clavier": "J'appuie sur les touches",
+    "souris": "Je clique", "cliquer": "Je clique sur {nom}", "geste": "Je m'en occupe", "numeros": "Je numérote l'écran",
+    "voir_ecran": "Je regarde l'écran", "taper_texte": "J'écris", "raccourci_clavier": "J'appuie sur les touches",
     "volume": "Je règle le volume", "media": "Je pilote la lecture", "executer_powershell": "J'exécute une commande",
     "logiciels": "Je m'occupe du logiciel", "reglage_windows": "Je change le réglage", "infos_systeme": "Je regarde l'état du PC",
     "agenda": "Je regarde l'agenda", "contacts": "Je regarde les contacts", "taches": "Je regarde tes tâches",
@@ -182,7 +183,8 @@ class Channel:
     name = "console"
 
     def confirm(self, question: str) -> bool:
-        return bool(OUI.search(plain(input(f"   ❓ {question} (oui/non) > "))))
+        from . import adresse
+        return adresse.accord(input(f"   ❓ {question} (oui/non) > ")) is True
 
     def notify(self, message: str) -> None:
         print(f"\n🔔 {message}")

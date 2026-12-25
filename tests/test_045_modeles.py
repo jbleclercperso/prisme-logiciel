@@ -194,7 +194,7 @@ def test_debit_reel_retenu():
         cfg = cfg_(G26)
         R.noter_debit(cfg, G26, {"eval_count": 100, "eval_duration": 4e9})
         for _ in range(100):
-            if R.debit_connu(G26, 0.61):
+            if R.debit_connu(G26, 0.61) and (C.DATA / "debits.json").exists():
                 break
             time.sleep(0.02)
         assert R.debit_connu(G26, 0.61) == 25.0 and R.debit_connu(G26, 0.95) is None      # autre répartition : autre vitesse

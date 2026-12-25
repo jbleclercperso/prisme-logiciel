@@ -23,6 +23,7 @@ cerveau:
   modele_forfait: sonnet       # sonnet (equilibre) | haiku (rapide, consomme peu) | opus (le plus fort, consomme plus)
   effort: medium               # low | medium | high  (low = plus rapide mais comprend moins bien)
   delai_max: 90                # secondes au plus par demande : au-dela Jarvis s'arrete et le dit (« prends ton temps » = 5 minutes ; 0 = sans limite)
+  recherche_doffice: true      # 0.45 : prix, horaires, scores, actualite : elle cherche sur Internet avant meme de reflechir
   recherche_web: true          # Jarvis peut chercher sur Internet
   # Uniquement si fournisseur: api (facturation a l'usage, cle ANTHROPIC_API_KEY dans .env)
   modele: claude-opus-5-5
@@ -110,6 +111,8 @@ voix:
   pause_longue: 2.5            # plus tu parles longtemps, plus tes pauses sont tolerees, jusqu'a ce silence apres 12 s de parole (0 = aucune patience) ; une phrase laissee en suspens (« ... et », « euh ») est attendue aussi
   pause_dictee: 2.5            # silence qui separe deux passages d'une dictee ou d'une longue demande (« ecoute-moi jusqu'au bout » ... « a toi »)
   duree_max: 300               # duree maximale d'une seule prise de parole, en secondes
+  transcription_anticipee: true   # 0.45 : elle transcrit des qu'un court silence arrive, sans attendre la fin (reponse plus rapide)
+  coupure_phrase: true         # 0.45 : une phrase ordinaire (« non, a Marseille ») la coupe aussi, pas seulement « stop »
   transcription_directe: true  # ce qu'elle comprend s'ecrit dans la fenetre pendant que tu parles
   appui_parler: "ctrl droite"  # appui-pour-parler : tenir cette touche, parler, relacher (vide = aucune) ; ex. f9, ctrl+alt+espace. Le bouton micro de la fenetre, tenu, fait pareil
   silence_fin: 1.3             # secondes de silence qui terminent votre phrase (si le detecteur de voix n'a pas tranche)

@@ -272,7 +272,7 @@ ACTIONS = [
       "alimentation", "annuler", "presse_papiers", "geste"}),
     ("repondre_email", re.compile(r"\b(?:mail|e-mail|reponse|message) (?:est |a ete )?(?:bien )?envoyee?\b|\bj'ai (?:bien )?(?:repondu|envoye)\b|"
                                   r"(?<!\ba )\b(?:repondu|envoyee?) a\b"),
-     {"envoyer_email", "repondre_email", "ecrire_mail", "telephone", "envoyer_message", "envoyer_sur_telephone",
+     {"envoyer_email", "repondre_email", "ecrire_mail", "suite_mail", "telephone", "envoyer_message", "envoyer_sur_telephone",
       "envoyer_fichier_telephone"}),
     ("agenda", re.compile(r"(?:ajoutee?|notee?|inscrite?|mis|mise)\b[^.]{0,30}\bagenda\b|\bagenda\b[^.]{0,30}(?:ajoute|note)|"
                           r"\brendez-vous\b[^.]{0,25}\b(?:ajoute|note|inscrit|cree|programme)\b"), {"agenda", "rappel"}),

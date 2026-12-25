@@ -1202,7 +1202,6 @@ Spotify consomme combien de mémoire ?
 C'est Paul qui a ouvert YouTube.
 Va sur la gauche.
 Va voir si le chien dort.
-Écris à Claire que j'arrive.
 Dix moins trois personnes, ça suffit ?
 C'est à fond là-bas.
 Tout tourne autour de lui.

@@ -11,7 +11,8 @@ import tempfile
 import threading
 import time
 
-from .core import NON, OUI, Channel, plain
+from . import adresse
+from .core import Channel, plain
 from .tools.files import resolve
 from .tools.registry import tool
 
@@ -62,7 +63,7 @@ class TelegramBot(Channel):
             return False
         finally:
             self.waiting.clear()
-        return bool(OUI.search(answer)) and not NON.search(answer)
+        return adresse.accord(answer) is True
 
     def notify(self, message: str) -> None:
         if self.chat_id:

@@ -1629,7 +1629,7 @@ class ForfaitBrain(Brain):
             effort=c.get("effort", "low"),
             mcp_servers={"jarvis": sdk.create_sdk_mcp_server("jarvis", tools=self._sdk_tools())},
             tools=web,                                  # aucun autre outil intégré de Claude Code
-            allowed_tools=[f"mcp__jarvis__{n}" for n in tools.TOOLS if not (web and n == "chercher_web")] + web,
+            allowed_tools=[f"mcp__jarvis__{n}" for n in tools.TOOLS if not (web and n in ("chercher_web", "repondre_web"))] + web,
             setting_sources=[],                         # ignore les réglages Claude Code du PC
             max_turns=MAX_STEPS,
             cwd=os.path.expanduser("~"),
@@ -1685,7 +1685,7 @@ class ForfaitBrain(Brain):
                 return {"content": [{"type": "text", "text": text}], "is_error": text.startswith("ERREUR")}
             return sdk.tool(t.name, t.description, tools.registry.schema(t))(handler)
 
-        skip = {"chercher_web"} if self.config["cerveau"].get("recherche_web", True) else set()
+        skip = {"chercher_web", "repondre_web"} if self.config["cerveau"].get("recherche_web", True) else set()
         return [wrap(t) for t in sorted(tools.TOOLS.values(), key=lambda t: t.name) if t.name not in skip]
 
     def _run(self, coro, timeout=None):
