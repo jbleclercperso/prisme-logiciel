@@ -205,10 +205,11 @@ def _maj(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
-def _etat(f, comment: str, voulu: str, dit: str) -> str:
+def _etat(f, comment: str, voulu: str | tuple, dit: str) -> str:
     e = bureau.ecran
+    voulus = (voulu,) if isinstance(voulu, str) else voulu
     e.montrer(f.hwnd, comment)
-    if not bureau.attendre(lambda: e.etat(f.hwnd) == voulu):
+    if not bureau.attendre(lambda: e.etat(f.hwnd) in voulus):
         raise Refus(f"{bureau.nom(f)} n'a pas bougé" + (" (lancé en administrateur)." if e.protegee(f.pid) else "."))
     if comment != "reduire":
         e.activer(f.hwnd)
@@ -595,7 +596,9 @@ def _faire(a: str, valeur: str) -> str:
         if a == "reduire":
             return _etat(f, "reduire", "reduite", f"{_maj(bureau.nom(f))} est réduit.")
         if a == "restaurer":
-            return _etat(f, "restaurer", "normale", "Taille normale.")
+            if bureau.ecran.etat(f.hwnd) != "reduite":
+                return _etat(f, "restaurer", "normale", "Taille normale.")
+            return _etat(f, "restaurer", ("normale", "agrandie"), f"{_maj(bureau.nom(f))} est revenu.")      # agrandie avant : elle le redevient
         if a == "autre_ecran":
             return _autre_ecran(f)
         if a in ("plein_ecran", "quitter_plein_ecran"):

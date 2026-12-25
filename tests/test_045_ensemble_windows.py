@@ -170,6 +170,37 @@ def test_com_en_mode_libre_des_le_premier_import():
         bureau._com[:] = garde
 
 
+def test_restaurer_une_fenetre_agrandie_avant_d_etre_reduite():
+    """Windows la rend agrandie, pas à sa taille normale (vu avec le vrai Bloc-notes sous Wine) : ce n'est pas un échec."""
+    sys.path.insert(0, str(DEPOT / "tests"))
+    import test_045_gestes as G
+    from jarvis.tools import numeros
+
+    class Comme(G.Faux):
+        passe = {}
+
+        def montrer(self, h, c):
+            if c == "reduire":
+                self.passe[h] = self.etat(h)
+            self.e[h] = {"agrandir": "agrandie", "reduire": "reduite"}.get(c) or (
+                self.passe.pop(h, "normale") if self.etat(h) == "reduite" else "normale")
+    garde = bureau.ecran, numeros.calque
+    f = bureau.ecran = Comme(G.word())
+    numeros.calque = G.FauxCalque()
+    try:
+        for action in ("agrandir", "reduire"):
+            tools.execute("geste", {"action": action})
+        r = tools.execute("geste", {"action": "restaurer", "valeur": "Word"})
+        assert "ERREUR" not in r and f.etat(20) == "agrandie", r
+        assert tools.execute("geste", {"action": "restaurer", "valeur": "Word"}) == "Taille normale." and f.etat(20) == "normale"
+        f.tetu.add(20)
+        f.e[20] = "reduite"
+        f.montrer = lambda h, c: None                                                # elle n'obéit pas : là, c'est un échec
+        assert tools.execute("geste", {"action": "restaurer", "valeur": "Word"}).startswith("ERREUR")
+    finally:
+        bureau.ecran, numeros.calque = garde
+
+
 # ------------------------------------------------------------------------------------------------ fichiers
 def _refus(n: int):
     """os.replace comme Windows quand un autre fil lit le fichier : refusé n fois."""
