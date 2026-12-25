@@ -642,11 +642,22 @@ SUITE = re.compile(
     r"debogue|repare|agrandis|reduis|deplace|traduis|simplifie|fais en sorte|il faut que|il faudrait que|"
     r"je voudrais que|j aimerais que)\b")
 DANS = re.compile(r"^(?:jarvis )?(?:dans|sur|pour|au) (?:le |ce |mon )?projet\b")
+# 0.45 : l'ordre en tête de phrase (« comment on code un site ? » et « mon frère développe un jeu » ne créent rien)
 NOUVEAU = re.compile(
-    r"\b(?:cree|creer|fabrique|construis|developpe|programme|code|ecris|genere|monte|fais)(?: moi)?"
-    r" (?:une?|le|la|les|des|mon|ma) (?:(?:petite?|nouvelle|nouveau|nouvel|simple|vraie?|jolie?|mini|grosse?|gros) )?"
+    r"^(?:(?:on va|on peut|viens on|allez on) )?(?:(?:cree|creer|fabrique|construis|developpe|programme|code|ecris|genere|fais)(?: moi| nous)?"
+    r" (?:une?|le|la|les|des|mon|ma)|monte(?: moi| nous) une?) (?:(?:petite?|nouvelle|nouveau|nouvel|simple|vraie?|jolie?|mini|grosse?|gros) )?"
     r"(?:appli(?:cation)?s?|logiciels?|programmes?|scripts?|sites?(?: web| internet)?|pages? web|jeux?|"
     r"outils?|extensions?|bots?|macros?|modeles? 3d|projets?|tableurs?|api)\b")
+# mêmes mots, autre sens : « un jeu de mots », « le programme de la soirée », « un script de film », « le projet de loi »
+PAS_LOGICIEL = re.compile(
+    r"\btests? de (?:francais|maths?|anglais|conduite|grossesse|code de la route)\b|"
+    r"\bjeux? (?:de (?:mots?|societe|cartes|role|jambes)|avec|pour (?:les|mes|des) enfants)\b|\bprojets? de (?:loi|vie|vacances|voyage)\b|"
+    r"\bprogrammes? (?:du |d'aujourd'hui|tele|(?:de |d'|pour )(?:la |l'|ma |mes |les |notre |nos |une |mon )?(?:soiree|journee|semaine|musculation|sport|entrainement|fete|"
+    r"vacances|revisions?|television|visite|regime|remise en forme|course a pied))|\bscripts? (?:de |d'|pour )(?:un |une |la |le )?"
+    r"(?:video|film|court metrage|podcast|theatre|sketch)\b")
+# avec un projet ouvert, ces demandes de tous les jours ne sont pas pour lui
+QUOTIDIEN = re.compile(r"\b(?:mails?|e mails?|messages?|liste|agenda|rendez vous|rappels?|minuteur|reveil|musique|chanson|son|volume|"
+                       r"playlist|lumieres?|chauffage|luminosite|courses|lettre|fenetre|onglet)\b")
 BLENDER = re.compile(r"\b(?:dans|avec|sous) blender\b|\bmodele 3d\b|\ben 3d\b")
 
 
@@ -682,10 +693,15 @@ def route(text: str, config: dict) -> tuple | None:
                 ask = " ".join(rest)
         target = target or current(config)
         return ("suite", target, ask) if target is not None and len(ask.split()) >= 2 else None
-    if NOUVEAU.search(f):
+    from .direct import RECIT, debut, nettoyer
+    if RECIT.match(fold(debut(orig))):              # une question ou un récit : jamais un projet
+        return None
+    f2 = fold(nettoyer(orig))                       # « tu peux m'écrire un script… » → « ecris moi un script… »
+    if NOUVEAU.match(f2) and not PAS_LOGICIEL.search(f2):
         return ("creer", name_from(orig), orig)
     active = current(config, alive=True)
-    if active is not None and s.get("suite", True) and (SUITE.match(f) or BLENDER.search(f)):
+    if active is not None and s.get("suite", True) and (BLENDER.search(f) or SUITE.match(f) and not (
+            QUOTIDIEN.search(f) and not re.search(r"\b(?:projet|appli\w*|programme|logiciel|site|jeu|code|bouton|page|ecran)\b", f))):
         return ("suite", active, orig)
     if active is None and BLENDER.search(f) and re.search(r"\b(?:cree|fais|fabrique|modelise|genere|construis|ajoute)\b", f):
         return ("creer", name_from(re.sub(r"(?i)\b(?:dans|avec|sous) blender\b", "", orig)), orig)

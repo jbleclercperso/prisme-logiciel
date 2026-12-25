@@ -1680,8 +1680,9 @@ def test_direct_orders_without_brain():
         assert o is not None and (o.tool, o.args) == (tool, args), (text, o)
     assert m("Quelle heure est-il ?").reply == "Il est 9 h 05."
     assert m("On est quel jour ?").reply == "Nous sommes le mercredi 16 décembre."
+    assert m("Quelle heure est-il à New York ?").reply == "À New York, il est 3 h 05."      # 0.45 : calculé sur place
     for doubt in ("Ouvre Chrome et cherche la météo", "Ouvre le fichier facture", "Monte le volume et ouvre Chrome",
-                  "Quelle heure est-il à New York ?", "Note que je dois appeler Marc", "Ouvre Photoshop",
+                  "Quelle heure est-il à la gare ?", "Note que je dois appeler Marc", "Ouvre Photoshop",
                   "Mets le volume à 300", "Encore", "Minuteur de 5 minutes pour que je pense au four",
                   "Pourquoi le volume est si bas ?", "Monte le volume de la télé", ""):
         assert m(doubt) is None, doubt

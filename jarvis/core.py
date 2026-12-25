@@ -34,7 +34,9 @@ ANNONCE = re.compile(r"\b(?:je (?:te |vous )?(?:le |la |les |l')?(?:lance|relanc
 LONGS = {"creer", "verifier_workflow", "executer_powershell", "telecharger", "chercher_web", "lire_page_web"}
 # 0.40 : la dernière réponse de Jarvis et son heure (time.monotonic) : l'écoute s'en sert pour savoir si une phrase
 # entendue sans mot de réveil lui est adressée (suite de l'échange) ou vient d'une conversation de la pièce.
-DERNIERE = {"texte": "", "t": 0.0}
+DERNIERE = {"texte": "", "t": 0.0, "dit": ""}
+CLAUDE_OK = {"forfait": "Tu veux vraiment passer sur Claude ? Tes demandes partiraient en ligne.",
+             "mixte": "Le mode mixte peut envoyer des demandes à Claude, en ligne. Je l'active ?"}
 
 
 
@@ -184,6 +186,7 @@ class Channel:
 
 class Core:
     etat, _agite_t, route, _claude_n, _route_gen = "repos", 0.0, "local", 0, 0     # valeurs d'attente (essais)
+    reste, _en_suite, _hermes_ko = None, False, 0.0         # 0.45 : ordres enchaînés, Hermes déjà trouvé absent
 
     def __init__(self, config: dict):
         self.config = config
@@ -250,6 +253,8 @@ class Core:
             journal(kind, text)
         if kind == "jarvis":
             DERNIERE.update(texte=str(text), t=time.monotonic())
+            if text not in (INTERROMPU, TROP_LONG):
+                DERNIERE["dit"] = str(text)         # 0.45 : ce que « répète » redit
         elif kind == "etat":
             if self.etat in ("parle", "réfléchit", "agit") or text in ("parle", "réfléchit", "agit"):
                 self._agite_t = time.monotonic()
@@ -380,13 +385,16 @@ class Core:
             self.voie = ""                                      # « direct » si un ordre simple a suffi (écoute après)
             self.interrupted = False
             try:
-                self.emit("vous", text + ("\n📎 " + ", ".join(Path(str(p)).name for p in pieces) if attached else ""))
+                if not self._en_suite:              # la fin d'une phrase déjà affichée : pas une deuxième fois
+                    self.emit("vous", text + ("\n📎 " + ", ".join(Path(str(p)).name for p in pieces) if attached else ""))
                 self.work("demande", texte=text)
-                if note and not attached and self.config.get("ordres_directs", True):
+                if note and not attached and not self._en_suite and self.config.get("ordres_directs", True):
                     answer = self._direct(text)
                     if answer is not None:
                         self.emit("jarvis", answer)
                         return answer
+                    if self.reste:                  # 0.45 : le début est fait, le cerveau prend la suite
+                        return self._suite_au_cerveau(channel, stream)
                 if note and pieces:                 # retouche ou vidéo d'un fichier déposé : droit au Studio
                     answer = self._route_studio(text, pieces)
                     if answer is not None:
@@ -616,7 +624,7 @@ class Core:
             return f"Je tourne {where}."
         if kind:
             self._on_tool("reglages", {"action": "changer", "reglage": "cerveau", "valeur": kind})
-            answer = self.set_mode(kind)
+            answer = self.demander_mode(kind)
             ok = not answer.startswith("ERREUR")
             self._after_tool("reglages", {}, ok, answer, 0.0)
             journal("direct", f"mode {kind} : {answer}")
@@ -624,30 +632,65 @@ class Core:
             self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
             return answer
         try:
-            order = direct.match_tete(text, self.config)
+            suite = direct.enchainer(text, self.config)
         except Exception as e:
             print(f"[direct] {type(e).__name__}: {e}")
             return None
-        if order is None:
+        if suite is None:
             return None
-        t0 = time.monotonic()
-        if order.tool:
-            self._on_tool(order.tool, order.args)
-        try:
-            answer = direct.run(order, tools.execute)
-        except Exception as e:
-            answer = None
-            print(f"[direct] {type(e).__name__}: {e}")
-        if answer is None:
-            journal("direct", f"échec, le cerveau prend la suite : {text}")
+        t0, dits, reste = time.monotonic(), [], suite.reste
+        for i, order in enumerate(suite.ordres):
+            if order.tool:
+                self._on_tool(order.tool, order.args)
+            # un logiciel qui s'ouvre, puis un geste dedans : on attend sa fenêtre
+            suivant = suite.ordres[i + 1].tool if i + 1 < len(suite.ordres) else ""
+            attente = 10.0 if suivant in ("geste", "cliquer", "numeros", "taper_texte", "raccourci_clavier") else 1.0
+            try:
+                answer = direct.run(order, tools.execute, wait=attente)
+            except Exception as e:
+                answer = None
+                print(f"[direct] {type(e).__name__}: {e}")
+            if answer is None:
+                journal("direct", f"échec, le cerveau prend la suite : {suite.textes[i]}")
+                if not dits:
+                    return None                     # rien n'est fait : toute la phrase au cerveau
+                reste = ", puis ".join(suite.textes[i:] + ([suite.reste] if suite.reste else []))
+                break
+            seul = len(suite.ordres) == 1 and not reste
+            self.aside = (self.aside + [f"« {text if seul else suite.textes[i]} » → {answer[:300]}"
+                                        + (f" (dit aussi, non traité : « {suite.ignore[:120]} »)" if suite.ignore else "")])[-8:]
+            dits.append(answer)
+            if self.interrupted:                    # « stop » pendant une série : la suite est abandonnée
+                reste = ""
+                break
+        answer = direct.ensemble(dits)
+        journal("direct", f"{'+'.join(o.kind for o in suite.ordres)} en {(time.monotonic() - t0) * 1000:.0f} ms"
+                + (f" ; suite au cerveau : {reste}" if reste else "") + (f" ; laissé de côté : {suite.ignore}" if suite.ignore else ""))
+        if chrono.current is not None:
+            chrono.current.mesure("direct", time.monotonic() - t0)
+        if reste:
+            self.reste = (answer, reste)
             return None
+        if any(o.kind == "continue" for o in suite.ordres):
+            self.coupee = False                     # il voulait la suite de la réponse coupée : il l'a
         if chrono.current is not None:
             chrono.current.voie = "direct"
-            chrono.current.mesure("direct", time.monotonic() - t0)
         self.voie = "direct"
-        journal("direct", f"{order.kind} en {(time.monotonic() - t0) * 1000:.0f} ms")
-        self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
         return answer
+
+    def _suite_au_cerveau(self, channel, stream) -> str:
+        """« Ouvre Word et écris une lettre » : « J'ouvre Word. » est dit tout de suite, puis le cerveau reçoit
+        seulement la suite ; ce qui est déjà fait lui est raconté (self.aside), il ne le refait pas."""
+        (fait, reste), self.reste = self.reste, None
+        self.emit("jarvis", fait)
+        if stream is not None:
+            stream(fait + " ")
+        self._en_suite = True
+        try:
+            suite = self._ask(reste, channel, True, stream)
+        finally:
+            self._en_suite = False
+        return suite if suite == INTERROMPU else f"{fait} {suite}"
 
     # --- projets (vibe coding) -----------------------------------------------
     def _route_projet(self, text: str, attached: str = "") -> str | None:
@@ -668,6 +711,7 @@ class Core:
         state = hermes.check(self.config)
         if not state["ok"]:
             journal("projets", f"Hermes indisponible ({state['etat']}) : {text}")
+            self._hermes_ko = time.monotonic()
             if found[0] == "creer":
                 return None
             return f"Je ne peux pas travailler sur le projet {found[1]['nom']} : {state['message']}"
@@ -714,6 +758,8 @@ class Core:
         if task is None:
             return None
         explicit = task != " ".join(text.split())
+        if not explicit and time.monotonic() - self._hermes_ko < 10:
+            return None                             # vu absent à l'instant pour un projet : pas deux attentes de suite
         answer = self.hermes_task(attached + task, fallback=not explicit)
         if answer is None:
             return None
@@ -846,6 +892,14 @@ class Core:
 
     def mode(self) -> str:
         return str(self.config["cerveau"].get("fournisseur") or "")
+
+    def demander_mode(self, kind: str) -> str:
+        """Changement de mode venu d'une phrase ou d'un outil (les menus appellent set_mode) : 0.45, rien ne passe
+        en ligne sans un oui de JB, même si le modèle croit l'avoir compris (« mets du Claude François »)."""
+        if kind in CLAUDE_OK and self.mode() not in (kind, "forfait") and not self.confirm(CLAUDE_OK[kind]):
+            journal("direct", f"mode {kind} refusé")
+            return "D'accord, je reste " + ("en local." if self.mode() == "ollama" else "comme je suis.")
+        return self.set_mode(kind)
 
     def set_mode(self, kind: str) -> str:
         """Change qui réfléchit, tout de suite et sans relancer. Refusé sans rien changer si le local n'est pas prêt."""

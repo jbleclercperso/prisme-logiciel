@@ -10,6 +10,7 @@ from typing import Any, Callable
 from .. import chrono
 
 _depth = threading.local()
+accorde = threading.local()     # .outil : l'accord vient d'être donné de vive voix pour cet outil (direct.run), ne pas redemander
 forcer = threading.local()      # .on = True : appel venu de Hermes (MCP), les questions des outils sont toujours posées
 
 
@@ -431,7 +432,7 @@ def _execute(name: str, args: dict | None) -> Any:
             if isinstance(question, tuple):         # (question courte dite à voix haute, détail seulement affiché)
                 question, detail = question
             if question and not (runtime.confirm(question, detail) if detail else runtime.confirm(question)):
-                return ("Action annulée : il a refusé." if not t.always else
+                return ("Action annulée : il a refusé." if not t.always or name == "alimentation" else
                         "Action annulée : il n'est pas d'accord avec cette version. Demande-lui en quelques "
                         "mots ce qu'il veut changer, puis propose une nouvelle version.")
         try:

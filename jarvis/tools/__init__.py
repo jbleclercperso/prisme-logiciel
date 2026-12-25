@@ -5,6 +5,7 @@ from . import applis  # noqa: F401  (0.40 : mini-applications sur mesure, « cr�
 from . import seuils, telephone  # noqa: F401  (0.40 : alertes à seuils, fichiers vers le téléphone)
 from . import recette  # noqa: F401  (0.44 rendu premium : fiche recette avec photo)
 from . import applis_apprises  # noqa: F401  (chantier applis : logiciels appris en fond, ordres en plusieurs étapes)
+from . import horloge  # noqa: F401  (0.45 : heure ailleurs, jours dits, minuteurs et rappels en cours)
 import importlib as _importlib
 for _nom in ("gestes", "numeros", "repondre_web", "composes", "voir_ecran"):    # 0.45 : lots développés à part
     try:

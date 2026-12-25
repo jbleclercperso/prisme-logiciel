@@ -407,8 +407,8 @@ def reglages(action: str, reglage: str = "", valeur: str = "") -> str:
             note += f" {state['message']}"
         core = getattr(runtime, "core", None)
         if core is not None and hasattr(core, "set_mode") and getattr(core, "config", None) is cfg:  # tout de suite
-            out = core.set_mode(value)
-            return out if out.startswith("ERREUR") else out + " C'est en place tout de suite, sans relancer."
+            out = getattr(core, "demander_mode", core.set_mode)(value)      # 0.45 : en ligne seulement avec un oui
+            return out if out.startswith(("ERREUR", "D'accord")) else out + " C'est en place tout de suite, sans relancer."
     if reglage != "cerveau":                                # le mode du cerveau ne change qu'au prochain lancement
         target = cfg.setdefault(section, {}) if section else cfg
         target[name] = value                                # effet immédiat (la voix relit ce réglage à chaque phrase)
@@ -479,7 +479,7 @@ def profil_modele(action: str, profil: str = "") -> str:
     kind = {"local": "ollama", "ollama": "ollama", "mixte": "mixte", "claude": "forfait", "forfait": "forfait",
             "cloud": "forfait"}.get(profil.strip().lower())
     if name is None and kind and hasattr(runtime.core, "set_mode"):    # « profil local » : c'est le MODE qu'il veut
-        return runtime.core.set_mode(kind)
+        return getattr(runtime.core, "demander_mode", runtime.core.set_mode)(kind)
     if name is None:
         return f"ERREUR : profil inconnu. Profils : {', '.join(c['profils'])}."
     if not is_local:
