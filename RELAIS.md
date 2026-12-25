@@ -3,7 +3,19 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 20/12/2026, 1 h 55 (session directrice « vitesse 0.44 »).
+Mis à jour : 25/12/2026 (session « level up », orchestrateur + équipe).
+
+## Chantier 0.45 « level up » (25/12, EN COURS dans la session « level up »)
+- **JB a déjà un Gemma 4 branché** (dit le 25/12 ; taille inconnue). Ne plus écrire qu'il est sur qwen3.
+- **Causes réelles prouvées par l'audit** (12 agents, chaque constat contre-vérifié) : Jarvis JETTE de bonnes réponses
+  (garde-fou « annonce sans outil » même après un outil réussi, ou sur « fermé le dimanche ») ; `_fit` EFFACE la question
+  dès qu'une page ou un mail est lu ; le filtre « adressé » rejette 75 ordres plausibles sur 105 sans « Jarvis » ;
+  `mode_order` intercepte des questions banales ; la moitié des outils utiles sont coupés avant d'arriver au modèle ;
+  réflexion de ~15 s déclenchée par erreur ; VLC et autres : arguments jamais transmis ; aucun geste ni dictée directe.
+- 9 lots en branches LOCALES du conteneur (lot-cerveau, routage, gestes, voix, dictee, web, composes, ecran, modeles),
+  fusionnés ensuite ici. Points d'accroche : `direct.MODULES_VOIX`, `tool(court=…)`, import tolérant dans `tools/__init__`.
+- **Vrais modèles mesurables dans le cloud** : `tests/pont_ollama.py` (llama-server ↔ API Ollama) et
+  `tests/banc_questions.py` (24 questions vérifiées). Processeur seul : la justesse compte, pas la vitesse.
 
 ## Chantier « rendu premium » (20/12, 2 h 25)
 - **Encadré de lecture** (voix coupée, `widget.Lecture`) : fini la boîte claire en bas ; noir mat (#0c0c0e), texte blanc,
