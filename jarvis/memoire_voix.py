@@ -33,7 +33,10 @@ REPRENDS = re.compile(_DEBUT + r"(?:recommence a|tu peux(?: de nouveau)?|remets 
 
 
 _AVIS = (r"(?:(?:vraiment|tellement|trop|n'importe|du|des|tout|un|une|le) )*(?:nul|quoi|ridicule|idiot|bidon|debile|pas bien|grave|"
-         r"mensonge|conneries?|betises?|contraire|bizarre|dommage|triste|abuse|ca|merci)(?: \w+)?")
+         r"mensonge|conneries?|betises?|contraire|bizarre|dommage|triste|abuse|ca|merci)(?: \w+)?|"
+         # « c'est pas ça, cherche encore » : un ordre, pas la bonne information
+         r"(?:re)?(?:cherche|regarde|demande|ouvre|commence|fais|essaie|verifie|dis|donne|arrete|laisse|va|mets|lance|explique|trouve|affiche|"
+         r"montre|appelle|envoie|oublie|efface|corrige|ecoute|lis|tu)\b.*")
 # après « c'est quoi, la bonne information ? » : une réponse, pas un nouvel ordre
 _REPONSE = re.compile(r"\W*(?:(?:non|bah|ben|eh bien|alors)\W+)*(?:(?:c'est|il|elle|on|je|son|sa)\b|j'|l'|le |la )"
                       r"(?!.*\b(?:quel(?:le)?s?|quoi|comment|combien|pourquoi|qui|quand|merci|arrete|heure)\b)")

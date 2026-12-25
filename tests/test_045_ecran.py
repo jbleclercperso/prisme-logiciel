@@ -746,7 +746,7 @@ def test_non_c_est_super_ne_corrige_rien():
     poser_memoire()
     avant = extras.load_facts()
     for p in ("Non, c'est super", "Non c'est demain", "Non, c'est la fin", "Non c'est ouvert", "Non c'est Paul", "C'est faux, c'est nul",
-              "Non, c'est gentil", "Non c'est trop tard"):
+              "Non, c'est gentil", "Non c'est trop tard", "C'est pas ça, cherche encore", "C'est faux, demande à Paul", "Non c'est bien Caen"):
         registry.runtime.demande += 1
         souvenirs.note("il habite où Paul ?", "Paul habite à Caen.")
         assert dire(p) is None, p
