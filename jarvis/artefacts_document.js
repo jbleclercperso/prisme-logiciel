@@ -104,7 +104,7 @@
   .doc .glisse td:first-child, .doc .glisse th:first-child { position:sticky; left:0; background:var(--fond); z-index:1; box-shadow:1px 0 0 var(--bord); }
   .doc .glisse th:first-child { background:var(--surface); z-index:3; }
   .doc .glisse td { min-width:8.5em; }
-  .doc td.num, .doc th.num { text-align:right; white-space:nowrap; min-width:4em; }
+  .doc td.d-num, .doc th.d-num { text-align:right; white-space:nowrap; min-width:4em; }
   .doc td .oui { color:var(--ok); font-weight:600; } .doc td .non { color:var(--tres-doux); }
   /* code */
   .doc .d-code { background:var(--surface); border-radius:12px; margin:1.1em 0 1.5em; overflow:hidden; }
@@ -117,6 +117,7 @@
   html.clair .doc .k { color:#6b3fc9; } html.clair .doc .s { color:#1c7a3a; } html.clair .doc .c { color:#6d6d78; } html.clair .doc .m { color:#a04c00; } html.clair .doc .f { color:#0b62ad; }
   /* sommaire : replié en haut, à gauche en grand */
   .doc .d-som { margin:0 0 1.7em; border-block:1px solid var(--bord); }
+  .doc h1 + .d-som { margin-top:1.1em; }
   .doc .d-som summary { cursor:pointer; list-style:none; padding:.62em 0; font-size:.9em; color:var(--doux); display:flex; align-items:center; justify-content:space-between; }
   .doc .d-som summary::-webkit-details-marker { display:none; }
   .doc .d-som summary::after { content:""; width:.42em; height:.42em; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) translate(-.1em,-.1em); margin-right:.3em; transition:transform .15s; }
@@ -139,12 +140,14 @@
   }
   @media (min-width:1080px) {
     .doc { font-size:calc(17px * var(--z)); padding-top:36px; }
+    .doc .d-large { margin-inline:-3.2em; }
+  }
+  @media (min-width:1260px) {
     .doc.avec-som { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,42.5em) minmax(0,1fr); }
     .doc.avec-som .corps-doc { grid-column:2; margin:0; width:100%; }
     .doc.avec-som .d-som { display:none; }
     .doc.avec-som .d-cote { display:block; grid-column:1; grid-row:1; position:sticky; top:36px; align-self:start; padding:.4em 3em 0 0; max-width:19em; justify-self:end; width:100%; font-size:.86em; max-height:calc(100vh - 110px); overflow-y:auto; scrollbar-width:none; }
     .doc .d-cote a { padding:.4em 0; } .doc .d-cote a.ici { color:var(--encre); font-weight:600; }
-    .doc .d-large { margin-inline:-3.2em; }
   }
   /* petite carte de réponse */
   .carte-rep { padding:4px 18px 16px 20px; font-size:calc(15px * var(--z)); }
@@ -297,8 +300,8 @@
     const n = b.tete.length;
     const num = b.tete.map((_, c) => c > 0 && b.lignes.length > 0 && b.lignes.every(l => !nu(l[c]) || /^[-–—]$/.test(nu(l[c])) || CHIFFRE.test(nu(l[c]))) && b.lignes.some(l => /\d/.test(l[c])));
     const cel = (t, c) => { const x = plat(nu(t)); return /^(?:✓|✔|✅|oui)$/.test(x) ? `<span class="oui">${x === "oui" ? "Oui" : "✓"}</span>` : /^(?:✗|✘|❌|x|non)$/.test(x) ? `<span class="non">${x === "non" ? "Non" : "–"}</span>` : ligne(t, viv); };
-    return `<div class="d-tab${n > 3 ? " glisse" : ""}${n > 4 ? " d-large" : ""}"><table><thead><tr>${b.tete.map((t, c) => `<th${num[c] ? ' class="num"' : ""}>${ligne(t, viv)}</th>`).join("")}</tr></thead>
-      <tbody>${b.lignes.map(l => `<tr>${l.map((t, c) => `<td${num[c] ? ' class="num"' : ""}>${cel(t, c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="d-tab${n > 3 ? " glisse" : ""}${n > 4 ? " d-large" : ""}"><table><thead><tr>${b.tete.map((t, c) => `<th${num[c] ? ' class="d-num"' : ""}>${ligne(t, viv)}</th>`).join("")}</tr></thead>
+      <tbody>${b.lignes.map(l => `<tr>${l.map((t, c) => `<td${num[c] ? ' class="d-num"' : ""}>${cel(t, c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   const POUR = /^(?:les )?(?:avantages|points? forts?|pour|atouts|forces|les plus|bienfaits)\b/, CONTRE = /^(?:les )?(?:inconvenients|points? faibles?|contre|limites|faiblesses|les moins|risques|defauts)\b/;
 
@@ -406,7 +409,7 @@
     const meta = [TYPES[d.type] || "", vivant ? "en cours d'écriture" : `${min} min de lecture`, quand(item), d.version > 1 ? `version ${d.version}` : ""].filter(Boolean).join(" · ");
     vue.querySelector(".d-meta").textContent = meta;
     const long = c.som.length >= 4 && !vivant;
-    doc.classList.toggle("avec-som", c.som.length >= 3 && (!vivant || innerWidth >= 1080));
+    doc.classList.toggle("avec-som", c.som.length >= 3 && (!vivant || innerWidth >= 1260));
     let som = vue.querySelector(".d-som");
     const liens = c.som.map(s => `<a data-va="${s.id}">${e(s.t)}</a>`).join("");
     vue.querySelector(".d-cote").innerHTML = liens;
