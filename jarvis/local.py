@@ -311,7 +311,7 @@ def warm(config: dict) -> None:
                 unload(config, m["nom"])
         for name in [res] if res and not same(res, p["modele"]) else []:
             requests.post(base(config) + "/api/generate", timeout=300, json={
-                "model": name, "keep_alive": garde, "options": {"num_ctx": p["contexte"]}})
+                "model": name, "keep_alive": garde, "options": {"num_ctx": ressources.contexte_pour(config, name, p["contexte"])}})
         if not res or same(res, p["modele"]) or (not ressources.comfy_genere(config) and
                                                  ressources.place_pour(config, p["modele"], p["contexte"])):
             requests.post(base(config) + "/api/generate", timeout=300, json={

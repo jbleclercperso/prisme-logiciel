@@ -252,7 +252,7 @@ def test_question_jamais_effacee():
             assert [x["role"] for x in m][-4:] == ["assistant", "tool", "assistant", "tool"]
             assert all(len(x["content"]) >= min(long, 250) for x in m if x["role"] == "tool")
             total = len(json.dumps(m, ensure_ascii=False)) + len(json.dumps(f.corps[-1]["tools"], ensure_ascii=False))
-            assert total / b.ratio < 8192 - 400, (n, long, total, b.ratio)
+            assert total / b.ratio < b._window() - 400, (n, long, total, b.ratio)
             assert f.rep == "De midi à quatorze heures."
 
 
@@ -271,8 +271,14 @@ def test_conversation_gardee_et_resumee():
     assert m[0]["content"] == b.system and m[1]["content"].startswith(brain.RESUME)      # résumé en fin de préfixe
     assert "question numéro" in m[1]["content"] and m[1]["content"].count(brain.RESUME) == 1 and len(m) > 6
     assert m[-1]["content"].endswith("question numéro 39 sur les pompes à chaleur")
+    assert sum(m["role"] == "user" for m in b.messages) == 45        # 22/12 : laissés de côté à l'envoi, jamais effacés
+    grand = b._depart
+    b.model = "petit:4b"                                     # un tour sur le petit modèle (fenêtre plus courte)…
+    b._window = lambda model=None: 8192 if (model or b.model) == "petit:4b" else 16384
+    demande("et sinon", [rep], b=b)
+    assert b._depart > grand and b._depart_de(CFG["cerveau"]["profils"]["generaliste"]["modele"]) <= grand + 2   # … n'ampute pas la mémoire du gros
     b.reset()
-    assert b._oublies == [] and len(b.messages) == 1
+    assert b._departs == {} and len(b.messages) == 1
 
 
 def test_controles_ne_restent_pas():
@@ -435,7 +441,7 @@ def test_reponse_vide_ou_coupee():
 def test_longueur_et_tirage():
     f = demande("bonjour", ["Bonjour JB."])
     o = f.corps[0]["options"]
-    assert o["num_ctx"] == 8192 and 1500 <= o["num_predict"] <= 4000
+    assert o["num_ctx"] == 16384 and 1500 <= o["num_predict"] <= 4000
     b = neuf()
     b.model = "huihui_ai/qwen3-abliterated:4b"
     assert {k: b._speed()["options"][k] for k in ("temperature", "top_p", "top_k")} == {"temperature": 0.7, "top_p": 0.8, "top_k": 20}
@@ -446,7 +452,19 @@ def test_longueur_et_tirage():
     b = neuf(profils={**CFG["cerveau"]["profils"], "essai": {"modele": "mimo:9b", "options": {"temperature": 0.3, "num_ctx": 999, "num_predict": 700}}})
     b.model = "mimo:9b"
     o = b._speed()["options"]
-    assert o["temperature"] == 0.3 and o["num_ctx"] == 8192 and o["num_predict"] == 700
+    assert o["temperature"] == 0.3 and o["num_ctx"] == 16384 and o["num_predict"] == 700
+    b = neuf(echantillonnage={"temperature": 0.6, "repeat_penalty": 1.05, "num_ctx": 999})         # 22/12 : réglage commun de JB
+    assert b._speed()["options"]["temperature"] == 0.6 and b._speed()["options"]["num_ctx"] == 16384
+    b._abime = True
+    assert b._speed()["options"]["repeat_penalty"] == 1.15
+    b = neuf(resident="petit:4b", resident_contexte=8192)
+    ressources = __import__("jarvis.ressources", fromlist=["x"])
+    vrai, ressources.resident = ressources.resident, lambda c: "petit:4b"
+    try:
+        assert b._speed("petit:4b")["options"]["num_ctx"] == 8192 and b._speed()["options"]["num_ctx"] == 16384      # une fenêtre par modèle
+        assert b._speed("petit:4b")["think"] is False
+    finally:
+        ressources.resident = vrai
     b.model = "autre:9b"                                    # les réglages suivent le modèle qui répond, pas le profil
     assert "temperature" not in b._speed()["options"]
 

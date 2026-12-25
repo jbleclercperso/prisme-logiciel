@@ -479,7 +479,11 @@ def test_match_app_mot_entier():
                       "chrome": "Google Chrome", "photoshop": "Adobe Photoshop"}.items():
         hit, score = system.match_app(dit, cat, cutoff=0.84)
         assert hit and cat[hit][0] == veut, (dit, hit, score)
-    assert system._mot_entier("adobe", cat)[1] == 0.75                              # deux logiciels : pas un ordre direct sûr
+    assert system._mot_entier("adobe", cat)[1] == 0.0 and system.match_app("adobe", cat, cutoff=0.84)[0] is None     # une marque, deux logiciels : vague
+    reg = {system.squash(n): (n, "chemin", n) for n in ("Éditeur du Registre", "Bloc-notes", "Gestion des disques", "Studio Photo")}
+    for dit in ("l'éditeur", "éditeur", "registre", "gestion", "le studio"):               # 22/12 : « l'éditeur » lançait l'Éditeur du Registre
+        assert system.match_app(dit, reg, cutoff=0.74)[0] is None, (dit, system.match_app(dit, reg))
+    assert system.match_app("éditeur du registre", reg)[0] == system.squash("Éditeur du Registre")                   # son nom exact : oui
     for dit in ("krita", "word", "un"):                                    # vague, absent ou désinstalleur
         assert system.match_app(dit, cat, cutoff=0.84)[0] is None, (dit, system.match_app(dit, cat))
 

@@ -238,7 +238,8 @@ FAMILLES = [
     (r"affich|\bmontre|tableau|classement|\bcompar|graphique\b|schema|encadre|\bliste", ("afficher",)),
     (r"presse.papier|\bcopie|\bcolle|\bcorrige|orthographe", ("presse_papiers",)),
     (r"powershell|\bcommande\b|\bscript|terminal|invite de|ligne de commande", ("executer_powershell",)),
-    (r"\breglages?\b|\bregle (?:ta|le|la|ton)|parametr|ta voix|plus vite|moins vite|\bstyle\b|sois bref|plus court|tes reponses",
+    (r"\breglages?\b|\bregle (?:ta|le|la|ton)|parametr|ta voix|plus vite|moins vite|\bstyle\b|sois bref|plus court|tes reponses|"
+     r"artefacts?\b|\bapercu|\bencadres?\b|(?:cadre|fenetre) de resultat",          # 21/12 : taille de l'aperçu
      ("reglages",)),
     (r"\bprofil|\bmodeles?\b|mode (?:rapide|gros|generaliste|sans filtre|dev)", ("profil_modele",)),
     (r"telephone|\btel\b|portable|smartphone|localsend|mobile|\bsms\b",
@@ -372,6 +373,11 @@ def _familles(text: str) -> list[str]:
     return out
 
 
+# 22/12 (validé par JB) : accord demandé même quand securite.confirmations est coupé, un modèle local peut inventer une
+# action ou se tromper de fichier. La question vient du `confirm` de l'outil ; s'il renvoie "" (sans risque), rien n'est
+# demandé. Son « oui » à une question que Jarvis vient de poser sur cette action suffit (accords.deja_accorde).
+TOUJOURS_DEMANDER = {"supprimer", "alimentation", "executer_powershell"}
+
 def _weight(name: str) -> int:
     t = TOOLS.get(name)
     return len(description(t)) + len(str(t.params)) + 120 if t else 0
@@ -494,7 +500,11 @@ def execute(name: str, args: dict | None) -> Any:
     return result
 
 
+ALIAS = {"recherche_web": "repondre_web"}      # anciens noms : procédures déjà apprises, habitudes du modèle
+
+
 def _execute(name: str, args: dict | None) -> Any:
+    name = ALIAS.get(name, name) if name not in TOOLS else name
     t = TOOLS.get(name)
     if t is None:
         mots = {m for m in _replie(name).split("_") if len(m) > 3}
@@ -521,7 +531,7 @@ def _execute(name: str, args: dict | None) -> Any:
         return refusal
     try:
         posee = False
-        if t.confirm and (t.always or getattr(forcer, "on", False)
+        if t.confirm and (t.always or name in TOUJOURS_DEMANDER and not accords.deja_accorde(name) or getattr(forcer, "on", False)
                           or runtime.config.get("securite", {}).get("confirmations", False)):
             question = t.confirm(args)
             detail = ""

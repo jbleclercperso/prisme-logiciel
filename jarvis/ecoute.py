@@ -41,7 +41,8 @@ def apres_reponse(cfg: dict, voie: str = "", derniere: str = "") -> float:
         return min(w, 5.0)
     if str(derniere or "").rstrip(" »\"')").endswith("?"):
         return w
-    return min(w, 12.0)
+    # 22/12 : après une vraie réponse (développée), l'écoute réglée (45 s) ; une confirmation courte : 12 s
+    return w if voie != "direct" and len(str(derniere or "").split()) >= 12 else min(w, 12.0)
 
 
 CONV_ON = re.compile(r"^(?:jarvis )?(?:passe en |mets toi en |active (?:le |la )?)?(?:mode conversation|conversation continue|"

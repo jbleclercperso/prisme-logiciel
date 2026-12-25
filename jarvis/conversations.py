@@ -45,6 +45,11 @@ class Store:
         conv = self._load(last) if last else None
         if conv and time.time() - self._path(last).stat().st_mtime < REPRISE_APRES:
             self.current, self._conv = last, conv
+            if core is not None:                        # 22/12 : le cerveau reprend le fil après un redémarrage
+                try:
+                    core.preface = self.resume_block(conv)
+                except Exception as e:
+                    print(f"[conversations] reprise : {type(e).__name__}: {e}")
         else:
             self.new(reset=False)
         if core is not None:
@@ -174,7 +179,8 @@ class Store:
     # --- le cerveau suit ---------------------------------------------------------
     def resume_block(self, conv: dict) -> str:
         """Les derniers échanges d'une conversation reprise, pour remettre le cerveau dans le fil."""
-        msgs = [m for m in conv["messages"] if m.get("r") in ("vous", "jarvis")][-REPRISE_ECHANGES:]
+        msgs = [m for m in conv["messages"] if m.get("r") in ("vous", "jarvis")
+                and not str(m.get("t", "")).startswith("[")][-REPRISE_ECHANGES:]
         if not msgs:
             return ""
         lines = [("Lui : " if m["r"] == "vous" else "Toi : ") + " ".join(str(m["t"]).split())[:500] for m in msgs]

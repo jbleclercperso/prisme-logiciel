@@ -89,6 +89,11 @@ COMMANDES = [
     (re.compile(r"\s-e(?:nc|ncodedcommand|c)?\s+[a-z0-9+/=]{16,}|frombase64string|\biex\b|\binvoke-expression\b"), "dont le contenu est caché"),
     (re.compile(r"\bnet(?:\.exe)? user\b|\bnew-localuser\b|\bset-mppreference\b|\bdisable-(?:localuser|computerrestore|bitlocker|netfirewallrule|scheduledtask|windowsoptionalfeature)\b|\badvfirewall\b.*\boff\b|\bschtasks\b.*/create\b|"
                 r"\bregister-scheduledtask\b|currentversion\\run\b"), "qui touche à la sécurité ou au démarrage de Windows"),
+    # 22/12, validé par JB : tout ce qui change des fichiers ou le système demande son accord, pas seulement l'irréparable
+    (re.compile(r"\b(?:move|rename)-item\b|\bset-content\b|\bout-file\b|" + _CMD + r"(?:move|mv|mi|ren|rni)\b"), "qui déplace ou réécrit des fichiers"),
+    (re.compile(r"\breg(?:\.exe)? add\b|\b(?:set|new)-itemproperty\b|\bnetsh\b(?!.*\bshow\b)|\bnew-service\b|\bsc(?:\.exe)? (?:create|config)\b|"
+                r"\bdisable-\w+|\bschtasks\b(?!.*/query\b)"), "qui change un réglage de Windows"),
+    (re.compile(r"\binvoke-webrequest\b|\binvoke-restmethod\b|\bstart-bitstransfer\b|" + _CMD + r"(?:iwr|irm|curl|wget)(?:\.exe)?\b"), "qui va chercher quelque chose sur Internet"),
 ]
 
 
@@ -156,6 +161,12 @@ def _dit_oui(motif: str) -> bool:
     from . import adresse, core
     avant = plat(core.DERNIERE.get("dit") or "").strip()
     return avant.endswith("?") and bool(re.search(motif, avant)) and adresse.accord(_phrase()) is True
+
+
+def deja_accorde(nom: str) -> bool:
+    """Il vient de répondre « oui » à la question de Jarvis sur cette action : pas une deuxième question."""
+    regle = SENSIBLES.get(nom)
+    return bool(regle) and _dit_oui(regle[0])
 
 
 def _souffle(nom: str, a: dict, hermes: bool):

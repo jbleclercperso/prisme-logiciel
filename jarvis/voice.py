@@ -146,10 +146,21 @@ def dictation_prompt(text: str, instruction: str) -> str:
             + ". À voix haute, dis seulement en quelques mots ce que tu en as fait.")
 
 
-def beep(freq: int = 880, ms: int = 120) -> None:
-    if sys.platform == "win32":
-        import winsound
+def beep(freq: int = 880, ms: int = 120, volume: float = 0.10) -> None:
+    """Bip discret : sinus doux qui s'éteint, à faible volume (winsound.Beep n'a pas de réglage)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import numpy as np
+        import sounddevice as sd
+        t = np.arange(int(16000 * ms / 1000)) / 16000
+        env = np.minimum(1.0, t / 0.006) * np.exp(-t * 14.0)
+        data = (32767 * volume * env * np.sin(2 * np.pi * freq * t)).astype(np.int16)
+        with sd.OutputStream(samplerate=16000, channels=1, dtype="int16") as out:
+            out.write(data)
+    except Exception:
         try:
+            import winsound
             winsound.Beep(freq, ms)
         except RuntimeError:
             pass
