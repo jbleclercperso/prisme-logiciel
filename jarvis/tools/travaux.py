@@ -28,7 +28,7 @@ LABELS = {"en_cours": "en cours", "pause": "en pause", "accord": "attend ton acc
 # outils qui n'ont rien à faire dans une étape, et ceux qui demandent toujours un accord
 INTERDITS = {"lancer_travail", "travaux", "lancer_mission", "creer_extension", "extensions", "planifier", "regle",
              "apprendre_procedure", "proposition_procedure", "reglages", "oublier"}
-SENSIBLES = {"supprimer", "envoyer_email", "repondre_email", "executer_powershell", "logiciels", "alimentation",
+SENSIBLES = {"supprimer", "envoyer_email", "repondre_email", "ecrire_mail", "suite_mail", "executer_powershell", "logiciels", "alimentation",
              "imprimer", "fermer_application", "envoyer_sur_telephone"}
 VERDICT = re.compile(r"^\W*(étape\s+réussie|étape\s+échouée|accord\s+nécessaire)\s*[:—–-]?\s*(.*)$", re.I | re.M)
 _lock = threading.RLock()
@@ -180,7 +180,7 @@ def _guard(authorised: bool, hits: list):
         if authorised:
             return ""
         t = TOOLS.get(name)
-        asks = name in SENSIBLES or bool(t and t.always)
+        asks = name in SENSIBLES or bool(t and t.always and name != "trier_fichiers")     # lui ne demande que pour jeter
         if not asks and t and t.confirm:            # l'outil lui-même juge l'action délicate
             try:
                 asks = bool(t.confirm(args))
