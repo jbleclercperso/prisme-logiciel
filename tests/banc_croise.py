@@ -186,7 +186,10 @@ def _sim_recent(a):
 def _sim_facture(a):
     from decimal import Decimal
     from jarvis.tools import composes
-    vals = composes.lire_montants(a.get("montants"))
+    try:
+        vals = composes.lire_montants(a.get("montants"))
+    except composes.Refus as e:
+        return f"ERREUR : {e}.", []
     if not vals:
         return "ERREUR : aucun montant reconnu dans la demande.", []
     taux = None if a.get("tva") in (None, "") else Decimal(str(a["tva"]))

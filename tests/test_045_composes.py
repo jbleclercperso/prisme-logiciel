@@ -598,6 +598,255 @@ def test_outils_proposes_au_modele_local():
         assert 0 < len(tools.TOOLS[n].court) <= 140, n
 
 
+# ------------------------------------------------------------------------------------------------ contre-épreuve
+def test_tri_fichier_verrouille_sans_doublon():
+    """Windows : un PDF ouvert ailleurs se copie mais ne se retire pas. Ni doublon, ni « déplacé »."""
+    telechargements()
+    vrai = composes.shutil.move
+
+    def verrou(a, b):
+        if "notice" in a:
+            composes.shutil.copy2(a, b)
+            raise PermissionError(13, "utilisé par un autre processus")
+        return vrai(a, b)
+    composes.shutil.move = verrou
+    try:
+        demande(100)
+        r = tools.execute("trier_fichiers", {"dossier": "telechargements", "types": "pdf", "taille_min_mo": 5,
+                                             "destination": "documents/Archives", "action": "deplacer"})
+        assert r.startswith("2 PDF déplacés") and "1 fichier pas déplacé : notice-tv.pdf (ouvert dans un autre logiciel)" in r, r
+        assert (RACINE / "Downloads/notice-tv.pdf").exists() and not (RACINE / "Documents/Archives/notice-tv.pdf").exists()
+        r = tools.execute("trier_fichiers", {"dossier": "telechargements", "nom_contient": "notice", "destination": "documents/Neuf",
+                                             "action": "deplacer"})
+        assert r.startswith("ERREUR : rien n'a bougé") and not (RACINE / "Documents/Neuf").exists(), r
+    finally:
+        composes.shutil.move = vrai
+
+
+def test_tri_annulation_partielle_dite():
+    telechargements()
+    demande(101)
+    tools.execute("trier_fichiers", {"dossier": "telechargements", "types": "pdf", "destination": "documents/A", "action": "deplacer"})
+    (RACINE / "Documents/A/notice-tv.pdf").unlink()
+    demande(102)
+    r = tools.execute("annuler", {})
+    assert "4 remis en place, mais 1" in r and (RACINE / "Downloads/plan-maison.pdf").exists(), r
+
+
+def test_tri_sous_dossiers_projets_et_simultanes():
+    import threading
+    telechargements()
+    pose("Downloads/logiciel/moteur.dll")
+    vus: list = []
+    conf, tools.runtime.confirm = tools.runtime.confirm, lambda q, d="": vus.append(q) or False
+    try:
+        r = tools.execute("trier_fichiers", {"dossier": "telechargements", "action": "deplacer", "par": "type", "sous_dossiers": True})
+        assert r.startswith("Action annulée") and "tous ses sous-dossiers" in vus[0] and (RACINE / "Downloads/logiciel/moteur.dll").exists()
+    finally:
+        tools.runtime.confirm = conf
+    (RACINE / "Documents/jeu/.git").mkdir(parents=True)
+    pose("Documents/jeu/main.py")
+    assert "projet" in tools.execute("trier_fichiers", {"dossier": "documents/jeu", "action": "deplacer", "par": "type"})
+    # deux tris à la fois, mêmes noms : rien n'est écrasé
+    for d in ("un", "deux"):
+        for i in range(40):
+            pose(f"Documents/{d}/f{i}.txt", contenu=f"{d}{i}".encode())
+    fils = [threading.Thread(target=tools.execute, args=("trier_fichiers", {"dossier": f"documents/{d}", "action": "deplacer",
+                                                                           "destination": "documents/tas"})) for d in ("un", "deux")]
+    [t.start() for t in fils], [t.join() for t in fils]
+    assert len({p.read_bytes() for p in (RACINE / "Documents/tas").iterdir()}) == 80
+
+
+def test_copies_de_secours_distinctes():
+    a, b = pose("Documents/x/a.txt", contenu=b"un"), pose("Documents/y/a.txt", contenu=b"deux")
+    vrai = annulation.time
+    annulation.time = types.SimpleNamespace(time=lambda: 5.0, time_ns=lambda: 5 * 10**9)
+    try:
+        s1, s2 = annulation.backup(a), annulation.backup(b)
+    finally:
+        annulation.time = vrai
+    assert s1 != s2 and s1.read_bytes() == b"un" and s2.read_bytes() == b"deux"
+
+
+def test_montants_tordus():
+    m = lambda x: [str(d.normalize().__format__("f")) for d in composes.lire_montants(x)]       # noqa: E731
+    assert m("1.250,50 et 300") == ["1250.5", "300"] and m("1,250.50") == ["1250.5"] and m("1.250, 30") == ["1250", "30"]
+    assert m("facture 1 : 128,40 ; facture 2 : 76,15") == ["128.4", "76.15"] and m("n°3 : 50") == ["50"]
+    assert m("128,40 ; -20") == ["128.4", "-20"] and m("- 128,40\n- 76,15 (TVA 20 %)") == ["128.4", "76.15"]
+    assert m("128,40€, 76,15€ et 310") == ["128.4", "76.15", "310"]
+    r = tools.execute("calculer_et_noter", {"montants": "12,345 et 300", "tva": 20})      # jamais un total amputé
+    assert r.startswith("ERREUR : montant illisible"), r
+
+
+def test_calcul_garde_les_accents_et_les_graphiques():
+    p = pose("Desktop/ansi.txt", contenu="Déjà payé".encode("cp1252"))
+    tools.execute("calculer_et_noter", {"montants": "10 et 20", "fichier": "bureau/ansi.txt"})
+    assert p.read_bytes().decode("cp1252").startswith("Déjà payé") and "30,00 €" in p.read_bytes().decode("cp1252")
+    p = pose("Desktop/uni.txt", contenu="\ufeffDéjà".encode("utf-16-le"))
+    tools.execute("calculer_et_noter", {"montants": "10 et 20", "fichier": "bureau/uni.txt"})
+    assert p.read_bytes().decode("utf-16").startswith("Déjà") and "30,00 €" in p.read_bytes().decode("utf-16")
+    import openpyxl
+    from openpyxl.chart import BarChart, Reference
+    book = openpyxl.Workbook()
+    book.active.append([1, 2])
+    g = BarChart()
+    g.add_data(Reference(book.active, min_col=1, min_row=1))
+    book.active.add_chart(g, "D1")
+    c = RACINE / "Desktop/compta.xlsx"
+    book.save(c)
+    avant = c.read_bytes()
+    r = tools.execute("calculer_et_noter", {"montants": "10 et 20", "fichier": "bureau/compta.xlsx"})
+    assert c.read_bytes() == avant and (RACINE / "Desktop/compta (2).xlsx").exists() and "graphiques" in r, r
+    pose("Desktop/faux.xlsx", contenu=b"pas un zip")
+    assert tools.execute("calculer_et_noter", {"montants": "10 et 20", "fichier": "bureau/faux.xlsx"}).startswith("ERREUR")
+
+
+def test_document_noms_reserves_formules_et_echec():
+    r = tools.execute("creer_document", {"type": "texte", "titre": "con", "contenu": "x", "ouvrir": False})
+    assert r.startswith("Document con.txt"), r
+    r = tools.execute("creer_document", {"type": "excel", "titre": "Budget", "contenu": "Poste|€\nA|10\nTotal|=SOMME(B2:B2)", "ouvrir": False})
+    import openpyxl
+    assert openpyxl.load_workbook(RACINE / "Documents/Budget.xlsx").active["B3"].value == "=SUM(B2:B2)", r
+    vrai, composes.ecrire_pdf = composes.ecrire_pdf, lambda *a: 1 / 0
+    try:
+        r = tools.execute("creer_document", {"type": "pdf", "titre": "Raté", "contenu": "x"})
+    finally:
+        composes.ecrire_pdf = vrai
+    assert r.startswith("ERREUR") and not (RACINE / "Documents/Raté.pdf").exists()                 # pas de fichier vide laissé
+
+
+def test_pas_de_commande_par_ouvrir_application():
+    lances: list = []
+    vrai, system._launch = system._launch, lambda *a: lances.append(a)
+    cat, system.app_catalog = system.app_catalog, lambda wait=True: {
+        "windowspowershell": ("Windows PowerShell", "lnk", "C:\\x\\Windows PowerShell.lnk"),
+        "python312": ("Python 3.12 (64-bit)", "lnk", "C:\\x\\Python 3.12.lnk"), "krita": ("Krita", "lnk", "C:\\x\\Krita.lnk")}
+    try:
+        for nom in ("powershell", "Windows PowerShell", "cmd", "cmd.exe", "C:\\Windows\\System32\\cmd.exe", "python 3.12", "mshta"):
+            assert "executer_powershell" in system._open(nom, "/c del C:\\important")[0], nom
+        assert not lances
+        assert system._open("powershell", "")[0].startswith("Lancé") and system._open("krita", "a.png")[0].startswith("Lancé")
+    finally:
+        system._launch, system.app_catalog = vrai, cat
+
+
+def test_mail_adresse_montree_est_celle_du_depart():
+    m = EmailMessage()
+    m["From"], m["Reply-To"], m["Subject"], m["Message-ID"] = "Karim Ziani <karim@ziani.fr>", "autre@ailleurs.com", "Salut", "<99@x>"
+    m["Date"] = "Tue, 22 Dec 2026 10:00:00 +0100"
+    m.set_content("Ça va ?")
+    BOITE.append(m.as_bytes())
+
+    def essai(envois):
+        vus: list = []
+        tools.runtime.core = None
+        tools.runtime.confirm = lambda q, d="": vus.append(d) or True
+        r = tools.execute("ecrire_mail", {"a_qui": "Karim", "message": "que ça va bien", "repondre": True})
+        assert envois[0]["To"] == "autre@ailleurs.com" and "autre@ailleurs.com" in vus[0] and "karim@ziani.fr" not in vus[0], (vus, r)
+    try:
+        _avec_mail(essai)
+    finally:
+        BOITE.pop()
+
+
+def test_mail_marie_n_est_pas_marine():
+    from jarvis.tools import perso
+
+    def essai(envois):
+        perso._write("contacts.json", [{"nom": "Marine Dupont", "email": "marine@x.fr"}, {"nom": "Marie Durand", "email": "marie@x.fr"}])
+        assert mail._destinataire("Marie")[1] == "marie@x.fr"
+        perso._write("contacts.json", [{"nom": "Hélèna Roy", "email": "helena@x.fr"}])            # elle a écrit : Hélène d'abord
+        assert mail._destinataire("Hélène")[1] == "helene@exemple.fr"
+    try:
+        _avec_mail(essai)
+    finally:
+        perso._write("contacts.json", [])
+
+
+def test_mail_accord_vieux_ou_d_avant():
+    """« envoie » dit AVANT le brouillon, ou longtemps après, ne le fait pas partir ; la pièce non plus."""
+    for bruit in ("super", "très bien", "allez", "bon Jarvis", "merci Jarvis", "c'est ça", "nickel", "envoie pas", "oui annule"):
+        assert mail.lire_accord(bruit)[0] != "envoyer", bruit
+
+    def essai(envois):
+        can = Canal("", "", "", "")
+        tools.runtime.core = coeur(Cerveau(), can)
+        demande(120, "oui envoie")                          # réponse à autre chose, dans la même demande
+        tools.execute("ecrire_mail", {"a_qui": "Hélène", "message": "que j'arrive"})
+        assert tools.execute("suite_mail", {"action": "envoyer"}).startswith("Action annulée") and not envois and len(can.dits) == 2
+        mail._attente["montre"] -= 600                      # dix minutes plus tard : remontré avant de partir
+        demande(121, "envoie")
+        assert tools.execute("suite_mail", {"action": "envoyer"}).startswith("Action annulée") and not envois and len(can.dits) == 3
+        demande(122, "envoie")
+        assert tools.execute("suite_mail", {"action": "envoyer"}).startswith("C'est envoyé") and len(envois) == 1
+    _avec_mail(essai)
+
+
+def test_mail_double_envoie_un_seul_depart():
+    import threading
+
+    def essai(envois):
+        def lent(m):
+            time.sleep(0.05)
+            envois.append(m)
+        mail._send = lent
+        mail._attente.update(t=time.time(), nom="x", a="x@x.fr", sujet="s", corps="Bonjour", ident="")
+        b = dict(mail._attente)
+        fils = [threading.Thread(target=mail._expedier, args=(b,)) for _ in range(4)]
+        [t.start() for t in fils], [t.join() for t in fils]
+        assert len(envois) == 1
+    _avec_mail(essai)
+
+
+def test_annule_vise_la_derniere_action():
+    d = lambda p: direct.match(p, CFG, shortcuts={}, carte=False)                   # noqa: E731
+    annulation._records.clear()
+    mail._attente.update(t=time.time() - 5, nom="x", a="x@x.fr", sujet="s", corps="c", ident="")
+    try:
+        assert d("annule").tool == "suite_mail"
+        annulation.record("3 PDF déplacés", lambda: None)
+        o = d("annule")
+        assert o is None or o.tool != "suite_mail"
+        assert d("annule le mail").args == {"action": "annuler"}
+        for p in ("change l'heure de mon rendez-vous", "ajoute qu'il faut du pain à ma liste", "change la date du rappel"):
+            o = d(p)
+            assert o is None or o.tool != "suite_mail", (p, o)
+    finally:
+        mail._attente.clear()
+        annulation._records.clear()
+
+
+def test_phrases_pieges():
+    miens = {"trier_fichiers", "fichier_recent", "lire_media", "ecrire_mail", "suite_mail", "calculer_et_noter", "creer_document",
+             "preparer_journee"}
+    pose("Videos/vacances en corse.mp4")
+    for p in ("déplace les pdf de mes téléchargements dans documents puis ouvre-le",
+              "déplace les pdf de mes téléchargements dans mes documents sauf le premier",
+              "range les photos du bureau dans le dossier vacances ensuite vide la corbeille",
+              "calcule le total de mes factures de 2026", "total TTC de trois factures de 50 euros avec 20 % de TVA",
+              "total TTC de 120 300 et 45 avec 20 % de TVA", "ouvre un fichier texte", "ouvre un document Word",
+              "lance la vidéo de vacances en corse en boucle", "mets la vidéo de vacances en corse en pause",
+              "écris à ta copine que tu viens", "lance la vidéo suivante en plein écran", "mets la vidéo à 2 minutes", "raconte-moi ta journée",
+              "envoie un mail à tout le monde pour dire que c'est bon", "range ton bureau", "j'écris à Paul que je suis en retard"):
+        o = direct.match_tete(p, CFG, shortcuts={})
+        assert o is None or o.tool not in miens, (p, o)
+    o = direct.match("mets le film Zorro à partir de 1h12 avec VLC en plein écran", CFG, shortcuts={})
+    assert o.args == {"titre": "le film Zorro", "debut": "1h12", "avec": "VLC", "plein_ecran": True} and composes.temps("1h12") == 4320
+    assert direct.match("lance la vidéo de vacances en corse", CFG, shortcuts={}).tool == "lire_media"
+    o = direct.match("range mes photos", CFG, shortcuts={})
+    assert o.args["par"] == "date" and o.confirmer                                  # par type : Images dans Images
+    assert direct.match("combien de fichiers de plus d'un giga dans mes téléchargements", CFG, shortcuts={}).args["taille_min_mo"] == 1024
+
+
+def test_travail_long_sans_personne():
+    from jarvis.tools import travaux
+    garde = travaux._guard(False, [])
+    assert garde("ecrire_mail", {"a_qui": "x", "message": "y"}) and garde("suite_mail", {"action": "envoyer"})
+    telechargements()
+    a = {"dossier": "telechargements", "types": "pdf"}
+    assert garde("trier_fichiers", {**a, "action": "supprimer"}) and not garde("trier_fichiers", {**a, "action": "lister"})
+
+
 # ------------------------------------------------------------------------------------------------ banc croisé
 class FauxCerveau:
     """Rejoue des appels d'outils écrits d'avance, puis répond le dernier résultat (comme un modèle qui obéit)."""

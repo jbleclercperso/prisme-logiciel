@@ -18,9 +18,9 @@ TYPE = (r"(?:fichiers? )?(?:pdfs?|images?|photos?|captures?(?: d'ecran)?|videos?
 LIEU = (r"(?:telechargements?|bureau|documents?|images|photos|videos|musiques?)")
 POSS = r"(?:(?:mon|ma|mes|le|la|les|l'|du|des|de|ce) ?)*(?:dossier |repertoire )?(?:des |de |du |d')?"
 SOURCE = rf"(?:dans|de|du|des|sur|depuis) {POSS}(?P<src>{LIEU})"
-MIN = rf"(?:de |d'|qui (?:font|pesent) )?plus (?:de |grands? que |gros(?:ses)? que |lourds? que )?(?P<min>{NUM}(?:,\d+)?) ?(?P<umin>mo|mega(?:octets?|s)?|go|giga(?:octets?|s)?|ko)"
-MAX = rf"(?:de |d'|qui (?:font|pesent) )?moins (?:de )?(?P<max>{NUM}(?:,\d+)?) ?(?P<umax>mo|mega(?:octets?|s)?|go|giga(?:octets?|s)?|ko)"
-AGE = rf"(?:qui ont |de |d'|vieux de |ages de )?plus (?:de |vieux que |vieilles que )?(?P<age>{NUM}) (?P<uage>jours?|semaines?|mois|ans?)"
+MIN = rf"(?:de |d'|qui (?:font|pesent) )?plus (?:de |d'|grands? que |gros(?:ses)? que |lourds? que )?(?P<min>{NUM}(?:,\d+)?) ?(?P<umin>mo|mega(?:octets?|s)?|go|giga(?:octets?|s)?|ko)"
+MAX = rf"(?:de |d'|qui (?:font|pesent) )?moins (?:de |d')?(?P<max>{NUM}(?:,\d+)?) ?(?P<umax>mo|mega(?:octets?|s)?|go|giga(?:octets?|s)?|ko)"
+AGE = rf"(?:qui ont |de |d'|vieux de |ages de )?plus (?:de |d'|vieux que |vieilles que )?(?P<age>{NUM}) (?P<uage>jours?|semaines?|mois|ans?)"
 CRITERE = rf"(?: (?:{MIN}|{MAX}|{AGE}))"
 TOTAL = (r"(?:,? (?:et|puis) (?:dis|donne|annonce)(?: moi)? (?:combien (?:de place )?(?:ca|cela) (?:fait|prend|represente)|"
          r"(?:la taille|le poids) (?:totale?|que ca fait))(?: au total| en tout)?)?")
@@ -49,7 +49,7 @@ DERNIER = full(rf"(?P<verbe>{v('ouvre', 'montre', 'affiche', 'lance')}|ou (?:est
                r"(?: (?P<exp>dans l'explorateur))?(?: (?:avec|dans|sur) (?P<avec>paint|vlc|photoshop|word|excel|chrome|edge|gimp|photos))?")
 
 # « à partir de la seconde 14 », « à 1 minute 30 », « à la minute 3 »
-_T = rf"(?:(?:la )?(?:seconde|minute) {NUM}|{NUM} ?(?:heures?|h|minutes?|min|mn|secondes?|sec|s)(?: (?:et )?{NUM}(?: ?(?:minutes?|min|secondes?|sec|s))?)?|\d+:\d\d)"
+_T = rf"(?:(?:la )?(?:seconde|minute) {NUM}|{NUM} ?(?:heures?|h|minutes?|min|mn|secondes?|sec|s)(?: ?(?:et )?{NUM}(?: ?(?:minutes?|min|secondes?|sec|s))?)?|\d+:\d\d)"
 OPTION = (rf"(?:,? (?:et )?(?:(?:avec|sur|dans) (?P<avec>vlc)|(?:en commencant )?(?:a partir de |a |depuis )(?:la )?(?P<debut>{_T})|"
           rf"(?:avec )?(?:un |le )?zoom(?: de| a)? (?:x ?|par |fois )?(?P<zoom>\d(?:,\d+)?|\d{{3}} ?%|deux|trois)(?: ?x| fois)?|"
           r"(?:zoomee?|agrandie?) (?:x ?|par |fois )?(?P<zoom2>deux|trois|\d)(?: ?x| fois)?|(?P<plein>en plein ecran)))")
@@ -66,7 +66,7 @@ ECRIRE = re.compile(rf"^\W*(?:jarvis\W*)?(?:tu peux |peux tu )?(?:{v('ecris', 'e
 ECRIRE_A = re.compile(rf"^\W*(?:jarvis\W*)?(?:tu peux |peux tu )?(?:{v('ecris')}) a {QUI} (?P<msg>(?:que |qu'|pour lui (?:dire|demander|confirmer|proposer) ).{{3,}})$")
 REPONDRE = re.compile(rf"^\W*(?:jarvis\W*)?(?:tu peux |peux tu )?(?:reponds|repondre) (?:(?:au|a son) (?:dernier )?(?:mail|e mail|email|message) de |a ){QUI},? {DIRE}$")
 REPONDRE_DERNIER = re.compile(rf"^\W*(?:jarvis\W*)?(?:reponds|repondre) (?:au dernier (?:mail|e mail|email)|a ce mail),? {DIRE}$")
-PAS_UNE_PERSONNE = re.compile(r"^(?:la|le|les|l'|un|une|cette|ce|cet|ma question|mon (?:mail|message)|tout|tous|toutes|moi|quoi|ca|cela|qui|"
+PAS_UNE_PERSONNE = re.compile(r"^(?:ta|ton|tes|sa|son|ses|notre|votre|leur|la|le|les|l'|un|une|cette|ce|cet|ma question|mon (?:mail|message)|tout|tous|toutes|moi|quoi|ca|cela|qui|"
                               r"quelqu'un|personne|voix|quelle)\b(?! ?@)")
 
 JOURNEE = full(r"(?:fais|donne)(?: moi)? (?:le|un) (?:petit )?point(?: (?:de|sur) (?:ma |la )?journee| du matin| de la journee)?|"
@@ -127,9 +127,20 @@ def _coupe(orig: str, m: re.Match, nom: str) -> str:
     return orig[m.start(nom):m.end(nom)].strip(" .!?,") if m.groupdict().get(nom) else ""
 
 
+# une destination qui contient un de ces mots porte une autre consigne (« … puis ouvre-le », « … sauf le premier »)
+SUITE = re.compile(r"\b(?:puis|ensuite|apres|avant|sauf|sans|par|pour|si|mais|quand|qui|que|en|ouvre|montre|supprime|vide|envoie|"
+                   r"renomme|compresse|dis|avec|comme)\b")
+
+
 def _dossier_sur(dest: str, f: str) -> bool:
     """Est-ce bien un dossier (« Documents Archives », « le dossier photos », un dossier existant) ? « sur la télé »,
     « dans l'ordre » : non, la phrase va au cerveau."""
+    if SUITE.search(f):
+        from .tools import composes
+        try:
+            return composes._dossier(dest).is_dir()         # « Photos pour maman » : seulement s'il existe déjà
+        except Exception:
+            return False
     if re.match(rf"(?:(?:mes |mon |le |les |la |l')?{LIEU}\b|(?:un |le |mon )?(?:nouveau )?dossier )", f) or re.search(r"[\\/]", dest):
         return True
     from .tools import composes
@@ -155,8 +166,10 @@ def _tri(orig: str, f: str) -> Order | None:
         return Order("tri", "trier_fichiers", {k: x for k, x in args.items() if x != ""}, dire=True)
     m = RANGE.match(f)
     if m:
-        par = "date" if (m["par"] or "").startswith(("d", "m")) else "type"
-        ou = _coupe(orig, m, "src")
+        # des photos rangées « par type » finiraient toutes dans Images\Images : par mois, sauf s'il précise
+        par = "date" if re.match(r"date|mois", m["par"] or "") or not m["par"] and re.match(r"image|photo|video", m["src"]) \
+            else "type"
+        ou = "ton Bureau" if m["src"] == "bureau" else "ton dossier " + _coupe(orig, m, "src").capitalize()
         return Order("tri", "trier_fichiers", {"dossier": m["src"], "action": "deplacer", "par": par}, dire=True,
                      confirmer="" if m["src"].startswith("telecharg") else      # le Bureau change de tête : on demande
                      f"Je range tous les fichiers de {ou} dans des dossiers par {'mois' if par == 'date' else 'type'}, d'accord ?")
@@ -191,7 +204,10 @@ def _sur_le_pc(titre: str) -> bool:
     if time.time() - t > 30:
         from .tools import composes
         try:
-            ok = composes.trouver_media(titre, 0.3)[0] is not None
+            p = composes.trouver_media(titre, 0.3)[0]
+            noms = composes._mots(p.stem) if p is not None else []
+            # chaque mot dit est dans le nom : « … en boucle », « … sur l'écran de gauche » disent autre chose
+            ok = p is not None and all(any(composes._proche(w, x) for x in noms) for w in composes._mots(titre))
         except Exception:
             ok = False
         if len(_vus) > 30:
@@ -214,6 +230,10 @@ def _media(orig: str, f: str) -> Order | None:
                 args["zoom"] = o["zoom"] or o["zoom2"]
             if o["plein"]:
                 args["plein_ecran"] = True
+        if re.fullmatch(r"\W*(?:suivante?|precedente?|actuelle?|en cours|d'avant|d'apres)\W*", m["nom"]):
+            return None                                     # celle qui est à l'écran, pas un fichier de ce nom
+        if re.search(r"\b(?:a partir|seconde|zoom|plein ecran|en pause|en boucle|volume)\b", m["nom"]):
+            return None                                     # une option restée dans le titre serait perdue en silence
         if re.search(r"\b(?:youtube|netflix|internet|studio|spotify|disney|prime|tele|generee?)\b", m["nom"]):
             return None
         if len(args) == 1 and not _sur_le_pc(args["titre"]):
@@ -233,10 +253,12 @@ def _mail(orig: str, f: str) -> Order | None:
     if b is not None:                                       # la suite d'un brouillon montré il y a peu
         if mail.envoie_dit(orig):
             return Order("mail", "suite_mail", {"action": "envoyer"}, dire=True)
-        if re.fullmatch(r"\W*(?:jarvis\W*)?(?:(?:annule|abandonne|oublie|jette|laisse tomber)(?: (?:le |ce |ton )?(?:mail|brouillon|message))?|"
+        # « annule » tout court après une autre action (un tri, un document) vise cette action, pas le mail
+        vise = re.search(r"\b(?:mail|brouillon|message|envoie)\b", f) or not _agi_depuis(b)
+        if vise and re.fullmatch(r"\W*(?:jarvis\W*)?(?:(?:annule|abandonne|oublie|jette|laisse tomber)(?: (?:le |ce |ton )?(?:mail|brouillon|message))?|"
                         r"ne l'envoie pas|n'envoie (?:pas|rien)(?: (?:le|ce) mail)?)\W*", f):
             return Order("mail", "suite_mail", {"action": "annuler"}, dire=True)
-        if CHANGE_MAIL.match(f):
+        if CHANGE_MAIL.match(f) and not AUTRE_CHOSE.search(f):
             return Order("mail", "suite_mail", {"action": "changer", "consigne": orig}, dire=True)
     m = REPONDRE_DERNIER.match(f)
     if m:                                                   # « réponds au dernier mail que… »
@@ -249,6 +271,14 @@ def _mail(orig: str, f: str) -> Order | None:
     return None
 
 
+def _agi_depuis(b: dict) -> bool:
+    from .tools import annulation
+    return any(r["quand"] > b["t"] and not r.get("annule") for r in annulation._records[-20:])
+
+
+# « change l'heure de mon rendez-vous », « ajoute qu'il faut du pain à ma liste » : pas le mail, même s'il attend encore
+AUTRE_CHOSE = re.compile(r"\b(?:rendez vous|rdv|agenda|calendrier|rappels?|alarme|minuteur|reveil|ma liste|la liste|mes taches|"
+                         r"fichier|dossier|document|fond d'ecran|a ma |a mon )\b")
 # corrections d'un brouillon : seulement si un mail attend, et jamais « change de musique » ou « mets le volume »
 CHANGE_MAIL = re.compile(r"^\W*(?:jarvis\W*)?(?:non\W+)?(?:"
                          r"(?:change|modifie|corrige|enleve|retire|remplace)(?: le| la| les| l'| ton)? ?(?:mail|message|texte|brouillon|ton|fin|debut|formule|"
@@ -274,8 +304,18 @@ def _factures(orig: str, f: str) -> Order | None:
     if taux:
         args["tva"] = float(taux[0].replace(",", "."))
         reste = TAUX.sub(" ", reste)
-    reste = re.sub(r"\b\d+ factures\b", " ", reste)
-    vals = composes.lire_montants(reste)
+    annonces = [number(x) for x in re.findall(rf"\b({NUM}) (?:factures?|montants?)\b", reste)]
+    reste = re.sub(r"\b\d+ (?:factures?|montants?)\b", " ", reste)
+    if re.search(r"(?<![\d ,.])\s*\d{3}(?: \d{3})+(?!\d)|\d ?[x*/+-] ?\d|\b(?:19|20)\d\d\b(?! ?(?:€|euros?))(?![,.]\d)", reste):
+        return None                                         # « 120 300 » : un ou deux montants ? « factures de 2026 » : une année
+    try:
+        vals = composes.lire_montants(reste)
+    except composes.Refus:
+        return None
+    if annonces and sum(x or 0 for x in annonces) != len(vals):
+        return None                                         # « trois factures de 50 euros » : 150, pas 50
+    if len(vals) == 1 and not taux:
+        return None                                         # rien à additionner
     if len(vals) < 1 or (not taux and re.search(r"\b(?:tva|ttc)\b", f)):
         return None                                         # « combien ça fait TTC » sans taux : au cerveau de demander
     mots = re.sub(r"[^a-z' ]", " ", re.sub(r"euros?|€", " ", reste)).split()
@@ -289,8 +329,8 @@ def _factures(orig: str, f: str) -> Order | None:
 
 def _document(orig: str, f: str) -> Order | None:
     m = VIDE.match(f)
-    if not m:
-        return None
+    if not m or (re.search(r"\bouvr(?:e|ir)\b", f) and not re.search(r"\b(?:nouveau|vierge|vide)\b", f)):
+        return None                                         # « ouvre un fichier texte » : lequel ? pas un nouveau
     t = next((x for x in ("word", "pdf", "excel", "texte") if x in m["type"]), "excel" if "tableur" in m["type"] else "word")
     args = {"type": t, "titre": _coupe(orig, m, "titre") or "Nouveau document"}
     if m["bureau"]:

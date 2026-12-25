@@ -232,8 +232,8 @@ def _guillemets(arguments: str) -> str:
         return ""
     bare = text.strip('"')
     if '"' not in bare:
-        if os.path.exists(bare):
-            return f'"{bare}"'
+        if os.path.exists(bare):                            # « D:\\ » entre guillemets : la barre finale se double
+            return f'"{bare}{chr(92) if bare.endswith(chr(92)) else ""}"'
         if re.search(r"[\\/]", bare) and "://" not in bare and not bare.startswith("-"):
             from .files import resolve                      # « images/capture.png » : alias parlé
             try:
@@ -371,9 +371,27 @@ def _ouvrir_application(nom: str, arguments: str = "") -> str:
     return _open(nom, arguments)[0]
 
 
+# ce qui exécute une commande reçue en argument : la voie, l'accord et les interdits d'executer_powershell s'appliquent
+INTERPRETES = re.compile(r"(?:^|[\\/ ])(?:cmd|powershell(?:_ise)?|pwsh|wt|wsl|bash|sh|mshta|wscript|cscript|rundll32|regsvr32|"
+                         r"msiexec|reg|regedit|schtasks|wmic|certutil|bitsadmin|pythonw?|pyw?|node|terminal|console|"
+                         r"invite de commandes?|command prompt|ubuntu|debian)(?: ?[\d.]+)?(?:\.(?:exe|lnk|com|msc))?(?:$| \()")
+
+
+def _commande_cachee(arguments: str, *noms: str) -> str:
+    """« ERREUR… » si ces arguments seraient exécutés comme une commande (PowerShell, cmd, Python…), sinon ''."""
+    if not str(arguments or "").strip() or os.path.isdir(str(arguments).strip().strip('"')) \
+            or not any(INTERPRETES.search(_norm(n)) for n in noms if n):
+        return ""
+    return ("ERREUR : ouvrir_application n'exécute pas de commande dans un terminal ou un interpréteur. Utilise "
+            "executer_powershell, qui montre la commande.")
+
+
 def _open(nom: str, arguments: str = "") -> tuple[str, str, str]:
     """Lance. Renvoie (message, nom retenu, cible) ; message « ERREUR… » si rien n'a été trouvé."""
     nom = str(nom or "").strip().strip('"')
+    refus = _commande_cachee(arguments, nom)
+    if refus:
+        return refus, nom, ""
     if os.path.isabs(nom) and os.path.exists(nom):          # chemin complet donné par le cerveau
         _launch(nom, arguments)
         _learn(Path(nom).stem, nom)
@@ -382,6 +400,9 @@ def _open(nom: str, arguments: str = "") -> tuple[str, str, str]:
     hit, score = match_app(nom, catalog)
     if hit:
         label, kind, target = catalog[hit]
+        refus = _commande_cachee(arguments, label, target)
+        if refus:
+            return refus, label, target
         if kind == "store":
             exe = STORE_EXE.get(hit) if arguments else None
             try:
@@ -405,6 +426,8 @@ def _open(nom: str, arguments: str = "") -> tuple[str, str, str]:
         except OSError:
             pass
     found = _hunt(nom)
+    if found and _commande_cachee(arguments, found):
+        return _commande_cachee(arguments, found), Path(found).stem, found
     if found:
         _launch(found, arguments)
         _learn(Path(found).stem if squash(Path(found).stem) else nom, found)

@@ -7,6 +7,7 @@ import html as _html
 import mimetypes
 import os
 import re
+import threading
 from email.message import EmailMessage
 
 from .files import resolve
@@ -106,6 +107,7 @@ def _fetch(box, folder: str, numbers: list[bytes], excerpt: int, full: bool = Fa
         if full:
             name, addr = parseaddr(frm)
             item.update(nom=name or addr, adresse=addr, msgid=(msg.get("Message-ID") or "").strip(),
+                        repondre_a=parseaddr(_header(msg, "Reply-To"))[1] or addr,     # là où part vraiment la réponse
                         age_jours=age, complet=body[:8000], liste=bool(msg.get("List-Unsubscribe")))
         out.append(item)
     return out
@@ -621,7 +623,9 @@ def _envoyer_reponse(identifiant: str, corps: str) -> str:
 # --- 0.45 : un mail en un seul appel (trouver la personne, rédiger, montrer, attendre « envoie ») ----------------
 ROBOTS = re.compile(r"no.?reply|ne.?pas.?repondre|donotreply|notification|newsletter|mailer-daemon|postmaster|"
                     r"^(?:info|news|promo|marketing|expedition|suivi|alerte?s?|updates?)@", re.I)
+_envoi = threading.Lock()                # deux « envoie » à la fois : un seul départ
 _attente: dict = {}                     # brouillon qui attend « envoie », « change… » ou « annule »
+FRAIS = 180                             # secondes : au-delà, « envoie » remontre le brouillon avant de partir
 ATTENTE_MAX = 900                       # secondes : passé un quart d'heure, « envoie » ne désigne plus ce brouillon
 SALUT = re.compile(r"^\W*(?:bonjour|bonsoir|salut|coucou|hello|cher|chere|madame|monsieur|maman|papa)\b")
 
@@ -649,11 +653,13 @@ def importants(jours: int = 3, limite: int = 5) -> list[dict]:
             and not ROBOTS.search(m["adresse"])][:limite]
 
 
-def _ressemble(nom: str, autre: str) -> bool:
-    """Chaque mot dit se retrouve dans le nom, à une lettre près (« Sofie » = « Sophie »)."""
+def _ressemble(nom: str, autre: str, exact: bool = False) -> bool:
+    """Chaque mot dit se retrouve dans le nom, à une lettre près (« Sofie » = « Sophie ») sauf si exact."""
     import difflib
     have = [w for w in re.split(r"[ @._+'-]+", _pli(autre)) if w]
-    words = [w for w in _pli(nom).split() if len(w) > 1]
+    words = [w for w in re.split(r"[ ']+", _pli(nom)) if len(w) > 1]
+    if exact:                                               # « Marie » n'est pas « Marine »
+        return bool(words) and all(w in have for w in words)
     return bool(words) and all(any(w == h or (len(w) >= 4 and difflib.SequenceMatcher(None, w, h).ratio() >= 0.8)
                                    for h in have) for w in words)
 
@@ -718,15 +724,19 @@ def _destinataire(a_qui: str) -> tuple[str, str, str]:
         return raw.split("@")[0], raw, ""
     from . import perso
     known = [c for c in perso._read("contacts.json") if c.get("nom") and _ressemble(raw, c["nom"])]
-    exact = [c for c in known if _pli(c["nom"]) == _pli(raw)]
+    exact = [c for c in known if _pli(c["nom"]) == _pli(raw)] or [c for c in known if _ressemble(raw, c["nom"], True)]
     avec = [c for c in (exact or known) if c.get("email")]
+    vus = _derniers_de(raw, lire=False) if not (exact and avec) else []
+    precis = [m for m in vus if _ressemble(raw, m["nom"] + " " + m["adresse"], True)]
+    if precis:                                              # « Marie » a écrit : ne pas prendre Marine dans les contacts
+        avec, vus = [], precis
     if len({c["email"].lower() for c in avec}) > 1:
         return "", "", ("plusieurs contacts correspondent à « " + raw + " » : " + ", ".join(c["nom"] for c in avec[:5])
                         + ". Demande-lui lequel, puis rappelle l'outil avec le nom complet")
     if avec:
         return avec[0]["nom"], avec[0]["email"], ""
     found: dict = {}
-    for m in _derniers_de(raw, lire=False):
+    for m in vus:
         found.setdefault(m["adresse"].lower(), m)
     if len({_pli(m["nom"]) for m in found.values()}) > 1:
         return "", "", ("plusieurs personnes correspondent à « " + raw + " » : "
@@ -802,6 +812,8 @@ def _demande_accord(b: dict) -> str:
     """Montre le brouillon et demande quoi en faire. Rend ce qu'il a répondu ('' = rien entendu) ; « envoie » ou
     « annule » quand le canal ne sait poser qu'une question oui / non."""
     from .registry import runtime
+    from .annulation import request_id
+    b.update(demande=request_id())                          # montré pendant cette demande : son accord viendra après
     question, detail = _preview(b["a"], b["sujet"], b["corps"], note=" (réponse)" if b["ident"] else "")
     core = runtime.core
     chan = getattr(core, "channel", None) or getattr(core, "default", None)
@@ -820,6 +832,8 @@ _OUI = re.compile(r"^(?:(?:jarvis|oui|ouais|ok|okay|d'accord|parfait|c'est (?:bo
                   r"super|tres bien|valide|merci|bon)\b ?)*(?:(?:tu peux |je veux que tu )?(?:l' ?)?envo(?:ie|yer|yez|i)\b"
                   r"(?: (?:le|la|ca|ce mail|la reponse|le mail|le message|ce message))?)?(?: ?(?:maintenant|tout de suite))?"
                   r"(?: ?(?:s'il te plait|stp|jarvis|merci))*$")
+# « super », « très bien », « allez » seuls peuvent venir de la pièce : un mail parti ne se rattrape pas
+_FERME = re.compile(r"\b(?:oui|ouais|ok|okay|d'accord|vas y|parfait|valide|c'est (?:bon|parfait|valide)|envo(?:ie|yer|yez|i))\b")
 _NON = re.compile(r"^\W*(?:non|no|annule|annuler|stop|laisse tomber|surtout pas|n'envoie pas|abandonne|oublie)\b")
 _CHANGE = re.compile(r"\b(?:chang\w*|modifi\w*|corrig\w*|ajout\w*|rajout\w*|enlev\w*|retir\w*|remplac\w*|plutot|mets|met|"
                      r"dis(?: lui)? (?:que|qu'|plutot)|dis lui|a la place|precis\w*|plus (?:court|long|poli|simple|amical|formel|chaleureux)|raccourci\w*|mais|tutoie|vouvoie)\b")
@@ -838,7 +852,7 @@ def lire_accord(reponse: str) -> tuple[str, str]:
         return "changer", ""
     if _NON.match(f):
         return ("annuler", "") if len(f.split()) <= 4 else ("changer", str(reponse).strip())
-    if _OUI.match(f) and f not in ("merci", "bon", "jarvis"):
+    if _OUI.match(f) and _FERME.search(f):
         return "envoyer", ""
     return "", ""                                           # bruit de la pièce : le brouillon attend
 
@@ -862,12 +876,17 @@ PAS_PARTI = "Action annulée : le mail n'est PAS envoyé. "
 
 def _valider() -> str:
     """Tant qu'il corrige, on remontre ; envoi seulement sur un accord clair."""
+    import time
     from .registry import runtime
     for _ in range(5):
         b = brouillon_en_attente()
         if b is None:
             return PAS_PARTI + "Il n'y a plus de brouillon."
+        vu = {k: b[k] for k in ("a", "sujet", "corps", "ident")}
         action, consigne = lire_accord(_demande_accord(b))
+        if any(b.get(k) != x for k, x in vu.items()):       # un autre mail a pris la place pendant la question
+            return PAS_PARTI + "Le brouillon a changé entre-temps : redis « envoie » après l'avoir relu."
+        b["montre"] = time.time()
         if action == "envoyer":
             return _expedier(b)
         if action == "annuler" and callable(getattr(getattr(runtime.core, "channel", None) or getattr(
@@ -890,12 +909,15 @@ def _valider() -> str:
 
 def _expedier(b: dict) -> str:
     b = dict(b)                                             # b est le brouillon en attente, vidé dès que c'est parti
-    if "[à compléter]" in b["corps"].lower():
+    if re.search(r"\[[^\]]*\ba completer\b[^\]]*\]", _pli_crochets(b["corps"])):
         return PAS_PARTI + "Il reste un passage [à compléter] : dis-moi quoi mettre."
-    out = _envoyer_reponse(b["ident"], b["corps"]) if b["ident"] else envoyer_email(b["a"], b["sujet"], b["corps"])
-    if out.startswith("ERREUR"):
-        return out                                          # gardé : il peut redire « envoie »
-    _attente.clear()
+    with _envoi:
+        if b.get("t") and _attente.get("corps") != b["corps"]:
+            return PAS_PARTI + "Il n'y a plus de brouillon, ou il vient de partir."
+        out = _envoyer_reponse(b["ident"], b["corps"]) if b["ident"] else envoyer_email(b["a"], b["sujet"], b["corps"])
+        if out.startswith("ERREUR"):
+            return out                                      # gardé : il peut redire « envoie »
+        _attente.clear()
     if b["ident"]:
         from . import annulation
         annulation.record(f"réponse envoyée à {b['nom']}", None)
@@ -928,7 +950,7 @@ def ecrire_mail(a_qui: str, message: str, sujet: str = "", repondre: bool = Fals
         if not got:
             return "ERREUR : aucun mail récent auquel répondre."
         original = got[0]
-        nom, adresse = original["nom"], original["adresse"]
+        nom, adresse = original["nom"], original["repondre_a"]
     else:
         nom, adresse, err = _destinataire(qui)
         if err:
@@ -939,6 +961,7 @@ def ecrire_mail(a_qui: str, message: str, sujet: str = "", repondre: bool = Fals
                 return (f"ERREUR : aucun mail reçu de {nom} ({adresse}). Propose-lui d'écrire un nouveau mail "
                         "(repondre = false).")
             original = got[0]
+            adresse = original["repondre_a"]                # l'adresse montrée est celle où la réponse part
     if _est_texte(message):
         objet, corps = "", str(message).strip()
     else:
@@ -947,9 +970,14 @@ def ecrire_mail(a_qui: str, message: str, sujet: str = "", repondre: bool = Fals
         s = original["sujet"]
         sujet = s if s.lower().startswith("re") else f"Re: {s}"
     _attente.clear()
-    _attente.update(t=time.time(), nom=nom, a=adresse, sujet=sujet.strip() or objet or "Message", corps=corps,
+    _attente.update(t=time.time(), nom=nom, a=adresse, sujet=" ".join((sujet or objet or "Message").split()), corps=corps,
                     ident=original["id"] if original else "")
     return _valider()
+
+
+def _pli_crochets(s: str) -> str:
+    from ..direct import fold
+    return fold(s)
 
 
 def envoie_dit(phrase: str) -> bool:
@@ -978,6 +1006,9 @@ def suite_mail(action: str, consigne: str = "") -> str:
         rate = _changer(b, str(consigne))
         return (PAS_PARTI + rate[:1].upper() + rate[1:] + ".") if rate else _valider()
     # « envoie » dit par JB après avoir vu le brouillon : c'est son accord. Venu du modèle seul : on redemande.
-    if envoie_dit(runtime.phrase or ""):
+    # Dit AVANT de voir ce brouillon, ou vu il y a trop longtemps : on le remontre aussi.
+    from .annulation import request_id
+    import time
+    if envoie_dit(runtime.phrase or "") and request_id() != b.get("demande") and time.time() - b.get("montre", b["t"]) < FRAIS:
         return _expedier(b)
     return _valider()

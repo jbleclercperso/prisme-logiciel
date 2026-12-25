@@ -207,7 +207,7 @@ def chercher_fichiers(motif: str, dossier: str = "maison") -> str:
     base = resolve(dossier)
     if "*" not in motif and "?" not in motif:
         motif = f"*{motif}*"
-    motif = motif.lower()
+    motif = motif.lower().replace("[", "[[]")               # « [brouillon] » : un nom, pas un motif
     plain = _norm(motif)                                    # « été » trouve « ete », et l'inverse
     skip = {"appdata", "node_modules", ".git", "$recycle.bin", ".venv", "__pycache__"}
     found, deadline = [], time.time() + 20
@@ -219,7 +219,7 @@ def chercher_fichiers(motif: str, dossier: str = "maison") -> str:
         if len(found) >= 500 or time.time() > deadline:
             break
     if not found:
-        return f"Aucun résultat pour '{motif}' dans {base}."
+        return f"Aucun résultat pour '{motif.replace('[[]', '[')}' dans {base}."
 
     def quand(f: str) -> float:
         try:

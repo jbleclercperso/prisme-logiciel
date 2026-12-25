@@ -2,6 +2,7 @@
 sont regroupées par demande, pour qu'une seule phrase défasse tout ce qu'une demande a produit."""
 from __future__ import annotations
 
+import itertools
 import shutil
 import time
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 from .. import config as _config
 from .registry import runtime, tool
 
+_rang = itertools.count(1)
 _records: list[dict] = []           # {"demande", "quand", "quoi", "defaire" (fonction ou None)}
 MAX_BACKUP = 200 * 2**20            # au-delà, on ne garde pas de copie de secours
 
@@ -29,8 +31,8 @@ def backup(path: Path) -> Path | None:
         size = path.stat().st_size if path.is_file() else sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
         if size > MAX_BACKUP:
             return None
-        dest = _config.DATA / "annulation" / f"{int(time.time() * 1000)}" / path.name
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest = _config.DATA / "annulation" / f"{time.time_ns() // 10**6}-{next(_rang)}" / path.name      # deux « a.txt »
+        dest.parent.mkdir(parents=True, exist_ok=True)      # jetés dans la même milliseconde : deux copies
         shutil.copytree(path, dest) if path.is_dir() else shutil.copy2(path, dest)
         return dest
     except OSError:

@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
@@ -60,6 +61,7 @@ RAYONS = [("PDF", {".pdf"}), ("Images", IMAGES), ("Vidéos", VIDEOS), ("Musique"
 PARTIELS = {".crdownload", ".part", ".partial", ".tmp", ".download", ".!ut"}      # téléchargements en cours
 A_LAISSER = {"desktop.ini", "thumbs.db", ".ds_store"}
 MAX_FICHIERS = 5000
+_VERROU = threading.RLock()        # deux appels à la fois ne choisissent jamais le même nom libre
 
 
 class Refus(Exception):
@@ -115,6 +117,9 @@ def _enfant(parent: Path, nom: str) -> Path | None:
 def _dossier(nom: str, creer: bool = False) -> Path:
     """« mes téléchargements », « Documents\\Archives », « Documents Archives », « archives », ou un chemin complet."""
     raw = os.path.expandvars(os.path.expanduser(str(nom or "").strip().strip('"« »')))
+    lecteur = re.fullmatch(r"(?:(?:sur )?(?:le |mon )?(?:disque|lecteur)(?: dur)? )?([a-z])(?: ?:)?[\\/]?", fold(raw).strip())
+    if lecteur and (":" in raw or " " in raw.strip()):      # « D: », « le disque D » : sa racine, pas un dossier « D »
+        raw = lecteur[1].upper() + ":\\"
     if re.match(r"^[A-Za-z]:[\\/]|^/|^\\\\", raw):
         p = Path(raw)
         if not creer and not p.is_dir():
@@ -148,6 +153,11 @@ def _dossier(nom: str, creer: bool = False) -> Path:
     if not creer and not p.is_dir():
         raise Refus(f"dossier introuvable : {p}")
     return p
+
+
+def _projet(p: Path) -> bool:
+    """Dossier d'un logiciel ou d'un projet (dépôt Git, environnement) : trier ses fichiers le casserait."""
+    return any((p / n).exists() for n in (".git", "pyvenv.cfg", "node_modules"))
 
 
 def _protege(p: Path) -> bool:
@@ -267,8 +277,10 @@ def _detail(files, src: Path) -> str:
 
 
 def _question_corbeille(a: dict):
-    """Accord demandé seulement pour une suppression, avec le compte exact ; '' = rien à demander."""
-    if fold(str(a.get("action") or "")) != "supprimer":
+    """Accord demandé pour une suppression, et pour vider des sous-dossiers entiers ; '' = rien à demander."""
+    action = fold(str(a.get("action") or "")).strip()
+    vide_tout = action in ("deplacer", "ranger", "trier") and a.get("sous_dossiers") and fold(str(a.get("types") or "")).strip() in TOUT
+    if action != "supprimer" and not vide_tout:
         return ""
     try:
         src, files, noms = _choisis(*(a.get(k) for k in ("dossier", "types", "taille_min_mo", "taille_max_mo",
@@ -278,6 +290,9 @@ def _question_corbeille(a: dict):
     if not files:
         return ""
     total = _mo(sum(st.st_size for _, st in files))
+    if vide_tout:
+        return (f"Je sors {_compte(len(files), noms)} de {_court(src)} et de tous ses sous-dossiers, d'accord ?",
+                ", ".join(str(p.relative_to(src)) for p, _ in files[:12]) + ("…" if len(files) > 12 else ""))
     return (f"J'envoie {_compte(len(files), noms)} de {_court(src)} à la corbeille, {total} ?",
             ", ".join(p.name for p, _ in files[:12]) + ("…" if len(files) > 12 else ""))
 
@@ -305,8 +320,9 @@ def _question_corbeille(a: dict):
 def trier_fichiers(dossier: str, action: str = "lister", types: str = "", taille_min_mo: float = 0,
                    taille_max_mo: float = 0, plus_vieux_que_jours: int = 0, nom_contient: str = "",
                    destination: str = "", par: str = "aucun", sous_dossiers: bool = False) -> str:
-    action = {"ranger": "deplacer", "trier": "deplacer", "compter": "lister"}.get(fold(action), fold(action))
-    par = fold(par or "aucun")
+    action = fold(action).strip()
+    action = {"ranger": "deplacer", "trier": "deplacer", "compter": "lister"}.get(action, action)
+    par = fold(par or "aucun").strip()
     try:
         if action not in ("lister", "deplacer", "copier", "supprimer"):
             raise Refus(f"action inconnue : {action}")
@@ -318,6 +334,8 @@ def trier_fichiers(dossier: str, action: str = "lister", types: str = "", taille
             return f"Aucun {noms[0]} ne correspond dans {_court(src)} : rien n'a bougé."
         if _protege(src):
             raise Refus(f"je ne range pas {_court(src)} : dossier du système ou dossier personnel entier")
+        if action != "copier" and _projet(src):
+            raise Refus(f"je ne range pas {_court(src)} : c'est le dossier d'un projet ou d'un logiciel, il ne marcherait plus")
         if len(files) > MAX_FICHIERS:
             raise Refus(f"{len(files)} fichiers d'un coup, c'est trop : précise les critères")
         if action == "supprimer":
@@ -325,9 +343,11 @@ def trier_fichiers(dossier: str, action: str = "lister", types: str = "", taille
         if not destination and par not in ("type", "date"):
             raise Refus("il manque la destination (par exemple documents/Archives), ou par = type")
         dest = _dossier(destination, creer=True) if destination else src
-        if dest != src and _protege(dest):
+        cle_usb = dest == Path(dest.anchor) and dest.anchor.lower() != Path.home().anchor.lower()     # racine d'un autre disque
+        if dest != src and _protege(dest) and not cle_usb:
             raise Refus(f"je ne range rien dans {dest}")
-        return _ranger(src, files, noms, dest, par, action)
+        with _VERROU:
+            return _ranger(src, files, noms, dest, par, action)
     except Refus as e:
         return f"ERREUR : {e}."
 
@@ -384,15 +404,27 @@ def _ranger(src: Path, files, noms, dest: Path, par: str, action: str) -> str:
         folder = dest / rayon if rayon else dest
         if folder == p.parent:
             continue
+        cible, souci = None, ""
         try:
+            st = p.stat()                                   # taille du moment : le fichier a pu finir de s'écrire
             dossier_pret(folder)
             cible = _unique(folder / p.name)
             (shutil.move if action == "deplacer" else shutil.copy2)(str(p), str(cible))
-            if not cible.is_file() or cible.stat().st_size != st.st_size or (action == "deplacer" and p.exists()):
-                rates.append((p, "non vérifié"))
-                continue
+            souci = "" if cible.is_file() and cible.stat().st_size == st.st_size else "non vérifié"
         except (OSError, shutil.Error, Refus) as e:
-            rates.append((p, getattr(e, "strerror", None) or type(e).__name__))
+            souci = "ouvert dans un autre logiciel" if isinstance(e, PermissionError) else \
+                getattr(e, "strerror", None) or type(e).__name__
+        if cible is not None and p.exists() and (souci or action == "deplacer" and cible.stat().st_size == p.stat().st_size):
+            # fichier verrouillé sous Windows : shutil.move a copié sans pouvoir retirer l'original. Pas de doublon.
+            try:
+                cible.unlink(missing_ok=True)
+            except OSError:
+                pass
+            souci = souci or "toujours à sa place"
+        elif souci and cible is not None and cible.is_file():
+            souci = ""                                      # l'original est parti, le fichier est bien arrivé
+        if souci:
+            rates.append((p, souci))
             continue
         faits.append((p, cible, st))
         rayons[rayon] = rayons.get(rayon, 0) + 1
@@ -407,15 +439,19 @@ def _ranger(src: Path, files, noms, dest: Path, par: str, action: str) -> str:
                 shutil.move(str(apres), str(avant))
             else:
                 perdus += 1
+        retirer_vides()
+        if perdus:                                          # dit ce qui est revenu ET ce qui manque
+            raise RuntimeError(f"{len(faits) - perdus} remis en place, mais {perdus} déplacé(s) ou renommé(s) depuis")
+
+    def retirer_vides() -> None:
         for d in reversed(crees):
             try:
                 d.rmdir()                                   # seulement s'il est vide
             except OSError:
                 pass
-        if perdus:
-            raise RuntimeError(f"{perdus} fichier(s) déplacé(s) ou renommé(s) depuis")
 
     if not faits:
+        retirer_vides()
         if rates:
             return f"ERREUR : rien n'a bougé. {rates[0][0].name} : {rates[0][1]}."
         return f"Tout est déjà rangé dans {_court(dest)} : rien n'a bougé."
@@ -673,6 +709,9 @@ def temps(v) -> int:
         s = number(t)
     if s is None and t in ("debut", "zero"):
         s = 0
+    m = re.fullmatch(r"(\d+\.\d+) ?(?:min|mn|minutes?)", t) if s is None else None
+    if m:
+        s = round(float(m[1]) * 60)
     if s is None:
         raise Refus(f"je ne comprends pas l'instant « {v} »")
     return s
@@ -829,11 +868,12 @@ def _duree(s: int) -> str:
 
 
 # --------------------------------------------------------------------------- 4. factures
-MONTANT = re.compile(r"(?<![\d.,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[,.](\d{1,2}))?(?!\d)(?![.,]\d)")
+MONTANT = re.compile(r"((?:(?<=[\s;,(\[])|^)[-−](?=\d))?(?<![\d.,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[,.](\d{1,2}))?(?!\d)(?![.,]\d)")
 
 
 def lire_montants(v) -> list[Decimal]:
-    """« 128,40, 76,15 et 310 » → [128.40, 76.15, 310] : la virgule collée à deux chiffres est décimale."""
+    """« 128,40, 76,15 et 310 » → [128.40, 76.15, 310] : la virgule collée à deux chiffres est décimale. « -20 » est un
+    avoir ; « facture 2 : » n'est pas un montant. Refus si un nombre reste incompris : jamais de total amputé."""
     if isinstance(v, (list, tuple)):
         out: list[Decimal] = []
         for x in v:
@@ -841,7 +881,14 @@ def lire_montants(v) -> list[Decimal]:
         return out
     # « 12 € 50 » et « 128 euros 40 » : dits à voix haute
     t = re.sub(r"(\d) ?(?:€|euros?) ?(\d{2})(?![\d,.])", r"\1,\2", str(v or ""))
-    return [Decimal(re.sub(r"\D", "", m[1]) + "." + (m[2] or "0")) for m in MONTANT.finditer(t)]
+    t = re.sub(r"(?<![\d.,])(?:\b(?:factures?|montant|ligne) )?(?:n ?[°o]\.? ?)?\d{1,4} ?[:=](?=\s*[-−]?\d)", " ", t, flags=re.I)
+    t = re.sub(r"(?<![\d.,])\d+(?:[.,]\d+)? ?(?:%|pour ?cent)", " ", t)     # un taux n'est pas un montant
+    t = re.sub(r"(?<![\d.,])(\d{1,3})((?:\.\d{3})+)(?=,\d{1,2}(?!\d)|(?:\.\d{3})*(?!\d|[.,]\d))", lambda m: m[0].replace(".", ""), t)
+    t = re.sub(r"(?<![\d.,])(\d{1,3})((?:,\d{3})+)(?=\.\d{1,2}(?!\d))", lambda m: m[0].replace(",", ""), t)      # 1,250.50
+    reste = MONTANT.sub(" ", t)
+    if re.search(r"\d", reste):
+        raise Refus(f"montant illisible : « {' '.join(re.findall(r'[0-9][0-9.,]*', reste))} »")
+    return [Decimal(("-" if m[1] else "") + re.sub(r"\D", "", m[2]) + "." + (m[3] or "0")) for m in MONTANT.finditer(t)]
 
 
 def _euros(d: Decimal) -> str:
@@ -873,6 +920,8 @@ def _fichier_cible(nom: str, dossier_defaut: str, ext: str) -> Path:
         folder = _known_folders()[dossier_defaut]
     else:
         folder = _dossier(raw[:len(raw) - len(parts[-1])].rstrip("\\/") or "/", creer=True)
+    if _protege(folder) and folder != Path.home():
+        raise Refus(f"je n'écris pas dans {folder}")
     name = re.sub(r'[<>:"|?*\x00-\x1f]', " ", parts[-1]).strip(" .") or "document"
     if not re.search(r"\.[A-Za-z]\w{1,4}$", name):
         name += ext
@@ -898,6 +947,8 @@ def calculer_et_noter(montants: str, tva: float | None = None, montants_en: str 
         taux = None if tva in (None, "") else Decimal(str(tva))
     except InvalidOperation:
         return "ERREUR : montants illisibles."
+    except Refus as e:
+        return f"ERREUR : {e}."
     if not vals:
         return "ERREUR : aucun montant reconnu dans la demande."
     if taux is not None and 0 < taux < 1:                   # 0,2 donné pour 20 %
@@ -925,22 +976,53 @@ def calculer_et_noter(montants: str, tva: float | None = None, montants_en: str 
         return f"ERREUR : {e}. {dit}."
     if p.suffix.lower() not in (".txt", ".md", ".csv", ".xlsx"):
         return f"ERREUR : je n'écris ce calcul que dans un .txt, .md, .csv ou .xlsx, pas {p.suffix}. {dit}."
-    p.parent.mkdir(parents=True, exist_ok=True)
-    existed = p.exists()
-    saved = annulation.backup(p) if existed else None
+    note = ""
     try:
-        if p.suffix.lower() == ".xlsx":
-            _calcul_excel(p, vals, taux, ttc, r, lignes[0], pct)
-        else:
-            avant = p.read_text(encoding="utf-8", errors="replace").rstrip() if existed else ""
-            p.write_text((avant + "\n\n" if avant else "") + "\n".join(lignes) + "\n", encoding="utf-8")
-    except OSError as e:
+        with _VERROU:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if p.suffix.lower() == ".xlsx" and _excel_fragile(p):
+                note = f" {p.name} contient des graphiques ou des images que j'abîmerais : je n'y touche pas."
+                p = _unique(p)
+            existed = p.exists()
+            saved = annulation.backup(p) if existed else None
+            if p.suffix.lower() == ".xlsx":
+                _calcul_excel(p, vals, taux, ttc, r, lignes[0], pct)
+            else:
+                _ajouter_texte(p, "\n".join(lignes))
+    except (OSError, Refus) as e:
         return f"ERREUR : {p.name} n'a pas pu être écrit ({e}). {dit}."
     if existed:
         annulation.record(f"ajout dans {p.name}", (lambda: annulation.restore(saved, p)) if saved else None)
     else:
         annulation.record(f"création de {p.name}", lambda: annulation.discard(p))
-    return f"{dit}, {'ajouté à la suite de' if existed else 'écrit dans'} {_court(p)}.{detail}"
+    return f"{dit}, {'ajouté à la suite de' if existed else 'écrit dans'} {_court(p)}.{note}{detail}"
+
+
+def _ajouter_texte(p: Path, texte: str) -> None:
+    """Ajoute à la fin sans réécrire ce qui précède, dans l'encodage du fichier (Bloc-notes : UTF-8, UTF-16 ou ANSI)."""
+    avant = p.read_bytes() if p.exists() else b""
+    code = "utf-16-le" if avant.startswith(b"\xff\xfe") else "utf-16-be" if avant.startswith(b"\xfe\xff") else "utf-8"
+    if code == "utf-8":
+        try:
+            avant.decode("utf-8")
+        except UnicodeDecodeError:
+            code = "cp1252"
+    fin = avant.decode(code, "replace")[-2:]
+    saut = "" if not avant else "\n" if fin.endswith("\n") else "\n\n"
+    with open(p, "ab") as f:
+        f.write((saut + texte + "\n").replace("\n", os.linesep).encode(code, "replace"))
+
+
+def _excel_fragile(p: Path) -> bool:
+    """openpyxl perd les graphiques, images et macros d'un classeur existant."""
+    import zipfile
+    if not p.exists():
+        return False
+    try:
+        with zipfile.ZipFile(p) as z:
+            return any(n.startswith(("xl/charts/", "xl/drawings/", "xl/media/", "xl/pivotTables/")) for n in z.namelist())
+    except zipfile.BadZipFile:
+        raise Refus("ce n'est pas un vrai classeur Excel") from None
 
 
 def _calcul_excel(p: Path, vals, taux, ttc: bool, r: dict, titre: str, pct: str) -> None:
@@ -1063,6 +1145,9 @@ def _propre(s: str) -> str:
 def _cellule(v: str):
     """« 1 250,50 € » → 1250.5 ; un code postal, un téléphone ou une date restent du texte."""
     t = _propre(str(v)).strip()
+    if t.startswith("="):                                   # un fichier Excel n'enregistre que les noms anglais
+        return re.sub(r"\b(SOMME|MOYENNE|ARRONDI|NB|SI)(?=\()", lambda m: {"SOMME": "SUM", "MOYENNE": "AVERAGE", "ARRONDI": "ROUND",
+                      "NB": "COUNT", "SI": "IF"}[m[1].upper()], t, flags=re.I).replace(";", ","), ""
     m = re.fullmatch(r"(-?\d{1,3}(?:[ \u00a0\u202f]\d{3})+|-?\d+)(?:[.,](\d+))?\s*(€|%)?", t)
     if not m or re.fullmatch(r"0\d+", m[1]) or len(re.sub(r"\D", "", m[1])) > 12:
         return t, ""
@@ -1227,13 +1312,19 @@ def creer_document(type: str, titre: str, contenu: str = "", dossier: str = "doc
     titre = " ".join(_propre(str(titre or "")).split()) or "Document"
     base = titre[:-len(ext)] if titre.lower().endswith(ext) else titre
     nom = re.sub(r'[<>:"/\\|?*]', " ", base)
-    nom = " ".join(nom.split()).strip(" .")[:90] or "Document"
+    nom = " ".join(nom.split()).strip(" .")[:90].strip(" .") or "Document"
+    p = None
+    if re.fullmatch(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", nom, re.I):
+        nom = "Document " + nom                             # noms réservés par Windows
     try:
         folder = _dossier(dossier or "documents", creer=True)
         if _protege(folder) and folder != Path.home():
             raise Refus(f"je n'écris pas dans {folder}")
         folder.mkdir(parents=True, exist_ok=True)
-        p = _unique(folder / (nom + ext))
+        with _VERROU:
+            libre = _unique(folder / (nom + ext))
+            libre.touch(exist_ok=False)                     # le nom est pris : un autre appel n'écrira pas dessus
+            p = libre
         texte = _contenu(contenu)
         blocs = _blocs(texte)
         if blocs and blocs[0][0] == "titre" and _norm(blocs[0][2]) == _norm(base):
@@ -1248,7 +1339,12 @@ def creer_document(type: str, titre: str, contenu: str = "", dossier: str = "doc
             p.write_text(texte if texte.endswith("\n") or not texte else texte + "\n", encoding="utf-8")
     except Refus as e:
         return f"ERREUR : {e}."
-    except OSError as e:
+    except Exception as e:
+        try:                                                # pas de fichier vide laissé derrière
+            if p is not None:
+                p.unlink(missing_ok=True)
+        except OSError:
+            pass
         return f"ERREUR : le document n'a pas pu être écrit : {e}"
     if not p.is_file() or (ext != ".txt" and not p.stat().st_size):
         return f"ERREUR : le document n'est pas là : {p}"
