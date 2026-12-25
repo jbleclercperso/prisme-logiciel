@@ -827,6 +827,14 @@ def ordre_direct(kind: str, g: dict, orig: str):
         demande = (g.get("x") or g.get("x2") or "").strip()
         if len(demande.split()) < 2:
             return None
+        from .direct import fold                        # 0.45 : « je veux un outil pour percer du béton » n'est pas une appli
+        fd, fo = fold(demande), fold(orig)
+        if re.search(r"\b(?:percer|visser|couper|scier|poncer|clouer|serrer|desserrer|souder|decouper|carreler|peindre|bricoler|"
+                     r"jardiner|tondre|tailler|demonter|deboucher|beton|carrelage|parquet|placo)\b", fd):
+            return None
+        if not re.match(r"\W*(?:jarvis\W*)?(?:cree|fais|genere|construis|developpe|programme|code)", fo) and not re.match(
+                r"(?:pour|qui|de (?:calcul|suivi|conversion|gestion)|\w+ (?:pour|qui))\b", fd):
+            return None
         return Order(kind, "outil_perso", {"action": "creer", "demande": orig}, "", verbatim=True)
     if kind == "applis_installer":
         if lire_brouillon() is None:

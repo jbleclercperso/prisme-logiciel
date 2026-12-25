@@ -475,16 +475,18 @@ def _final_from_status(config: dict, run_id: str) -> dict | None:
 # Ce qui part droit chez Hermes sans passer par le cerveau : un travail à construire ou une recherche à mener.
 _OBJET = (r"(?:appli(?:cation)?s?|logiciels?|programmes?|scripts?|sites?(?: web| internet)?|pages? web|jeux?|"
           r"outils?|extensions?|bots?|macros?|modeles? 3d|projets?|bases? de donnees|tableurs?|api)")
+# 0.45 : le verbe en tête, sur la phrase nettoyée (« comment on code un site ? » reste au cerveau).
 COMPLEXE = re.compile(
-    r"\b(?:cree|creer|fabrique|construis|developpe|programme|code|ecris|genere|monte)(?:[- ]moi)?"
+    r"^(?:cree|creer|fabrique|construis|developpe|programme|code|ecris|genere|monte(?= moi))(?:[- ]moi)?"
     r" (?:une?|le|la|les|des|mon|ma) (?:(?:petite?|nouvelle|nouveau|nouvel|simple|vraie?|jolie?|mini|grosse?|gros) )?"
     + _OBJET + r"\b"
-    r"|\b(?:recherche|enquete|etude|veille) (?:approfondie|complete|detaillee|poussee)\b"
-    r"|\bfais(?:[- ]moi)? (?:une|des) recherches? (?:sur internet|sur le web|en ligne|approfondie|complete)\b"
-    r"|\b(?:dans|avec|sous) blender\b|\bmodele 3d\b"
-    r"|\b(?:corrige|debogue|repare|teste|compile|lance les tests de) (?:le|la|les|mon|ma|mes|ce|cet|cette) "
+    r"|^(?:fais|lance|mene|realise|prepare|cherche|je voudrais|il me faut)\b.{0,20}?\b(?:recherches?|enquete|etude|veille) "
+    r"(?:approfondies?|completes?|detaillees?|poussees?)\b"
+    r"|^(?:fais|cree|modelise|genere|construis|ajoute|ouvre|dans|avec|sous)\b.*\b(?:(?:dans|avec|sous) blender|modele 3d)\b"
+    r"|^(?:dans|avec|sous) blender\b"
+    r"|^(?:corrige|debogue|repare|teste|compile|lance les tests de) (?:le|la|les|mon|ma|mes|ce|cet|cette) "
     r"(?:\w+ ){0,2}?(?:bug|bogue|code|script|programme|projet|appli(?:cation)?|site|tests?)\b"
-    r"|\b(?:installe|configure|mets en place) (?:\w+ ){0,4}?(?:puis|et ensuite|et apres)\b")
+    r"|^(?:installe|configure|mets en place) (?:\w+ ){0,4}?(?:puis|et ensuite|et apres)\b")
 EXPLICITE = re.compile(r"^(?:jarvis[ ,]+)?(?:demande|confie|passe|donne|envoie)(?: (?:ca|cela|le|la|ce travail))? "
                        r"a hermes\b[ ,:]*(?:de |d')?|^(?:jarvis[ ,]+)?(?:avec|par|via) hermes[ ,:]+|^hermes[ ,:]+")
 
@@ -501,8 +503,12 @@ def route(text: str, config: dict) -> str | None:
     if m:
         rest = orig[m.end():].strip(" ,.:")
         return rest or None
-    if s.get("aiguillage", True) and COMPLEXE.search(f):
-        return orig
+    if s.get("aiguillage", True):
+        from .direct import RECIT, debut, nettoyer
+        from .projets import PAS_LOGICIEL
+        f2 = fold(nettoyer(orig))
+        if COMPLEXE.search(f2) and not RECIT.match(fold(debut(orig))) and not PAS_LOGICIEL.search(f2):
+            return orig
     return None
 
 

@@ -5,6 +5,9 @@
 correspondre à un modèle connu ; au moindre doute (phrase composée, logiciel inconnu, procédure à
 paramètres, première personne à reformuler, erreur de l'outil), on renvoie None et le cerveau s'en occupe
 comme avant. Le cerveau est mis au courant de ce qui a été fait sans lui, à sa demande suivante.
+
+0.45 : le début de phrase est nettoyé (« euh, tu peux m'ouvrir… »), les ordres enchaînés sont exécutés d'affilée
+(enchainer), et ce qui n'est pas direct est rendu au cerveau au lieu d'être perdu. Banc : tests/banc_routage.py.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import os
 import re
 import threading
 import time
+import datetime as dt
 import unicodedata
 from dataclasses import dataclass, field
 
@@ -64,6 +68,19 @@ def number(text: str) -> int | None:
 
 UNIT = r"(?:secondes?|sec|s|minutes?|min|mn|heures?|h)"
 HEURE = (rf"(?:midi|minuit|(?:\d{{1,2}}|{NUM}) ?(?:h|heures?)(?: ?(?:\d{{2}}|{NUM}|et quart|et demie?|moins le quart))?)")
+HEURE_DITE = rf"{HEURE}(?: (?:du matin|du soir|de l'apres midi|pile|precises?))?"
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+        "novembre", "décembre"]
+_J, _M = "|".join(JOURS), "|".join(fold(m) for m in MOIS)
+_MOMENT = r"(?: (?:matin|midi|apres midi|soir))"
+JOUR = (rf"(?:apres demain{_MOMENT}?|demain{_MOMENT}?|aujourd'hui|ce matin|ce midi|cet apres midi|ce soir|"
+        rf"(?:le |ce )?(?:{_J})(?: prochain)?(?: (?:\d{{1,2}}|1er|premier)(?: (?:{_M}))?)?{_MOMENT}?|"
+        rf"le (?:\d{{1,2}}|1er|premier) (?:{_M}))")
+QUEL_JOUR = rf"(?:aujourd'hui|avant hier|hier|{JOUR})"
+QUAND_METEO = (rf"(?: (?:de |d'|pour |du )?(?:aujourd'hui|jour|apres demain|demain(?: matin| soir| apres midi)?|ce soir|cet apres midi|"
+               rf"ce matin|cette semaine|la semaine|(?:ce |le )?week end|(?:ce |le )?(?:{_J})(?: prochain)?))")
+MACHINE = r"(?:(?:le|mon) (?:pc|systeme|portable|windows)|l'ordinateur(?: portable)?|l'ordi|mon ordi(?:nateur)?|la machine|windows)"
 DURATION = (rf"(?:une demi heure|un quart d'heure|trois quarts d'heure|"
             rf"{NUM}\s*{UNIT}(?:\s+(?:et\s+)?{NUM}(?:\s*{UNIT})?)?(?:\s+et\s+demie?)?)")
 
@@ -97,6 +114,79 @@ def seconds(text: str) -> int | None:
     return total
 
 
+# --------------------------------------------------------------------------- sites connus (0.45)
+# noms dits (collés, sans accents) | nom à dire | adresse | recherche ({} : la demande) ; « * » : le logiciel d'abord
+_SITES = """
+youtube,you tube|YouTube|https://www.youtube.com|youtube
+google,internet,le web|Google|https://www.google.fr|google
+googlemaps,maps,googlemap|Google Maps|https://www.google.com/maps|maps
+amazon,amazone|Amazon|https://www.amazon.fr|amazon
+wikipedia,wiki|Wikipédia|https://fr.wikipedia.org|wikipedia
+gmail,messagerie|Gmail|https://mail.google.com|https://mail.google.com/mail/u/0/#search/{}
+leboncoin,boncoin|Leboncoin|https://www.leboncoin.fr|https://www.leboncoin.fr/recherche?text={}
+vinted|Vinted|https://www.vinted.fr|https://www.vinted.fr/catalog?search_text={}
+ebay|eBay|https://www.ebay.fr|https://www.ebay.fr/sch/i.html?_nkw={}
+cdiscount|Cdiscount|https://www.cdiscount.com|https://www.cdiscount.com/search/10/{}.html
+fnac|la Fnac|https://www.fnac.com|https://www.fnac.com/SearchResult/ResultList.aspx?Search={}
+darty|Darty|https://www.darty.com|https://www.darty.com/nav/recherche?text={}
+ikea|IKEA|https://www.ikea.com/fr/fr/|https://www.ikea.com/fr/fr/search/?q={}
+leroymerlin|Leroy Merlin|https://www.leroymerlin.fr|https://www.leroymerlin.fr/search?q={}
+castorama|Castorama|https://www.castorama.fr|https://www.castorama.fr/search?term={}
+decathlon|Decathlon|https://www.decathlon.fr|https://www.decathlon.fr/search?Ntt={}
+aliexpress|AliExpress|https://fr.aliexpress.com|
+facebook|Facebook|https://www.facebook.com|https://www.facebook.com/search/top?q={}
+messenger|Messenger|https://www.messenger.com|
+instagram,insta|Instagram|https://www.instagram.com|
+tiktok|TikTok|https://www.tiktok.com|https://www.tiktok.com/search?q={}
+twitter,x|X|https://x.com|https://x.com/search?q={}
+linkedin|LinkedIn|https://www.linkedin.com|
+reddit|Reddit|https://www.reddit.com|https://www.reddit.com/search/?q={}
+pinterest|Pinterest|https://www.pinterest.fr|https://www.pinterest.fr/search/pins/?q={}
+whatsapp*|WhatsApp|https://web.whatsapp.com|
+netflix*|Netflix|https://www.netflix.com|https://www.netflix.com/search?q={}
+primevideo*|Prime Video|https://www.primevideo.com|
+disneyplus,disney+,disney*|Disney+|https://www.disneyplus.com|
+twitch*|Twitch|https://www.twitch.tv|https://www.twitch.tv/search?term={}
+spotify*|Spotify|https://open.spotify.com|https://open.spotify.com/search/{}
+deezer*|Deezer|https://www.deezer.com|https://www.deezer.com/search/{}
+arte|Arte|https://www.arte.tv/fr/|
+francetv,francetelevisions|France TV|https://www.france.tv|
+allocine|AlloCiné|https://www.allocine.fr|https://www.allocine.fr/rechercher/?q={}
+marmiton|Marmiton|https://www.marmiton.org|https://www.marmiton.org/recettes/recherche.aspx?aqt={}
+chatgpt*|ChatGPT|https://chatgpt.com|
+github|GitHub|https://github.com|https://github.com/search?q={}
+huggingface|Hugging Face|https://huggingface.co|https://huggingface.co/models?search={}
+civitai|Civitai|https://civitai.com|
+googledrive,drive|Google Drive|https://drive.google.com|
+googleagenda,googlecalendar|Google Agenda|https://calendar.google.com|
+googlephotos|Google Photos|https://photos.google.com|
+googletraduction,googletranslate|Google Traduction|https://translate.google.com/?hl=fr|https://translate.google.com/?hl=fr&sl=auto&tl=fr&text={}
+paypal|PayPal|https://www.paypal.com/fr|
+doctolib|Doctolib|https://www.doctolib.fr|
+ameli,securitesociale,assurancemaladie|Ameli|https://www.ameli.fr|
+impots,impotsgouv,impot|les impôts|https://www.impots.gouv.fr|
+caf|la CAF|https://www.caf.fr|
+francetravail,poleemploi|France Travail|https://www.francetravail.fr|
+laposte|La Poste|https://www.laposte.fr|
+sncf,sncfconnect|SNCF Connect|https://www.sncf-connect.com|
+blablacar|BlaBlaCar|https://www.blablacar.fr|
+booking|Booking|https://www.booking.com|https://www.booking.com/searchresults.fr.html?ss={}
+airbnb|Airbnb|https://www.airbnb.fr|
+meteofrance|Météo-France|https://meteofrance.com|
+marinetraffic|MarineTraffic|https://www.marinetraffic.com|
+pagesjaunes|Pages Jaunes|https://www.pagesjaunes.fr|
+lemonde|Le Monde|https://www.lemonde.fr|
+lefigaro|Le Figaro|https://www.lefigaro.fr|
+ouestfrance|Ouest-France|https://www.ouest-france.fr|
+franceinfo|France Info|https://www.francetvinfo.fr|
+lequipe|L'Équipe|https://www.lequipe.fr|
+"""
+SITES = {n.rstrip("*").replace(" ", ""): (label, url, cherche, noms.endswith("*"))
+         for noms, label, url, cherche in (x.split("|") for x in _SITES.strip().splitlines()) for n in noms.split(",")}
+SITES_DITS = "google maps|le bon coin|leroy merlin|you ?tube|" + "|".join(sorted(SITES, key=len, reverse=True)).replace("+", r"\+")
+NAVIGATEUR = ("google", "youtube", "maps", "amazon", "wikipedia")      # recherches connues de l'outil recherche_navigateur
+
+
 # --------------------------------------------------------------------------- modèles de phrases
 VERBS = {"mets": "mettre", "monte": "monter", "baisse": "baisser", "augmente": "augmenter", "diminue": "diminuer",
          "coupe": "couper", "remets": "remettre", "regle": "regler", "ouvre": "ouvrir", "lance": "lancer",
@@ -106,14 +196,39 @@ VERBS = {"mets": "mettre", "monte": "monter", "baisse": "baisser", "augmente": "
          "retablis": "retablir", "libere": "liberer", "vide": "vider", "decharge": "decharger",
          "redemarre": "redemarrer", "reduis": "reduire", "fixe": "fixer", "donne": "donner", "dis": "dire",
          "ferme": "fermer", "quitte": "quitter", "verrouille": "verrouiller", "cherche": "chercher",
-         "recherche": "rechercher", "montre": "montrer", "affiche": "afficher", "lis": "lire", "prends": "prendre"}
+         "recherche": "rechercher", "montre": "montrer", "affiche": "afficher", "lis": "lire", "prends": "prendre",
+         "eteins": "eteindre", "annule": "annuler", "supprime": "supprimer", "enleve": "enlever", "reveille": "reveiller",
+         "repete": "repeter", "trouve": "trouver", "envoie": "envoyer", "va": "aller", "regarde": "regarder",
+         "installe": "installer", "telecharge": "telecharger", "pousse": "pousser", "verifie": "verifier",
+         "consulte": "consulter", "rallume": "rallumer", "accelere": "accelerer", "cree": "creer", "ecris": "ecrire",
+         "redige": "rediger", "raconte": "raconter", "explique": "expliquer", "resume": "resumer", "traduis": "traduire",
+         "imprime": "imprimer", "clique": "cliquer", "copie": "copier", "colle": "coller", "tape": "taper", "joue": "jouer",
+         "range": "ranger", "trie": "trier", "deplace": "deplacer", "renomme": "renommer", "enregistre": "enregistrer",
+         "sauvegarde": "sauvegarder", "reponds": "repondre", "appelle": "appeler", "reserve": "reserver",
+         "commande": "commander", "calcule": "calculer", "compare": "comparer", "corrige": "corriger", "agrandis": "agrandir",
+         "descends": "descendre", "remonte": "remonter", "developpe": "developper", "genere": "generer", "code": "coder",
+         "construis": "construire", "fabrique": "fabriquer", "prepare": "preparer", "selectionne": "selectionner",
+         "bascule": "basculer", "repasse": "repasser", "utilise": "utiliser", "reviens": "revenir", "reste": "rester",
+         "change": "changer", "active": "activer", "desactive": "desactiver", "continue": "continuer", "liste": "lister"}
+# formes parlées ramenées à l'ordre : « ouvrir », « tu ouvres », « que tu mettes », « ouvrez »
+FORMES = {f: imp for imp, inf in VERBS.items() for f in
+          ([inf] + ([inf[:-2] + "es", inf[:-2] + "ez"] if inf.endswith("er") and imp != "va" else []))}
+FORMES.update({f: imp for imp, formes in {
+    "ouvre": "ouvres ouvrez", "mets": "mettes mettez met", "remets": "remettes remettez remet", "fais": "fasses faites fait",
+    "refais": "refasses refaites", "lis": "lises lisez", "prends": "prennes prenez", "reprends": "reprennes reprenez",
+    "va": "vas ailles", "dis": "dises dites", "eteins": "eteignes eteignez", "retablis": "retablisses retablissez",
+    "reduis": "reduises reduisez", "ecris": "ecrives ecrivez", "reponds": "repondes repondez", "previens": "previennes prevenez",
+    "retiens": "retiennes retenez", "traduis": "traduises traduisez", "appelle": "appelles", "rappelle": "rappelles",
+    "construis": "construises", "agrandis": "agrandisses", "descends": "descendes descendez", "reviens": "reviennes revenez",
+}.items() for f in formes.split()})
+FORMES["rester"] = "reste"
 
 
 def v(*names: str) -> str:
-    return "(?:" + "|".join(f"{n}|{VERBS.get(n, n)}" for n in names) + ")"
+    return "(?:" + "|".join(f"{n}|{VERBS.get(n, n)}" for n in names) + r")\b"       # \b : « fermer » n'est pas « ferme » + « r »
 
 
-PRE = r"(?:(?:est ce que )?(?:tu peux|tu pourrais|peux tu|pourrais tu|tu veux bien|vas y|allez|stp|s'il te plait)(?: me| m')?\s+)?"
+PRE = r"(?:(?:est ce que )?(?:tu peux|tu pourrais|peux tu|pourrais tu|tu veux bien|vas y|allez|stp|s'il te plait)(?:,? me\s+| m'\s*|\s+))?"
 SUF = r"(?:\s*,?\s*(?:s'il te plait|s'il vous plait|stp|svp|merci|jarvis|please))*"
 
 
@@ -153,29 +268,60 @@ RULES = [
                       r"reponds(?: moi)? (?:a voix haute|a la voix|en parlant)|avec la voix")),
     ("gros_installer", full(rf"{v('installe', 'telecharge', 'mets', 'prends')}(?: moi)? (?:le|un) (?:gros|grand|plus gros) modele"
                             r"(?: local)?(?: de 27 milliards| 27 milliards)?")),
-    ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?plus fort")),
-    ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}|(?:un peu )?moins fort")),
-    ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse')} )?(?:le )?(?:volume|son) a (?P<n>{NUM})(?: ?%| pour ?cent)?")),
-    ("muet", full(rf"{v('coupe')} (?:le son|le volume)|{v('mets')} (?:le son )?en sourdine|sourdine|"
-                  rf"{v('remets', 'retablis')} le son")),
-    ("pause", full(rf"(?:{v('mets')} )?(?:la musique |la video |la lecture )?(?:en )?pause|pause (?:la musique|la video)|"
-                   rf"{v('reprends', 'relance', 'remets')} (?:la lecture|la musique|la video)")),
+    ("volume_haut", full(rf"{v('monte', 'augmente')}{LOUDER} (?:le volume|le son){LOUDER}(?: un petit peu)?|"
+                         rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?plus fort|{v('monte', 'augmente')} un peu|"
+                         r"(?:c'est |le son est )?pas assez fort")),
+    ("volume_bas", full(rf"{v('baisse', 'diminue', 'reduis')}{LOUDER} (?:le volume|le son){LOUDER}(?: un petit peu)?|"
+                        rf"(?:{v('mets')} )?(?:le (?:son|volume) )?(?:un peu |encore )?moins fort|{v('baisse', 'diminue')} un peu|"
+                        r"(?:c'est |le son est )?(?:un peu |beaucoup |vraiment )?trop fort")),
+    ("volume_niveau", full(rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse', 'pousse')} )?(?:moi )?(?:le )?(?:volume|son)(?: (?:a|sur|jusqu'a))? "
+                           rf"(?P<n>{NUM})(?: ?%| pour ?cent)?|"
+                           rf"(?:{v('mets', 'regle', 'fixe', 'monte', 'baisse', 'pousse')} )?(?:moi )?(?:le )?(?:volume|son) "
+                           r"(?P<x>(?:au |a |a la )?(?:max(?:imum)?|fond|bloc|moitie|min(?:imum)?|plus fort|plus bas)(?: possible)?)")),
+    ("muet", full(rf"{v('coupe')} (?:le son|le volume)|{v('mets')} (?:le son )?en sourdine|sourdine")),
+    ("son_remis", full(rf"{v('remets', 'retablis', 'rallume')}(?: moi)? (?:le son|le volume)")),
+    ("lecture", full(rf"{v('reprends', 'relance', 'remets')} (?:la lecture|la musique|la video|le film)")),
+    ("pause", full(rf"(?:{v('mets')} )?(?:la musique |la video |la lecture |le film )?(?:en |sur )?pause|pause (?:la musique|la video)")),
     ("stop", full(rf"{v('arrete', 'coupe')} la musique")),
     ("suivant", full(rf"(?:{v('passe')} (?:a la |au )?|{v('mets')} la )?(?:chanson |musique |piste |morceau |titre |video )?suivante?|"
                      rf"{v('passe')} (?:a la suivante|au suivant)")),
     ("precedent", full(rf"(?:{v('mets', 'remets')} la )?(?:chanson |musique |piste |morceau |titre |video )?precedente?")),
-    ("heure", full(r"quelle heure (?:est il|il est|qu'il est)|il est quelle heure|(?:tu as |tu peux me donner |"
-                   rf"{v('donne', 'dis')} moi )?l'heure|quelle heure")),
-    ("date", full(r"(?:on est|nous sommes|c'est) quel jour(?: aujourd'hui)?|quel jour (?:on est|sommes nous|est on|nous sommes)"
-                  r"(?: aujourd'hui)?|quelle est la date(?: d'aujourd'hui)?|quelle date (?:on est|sommes nous)|"
-                  r"on est le combien")),
+    ("heure", full(r"(?:quelle heure (?:est il|il est|qu'il est|c'est)|(?:il est|c'est) quelle heure|"
+                   rf"(?:(?:est ce que )?tu as |t'as |as tu |{v('donne', 'dis')} (?:moi )?)?l'heure(?: qu'il est)?|quelle heure)"
+                   r"(?: (?P<p>a|au|aux|en|de|a la|en ce moment a) (?P<ville>[a-z][a-z' ]{2,30}?))?")),
+    ("date", full(rf"(?:on est|on sera|on etait|nous sommes|c'est|ce sera|c'etait) (?:quel jour|le combien|quelle date)(?: (?P<j>{QUEL_JOUR}))?|"
+                  r"quel(?:le)? (?:jour|date) (?:on est|on sera|on etait|sommes nous|est on|nous sommes|sera t on|c'est|ce sera)"
+                  rf"(?: (?P<j2>{QUEL_JOUR}))?|(?P<j3>{QUEL_JOUR}),? (?:on est|on sera|on etait|c'est|ce sera) (?:quel jour|le combien|quelle date)|"
+                  rf"(?:(?:c'est quoi|quelle est|quelle sera|{v('donne', 'dis')} (?:moi )?) ?)la date(?: (?:de |d')?(?P<j4>{QUEL_JOUR}))?")),
+    ("annee", full(r"(?:on est|nous sommes) en quelle annee|quelle annee (?:on est|sommes nous|est on)|(?:on est )?en quelle annee")),
     ("minuteur", full(rf"(?:{v('mets', 'lance', 'programme', 'demarre', 'regle', 'fais')} (?:moi )?)?un (?:minuteur|chrono|compte a rebours|timer) "
                       rf"(?:de |d'|pour |sur )?(?P<d>{DURATION})(?: (?:pour|de|d') ?(?P<m>.+))?|"
-                      rf"minuteur (?:de |d')?(?P<d2>{DURATION})(?: (?:pour|de|d') ?(?P<m2>.+))?|"
-                      rf"{v('previens', 'rappelle')} moi dans (?P<d3>{DURATION})(?: (?:pour|de|d'|qu') ?(?P<m3>.+))?")),
+                      rf"(?:minuteur|chrono) (?:de |d')?(?P<d2>{DURATION})(?: (?:pour|de|d') ?(?P<m2>.+))?|"
+                      rf"(?:{v('mets', 'lance', 'programme')} (?:moi )?)?(?P<d4>{DURATION}) (?:au|sur le|de) (?:minuteur|chrono)|"
+                      rf"{v('previens', 'rappelle', 'reveille')} moi dans (?P<d3>{DURATION})(?: (?:pour|de|d'|qu') ?(?P<m3>.+))?")),
+    ("reveil", full(rf"{v('reveille')} moi (?:(?P<j>{JOUR}) )?(?:a|pour|vers) (?P<h>{HEURE_DITE})(?: (?P<j2>{JOUR}))?|"
+                    rf"(?:{v('mets', 'programme', 'regle', 'lance', 'ajoute')} (?:moi )?)?(?:(?:un |le |mon |une |l')?(?:reveil|alarme)) "
+                    rf"(?:(?:pour )?(?P<j3>{JOUR}) )?(?:a|pour|vers) (?P<h2>{HEURE_DITE})(?: (?P<j4>{JOUR}))?")),
+    ("rappel_annuler", full(rf"(?:{v('annule', 'arrete', 'supprime', 'enleve', 'coupe')}|stoppe)(?: moi)? (?:(?P<tous>tou(?:s|tes)) (?:les |mes )|le |mon |l'|la |les |mes )"
+                            r"(?P<q>minuteurs?|chronos?|reveils?|alarmes?|rappels?)(?: (?:de |du |des |pour |sur |d')+(?P<x>.+))?")),
+    ("rappel_reste", full(r"(?:(?:il )?reste combien(?: de temps| de minutes)?|combien (?:de temps |de minutes )?(?:il |ca )?reste(?: t il)?)"
+                          r"(?P<x> (?:au|sur le|pour le|avant la fin du|sur) (?:minuteur|chrono|reveil|rappel|four))?|"
+                          r"(?P<x2>(?:il )?en est ou le (?:minuteur|chrono)|ou en est (?:le|mon) (?:minuteur|chrono)|(?:le|mon) (?:minuteur|chrono) en est ou)")),
+    ("repete", full(rf"{v('repete')}(?: moi (?:ca|ce que tu (?:as|viens de) dire?t?))?(?: ca)?|redis(?: le| moi ca| ca)|"
+                    r"(?:qu'est ce que tu (?:as dit|viens de dire|disais|dis)|tu (?:as|viens de) (?:dit|dire) quoi|t'as dit quoi|tu disais(?: quoi)?|"
+                    r"j'ai pas (?:entendu|bien entendu)|je n'ai pas (?:entendu|bien entendu)|pardon,? tu as dit quoi)")),
+    ("continue", full(rf"{v('continue')}|(?:dis |lis )?la suite|finis ta phrase|{v('reprends')} ou tu en etais")),
+    ("eteindre", full(rf"{v('eteins', 'arrete', 'coupe')} {MACHINE}(?: dans (?P<d>{DURATION}))?")),
+    ("redemarrer", full(rf"{v('redemarre', 'relance')} {MACHINE}(?: dans (?P<d>{DURATION}))?")),
+    ("alim_annuler", full(rf"{v('annule', 'arrete')} (?:l'extinction|l'arret|le redemarrage)(?: du pc| de l'ordinateur)?|"
+                          rf"(?:n')?(?:eteins|arrete|redemarre) (?:pas|plus) {MACHINE}")),
+    ("mails", full(rf"(?:{v('lis', 'donne', 'affiche', 'montre', 'regarde', 'verifie', 'consulte')}(?: moi)? )?(?:mes|les|mon) (?P<n>nouveaux |nouveau )?"
+                   r"(?:derniers? )?(?:mails?|e mails?|courriels?|courrier)(?: (?:recus|non lus|du jour|d'aujourd'hui))?|"
+                   r"(?:est ce que )?(?P<n2>j'ai|j'ai recu|il y a|ai je recu|ai je) (?:des |de |un |du )?(?:nouveaux? |nouvel )?"
+                   r"(?:mails?|e mails?|courriels?|courrier)(?: non lus?)?(?: aujourd'hui| ce matin| la)?")),
     ("retenir", full(rf"{v('retiens', 'note')} (?:bien )?(?:que|qu') ?(?P<x>.+)|souviens toi (?:que|qu') ?(?P<x2>.+)")),
     ("tache", full(rf"{v('ajoute', 'note', 'mets')} (?P<x>.+?) (?:a|dans|sur) (?:ma|la|mes) "
-                   r"(?:liste(?: de choses a faire| des taches| de taches| de trucs a faire)?|taches|choses a faire|todo)")),
+                   r"(?:liste(?: de choses a faire| des taches| de taches| de trucs a faire| (?:de |des )courses?)?|taches|choses a faire|todo)")),
     ("profil", full(rf"(?:{v('passe', 'mets', 'bascule', 'repasse', 'prends', 'utilise', 'change')} (?:toi )?)?"
                     r"(?:en |au |sur |le |pour le )?(?:mode|profil|modele) (?P<x>[a-z' ]{3,30})")),
     ("encore", full(r"encore(?: une fois| un peu| un coup| plus)?|(?:une )?autre fois")),
@@ -208,8 +354,8 @@ RULES = [
     ("ressources_liberer", full(rf"{v('libere', 'vide', 'decharge')} (?:la |de la )?(?:memoire de la )?(?:carte graphique|carte|vram)|"
                                 rf"{v('fais')} de la place sur la carte(?: graphique)?")),
     # artefacts (0.39) : les plus gros fichiers, affichés dans la fenêtre d'aperçu sans passer par le modèle
-    ("calcul", full(r"(?:combien (?:font|fait|ca fait)|calcule(?: moi)?|ca fait combien) (?P<a>[\d ,.]+|" + NUM + r") "
-                    r"(?P<op>fois|x|multiplie par|plus|\+|moins|-|divise par|sur) (?P<b>[\d ,.]+|" + NUM + r")")),
+    ("calcul", full(r"(?P<t>(?:combien (?:font|fait|ca fait)|calcule(?: moi)?|ca fait combien|c'est combien|c'est quoi|quelle est|donne moi)? ?"
+                    r"(?P<x>(?:la |le |\d|(?:" + _WORD + r")\b).{2,60}))")),
     ("machine_ram", full(r"combien (?:de |d')?(?:ram|rame|memoire(?: vive)?) (?:il me reste|il reste|reste t il|j'ai(?: de libre)?|"
                          r"est (?:utilisee|libre|prise|occupee)|de libre|libre)|(?:il me reste|il reste) combien de (?:ram|memoire)")),
     ("gros_dossiers", full(rf"(?:(?:quels|quel) (?:sont|est) |{v('montre', 'donne', 'liste', 'affiche', 'dis', 'trouve', 'cherche')}"
@@ -263,11 +409,13 @@ RULES = [
     ("studio_comfy", full(rf"{v('demarre', 'lance', 'allume', 'relance')}(?: moi)? comfy ?ui(?: (?:dans|avec|par) le studio)?")),
     ("projet_versions", full(rf"(?:quelles sont|{v('montre', 'liste', 'donne')}(?: moi)?) les versions(?: du projet)?")),
     # 0.40 : encore plus d'ordres sans modèle
-    ("meteo", full(rf"(?:(?:quel temps|quelle meteo)(?: (?:fait il|il fait|fera t il|il fera|va t il faire|on a|on aura|"
-                   rf"qu'il fait|qu'il fera|il va faire))?|(?:{v('donne', 'dis', 'montre', 'affiche')}(?: moi)? )?(?:la )?meteo|"
-                   r"(?:est ce qu')?il (?:va|risque de) pleuvoir|(?:est ce qu')?il pleut)"
-                   r"(?P<q> aujourd'hui| demain| de demain| d'aujourd'hui| du jour| pour demain| ce soir| cet apres midi| ce matin| cette semaine| ce week end)?"
-                   r"(?: (?:a|pour|sur|de|du cote de) (?P<ville>[a-z][a-z' ]{1,30}?))?(?P<q2> aujourd'hui| demain| ce soir| cette semaine)?")),
+    ("meteo", full(rf"(?:(?P<nu>meteo(?= [a-z]))|(?:c'est quoi |quelle est |quelle sera |{v('donne', 'dis', 'montre', 'affiche', 'lis')}(?: moi)? )?(?:la )?meteo|"
+                   r"(?:quel temps|quelle meteo)(?: (?:fait il|il fait|fera t il|il fera|va t il faire|on a|on aura|qu'il fait|qu'il fera|il va faire))?|"
+                   r"il (?:fait|fera|va faire) quel temps|il fait combien(?: dehors)?|(?:il fait )?quelle temperature(?: (?:il fait|fait il|on a|il fera))?(?: dehors)?|"
+                   r"(?:est ce qu')?il (?:va|risque de) (?:pleuvoir|neiger|geler)|(?P<oui>(?:est ce qu')?il (?:pleut|neige)(?: dehors)?)|"
+                   r"(?P<oui2>(?:est ce qu')?il (?:va faire|fera|fait) (?:beau|froid|chaud|moche|bon)(?: dehors)?))"
+                   rf"(?P<q>{QUAND_METEO})?(?: (?P<p>a|pour|sur|de|du cote de|au|aux|en) (?P<ville>[a-z][a-z' ]{{1,30}}?))?(?P<q2>{QUAND_METEO})?"
+                   r"(?(nu) ?(?P<ville2>[a-z][a-z' ]{1,25})?)(?P<q3> demain| aujourd'hui)?")),
     ("capture", full(rf"(?:{v('fais', 'prends')}(?: moi)? )?une capture(?: d'ecran| de l'ecran)?|capture(?: d'ecran| l'ecran| de l'ecran)|"
                      r"(?:fais |prends )?(?:un |une )?screenshot")),
     ("verrouiller", full(rf"{v('verrouille')}(?: le pc| l'ordinateur| l'ordi| la session| l'ecran| la machine| tout)?")),
@@ -275,19 +423,22 @@ RULES = [
     ("presse_papiers", full(rf"(?:{v('lis', 'dis')}(?: moi)? (?:ce qu'il y a dans |ce que contient )?le presse papiers?|"
                             r"qu'est ce qu'il y a dans le presse papiers?|(?:que )?contient le presse papiers?|"
                             r"(?:le )?contenu du presse papiers?)")),
-    ("recherche_web", full(rf"{v('cherche', 'recherche', 'trouve')}(?: moi)? (?P<x>.+?) sur (?P<s>google|youtube|internet|le web|"
-                           r"wikipedia|wiki|amazon|google maps|maps)|(?:fais|lance)(?: moi)? une recherche (?:google |youtube |internet )?"
-                           r"(?:sur|de|pour) (?P<x2>.+?)(?: sur (?P<s2>google|youtube|internet|le web))?")),
-    ("rappel_heure", full(rf"{v('rappelle')} moi (?:de |d'|qu'|que )?(?P<x>.+?) (?:a|vers|pour) (?P<h>{HEURE})|"
-                          rf"{v('rappelle')} moi (?:a|vers) (?P<h2>{HEURE}) (?:de |d'|qu'|que )?(?P<x2>.+)")),
+    ("recherche_web", full(rf"{v('cherche', 'recherche', 'trouve')}(?: moi)? (?P<x>.+) sur (?P<s>[a-z][a-z' ]+)|"
+                           rf"{v('cherche', 'recherche', 'trouve')}(?: moi)? sur (?P<s2>{SITES_DITS}) (?P<x2>.+)|"
+                           rf"{v('ouvre', 'montre', 'affiche', 'lance')}(?: moi)? (?:la |une |les )(?:page de )?(?:recherches?|resultats?)(?: de recherche)?"
+                           r"(?P<g> google| youtube| amazon| sur google| sur youtube| sur amazon)? (?:sur|de|pour) (?P<x3>.+)|"
+                           rf"{v('fais', 'lance')}(?: moi)? une recherche (?P<s4>youtube|amazon|maps) (?:sur|de|pour) (?P<x4>.+)|"
+                           rf"{v('fais', 'lance')}(?: moi)? une recherche (?:sur|de|pour) (?P<x5>.+) sur (?P<s5>[a-z][a-z' ]+)")),
     ("taches_voir", full(rf"(?:quels sont |quelles sont |{v('montre', 'affiche', 'lis', 'donne', 'dis')}(?: moi)? )?(?:la liste de )?"
                          r"mes (?:rappels|taches|choses a faire|minuteurs)(?: en cours| en attente)?|(?:ma|la) liste(?: de taches| de choses a faire)?|"
                          r"qu'est ce que j'ai a faire|j'ai quoi a faire|qu'est ce qu'il me reste a faire|(?:il y a )?quoi a faire")),
-    ("agenda_voir", full(r"(?:qu'est ce que j'ai|j'ai quoi|qu'est ce qu'il y a|qu'est ce qui est prevu|quoi) (?:au programme|de prevu|"
-                         r"dans (?:mon|l') ?agenda)(?P<q> aujourd'hui| demain| cette semaine)?|"
-                         rf"(?:{v('montre', 'affiche', 'lis', 'donne')}(?: moi)? )?(?:mon|l') ?agenda(?P<q2> du jour| d'aujourd'hui| de demain| de la semaine)?|"
-                         r"(?:mes|les) rendez vous(?P<q3> d'aujourd'hui| de demain| du jour| de la semaine)?|"
-                         r"(?:mon )?programme (?P<q4>du jour|d'aujourd'hui|de demain)")),
+    ("agenda_voir", full(r"(?:qu'est ce que j'ai|j'ai quoi|qu'est ce qu'il y a|qu'est ce qui est prevu|quoi)(?: comme rendez vous)? (?:au programme|de prevu|prevu|"
+                         r"dans (?:mon|l') ?agenda)(?: aujourd'hui| demain| cette semaine)?|"
+                         r"(?:qu'est ce que j'ai|j'ai quoi|qu'est ce qui est prevu)(?: comme rendez vous)? (?:aujourd'hui|demain|cette semaine)|"
+                         r"(?:est ce que )?(?:j'ai|ai je) (?:un |des |quelque chose de prevu|quelque chose)(?:rendez vous)?(?: prevus?)? ?(?:aujourd'hui|demain|cette semaine)|"
+                         rf"(?:{v('montre', 'affiche', 'lis', 'donne', 'ouvre', 'consulte')}(?: moi)? )?(?:mon|l') ?agenda(?: du jour| d'aujourd'hui| de demain| de la semaine)?|"
+                         r"(?:mes|les) rendez vous(?: d'aujourd'hui| de demain| du jour| de la semaine)?|"
+                         r"(?:(?:c'est quoi|quel est|donne moi) )?(?:le |mon )?(?:programme|planning) (?:du jour|d'aujourd'hui|de demain|de la semaine|aujourd'hui|demain)")),
     ("machine", full(r"(?:affiche|montre|donne|dis)(?: moi)? (?:la |le |l'|ma |mon |les )?(?:ram|rame|arabe|v ?ram|memoire(?: vive)?|"
                      r"carte graphique|gpu|ressources|utilisation(?: de la (?:ram|memoire|carte graphique))?)"
                      r"(?: (?:et|ou) (?:la |le |l')?(?:ram|v ?ram|memoire(?: vive)?|carte graphique|gpu))?(?: du pc| de l'ordi)?|"
@@ -321,6 +472,7 @@ RULES = [
     ("applis_modif", full(rf"{v('ajoute', 'enleve', 'retire', 'supprime', 'change', 'modifie', 'rends', 'mets', 'agrandis', 'remplace', 'fais')}"
                           r" .{3,}")),
 ]
+GO = full(rf"{v('va')}(?: voir)? sur (?P<x>[^,]{{2,60}})|vas sur (?P<x2>[^,]{{2,60}})|(?:emmene|amene) moi sur (?P<x3>[^,]{{2,60}})")
 CLOSE = full(rf"{v('ferme', 'quitte')}(?: moi)?(?: (?:les|le|la|mon|ma|mes)\b| l')?\s*(?P<x>[^,]{{2,50}}?)")
 SHOW = full(rf"(?:{v('montre', 'affiche')}(?: moi)?|va dans|vas dans|emmene moi dans|{v('ouvre')} moi) (?:le |la |les |l'|mon |ma |mes )?"
             r"(?P<x>(?:dossier|repertoire|fichier)s? (?:de |des |du |d')?[^,]{2,60}?)")
@@ -329,9 +481,72 @@ SHOW_DOSSIER = full(rf"(?:{v('montre', 'affiche')}(?: moi)?|va dans|vas dans|emm
 PROC = full(rf"(?:{v('refais', 'relance', 'lance', 'fais', 'execute', 'demarre')} (?:la procedure |la routine |ma procedure )?)?(?P<x>.+)")
 OPEN = full(rf"{v('ouvre', 'lance', 'demarre')}(?: moi)?(?: (?:les|le|la|une|un|mon|ma|mes)\b| l')?\s*(?P<x>[^,]+?)")
 FIRST_PERSON = re.compile(r"\b(?:je|j'|me|m'|moi|mon|ma|mes)\b")
-JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
-MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
-        "novembre", "décembre"]
+
+
+# --------------------------------------------------------------------------- début et fin de phrase (0.45)
+_INTRO = re.compile(r"^\W*(?:(?:hey |ok |dis )?jarvis|euh+|heu+|hum+|hmm+|bon|ben|bah|alors|allez|ok|okay|d'accord|ouais|oui|non mais|non|"
+                    r"voila|maintenant|tiens|au fait|en fait|du coup|donc|dis donc|dis(?=,)|ecoute(?=,)|attends|hop|super|parfait|merci|"
+                    r"bonjour|bonsoir|salut|coucou|eh|he|hey|s'il te plait|stp|vas y|(?:est ce que )?tu m'entends|t'es la|tu es la|"
+                    r"excuse moi|pardon|juste)\b[\s,.!?;:]*")
+_ORDRE = "(?:" + "|".join(sorted(set(VERBS) | set(FORMES), key=len, reverse=True)) + ")"
+_LIAISON = re.compile(rf"^(?:et puis|et|mais|puis|ensuite|apres)\b[ ,]*(?={_ORDRE}\b|la meteo|l'heure|quel)")
+_VOEU = re.compile(
+    r"^(?:(?:est ce que )?(?:tu peux|tu pourrais|peux tu|pourrais tu|tu veux bien|tu voudrais(?: bien)?|tu saurais)(?: pas)?"
+    r"(?:,? (?:s'il te plait|stp),?)? (?P<p>me |m'|nous |te )?|"
+    r"(?:(?:je voudrais|j'aimerais|je veux)(?: bien)?|il faudrait|il faut|faudrait|faut|j'ai besoin) que tu (?P<p2>me |m'|nous |te )?|"
+    rf"que tu (?P<p4>me |m')?(?={_ORDRE}\b)|"
+    r"(?:je voudrais|j'aimerais|je veux)(?: bien)? (?=" + "|".join(sorted(set(VERBS.values()), key=len, reverse=True)) + r"\b)|"
+    r"(?:je voudrais|j'aimerais|je veux|il me faut)(?: bien)?(?: avoir)? (?=(?:une? |la |l'|le |mon |mes )(?:minuteur|reveil|alarme|rappel|meteo|heure|"
+    r"chrono|agenda|capture))|"
+    r"(?:dis|donne) moi (?=quel|combien (?:font|fait)|il (?:va|fait))|dis moi s'(?=il )|(?:est ce que )?tu sais (?=quel(?:le)? (?:heure|temps|jour))|"
+    rf"tu (?P<p3>me |m')?(?=(?:{'|'.join(sorted((f for f in FORMES if f.endswith('s') and f not in VERBS), key=len, reverse=True))})\b))")
+_FIN = re.compile(r"(?:\s*,?\s*\b(?:maintenant|tout de suite|vite fait|pour moi|aussi|vite|rapidement|hein|d'accord|si tu peux|deux secondes|"
+                  r"quand meme|du coup|en fait|s'il te plait|s'il vous plait|stp|svp|merci|jarvis|ok))+[\s.!?]*$")
+_OREILLE = [(re.compile(p), r) for p, r in (                # ce que la transcription confond
+    (r"^(?:mais|mes|met) (?=(?:le |la |un |en |pause|plus fort|moins fort|moi ))", "mets "), (r"^quel heure\b", "quelle heure"),
+    (r"^(quelle heure) (?:et|est) t'?\s?il\b", r"\1 est il"), (r"^fait (?=une? |moi )", "fais "))]
+
+
+RECIT = re.compile(r"^(?:comment|pourquoi|combien|c'est quoi|qu'est ce|est ce qu(?!e tu (?:peux|pourrais))|explique|ca coute|quel|quelle|quels|quelles|qui|"
+                   r"ou |quand|je (?!voudrais|veux)|j'(?!aimerais)|il (?!faut que tu|faudrait que tu|me faut)|elle |on (?!va |peut |pourrait )|ils |mon |ma |mes |tu (?:sais|connais|as)\b)")
+
+
+def debut(text: str) -> str:
+    """La phrase sans ses mots d'appel : « Euh, bon alors Jarvis, ouvre Chrome » → « ouvre Chrome »."""
+    t = " ".join(str(text or "").replace("’", "'").split())
+    for _ in range(8):
+        m = _INTRO.match(fold(t))
+        if not m or not m.end() or len(t) - m.end() < 2:
+            break
+        t = t[m.end():]
+    m = _LIAISON.match(fold(t))
+    return t[m.end():] if m else t
+
+
+def nettoyer(text: str) -> str:
+    """L'ordre tel qu'il aurait été dit sec : « tu peux m'ouvrir Word s'il te plaît ? » → « ouvre moi Word »."""
+    t = debut(text)
+    for motif, bon in _OREILLE:
+        f = fold(t)
+        m = motif.match(f)
+        if m:
+            t = m.expand(bon) + t[m.end():]
+    moi = ""
+    m = _VOEU.match(fold(t))
+    if m and len(t) - m.end() > 2:
+        moi = " moi" if (m["p"] or m["p2"] or m["p3"] or m["p4"] or "").strip() in ("me", "m'", "nous") else ""
+        t = t[m.end():]
+        t = debut(t) if not moi else t
+    f = fold(t)
+    w = re.match(r"[a-z]+", f)
+    if w and (w[0] in FORMES or w[0] in VERBS) and not f.startswith("vas y"):
+        suite = t[w.end():]
+        t = FORMES.get(w[0], w[0]) + (moi if not fold(suite).startswith(" moi") else "") + suite
+    f = fold(t)
+    m = _FIN.search(f)
+    if m and m.start() > 1:
+        t = t[:m.start()] + ("?" if "?" in t[m.start():] else "")
+    return re.sub(r"(?i)[ ,]+là(?=[ .!?]*$)", "", t)
 
 
 @dataclass
@@ -345,6 +560,7 @@ class Order:
     apres: object = None                # appelé après réussite (usage de la carte, encadré de choix…)
     confirmer: str = ""                 # question posée avant d'agir (mise en veille)
     dire: bool = False                  # dire la première ligne de la réponse de l'outil (encadrés) ; erreur → cerveau
+    dit: object = None                  # fonction(réponse de l'outil) → phrase à dire (mails lus)
 
 
 # --------------------------------------------------------------------------- reconnaissance
@@ -365,7 +581,21 @@ def _known_apps(config: dict, shortcuts=None) -> dict[str, str]:
             shortcuts = {}
     for k, stem in shortcuts.items():
         names.setdefault(k, stem)
+        tete = str(stem).split(" ")[0]
+        if len(tete) < len(str(stem)) and re.fullmatch(r"[A-Z0-9]{3,5}", tete):     # « VLC media player » se dit « VLC »
+            names.setdefault(tete.lower(), stem)
     return names
+
+
+def _installe(nom: str, shortcuts=None) -> bool:
+    """Ce logiciel est-il dans le catalogue du PC ? (« ouvre Netflix » : l'application si elle y est, sinon le site)"""
+    if shortcuts is None:
+        from .tools import system
+        try:
+            shortcuts = {key(label): label for label, _, _ in system.app_catalog(wait=False).values()}
+        except Exception:
+            return False
+    return any(k.replace(" ", "") == nom for k in shortcuts)
 
 
 def _procedures() -> dict[str, dict]:
@@ -376,41 +606,53 @@ def _procedures() -> dict[str, dict]:
         return {}
 
 
-_GO = r"(?:(?:passe|bascule|rebascule|repasse|mets|met|reste|retourne|reviens|reviens|va|utilise|active|tourne|travaille|fonctionne|je veux|on passe|je veux que tu (?:passes?|restes?))(?: toi| te| moi)?\s+)?"
-_MODE_ORDRES = [
-    ("ollama", full(_GO + r"(?:en |sur |au |le |la )?(?:mode |modele |model |cerveau |ia )?(?:tout |100 ?% ?|100 pour (?:100|cent) |cent pour cent |purement |entierement |completement |uniquement )?(?:en )?local(?:e|ement)?(?: (?:sur le pc|sur ce pc|uniquement|seulement|sans claude))?")),
-    ("mixte", full(_GO + r"(?:en |sur |au |le )?(?:mode |modele )?mixte")),
-    ("forfait", full(_GO + r"(?:en |sur |au |le |a )?(?:mode |modele )?(?:claude|clode|claud|forfait|le forfait|cloud|le cloud|en ligne|abonnement)(?: (?:claude|forfait))?")),
-]
+_PASSE = (r"(?:(?:on |tu )?(?:passes?|passons|bascules?|basculons|rebascules?|repasses?|repassons|restes?|rester|reviens|revient|revenons|retournes?)"
+          r"|mets|remets|utilise|active|tourne|travaille|fonctionne|je veux|je prefere|change)(?: toi| te| moi)?")
+_TOUT = r"(?:100 ?% ?|100 pour (?:100|cent) |cent pour cent |tout |purement |entierement |completement |uniquement )"
+_LOCAL = (rf"(?:en (?:mode )?{_TOUT}?local|(?:(?:en|au|le|sur le) )?(?:mode|modele|model|cerveau|ia) (?:tout )?(?:en )?local(?:e)?|"
+          rf"(?:du |en )?{_TOUT}(?:en )?local|localement)")
+_FIN_MODE = (r"(?: (?:sur (?:le|ce|mon) pc|uniquement|seulement|sans claude|maintenant|la|tout de suite|pour l'instant|"
+             r"desormais|aujourd'hui|s'il te plait|stp|merci))*")
+_CLAUDE = r"(?:claude|clode|claud|(?:le )?forfait(?: claude)?|(?:le )?cloud)"
+_MODE_ORDRES = [(k, re.compile(rf"^(?:{r}){_FIN_MODE}$")) for k, r in (
+    ("ollama", rf"(?:{_PASSE} )?{_LOCAL}|{_PASSE} local"),
+    ("mixte", rf"(?:{_PASSE} )?(?:(?:en|au|le|sur le) )?(?:mode|modele) mixte|{_PASSE} (?:en )?mixte"),
+    # en ligne : phrase entière seulement, jamais « mets du Claude François » ; et un oui est demandé (core._direct)
+    ("forfait", rf"(?!je )(?:{_PASSE} )?(?:(?:en|au|sur le) )?(?:mode|modele) {_CLAUDE}|(?!je |mets moi ){_PASSE} (?:sur|par) {_CLAUDE}|"
+                r"(?:utilise|active) claude"))]
+_MODE_LOCAL = re.compile(rf"(?:^|[,.;] ?|\bet |\balors ){_PASSE} (?:{_LOCAL}|local){_FIN_MODE}$")
+_QUEL = r"(?:quel (?:modele|cerveau|mode)|quoi)"
+_ETAT = re.compile(
+    r"^(?:est ce que )?(?:"
+    r"(?:tu es|t'es|t es|es tu|tu tournes|tournes tu|tu marches|marches tu|tu fonctionnes|tu passes|tu reflechis|on est|on tourne)"
+    r"(?: (?:encore|toujours|bien|vraiment|la))*(?: (?:en|sur|par|avec))?(?: (?:le|mode|modele|tout))* (?:local|claude|mixte|ollama|forfait|cloud)"
+    r"(?: ou (?:bien )?(?:(?:en|sur|par|avec) )?(?:le )?(?:local|claude|mixte|forfait|cloud|ligne))?|"
+    rf"(?:tu es|t'es|t es|tu tournes|tu marches|tu fonctionnes|tu reflechis|on est|on tourne)(?: la)? (?:sur|avec|en|dans) {_QUEL}|"
+    r"(?:tu utilises|tu as|t'as) quel (?:modele|cerveau)|tu utilises (?:claude|ollama)|"
+    r"quel (?:modele|cerveau|mode) (?:est ce que )?(?:tu utilises|utilises tu|tu as|tourne)|"
+    r"(?:c'est quoi|quel est) ton (?:modele|cerveau|mode)|c'est quel (?:modele|cerveau) (?:la|maintenant|en ce moment|que tu utilises|qui tourne)|"
+    r"(?:sur|avec) quel (?:modele|cerveau) tu (?:tournes|es|marches|fonctionnes))"
+    r"(?: (?:la|maintenant|en ce moment|actuellement|aujourd'hui|exactement|deja|toi))*$")
 
 
 def mode_order(text: str) -> str | None:
     """Qui réfléchit, dit en peu de mots : « passe en local », « passons local », « reste en local », « mode
     mixte », « reviens sur Claude »… → 'ollama' | 'mixte' | 'forfait' ; « tu es en local ? » → 'etat' ; sinon None.
-    Tolérant aux à-peu-près de la transcription : une phrase courte qui parle du mode suffit."""
-    f = fold(" ".join(str(text or "").replace("’", "'").split()))
-    f = re.sub(r"^(?:(?:hey |ok |dis )?jarvis\b[ ,.!]*)", "", f).strip(" .!,")
+    0.45 : la phrase ENTIÈRE doit parler du mode (« un antivirus sur mon PC ? » partait en « je tourne en local ») ;
+    seul le passage en local garde un peu de tolérance, il ne fait rien sortir du PC."""
+    court = lambda t: re.sub(r"[ ,.!?]+", " ", fold(t)).strip()                     # noqa: E731
+    f = court(debut(text))
     if not f or len(f.split()) > 12:
         return None
+    if _ETAT.match(f):
+        return "etat"
+    propre = nettoyer(text)
     for kind, rule in _MODE_ORDRES:
-        if rule.match(f):
+        if rule.match(f) or rule.match(court(propre)):
             return kind
     if re.search(r"\b(?:pas|plus|jamais|sans) (?:en |le |du )?(?:mode )?local", f):
         return None                                     # « ne passe pas en local » : au cerveau
-    local = re.search(r"\b(?:local|locale|localement|ollama|hors ligne|sur (?:le|ce|mon) pc)\b", f)
-    claude = re.search(r"\b(?:claude|clode|claud|cloud|clou|forfait|en ligne|abonnement)\b", f)
-    mixte = re.search(r"\bmixte?\b", f)
-    question = f.endswith("?") or re.match(r"(?:est ce que |es tu |t'es |t es |tu es |tu tournes |tu marches |"
-                                           r"tu fonctionnes |tu utilises |on est |c'est quoi )", f)
-    if question and not re.search(r"\b(?:bascul|rebascul|passe|passer|repass|met|rest|reviens|reven|retourn|change)", f):
-        return "etat" if (local or claude or mixte or re.search(r"\bmode\b|quel (?:modele|cerveau)|sur quoi", f)) else None
-    if sum(bool(x) for x in (local, claude, mixte)) != 1:
-        return None
-    if not re.search(r"\b(?:pass|bascul|repass|rebascul|met|rest|reviens|reven|retourn|va |vas |utilis|activ|tourn|"
-                     r"travaill|fonctionn|chang|mode|modele|cerveau|tout|100|cent|purement|uniquement|seulement|"
-                     r"je veux|on |allez|go)", f):
-        return None
-    return "mixte" if mixte else ("ollama" if local else "forfait")
+    return "ollama" if "?" not in text and _MODE_LOCAL.search(fold(propre).strip(" .!")) else None
 
 
 MODULES_VOIX = ("gestes_voix", "composes_voix")             # chacun : match(phrase, phrase repliée, config) -> Order | None
@@ -442,6 +684,15 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
         order = _choice_order(orig, f)                      # réponse à « lequel ? »
         if order is not None:
             return order
+    order = _match(orig, f, config, shortcuts, now, use_carte)
+    if order is None:                                       # 0.45 : « euh, tu peux m'ouvrir… » → « ouvre moi… »
+        propre = nettoyer(orig)
+        if key(propre) != key(orig) and len(propre) > 2:
+            order = _match(propre, fold(propre), config, shortcuts, now, use_carte)
+    return order
+
+
+def _match(orig: str, f: str, config: dict, shortcuts, now, use_carte: bool) -> Order | None:
     for mod in _modules_voix():                             # 0.45 : gestes, dictée, fichiers et médias composés
         try:
             order = mod.match(orig, f, config)
@@ -455,6 +706,11 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
         if not m:
             continue
         g = {k: orig[m.start(k):m.end(k)].strip(" .!?,") for k, val in m.groupdict().items() if val}
+        if kind in LACHES:                                  # 0.45 : règle large, la suite de la liste reste ouverte
+            order = _parle_order(kind, g, f, orig, now, config)
+            if order is None:
+                continue
+            return order
         if kind == "profil":                                # « passe en mode développement » : seulement en local
             from .tools.pc import find_profile
             name = find_profile(config, m.group("x")) if config["cerveau"].get("fournisseur") in ("ollama", "mixte") else None
@@ -469,7 +725,7 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
         if kind.startswith("voix_"):                        # sa voix à elle : volume et vitesse, par crans
             return _voice_order(kind, config)
         if kind == "meteo":                                 # il faut une ville : dite, réglée ou retenue
-            order = _meteo_order(g, f)
+            order = _meteo_order(g, f, orig)
             if order is None:
                 continue
             return order
@@ -504,6 +760,9 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
         if order is not None:
             return order
         return None                                         # reconnu mais douteux : au cerveau
+    order = _rappel_order(orig, f, now) or _site_order(orig, f, config, shortcuts)
+    if order is not None:
+        return order
     procs = _procedures()
     m = PROC.match(f)
     if m and procs:
@@ -514,7 +773,13 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
                 return None                                 # il faut des valeurs : le cerveau les demandera
             return Order("procedure", "refaire", {"nom": proc["nom"]}, f"C'est fait : {proc['nom'].replace('_', ' ')}.")
     m = OPEN.match(f)
-    if m:
+    if m is None:                                           # « va sur Discord » : un logiciel connu, pas un site
+        m = GO.match(f)
+        if m and key(m[m.lastgroup]) in _known_apps(config, shortcuts):
+            return _match("ouvre " + orig[m.start(m.lastgroup):m.end(m.lastgroup)], "ouvre " + f[m.start(m.lastgroup):m.end(m.lastgroup)],
+                          config, shortcuts, now, use_carte)
+        m = None
+    if m and not NEGATION.match(f):
         wanted = re.sub(r"^(?:(?:le|la|l|mon|ma) )?(?:logiciel|application|appli|programme|jeu)s? (?:de |d )?", "",
                         key(m.group("x")))                  # « lance le logiciel Prisme » → « prisme »
         apps = _known_apps(config, shortcuts)
@@ -530,7 +795,7 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
                                    indefini=bool(re.search(r"\b(?:une?|des)\s*$", before)))
             if order is not None:
                 return order
-        if len(wanted.split()) <= 4:                        # nom écorché par la reconnaissance vocale : le plus ressemblant
+        if len(wanted.split()) <= 4 and not PLUSIEURS.search(wanted):                        # nom écorché par la reconnaissance vocale : le plus ressemblant
             from .tools import system
             squashed = {system.squash(k): v for k, v in apps.items()}
             hit, score = system.match_app(wanted, squashed, cutoff=0.84)
@@ -549,15 +814,21 @@ def match(text: str, config: dict, shortcuts=None, now=None, carte: bool | None 
             if order is not None and order.tool == "ouvrir_fichier" and os.path.isdir(str(order.args.get("chemin", ""))):
                 return order
         m = CLOSE.match(f)                                  # « ferme Word », « ferme le dossier Téléchargements »
-        if m and key(m.group("x")) not in NE_PAS_FERMER:
+        if m and key(m.group("x")) not in NE_PAS_FERMER and not NEGATION.match(f):
             order = _carte_resolve(orig[m.start("x"):m.end("x")], "fermer")
             if order is not None:
                 return order
+            wanted = key(m.group("x"))
+            if re.fullmatch(r"[a-z0-9]{3,5}", wanted) and wanted in _known_apps(config, shortcuts):     # « VLC », « OBS »
+                return Order("fermer", "fermer_application", {"nom": wanted}, f"Je ferme {wanted.upper()}.")
     return None
 
 
+PLUSIEURS = re.compile(r"\b(?:et|puis|ensuite)\b")
+NEGATION = re.compile(r"^\W*(?:(?:ne |n')?\w+ (?:pas|plus|jamais|rien)\b|ne |n')")
 TETE_SURS = {"ouvrir", "machine", "gros_dossiers", "gros_fichiers", "heure", "date", "meteo", "calcul", "volume_haut",
-             "volume_bas", "pause", "suivant", "precedent", "studio_ouvrir", "studio_suivi"}
+             "volume_bas", "pause", "suivant", "precedent", "studio_ouvrir", "studio_suivi", "site", "volume_niveau",
+             "lecture", "repete"}
 
 
 BAVARDAGE = set("je j'ai tu toi moi il elle on nous vous ils ca c'est deja meme parce alors bon euh ben bah "
@@ -571,20 +842,149 @@ def match_tete(text: str, config: dict, shortcuts=None, now=None) -> Order | Non
     Phrase entière d'abord ; sinon les débuts de phrase, du plus long au plus court (2 mots au moins), et seulement
     pour des ordres sans risque (ouvrir, afficher, heure, volume…)."""
     order = match(text, config, shortcuts, now)
-    if order is not None:
-        return order
+    return order if order is not None else _tete(text, config, shortcuts, now)[0]
+
+
+def _tete(text: str, config: dict, shortcuts=None, now=None, carte=None) -> tuple[Order | None, str]:
+    """(ordre reconnu en tête, suite laissée de côté)."""
     words = " ".join(str(text or "").replace("’", "'").split()).split(" ")
     if len(words) < 4:
-        return None
+        return None, ""
     for k in range(min(len(words) - 1, 9), 1, -1):
         nxt = fold(words[k]).strip(" ,;:.")
         if not (words[k - 1].endswith((",", ";", ":")) or nxt in BAVARDAGE):
             continue                                    # « ouvre le navigateur habituel… » : la suite fait partie de l'ordre
-        head = " ".join(words[:k]).rstrip(" ,;:")
-        o = match(head, config, shortcuts, now)
-        if o is not None and o.kind in TETE_SURS:
-            print(f"[direct] ordre pris en tête de phrase : « {head} » (suite ignorée : « {' '.join(words[k:])[:80]} »)")
-            return o
+        head, tail = " ".join(words[:k]).rstrip(" ,;:"), " ".join(words[k:])
+        o = match(head, config, shortcuts, now, carte)
+        if o is not None and o.kind in TETE_SURS and not _precise(o, tail):
+            return o, tail
+    return None, ""
+
+
+def _precise(order: Order, tail: str) -> bool:
+    """La suite change-t-elle l'ordre ? « Quelle heure il est | à New York », « ouvre Chrome | mais en navigation privée »."""
+    if re.match(r"(?:mais |puis |alors )?(?:en|avec|sans|pas|apres avoir|avant de|seulement|uniquement|dans|sur)\b", fold(tail)):
+        return True
+    return order.kind in ("heure", "date", "meteo") and bool(
+        re.search(rf"\b(?:demain|hier|semaine|week end|{_J}|\d+)\b", fold(tail)) or re.search(r"\b(?:à|au|en) [A-ZÉ]", tail))
+
+
+@dataclass
+class Suite:
+    """Ce qui est fait sur place, dans l'ordre, et ce qui reste pour le cerveau."""
+    ordres: list
+    textes: list                        # le morceau de phrase de chaque ordre
+    reste: str = ""                     # à confier au cerveau
+    ignore: str = ""                    # bavardage laissé de côté (noté, jamais perdu en silence)
+
+
+_COUPE = re.compile(r"\s*[,;:.!?]+\s+(?:(?:et puis|et|puis|ensuite|apres|alors)\b[ ,]*)*|"
+                    r"\s+(?:et puis|et ensuite|et apres|et|puis|ensuite)\s+(?:(?:ensuite|apres)\s+)?")
+_PAS_ORDRE = re.compile(r"^(?:regarde|ecoute|attends|tiens|viens|laisse|reste|reviens|dis donc|fais voir|fais gaffe|fais attention|"
+                        r"mets (?:ton|ta|tes) |prends (?:ton|ta|tes) |va (?!sur|dans|voir|chercher))"
+                        r"(?!.*\b(?:sur internet|sur google|mes mails|la meteo|l'agenda)\b)")
+_SOUHAIT = re.compile(r"^(?:(?:je voudrais|j'aimerais|je veux)\b(?! dire)|(?:est ce que )?(?:tu peux|tu pourrais|peux tu|pourrais tu)\b|"
+                      r"(?:il faut|faut|il faudrait) que tu\b)")
+_INTERROGE = re.compile(r"^(?:est ce que|qu'est ce|quel|quelle|quels|quelles|combien|comment|pourquoi|qui|ou|quand|c'est quoi|il y a)\b")
+
+
+def demande(tail: str) -> bool:
+    """Cette suite de phrase est-elle une vraie demande (à garder), ou du bavardage de la pièce ?"""
+    f = fold(debut(tail))
+    if _SOUHAIT.match(f) or ("?" in tail and _INTERROGE.match(f)):
+        return True
+    w = re.match(r"[a-z]+", f)
+    return bool(w and (w[0] in VERBS or (w[0] in FORMES and not w[0].endswith("er"))) and not _PAS_ORDRE.match(f)
+                and len(f.split()) >= 2)
+
+
+def enchainer(text: str, config: dict, shortcuts=None, now=None, carte: bool | None = None) -> Suite | None:
+    """0.45 : « ouvre Word et Excel », « monte le son puis lance Spotify », « ouvre Word, écris une lettre » : tous les
+    ordres directs dans l'ordre, le reste pour le cerveau. None : toute la phrase au cerveau."""
+    orig = " ".join(str(text or "").replace("’", "'").split())
+    if not orig or len(orig) > 400:
+        return None
+    essai = lambda t: match(t, config, shortcuts, now, carte)                       # noqa: E731
+    got = _couper(orig, essai)
+    if got is not None and not got.ordres:
+        return None                                         # à confier en entier (« va sur YouTube et mets… »)
+    if got is None:
+        o, tail = _tete(orig, config, shortcuts, now, carte)
+        if o is None:
+            return None
+        got = Suite([o], [orig[:len(orig) - len(tail)].rstrip(" ,;:")], *((tail, "") if demande(tail) else ("", tail)))
+    ordres, textes = [], []
+    for o, t in zip(got.ordres, got.textes):                # « c'est trop fort, baisse le son » : une seule fois
+        if not ordres or (o.kind, o.args) != (ordres[-1].kind, ordres[-1].args):
+            ordres.append(o)
+            textes.append(t)
+    return Suite(ordres, textes, got.reste, got.ignore)
+
+
+def _couper(text: str, essai, verbe: str = "", fond: int = 0) -> Suite | None:
+    f = fold(text)
+    o = essai(text)
+    if o is not None and not (verbe and o.kind == "procedure"):
+        return Suite([o], [text])
+    if verbe and not re.match(rf"{_ORDRE}\b", f):           # « ouvre Word | et Excel » : le verbe vaut pour les deux
+        o = essai(f"{verbe} {text}")
+        if o is not None and o.kind in ("ouvrir", "site", "fermer"):
+            return Suite([o], [f"{verbe} {text}"])
+    if fond > 6:
+        return None
+    for sep in reversed(list(_COUPE.finditer(f))):          # la plus longue tête d'abord
+        head, tail = text[:sep.start()].strip(), text[sep.end():].strip()
+        if len(head) < 3 or len(tail) < 2:
+            continue
+        o = essai(head)
+        if o is None and verbe and not re.match(rf"{_ORDRE}\b", fold(head)):
+            head = f"{verbe} {head}"
+            o = essai(head)
+            o = o if o is not None and o.kind in ("ouvrir", "site", "fermer") else None
+        if o is None:
+            continue
+        if o.kind == "site":
+            fusion = _sur_ce_site(head, o, tail, essai, fond)
+            if fusion is not None:
+                return fusion
+        v2 = {"ouvrir": "ouvre", "site": "ouvre", "fermer": "ferme"}.get(o.kind, "")
+        suite = _couper(tail, essai, v2, fond + 1)
+        if suite is not None and not suite.ordres:          # la suite est d'un bloc, pour le cerveau
+            return Suite([o], [head], reste=tail)
+        if suite is not None:
+            return Suite([o] + suite.ordres, [head] + suite.textes, suite.reste, suite.ignore)
+        if demande(tail):
+            return Suite([o], [head], reste=tail)
+        if o.kind in TETE_SURS and not _precise(o, tail):
+            return Suite([o], [head], ignore=tail)
+    return None
+
+
+def _sur_ce_site(head: str, o: Order, tail: str, essai, fond: int) -> Suite | None:
+    """« va sur Leboncoin | et cherche un vélo » : une seule recherche, sur ce site. Suite vide : au cerveau, en entier."""
+    m = re.match(r"(?:cherche|recherche|trouve|tape)(?: moi)? (?P<x>.+)", fold(nettoyer(tail)))
+    nom = next((n for n, x in SITES.items() if x[1] == o.args.get("url") or x[0] in o.reply), "")
+    if m and o.args.get("url") == SITES["google"][1] and "google" not in fold(head):    # « va sur internet et cherche… » : une question
+        return Suite([], [])
+    if m and nom and SITES[nom][2]:
+        dit = nettoyer(tail)
+        x, apres = dit[m.start("x"):].strip(" .!?"), ""
+        for sep in _COUPE.finditer(fold(x)):                # « … cherche un vélo et monte le son »
+            if demande(x[sep.end():]):
+                x, apres = x[:sep.start()], x[sep.end():]
+                break
+        r = _recherche(x, nom)
+        if r is not None:
+            un = Suite([r], [f"{head} et cherche {x}"])
+            if not apres:
+                return un
+            suite = _couper(apres, essai, "", fond + 1)
+            return (Suite([r] + suite.ordres, un.textes + suite.textes, suite.reste, suite.ignore)
+                    if suite is not None and suite.ordres else Suite([r], un.textes, reste=apres))
+    if re.match(r"(?:mets|joue|lance|lis|regarde)(?: moi)? (?!le son|le volume|pause|en )", fold(nettoyer(tail))) and nom in (
+            "youtube", "spotify", "deezer", "netflix", "twitch", "arte"):
+        o2 = essai(f"{nettoyer(tail).strip(' .!?')} sur {SITES[nom][0]}")
+        return Suite([o2], [f"{head} et {tail}"]) if o2 is not None else Suite([], [])
     return None
 
 
@@ -615,7 +1015,12 @@ def _carte_resolve(said: str, action: str, lancer: bool = False, indefini: bool 
     genre = carte_pc.genre_demande(said)
     if not said or len(said.split()) > 6:
         return None
+    if PLUSIEURS.search(fold(said)) and not any(key(e["nom"]) == key(said) for e in carte_pc.carte()):
+        return None                                         # « Word et Excel » : deux noms, pas un nom écorché
     r = carte_pc.resoudre(said, genre, prefere="" if genre else "app")
+    sec = re.sub(r"(?i)(?<=\w) (?:de la |de l'|du |des |de |d'|à la |au )", " ", said)
+    if not r["items"] and sec != said:                      # « la facture du garage » → « facture garage »
+        r = carte_pc.resoudre(sec, genre, prefere="" if genre else "app")
     items = r["items"]
     if not genre:                                           # « lance la musique », « ouvre une image » : pas un dossier
         if lancer or indefini:
@@ -645,17 +1050,357 @@ def _choice_order(orig: str, f: str) -> Order | None:
     return _carte_order(e, carte_pc.choix["action"], learn=carte_pc.choix["texte"] or "-")
 
 
-def _meteo_order(g: dict, f: str) -> Order | None:
+PAS_UNE_VILLE = set("et ou la mon ma mes ce cet cette ici chez maison plage mer cote montagne marine agricole france monde "
+                    "agenda semaine demain vacances ski route quoi que qui samedi dimanche".split())
+
+
+def _quand(q: str) -> str:
+    """« de demain matin » → demain ; « ce week end » → week-end ; « samedi » → samedi."""
+    jour = re.search(rf"\b(?:{_J})\b", q)
+    return ("après-demain" if "apres demain" in q else "demain" if "demain" in q else "week-end" if "week" in q
+            else "semaine" if "semaine" in q else jour[0] if jour else "aujourd'hui")
+
+
+def _meteo_order(g: dict, f: str, orig: str) -> Order | None:
     from .tools.encadres import ville_par_defaut
-    ville = (g.get("ville") or "").strip()
-    if ville and fold(ville) in ("la semaine", "ce week end", "demain", "aujourd'hui"):
-        ville = ""
+    if re.match(r"\W*(?:est ce qu')?il (?:pleut|neige|va|fait (?:beau|froid|chaud|moche|bon)|fera (?:beau|froid|chaud|moche|bon))", f) \
+            and "?" not in orig and "est ce qu" not in f:
+        return None                                         # « il pleut encore » : il le constate, il ne demande rien
+    p, ville = fold(g.get("p") or ""), (g.get("ville") or g.get("ville2") or "").strip()
+    if ville:
+        if set(key(ville).split()) & PAS_UNE_VILLE or p == "en":
+            return None
+        if p not in ("a", "au", "aux", "du cote de") and not ville[:1].isupper():
+            return None                                     # « météo agricole », « la météo de nos voisins »
+        ville = {"au": "Le ", "aux": "Les "}.get(p, "") + ville
     ville = ville or ville_par_defaut()
     if not ville:
         return None                                         # sans ville : le cerveau la demandera
-    q = fold(g.get("q") or g.get("q2") or "")
-    quand = "demain" if "demain" in q else "semaine" if ("semaine" in q or "week" in q) else "aujourd'hui"
-    return Order("meteo", "encadre_meteo", {"ville": ville, "quand": quand}, "", dire=True)
+    q = " ".join(fold(g.get(k) or "") for k in ("q", "q2", "q3"))
+    return Order("meteo", "encadre_meteo", {"ville": ville, "quand": _quand(q)}, "", dire=True)
+
+
+# --------------------------------------------------------------------------- sites, recherches (0.45)
+def _site(x: str, tolerant: bool = False) -> str:
+    """« le bon coin », « site de Leboncoin », « YouTube » → clé de SITES, ou vide."""
+    k = re.sub(r"^(?:(?:le |la )?(?:site|page)(?: web| internet)? (?:de la |de l'|des |du |de |d')?)", "", fold(x).strip(" .!?"))
+    k = re.sub(r"[^a-z0-9+]", "", k)
+    for c in (k, re.sub(r"^(?:les|le|la|l)", "", k)):
+        if c in SITES:
+            return c
+    if tolerant and len(k) >= 6:
+        import difflib
+        return next(iter(difflib.get_close_matches(k, SITES, 1, 0.87)), "")
+    return ""
+
+
+def _site_order(orig: str, f: str, config: dict, shortcuts=None) -> Order | None:
+    m = GO.match(f) or OPEN.match(f) or re.match(rf"^\W*{v('affiche', 'montre')}(?: moi)? (?P<x>[^,]{{2,40}}?)[\s.!?]*$", f)
+    if m is None or NEGATION.match(f):
+        return None
+    nom = next(k for k, val in m.groupdict().items() if val)
+    x = orig[m.start(nom):m.end(nom)].strip(" .!?")
+    va = m.re is GO or bool(re.match(r"(?:site|page)\b", fold(x)))
+    d = re.fullmatch(r"(?:(?:le )?site (?:de )?)?((?:www\.)?[a-z0-9]+(?:[ .-][a-z0-9]+)*?)(?:\.| point )(fr|com|org|net|io|eu|be|ch|ca|info|tv)", x.lower())
+    if d:                                                   # « va sur lemonde.fr », « marinetraffic point com »
+        adresse = d[1].replace(" point ", ".").replace(" ", "") + "." + d[2]
+        return Order("site", "ouvrir_url", {"url": "https://" + adresse}, f"J'ouvre {adresse}.")
+    nom = _site(x, tolerant=va)
+    if not nom or (SITES[nom][3] and _installe(nom, shortcuts)):
+        return None                                         # inconnu, ou le logiciel installé passe devant
+    label, url, _, _ = SITES[nom]
+    regle = str({key(k).replace(" ", ""): u for k, u in (config.get("applications") or {}).items()}.get(nom, ""))
+    return Order("site", "ouvrir_url", {"url": regle if regle.startswith("http") else url}, f"J'ouvre {label}.")
+
+
+def _recherche(x: str, site: str) -> Order | None:
+    """Une recherche ouverte dans le navigateur, sur ce site (clé de SITES)."""
+    if not x or len(x) > 100 or not site or not SITES[site][2]:
+        return None
+    if re.search(r"\b(?:e? ?mails?|courriels?|courrier|factures?|documents?|fichiers?|mes|mon|ma|que j'ai|que je)\b", fold(x)):
+        return None                                         # « cherche le mail de Claire… » : dans ses affaires, pas là
+    label, _, cherche, _ = SITES[site]
+    dit = f"J'ouvre la recherche « {x} » sur {label}."
+    if cherche in NAVIGATEUR:
+        return Order("recherche_web", "recherche_navigateur", {"requete": x, "site": cherche}, dit)
+    from urllib.parse import quote_plus
+    return Order("recherche_web", "ouvrir_url", {"url": cherche.replace("{}", quote_plus(x))}, dit)
+
+
+# --------------------------------------------------------------------------- rappels, réveils, dates, calculs (0.45)
+RAPPEL = re.compile(r"^\W*(?:rappelle(?:r)? moi|(?:mets|programme|fais|ajoute|cree)(?: moi)? un rappel)\b[ ,]*")
+PAS_RAPPEL = re.compile(r"^(?:le nom|le numero|l'adresse|la date|le code|le mot de passe|ce que|comment|pourquoi|ou|quand|combien|qui|quoi|quel|si|"
+                        r"a quelle heure)\b")
+
+
+def _tutoie(x: str) -> str | None:
+    """« appeler ma mère » → « appeler ta mère » ; None s'il reste du « je » (à reformuler par le cerveau)."""
+    x = re.sub(r"(?i)\b(mon|ma|mes)\b", lambda m: "t" + m[1][1:].lower(), x)
+    return None if FIRST_PERSON.search(fold(x)) else x
+
+
+def _jour_heure(jour: str, heure: str, now, reveil: bool = False) -> tuple[dt.datetime, bool] | None:
+    """(instant, aujourd'hui ?) d'un rappel ou d'un réveil ; heure vide : une heure raisonnable du moment dit."""
+    from .tools.horloge import jour_dit
+    t = _dt(now)
+    d, moment = (jour_dit(fold(jour), t.date()) or (None, "")) if jour else (t.date(), "")
+    if d is None:
+        return None
+    if heure:
+        fh = " ".join(fold(heure).split())
+        base = re.sub(r" (?:du matin|du soir|de l'apres midi|pile|precises?)$", "", fh)
+        hm = _heure_brute(base)
+        if hm is None:
+            return None
+        h, mn = hm
+        if h < 12 and ("du soir" in fh or "de l'apres midi" in fh or moment in ("soir", "apres midi")):
+            h += 12
+        elif not reveil and not moment and "du matin" not in fh and base not in ("midi", "minuit"):
+            if not jour:                                    # « à 3 heures » dit à 14 h : 15 h
+                h, mn = heure_texte(base, now) or (h, mn)
+            elif 1 <= h <= 6:                               # « demain à 3 heures » : l'après-midi
+                h += 12
+    else:
+        h, mn = {"matin": 9, "midi": 12, "apres midi": 15, "soir": 20}.get(moment, 9), 0
+    quand_ = dt.datetime.combine(d, dt.time(h, mn))
+    if quand_ <= t:
+        if jour:
+            return None                                     # déjà passé : le cerveau demandera
+        quand_ += dt.timedelta(days=1)
+    return quand_, quand_.date() == t.date()
+
+
+def _rappel_order(orig: str, f: str, now) -> Order | None:
+    """« rappelle-moi demain à 9 heures d'appeler Paul », « rappelle-moi de sortir les poubelles ce soir »."""
+    m = RAPPEL.match(f)
+    if not m:
+        return None
+    x = re.sub(r"(?i)(?:[ ,]*(?:s'il te plaît|s'il te plait|stp|merci|jarvis))*[ .!?]*$", "", orig[m.end():])
+    jour = heure = ""
+    for _ in range(3):                                      # l'heure et le jour, dits au début ou à la fin
+        fx = fold(x)
+        for motif, est_heure in ((rf"^(?:a|vers|pour) ({HEURE_DITE})(?=[ ,]|$)[ ,]*", True), (rf"^(?:pour )?({JOUR})(?=[ ,]|$)[ ,]*", False),
+                                 (rf"[ ,]+(?:a|vers|pour) ({HEURE_DITE})$", True), (rf"(?<!de)(?<!du)(?<!d')[ ,]+(?:pour )?({JOUR})$", False)):
+            if (heure if est_heure else jour):
+                continue
+            c = re.search(motif, fx)
+            if c:
+                heure, jour = (x[c.start(1):c.end(1)], jour) if est_heure else (heure, x[c.start(1):c.end(1)])
+                x = x[c.end():] if c.start() == 0 else x[:c.start()]
+                break
+    if not (heure or jour):
+        return None
+    x = re.sub(r"(?i)^(?:de |d'|que |qu'|pour )", "", x.strip(" ,"))
+    x = _tutoie(x) if 2 < len(x) <= 100 and not PAS_RAPPEL.match(fold(x)) else None
+    got = _jour_heure(jour, heure, now) if x else None
+    if got is None:
+        return None
+    w, auj = got
+    args = {"heure": f"{w:%H:%M}", "message": f"Rappel : {x}."}
+    if jour and not auj:
+        args["jour"] = f"{w:%Y-%m-%d}"
+    from .tools.horloge import dire_jour
+    return Order("rappel_heure", "rappel", args, f"Je te le rappelle {dire_jour(w.date(), _dt(now).date()) + ' ' if not auj else ''}"
+                                                 f"à {w.hour} h {w.minute:02d}.")
+
+
+def _dt(now) -> dt.datetime:
+    return dt.datetime(*now[:6]) if now else dt.datetime.now()
+
+
+def _utc(now) -> dt.datetime:
+    if now is None:
+        return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    from .tools import horloge                              # heure donnée par les essais : celle de Paris
+    t = _dt(now)
+    return t - dt.timedelta(minutes=horloge._decalage(60, "eu", t - dt.timedelta(hours=1)))
+
+
+def _nombre(x: str) -> float | None:
+    x = x.strip()
+    try:
+        return float(x.replace(" ", "").replace(",", "."))
+    except ValueError:
+        return number(x)
+
+
+_N = rf"(?:\d{{1,3}}(?: \d{{3}})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|(?:{_WORD})(?:\s+(?:et\s+)?(?:{_WORD}))*)"
+_OP = {"fois": "*", "x": "*", "×": "*", "*": "*", "multiplie par": "*", "plus": "+", "+": "+", "moins": "-", "divise par": "/",
+       "sur": "/", "/": "/", "÷": "/"}
+_OPS = "|".join(re.escape(o) for o in sorted(_OP, key=len, reverse=True))
+
+
+def calcul(texte: str, prefixe: bool) -> float | None:
+    """« 17 fois 23 », « 20 % de 350 », « 1250 plus 20 % de TVA », « la racine carrée de 144 ». None : pas un calcul."""
+    t = " ".join(fold(texte).strip(" .!?=").split())
+    t = re.sub(r"(?:(?<=%)|(?<=cent)) de (?:tva|remise|reduction|taxes?|hausse|augmentation)$", "", t)
+    t = re.sub(r" (?:euros?|ca fait combien|egale?)$", "", t)
+    m = re.fullmatch(rf"({_N}) ?(?:%|pour ?cent) (?:de |d'|sur )({_N})", t)
+    if m:
+        a, b = _nombre(m[1]), _nombre(m[2])
+        return None if a is None or b is None else a * b / 100
+    m = re.fullmatch(rf"({_N}) (plus|\+|moins|avec) ({_N}) ?(?:%|pour ?cent)", t)
+    if m:
+        a, b = _nombre(m[1]), _nombre(m[3])
+        return None if a is None or b is None else a * (1 + (-b if m[2] == "moins" else b) / 100)
+    m = re.fullmatch(rf"(?:la )?(racine(?: carree)?|le carre|la moitie|moitie|le double|le triple|le tiers|le quart) (?:de |d')({_N})", t)
+    if m:
+        a = _nombre(m[2])
+        if a is None:
+            return None
+        return {"racine": a ** 0.5, "le carre": a * a, "le double": 2 * a, "le triple": 3 * a, "le tiers": a / 3,
+                "le quart": a / 4}.get("racine" if m[1].startswith("racine") else m[1], a / 2)
+    m = re.fullmatch(rf"({_N}) au carre", t)
+    if m:
+        a = _nombre(m[1])
+        return None if a is None else a * a
+    if not re.fullmatch(rf"{_N}(?: ?(?:{_OPS}) ?{_N})+", t) or (not prefixe and " sur " in t):
+        return None
+    expr, i = "", 0
+    for c in re.finditer(rf"({_N}) ?({_OPS})?", t):
+        a = _nombre(c[1])
+        if a is None or t[i:c.start()].strip():
+            return None
+        expr, i = expr + repr(float(a)) + (_OP[c[2]] if c[2] else ""), c.end()
+    import ast
+    from .tools.calcul import _eval
+    try:
+        return float(_eval(ast.parse(expr, mode="eval")))
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError):
+        return None
+
+
+def _dire_mails(text: str) -> str:
+    """La liste de lire_emails en une phrase : qui, et de quoi. Le contenu reste à demander."""
+    if not text.startswith("["):
+        return "Aucun nouveau mail." if text.startswith("Aucun") else text[:200]
+    items = re.findall(r"^\[\w+\] De : (.*)\nSujet : (.*)$", text, re.M)
+    qui = lambda d: re.sub(r"\s*<[^>]*>|[\"']", "", d).strip() or d.strip("<> ")      # noqa: E731
+    dits = [f"{qui(d)}, « {' '.join(s_.split())[:70]} »" for d, s_ in items[:5]]
+    if not dits:
+        return "Je n'arrive pas à lire la liste des mails."
+    return (f"{len(items)} mails : " if len(items) > 1 else "Un mail : ") + " ; ".join(dits) + "."
+
+
+LACHES = {"calcul", "repete", "continue", "rappel_reste", "rappel_annuler", "reveil", "mails", "heure", "date", "annee", "eteindre",
+          "redemarrer", "alim_annuler", "lecture", "son_remis", "agenda_voir", "recherche_web"}
+
+
+def _outil_action(outil: str, voulues: tuple, sinon: str) -> str:
+    """L'action de l'outil volume ou média : celle qui fixe l'état si elle existe, sinon la touche (bascule)."""
+    from .tools.registry import TOOLS
+    t = TOOLS.get(outil)
+    permises = ((t.params.get("action") or {}).get("enum") or []) if t else []
+    return next((a for a in voulues if a in permises), sinon)
+
+
+def _parle_order(kind: str, g: dict, f: str, orig: str, now, config: dict) -> Order | None:
+    """Ordres et questions simples de la 0.45. None : les règles suivantes, puis le cerveau."""
+    from .tools import horloge
+    pris = lambda *noms: next((g[n] for n in noms if g.get(n)), "")                  # noqa: E731
+    t = _dt(now)
+    if kind == "calcul":
+        x = pris("x")
+        r = calcul(x, prefixe=len(key(pris("t"))) > len(key(x)))
+        if r is None:
+            return None
+        rond = round(r, 2)
+        txt = (f"{rond:.0f}" if rond == round(rond) else f"{rond:.2f}".rstrip("0").replace(".", ",")).replace("-", "moins ")
+        return Order(kind, reply=f"Ça fait {'environ ' if abs(rond - r) > 1e-9 else ''}{txt}.")
+    if kind in ("repete", "continue"):
+        from .tools.registry import runtime
+        import sys
+        coeur = sys.modules.get(f"{__package__}.core")
+        dit = str((getattr(coeur, "DERNIERE", None) or {}).get("dit") or "")
+        if not dit or (kind == "continue" and not getattr(runtime.core, "coupee", False)):
+            return None                                     # rien à redire, ou une vraie suite à écrire : le cerveau
+        return Order(kind, reply=dit)
+    if kind == "heure":
+        lieu, prep = pris("ville"), pris("p")
+        if not lieu:
+            return Order(kind, reply=f"Il est {horloge.dire_heure(t.hour, t.minute)}.")
+        la = horloge.heure_ailleurs(key(lieu), _utc(now))
+        if la is None:
+            return None                                     # « à la gare », ville inconnue : au cerveau
+        jour = {1: ", on est déjà " + JOURS[la.weekday()], -1: ", on est encore " + JOURS[la.weekday()]}.get((la.date() - t.date()).days, "")
+        prep = "à" if fold(prep) in ("de", "en ce moment a", "") else prep
+        return Order(kind, reply=f"{prep[:1].upper() + prep[1:]} {lieu[:1].upper() + lieu[1:]}, il est {horloge.dire_heure(la.hour, la.minute)}{jour}.")
+    if kind == "annee":
+        return Order("date", reply=f"Nous sommes en {t.year}.")
+    if kind == "date":
+        j = fold(pris("j", "j2", "j3", "j4")).strip()
+        if j in ("", "aujourd'hui"):
+            d, tete = t.date(), "Nous sommes le"
+        elif j in ("hier", "avant hier"):
+            d = t.date() - dt.timedelta(days=1 if j == "hier" else 2)
+            tete = "Hier, c'était le" if j == "hier" else "Avant-hier, c'était le"
+        else:
+            got = horloge.jour_dit(j, t.date())
+            if got is None:
+                return None
+            d = got[0]
+            dit = horloge.dire_jour(d, t.date())
+            tete = f"{dit[:1].upper() + dit[1:]}, ce sera le"
+        return Order(kind, reply=f"{tete} {JOURS[d.weekday()]} {'1er' if d.day == 1 else d.day} {MOIS[d.month - 1]}"
+                                 f"{f' {d.year}' if d.year != t.year else ''}.")
+    if kind == "reveil":
+        got = _jour_heure(pris("j", "j2", "j3", "j4"), pris("h", "h2"), now, reveil=True)
+        if got is None:
+            return None
+        w, auj = got
+        a = horloge.dire_heure(w.hour, w.minute)
+        return Order(kind, "rappel", {"heure": f"{w:%H:%M}", "message": f"Réveil : il est {a}.", "jour": f"{w:%Y-%m-%d}"},
+                     f"Réveil mis {'' if auj else horloge.dire_jour(w.date(), t.date()) + ' '}à {a}.")
+    if kind == "rappel_annuler":
+        q = fold(pris("q")).rstrip("s")
+        q = {"chrono": "minuteur", "alarme": "reveil"}.get(q, q)
+        x = pris("x")
+        tous = bool(g.get("tous")) or fold(pris("q")).endswith("s")
+        quoi = key(re.sub(r"(?i)^(?:le |la |les |l')", "", x)) if x else (f"tous {q}s" if tous else q)
+        return Order(kind, "gerer_rappels", {"action": "annuler", "quoi": quoi}, "", verbatim=True)
+    if kind == "rappel_reste":
+        precis = fold(pris("x", "x2"))
+        if not precis and not horloge.en_attente():
+            return None                                     # rien en cours : il parle d'autre chose
+        quoi = next((q for q in ("minuteur", "reveil", "rappel") if q in precis), "minuteur" if "chrono" in precis else "")
+        return Order(kind, "gerer_rappels", {"action": "reste", "quoi": quoi}, "", verbatim=True)
+    if kind in ("eteindre", "redemarrer"):
+        if kind == "eteindre" and "la machine" in f:
+            return None                                     # la machine à laver ?
+        s_ = seconds(" ".join(fold(pris("d")).split())) if g.get("d") else 0
+        if s_ is None or s_ > 12 * 3600:
+            return None
+        minutes = round(s_ / 60)
+        dans = f" dans {_say_duration(minutes * 60)}" if minutes else ""
+        verbe = "J'éteins" if kind == "eteindre" else "Je redémarre"
+        return Order(kind, "alimentation", {"action": kind, **({"minutes": minutes} if minutes else {})},
+                     f"{verbe} le PC{dans or ' dans 30 secondes'}. Dis « annule l'extinction » pour l'arrêter.",
+                     confirmer=f"{verbe} le PC{dans} ? Ce qui n'est pas enregistré sera perdu.")
+    if kind == "alim_annuler":
+        return Order(kind, "alimentation", {"action": "annuler"}, "D'accord, le PC reste allumé.")
+    if kind == "lecture":
+        return Order(kind, "media", {"action": _outil_action("media", ("lecture", "lire", "reprendre", "play"), "lecture_pause")},
+                     "Je relance la lecture.")
+    if kind == "son_remis":                                 # sans action dédiée : monter d'un cran rend le son sous Windows,
+        return Order(kind, "volume", {"action": _outil_action("volume", ("retablir", "remettre", "son", "rallumer"), "monter")},
+                     "Le son est remis.")                   # alors que la touche muet, une bascule, pourrait le couper
+    if kind == "mails":
+        if g.get("n2") and "?" not in orig and "est ce que" not in f and "ai je" not in f:
+            return None                                     # « j'ai des mails » : une remarque
+        neufs = bool(g.get("n2") or g.get("n")) or "non lu" in f
+        return Order(kind, "lire_emails", {"nombre": 5, **({"non_lus_seulement": True} if neufs else {})}, "", dit=_dire_mails)
+    if kind == "agenda_voir":
+        if re.match(r"\W*j'ai (?:un|des|quelque)", f) and "?" not in orig:
+            return None
+        quand_ = "demain" if "demain" in f else "semaine" if "semaine" in f else "aujourd'hui"
+        return Order(kind, "encadre_agenda", {"quand": quand_}, "", dire=True)
+    if kind == "recherche_web":
+        x = pris("x", "x2", "x3", "x4", "x5")
+        site = _site(pris("s", "s2", "s4", "s5")) if not g.get("x3") else _site(re.sub(r"^\s*(?:sur )?", "", pris("g"))) or "google"
+        if site and SITES[site][2] == "google" and not g.get("x3"):
+            return None                                     # « cherche … sur internet » : il veut la réponse, pas un onglet
+        return _recherche(x, site)
+    return None
 
 
 def _project_order(kind: str, g: dict, config: dict) -> Order | None:
@@ -724,28 +1469,6 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return _studio_order(kind, g)
     if kind == "machine_ram":
         return Order("machine", "encadre_machine", {}, "")
-    if kind == "calcul":
-        def val(x: str):
-            x = x.strip().replace(" ", "").replace(",", ".")
-            try:
-                return float(x)
-            except ValueError:
-                return number(fold(x))
-        a, b, op = val(g.get("a", "")), val(g.get("b", "")), fold(g.get("op", ""))
-        if a is None or b is None:
-            return None
-        if op in ("fois", "x", "multiplie par"):
-            r = a * b
-        elif op in ("plus", "+"):
-            r = a + b
-        elif op in ("moins", "-"):
-            r = a - b
-        elif b:
-            r = a / b
-        else:
-            return None
-        txt = (f"{r:.0f}" if abs(r - round(r)) < 1e-9 else f"{r:.4g}".replace(".", ",")).replace("-", "moins ")
-        return Order(kind, reply=f"Ça fait {txt}.")
     if kind == "gros_dossiers":
         n = number(fold(g.get("n", ""))) if g.get("n") else 5
         if n is None or not 1 <= n <= 25:
@@ -765,28 +1488,8 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
                      confirmer="Je mets le PC en veille ?")
     if kind == "presse_papiers":
         return Order(kind, "presse_papiers", {"action": "lire"}, "")
-    if kind == "recherche_web":
-        x = g.get("x") or g.get("x2") or ""
-        site = fold(g.get("s") or g.get("s2") or "google")
-        site = {"internet": "google", "le web": "google", "wiki": "wikipedia", "google maps": "maps"}.get(site, site)
-        if not x or len(x) > 100:
-            return None
-        noms = {"google": "Google", "youtube": "YouTube", "wikipedia": "Wikipédia", "amazon": "Amazon", "maps": "Google Maps"}
-        return Order(kind, "recherche_navigateur", {"requete": x, "site": site}, f"Je cherche « {x} » sur {noms.get(site, site)}.")
-    if kind == "rappel_heure":
-        x = g.get("x") or g.get("x2") or ""
-        when = heure_texte(fold(g.get("h") or g.get("h2") or ""), now)
-        if not x or when is None or len(x) > 100 or FIRST_PERSON.search(fold(x)) or re.search(r"\bdemain\b", f):
-            return None                                     # message à reformuler, ou un autre jour : au cerveau
-        h, mn = when
-        return Order(kind, "rappel", {"heure": f"{h:02d}:{mn:02d}", "message": f"Rappel : {x}."},
-                     f"Je te le rappelle à {h} h {mn:02d}.")
     if kind == "taches_voir":
         return Order(kind, "encadre_taches", {}, "", dire=True)
-    if kind == "agenda_voir":
-        q = fold(g.get("q") or g.get("q2") or g.get("q3") or g.get("q4") or "")
-        quand = "demain" if "demain" in q else "semaine" if "semaine" in q else "aujourd'hui"
-        return Order(kind, "encadre_agenda", {"quand": quand}, "", dire=True)
     if kind == "machine":
         return Order(kind, "encadre_machine", {}, "", dire=True)
     if kind == "gros_installer":
@@ -799,7 +1502,8 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
     if kind == "volume_bas":
         return Order(kind, "volume", {"action": "baisser"}, "Volume baissé.")
     if kind == "volume_niveau":
-        n = number(fold(g.get("n", "")))
+        x = fold(g.get("x", ""))                            # « au maximum », « à la moitié », « au minimum »
+        n = (50 if "moitie" in x else 10 if re.search("min|bas", x) else 100) if x else number(fold(g.get("n", "")))
         if n is None or not 0 <= n <= 100:
             return None
         return Order(kind, "volume", {"action": "niveau", "niveau": n}, f"Volume à {n} %.")
@@ -811,20 +1515,14 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return Order(kind, "media", {"action": "stop"}, "Musique arrêtée.")
     if kind in ("suivant", "precedent"):
         return Order(kind, "media", {"action": kind}, "Suivant." if kind == "suivant" else "Précédent.")
-    if kind == "heure":
-        t = now or time.localtime()
-        return Order(kind, reply=f"Il est {t.tm_hour} h {t.tm_min:02d}." if t.tm_min else f"Il est {t.tm_hour} heures.")
-    if kind == "date":
-        t = now or time.localtime()
-        day = "1er" if t.tm_mday == 1 else str(t.tm_mday)
-        return Order(kind, reply=f"Nous sommes le {JOURS[t.tm_wday]} {day} {MOIS[t.tm_mon - 1]}.")
     if kind == "minuteur":
-        d = g.get("d") or g.get("d2") or g.get("d3") or ""
+        d = g.get("d") or g.get("d2") or g.get("d3") or g.get("d4") or ""
         total = seconds(fold(d))
         if not total or total > 24 * 3600:
             return None
         what = g.get("m") or g.get("m2") or g.get("m3") or ""
-        if what and (len(what) > 80 or FIRST_PERSON.search(fold(what))):
+        what = _tutoie(what) if len(what) <= 80 else None   # « appeler ma mère » → « ta mère »
+        if what is None:
             return None                                     # message à reformuler : le cerveau le fera mieux
         message = f"Le minuteur de {_say_duration(total)} est terminé" + (f" : {what}." if what else ".")
         return Order(kind, "minuteur", {"secondes": total, "message": message},
@@ -836,7 +1534,7 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
         return Order(kind, "memoriser", {"information": x[0].upper() + x[1:]}, "C'est noté.")
     if kind == "tache":
         x = g.get("x", "")
-        if not x or len(x) > 100 or re.search(r"\b(?:et|puis)\b", fold(x)):
+        if not x or len(x) > 100 or re.search(rf"\b(?:puis|et {_ORDRE})\b", fold(x)):
             return None
         return Order(kind, "taches", {"action": "ajouter", "texte": x}, "Ajouté à ta liste.")
     if kind == "encore":
@@ -847,9 +1545,8 @@ def _build(kind: str, g: dict, f: str, m, now) -> Order | None:
     return None
 
 
-def heure_texte(text: str, now=None) -> tuple[int, int] | None:
-    """« 15 h 30 », « 3 heures et quart », « midi » → (heure, minute) ; une heure ≤ 12 déjà passée devient
-    celle de l'après-midi (« à 3 heures » dit à 14 h : 15 h)."""
+def _heure_brute(text: str) -> tuple[int, int] | None:
+    """« 15 h 30 », « 3 heures et quart », « midi » → (heure, minute), telles que dites."""
     text = " ".join(text.split())
     if text in ("midi", "minuit"):
         return (12, 0) if text == "midi" else (0, 0)
@@ -863,8 +1560,15 @@ def heure_texte(text: str, now=None) -> tuple[int, int] | None:
         mn = number(rest) if rest else 0
     if h is None or mn is None or not 0 <= h <= 23 or not -15 <= mn <= 59:
         return None
-    if mn < 0:
-        h, mn = (h - 1) % 24, 60 + mn
+    return ((h - 1) % 24, 60 + mn) if mn < 0 else (h, mn)
+
+
+def heure_texte(text: str, now=None) -> tuple[int, int] | None:
+    """Pareil, mais une heure ≤ 12 déjà passée devient celle de l'après-midi (« à 3 heures » dit à 14 h : 15 h)."""
+    got = _heure_brute(text)
+    if got is None or " ".join(text.split()) in ("midi", "minuit"):
+        return got
+    h, mn = got
     t = now or time.localtime()
     if h < 12 and (h, mn) <= (t.tm_hour, t.tm_min) and (h + 12, mn) > (t.tm_hour, t.tm_min):
         h += 12
@@ -922,6 +1626,19 @@ def _say_duration(total: int) -> str:
 
 
 # --------------------------------------------------------------------------- exécution
+def ensemble(dits: list[str]) -> str:
+    """« J'ouvre Word. » « J'ouvre Excel. » → « J'ouvre Word et Excel. » ; le reste bout à bout."""
+    out: list[str] = []
+    for d in dits:
+        for debut_ in ("J'ouvre ", "Je ferme "):
+            if out and d.startswith(debut_) and out[-1].startswith(debut_) and d.count(".") == 1 and "«" not in d + out[-1]:
+                out[-1] = out[-1].rstrip(".").replace(" et ", ", ") + " et " + d[len(debut_):]
+                break
+        else:
+            out.append(d)
+    return " ".join(out)
+
+
 def _after(order: Order) -> None:
     if callable(order.apres):
         try:
@@ -963,6 +1680,9 @@ def run(order: Order, execute, wait: float = 1.0) -> str | None:
         _after(order)
         return ("Dans le presse-papiers : " + " ".join(text.split())[:300]) if text and text != "(presse-papiers vide)" \
             else "Le presse-papiers est vide."
+    if callable(order.dit):
+        _after(order)
+        return order.dit(text)[:900]
     if order.dire:
         _after(order)
         return text.split("\n[détail]")[0].strip()[:600] or "C'est fait."

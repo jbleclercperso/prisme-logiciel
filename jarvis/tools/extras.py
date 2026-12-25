@@ -269,14 +269,17 @@ def _save_reminders() -> None:
         pass
 
 
-def _fire(message: str) -> None:
+def _fire(message: str, when: dt.datetime | None = None) -> None:
+    if when is not None and (reste := (when - dt.datetime.now()).total_seconds()) > 60:
+        _schedule(reste, message)                   # plus de 20 jours : une minuterie ne va pas si loin, on repart
+        return
     runtime.notify(message)
     _save_reminders()
 
 
 def _schedule(seconds: float, message: str, save: bool = True) -> dt.datetime:
     when = dt.datetime.now() + dt.timedelta(seconds=seconds)
-    t = threading.Timer(seconds, _fire, args=[message])
+    t = threading.Timer(min(seconds, 20 * 86400), _fire, args=[message, when])
     t.daemon = True
     t.start()
     _timers.append((when, message, t))
@@ -322,17 +325,20 @@ def minuteur(secondes: int, message: str = "Le minuteur est terminé.") -> str:
     return f"Minuteur lancé, fin à {when:%H:%M:%S}."
 
 
-@tool("rappel", "Programme un rappel vocal à une heure donnée aujourd'hui (ou demain si l'heure est passée). "
-      "Le rappel est conservé même si Jarvis est relancé entre-temps.",
-      {"heure": {"type": "string", "description": "Format HH:MM (24 h)."}, "message": {"type": "string"}},
-      ["heure", "message"])
-def rappel(heure: str, message: str) -> str:
-    h, m = (int(x) for x in re.split(r"[:h]", heure.strip())[:2])
+@tool("rappel", "Programme un rappel vocal à une heure donnée aujourd'hui (ou demain si l'heure est passée), ou un "
+      "autre jour. Le rappel est conservé même si Jarvis est relancé entre-temps.",
+      {"heure": {"type": "string", "description": "Format HH:MM (24 h)."}, "message": {"type": "string"},
+       "jour": {"type": "string", "description": "demain, lundi, 2026-12-28… Vide : le prochain passage de l'heure."}},
+      ["heure", "message"], court="Rappel vocal à une heure donnée, aujourd'hui ou un autre jour (jour).")
+def rappel(heure: str, message: str, jour: str = "") -> str:
+    from .horloge import quand                      # 0.45 : jour dit (« demain », « lundi »)
     now = dt.datetime.now()
-    when = now.replace(hour=h, minute=m, second=0, microsecond=0)
-    if when <= now:
-        when += dt.timedelta(days=1)
-    _schedule((when - now).total_seconds(), f"Rappel : {message}")
+    try:
+        when = quand(heure, jour, now)
+    except ValueError as e:
+        return f"ERREUR : {e}."
+    prefixe = "" if message.startswith(("Rappel", "Réveil")) else "Rappel : "
+    _schedule((when - now).total_seconds(), prefixe + message)
     return f"Rappel programmé pour {when:%d/%m à %H:%M}."
 
 

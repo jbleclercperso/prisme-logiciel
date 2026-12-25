@@ -659,16 +659,19 @@ def executer_powershell(commande: str) -> str:
 
 
 @tool("alimentation", "Verrouille la session, met en veille, redémarre ou éteint le PC.",
-      {"action": {"type": "string", "enum": ["verrouiller", "veille", "redemarrer", "eteindre", "annuler"]}},
+      {"action": {"type": "string", "enum": ["verrouiller", "veille", "redemarrer", "eteindre", "annuler"]},
+       "minutes": {"type": "integer", "description": "Délai avant d'éteindre ou de redémarrer (défaut 30 secondes)."}},
       ["action"],
       confirm=lambda a: f"Confirmer : {a['action']} l'ordinateur ?" if a["action"] in ("redemarrer", "eteindre", "veille") else "")
-def alimentation(action: str) -> str:
+def alimentation(action: str, minutes: int = 0) -> str:
     if not IS_WIN:
         return "ERREUR : disponible uniquement sous Windows."
     cmds = {"verrouiller": "rundll32.exe user32.dll,LockWorkStation",
             "veille": "rundll32.exe powrprof.dll,SetSuspendState 0,1,0",
-            "redemarrer": "shutdown /r /t 30", "eteindre": "shutdown /s /t 30", "annuler": "shutdown /a"}
-    subprocess.Popen(cmds[action], shell=True)
+            "redemarrer": "shutdown /r /t {}", "eteindre": "shutdown /s /t {}", "annuler": "shutdown /a"}
+    subprocess.Popen(cmds[action].format(max(30, int(minutes) * 60)), shell=True)
+    if action in ("redemarrer", "eteindre") and minutes:
+        return f"{action} dans {minutes} minutes (dites 'annule l'extinction' pour annuler)."
     if action in ("redemarrer", "eteindre"):
         return f"{action} dans 30 secondes (dites 'annule l'extinction' pour annuler)."
     return f"Fait : {action}."

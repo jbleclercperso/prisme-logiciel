@@ -464,7 +464,7 @@ def t_ordres_directs():
             raise RuntimeError(f"« {text} » non reconnu ({order})")
         if not direct.run(order, fake):
             raise RuntimeError(f"« {text} » : pas de réponse")
-    for text in ("Ouvre Chrome et cherche la météo", "Quelle heure est-il à Tokyo ?", "Note que je dois appeler Marc"):
+    for text in ("Ouvre Chrome et cherche la météo", "À quelle heure ferme la pharmacie ?", "Note que je dois appeler Marc"):
         if direct.match(text, config) is not None:
             raise RuntimeError(f"« {text} » aurait dû partir au cerveau")
     direct._last.update(order=None, t=0.0)

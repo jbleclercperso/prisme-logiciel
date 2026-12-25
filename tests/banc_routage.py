@@ -669,8 +669,9 @@ def faux_pc():
         return carte_pc._entree(n, g, c or n, "menu", list(al), cible=n if g == "app" else "")
     carte = ([e(a, "app") for a in APPS]
              + [e(d, "dossier", H + "\\" + {"Téléchargements": "Downloads"}.get(d, d), al) for d, al in DOSSIERS]
-             + [e("facture garage.pdf", "fichier", H + r"\f.pdf"), e("devis toiture.pdf", "fichier", H + r"\d.pdf"),
-                e("budget 2026.xlsx", "fichier", H + r"\b.xlsx")])
+             + [e("facture garage", "fichier", H + r"\f.pdf", ["facture garage.pdf"]),
+                e("devis toiture", "fichier", H + r"\d.pdf", ["devis toiture.pdf"]),
+                e("budget 2026", "fichier", H + r"\b.xlsx", ["budget 2026.xlsx"])])
     saved = (C.DATA, carte_pc.CHEMIN_USAGE, carte_pc.CHEMIN_CACHE, system.app_catalog, comfystudio.joignable,
              tools.runtime.config, os.path.isdir, horloge.en_attente, dict(core.DERNIERE), dict(carte_pc._etat),
              projets.current, dict(direct._last), encadres.ville_par_defaut)
@@ -729,7 +730,8 @@ def juger(attendue: str, contient: list[str], prise: str, quoi: str) -> str:
         return "gestes, médias ou cerveau attendus"
     if prise != attendue:
         return "autre voie"
-    manque = [x for x in contient if (x[1:] in quoi if x.startswith("!") else x not in quoi)]
+    bas = quoi.lower()
+    manque = [x for x in contient if (x[1:].lower() in bas if x.startswith("!") else x.lower() not in bas)]
     return f"arguments : {', '.join(manque)}" if manque else ""
 
 
