@@ -341,7 +341,9 @@ _DATE_EN_ROUTE = re.compile(rf"^\s*\[?(?:le )?(?:{_debuts(('lundi', 'mardi', 'me
 _ETIQUETTES = ("d'abord une ou deux phrases à voix haute", "une ou deux phrases à voix haute", "deux phrases à voix haute", "phrases à voix haute", "phrase à voix haute",
                "à voix haute", "à dire à voix haute", "à dire", "voix haute", "voix", "oral", "à l'oral", "partie orale", "partie 1", "premier morceau", "phrases à dire", "phrase à dire",
                "réponse à voix haute", "résumé à voix haute", "introduction à voix haute", "l'essentiel à voix haute")
-_ETIQ = re.compile(rf"^\s*(?:(?:1[).]|\*+|#+|\[|\()\s*)*(?:{'|'.join(sorted(map(re.escape, _ETIQUETTES), key=len, reverse=True))})[ \t]*(?:\([^)\n]{{0,40}}\))?[\])]?\**[ \t]*(?::\**[ \t]*|(?=\n))\s*", re.I)
+_MOT_SEUL = ("voix", "oral", "à l'oral", "partie 1", "partie orale")            # « Oral » seul sur sa ligne peut être un vrai titre
+_ETIQ = re.compile(rf"^\s*(?:(?:1[).]|\*+|#+|\[|\()\s*)*(?:(?:{'|'.join(sorted((re.escape(x) for x in _ETIQUETTES if x not in _MOT_SEUL), key=len, reverse=True))})(?P<net>)|"
+                   rf"{'|'.join(map(re.escape, _MOT_SEUL))})[ \t]*(?:\([^)\n]{{0,40}}\))?[\])]?\**[ \t]*(?::\**[ \t]*|(?(net)(?=\n)|(?!)))\s*", re.I)
 _PENSE = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)|<\|channel\|?>\s*(?:thought|analysis|commentary).*?(?:<channel\|>|<\|end\|>|\Z)|"
                     r"<\|?channel\|?>(?:\s*final\b)?|<\|[^|>\n]{0,40}\|?>", re.S)
 
