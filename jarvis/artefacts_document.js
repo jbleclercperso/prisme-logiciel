@@ -23,6 +23,7 @@
   .doc h4 { font:600 .95em/1.35 var(--corps); color:var(--doux); margin:1.4em 0 .3em; }
   .doc p { margin:0 0 .95em; text-wrap:pretty; }
   .doc strong { font-weight:600; color:var(--encre); }
+  sup { font-size:.66em; line-height:0; position:relative; top:-.46em; vertical-align:baseline; margin-left:.04em; }
   .doc em { font-style:italic; }
   .doc a { color:var(--accent); text-decoration:underline; text-decoration-color:color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset:.18em; }
   .doc a:hover { text-decoration-color:currentColor; }
@@ -176,6 +177,7 @@
   }
 
   /* ------------------------------------------------------------------ texte courant : gras, italique, code, liens */
+  const fr = t => String(t ?? "").replace(/(https?:\/\/\S+)|([\wÀ-ÿœŒ])'(?=[\wÀ-ÿœŒ«*])/g, (tout, url, a) => url || `${a}’`);       // l'apostrophe des livres
   function ligne(t, vivant) {
     let s = String(t || "").replace(/<br\s*\/?>/gi, "\n");
     if (vivant) {                                         // marques pas encore fermées : jamais montrées telles quelles
@@ -186,7 +188,7 @@
     }
     const codes = [];
     s = s.replace(/`([^`]+)`/g, (_, c) => `\u0001${codes.push(c) - 1}\u0002`);
-    s = e(s);
+    s = e(fr(s));
     s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, x, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${x}</a>`);
     s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
@@ -195,13 +197,15 @@
     s = s.replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])/g, "$1<em>$2</em>").replace(/(^|[^\w_])_(?!\s)([^_\n]+?)_(?!\w)/g, "$1<em>$2</em>");
     s = s.replace(/~~(.+?)~~/g, "<s>$1</s>");
     s = s.replace(/ ([!?:;»%€])/g, "\u00a0$1").replace(/« /g, "«\u00a0").replace(/(\d) (?=\d{3}\b)/g, "$1\u202f");       // espaces françaises : jamais de « ? » seul à la ligne
+    s = s.replace(/(^|[\s(«'’>–;-])([IVX]{1,6}(?=e(?:rs?|s)?(?![\wÀ-ÿ]))|I(?=res?(?![\wÀ-ÿ]))|\d{1,4})(ers?|[èe]?res?|èmes?|nde?|es?)(?![\wÀ-ÿ]|-\d|[^<]*>)/g,
+      (tout, a, n, r) => /^[VX]/.test(n) && r.startsWith("er") ? tout : `${a}${n}<sup>${r}</sup>`);      // XXe siècle, 1er janvier, Napoléon Ier (jamais « Vers »)
     s = s.replace(/\u0001(\d+)\u0002/g, (_, i) => `<code>${e(codes[+i])}</code>`);
     return s.replace(/\n/g, "<br>");
   }
   const nu = t => String(t || "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`#]+/g, "").trim();
   window.marquer = (t, cle) => {
     let h = ligne(t);
-    if (cle && !/<strong>/.test(h)) { const k = e(cle), i = h.indexOf(k); if (i >= 0) h = h.slice(0, i) + `<b>${k}</b>` + h.slice(i + k.length); }
+    if (cle && !/<strong>/.test(h)) { const k = [ligne(cle), e(fr(cle))].find(x => h.includes(x)) || "", i = k ? h.indexOf(k) : -1; if (i >= 0) h = h.slice(0, i) + `<b>${k}</b>` + h.slice(i + k.length); }
     return h.replace(/<(\/?)strong>/g, "<$1b>");
   };
 
@@ -371,7 +375,7 @@
     return { blocs:out, titre, som };
   }
   const maj = t => t.charAt(0).toUpperCase() + t.slice(1);
-  const note = (q, t, cl, viv) => `<div class="d-note ${cl}"><b class="q">${e(maj(q))}</b>${t.split(/\n/).filter(x => x.trim()).map(p => `<p>${ligne(maj(p), viv)}</p>`).join("")}</div>`;
+  const note = (q, t, cl, viv) => `<div class="d-note ${cl}"><b class="q">${e(fr(maj(q)))}</b>${t.split(/\n/).filter(x => x.trim()).map(p => `<p>${ligne(maj(p), viv)}</p>`).join("")}</div>`;
 
   const TYPES = { resume:"Résumé", comparaison:"Comparaison", chronologie:"Chronologie", biographie:"Biographie", tutoriel:"Tutoriel", programme:"Programme", plan:"Plan", texte:"Texte",
                   idees:"Idées", methode:"Méthode", liste:"Liste", explication:"Explication", traduction:"Traduction" };
@@ -395,7 +399,7 @@
       Object.assign(S, { ident:item.ident, suit:vivant, fini:!vivant, cible:null, neuf:true });
     }
     const etait = !S.fini, c = composer(d, vivant), hote = vue.querySelector(".d-blocs"), doc = vue.querySelector(".doc");
-    if (!c.titre) c.blocs.unshift({ cle:"titre", html:`<h1>${e(item.titre)}</h1>` });
+    if (!c.titre) c.blocs.unshift({ cle:"titre", html:`<h1>${e(fr(item.titre))}</h1>` });
     let change = null;
     c.blocs.forEach((b, i) => {
       let el = hote.children[i];
@@ -411,7 +415,7 @@
     const long = c.som.length >= 4 && !vivant;
     doc.classList.toggle("avec-som", c.som.length >= 3 && (!vivant || innerWidth >= 1260));
     let som = vue.querySelector(".d-som");
-    const liens = c.som.map(s => `<a data-va="${s.id}">${e(s.t)}</a>`).join("");
+    const liens = c.som.map(s => `<a data-va="${s.id}">${e(fr(s.t))}</a>`).join("");
     vue.querySelector(".d-cote").innerHTML = liens;
     if (long && !window.IMPRESSION) {
       if (!som) { som = document.createElement("details"); som.className = "d-som"; }
@@ -508,7 +512,7 @@
     const d = item.donnees || {}, t = String(d.texte || "").trim(), cle = String(d.cle || "").trim();
     const seule = cle && nu(t).replace(/[\s.!]+/g, "") === cle.replace(/[\s.!]+/g, "");
     const p = t.split(/\n+/).filter(Boolean);
-    el.innerHTML = `<div class="carte-rep"><p class="q">${e(d.question || item.titre)}</p>${cle ? `<div class="cle${cle.length > 18 ? " moyen" : ""}">${ligne(cle)}</div>` : ""}
+    el.innerHTML = `<div class="carte-rep"><p class="q">${e(fr(d.question || item.titre))}</p>${cle ? `<div class="cle${cle.length > 18 ? " moyen" : ""}">${ligne(cle)}</div>` : ""}
       ${seule ? "" : p.map(x => `<p class="t${!cle && t.length < 90 ? " gros" : ""}">${window.marquer(x, cle)}</p>`).join("")}</div>`;
   };
 })();
