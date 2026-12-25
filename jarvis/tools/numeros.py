@@ -209,6 +209,11 @@ def _cacher() -> bool:
     return etait
 
 
+def effacer() -> bool:
+    with _verrou:
+        return _cacher()
+
+
 def _union(cadres: list[tuple]) -> tuple:
     return (min(c[0] for c in cadres), min(c[1] for c in cadres), max(c[2] for c in cadres), max(c[3] for c in cadres))
 

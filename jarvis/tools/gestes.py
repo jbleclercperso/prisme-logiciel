@@ -574,6 +574,9 @@ def geste(action: str, valeur: str = "") -> str:
         return "J'arrête." if defilement.stop() else "Rien ne défilait."
     if not (a == "defiler" and "vite" in bureau.fold(valeur)):
         defilement.stop()                                       # tout autre geste met fin au défilement continu
+    from . import numeros
+    if numeros.actif():
+        numeros.effacer()                                       # la fenêtre va bouger : « 5 » ne viserait plus ce qu'il voit
     try:
         dit = _faire(a, valeur)
     except Refus as r:

@@ -696,6 +696,13 @@ def test_jamais_le_bouton_contraire():
     assert "hors de vue" in dis("clique sur télécharger")[1] and not f.clics                      # pas le premier venu
 
 
+def test_defiler_efface_les_numeros():
+    """La page bouge sous les pastilles : « 2 » cliquerait autre chose que ce qu'il voit."""
+    f = pose(); numeros.relever_brut = lambda hwnds: _els("Un", "Deux")
+    dis("montre les numéros"); dis("descends")
+    assert not numeros.actif() and numeros.calque.caches and direct.match("2", CFG, shortcuts={}) is None and not f.clics
+
+
 def test_grille_eteinte_ne_clique_pas():
     pose(); numeros.relever_brut = lambda hwnds: []
     dis("grille"); numeros.etat.t -= 15; dis("12"); numeros.etat.t -= 6                            # l'erreur ne prolonge pas l'affichage
