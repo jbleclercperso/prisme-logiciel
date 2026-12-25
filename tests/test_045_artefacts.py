@@ -1,0 +1,497 @@
+"""Jarvis 0.45 « artefacts » : document en direct, petites cartes, fenêtre déplaçable, ordres à la voix, enregistrement,
+mémoire des artefacts. Lancer : python tests/test_045_artefacts.py"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+os.environ["JARVIS_SANS_FENETRE"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from jarvis import apercu, artefacts as A, config as C, direct, document as D, document_export as E, rendu  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="jarvis-artefacts-"))
+C.DATA = TMP / "data"
+C.DATA.mkdir()
+C.save_setting = lambda *a, **k: None               # jamais le vrai config.yaml de JB
+E.DOSSIER = TMP / "Documents" / "Jarvis"
+
+OUI = """Résume-moi Dune|Fais-moi le résumé du Comte de Monte-Cristo|Jarvis, tu peux me faire un résumé de L'Étranger de Camus ?
+Je voudrais une synthèse sur la Révolution française|Explique-moi la photosynthèse|Explique comment fonctionne un trou noir
+Compare l'iPhone et le Samsung Galaxy|Quelle est la différence entre un crédit et un leasing ?|Résume ce document
+Quels sont les avantages et les inconvénients de la voiture électrique ?|Fais-moi un plan d'entraînement pour courir dix kilomètres
+Prépare-moi un programme de musculation sur trois jours|Donne-moi une liste de films de science-fiction à voir
+Donne-moi dix idées de cadeaux pour ma mère|Fais-moi la biographie de Marie Curie|Présente-moi le Portugal
+Écris-moi une lettre de motivation pour un poste de serveur|Rédige un discours de mariage pour mon frère|Écris un poème sur la mer
+Fais-moi un tutoriel pour installer un poêle à bois|Comment faire pousser des tomates sur un balcon ?|Comment changer une roue de voiture ?
+Pourquoi le ciel est bleu le jour et rouge le soir ?|Que faire à Lisbonne en trois jours ?|Fais-moi un itinéraire de quatre jours en Bretagne
+Fais un tableau comparatif des forfaits mobiles|Parle-moi de la bataille de Verdun|Raconte-moi la vie de Napoléon
+Donne-moi la chronologie de la Seconde Guerre mondiale|Donne-moi des conseils pour mieux dormir|Traduis ce texte en anglais
+Quelles sont les étapes pour créer une entreprise ?|Quels sont les symptômes de la grippe ?|J'aimerais que tu m'expliques la relativité
+Tu peux m'expliquer la bourse ?|Propose-moi des activités pour les enfants quand il pleut|Donne-moi une méthode pour apprendre l'anglais
+Fais-moi un quiz sur les capitales d'Europe|Résume l'article https://exemple.fr/actu|Fais-moi une fiche de révision sur les fractions
+Aide-moi à préparer un entretien d'embauche|Dis-moi tout ce que tu sais sur les pieuvres|Rédige-moi une annonce pour vendre mon vélo
+Donne-moi les grandes dates de l'histoire de France|Je veux comprendre l'inflation|Écris une nouvelle policière qui se passe à Marseille
+Comment on fait pour arrêter de fumer ?|Affiche-moi un document sur les volcans|Trouve-moi des idées de noms pour mon chien
+Quelles sont les causes de la Première Guerre mondiale ?"""
+NON = """Ouvre Chrome|Bonjour Jarvis|Comment ça va ?|Comment tu t'appelles ?|Quelle heure est-il ?|Quelle est la capitale de l'Australie ?
+Qui a peint la Joconde ?|Combien font 17 fois 23 ?|Monte le volume|Mets de la musique|Résume mes mails|Fais-moi le résumé de ma journée
+Liste mes fichiers du bureau|Donne-moi la liste des programmes ouverts|Ajoute du lait à ma liste de courses|Rappelle-moi d'appeler Marc à 18 heures
+Programme un minuteur de cinq minutes|Quel temps fait-il demain ?|Donne-moi une recette de crêpes|Fais-moi une image de chat
+Crée une vidéo de la plage|Raconte-moi une blague|Merci beaucoup|C'est bon, laisse tomber|Tu m'entends ?|Oui vas-y
+Écris un mail à Claire pour lui dire que je serai en retard|Envoie un message à Paul|Écris-moi un script python qui renomme des fichiers
+Fais-moi un site web pour mon restaurant|Crée une application de suivi du poids|Quand est né Victor Hugo ?|Où se trouve le Kilimandjaro ?
+Combien d'habitants à Lyon ?|Explique-moi ce que tu as fait|Pourquoi tu ne réponds pas ?|Pourquoi mon PC est lent ?|Ferme la fenêtre
+Descends|Traduis bonjour en espagnol|Explique-moi l'inflation en une phrase|Résume|Quels sont mes rendez-vous demain ?|Donne-moi l'heure
+Montre-moi mes photos de vacances|Fais-moi un tableau Excel avec mes dépenses|Où est la facture du garage ?|Lis mon dernier mail
+Range mon bureau|Je suis fatigué|Quel est le programme télé ce soir ?|Affiche les cinq plus gros dossiers|Parle moins fort
+Qui est le président de la République ?|Note que le code du portail est 1234|Ajoute une partie de tennis à mon agenda|Compare ça"""
+DOC = ("# Dune\n*Frank Herbert, 1965*\n## En bref\nUne famille noble arrive sur une planète de sable. Tout le monde veut l'épice.\n"
+       "## Personnages\n- **Paul** : l'héritier.\n- **Jessica** : sa mère.\n> À retenir : le pouvoir a un prix.")
+DIT = "Dune, c'est l'histoire de Paul Atréides, un héritier qui devient un messie. C'est grand et politique."
+
+
+def _phrases(t):
+    return [p for l in t.splitlines() for p in l.split("|") if p]
+
+
+def test_quand_un_document():
+    oui, non = _phrases(OUI), _phrases(NON)
+    assert len(oui) >= 50 and len(non) >= 50, (len(oui), len(non))
+    manques = [p for p in oui if not D.veut_document(p)]
+    trop = [(p, D.type_demande(p)) for p in non if D.veut_document(p)]
+    assert not manques and not trop, (manques, trop)
+    assert D.type_demande("Résume-moi Dune") == "resume" and D.type_demande("Compare le café et le thé") == "comparaison"
+    for p in ("[Instruction planifiée « x »] résume l'actualité", "", "résume " * 200):
+        assert not D.veut_document(p)
+
+
+def test_consigne_neutre():
+    """La consigne ajoutée ne doit ni appeler des outils, ni passer pour un ordre compliqué, et s'enlève sans trace."""
+    from jarvis import brain
+    from jarvis.tools import registry
+    for genre in list(D._SQUELETTES) + [""]:
+        c = D.consigne("résume-moi Dune", genre)
+        assert not brain.ordre_complexe(c) and not brain.agace(c) and c.count("\n---\n") == 1
+        t = "[Rappels]\nrésume-moi Dune"
+        assert D.sans_consigne(t + c) == t
+        if genre not in ("tutoriel", "programme", "traduction"):
+            assert not registry.familles(c), (genre, registry.familles(c))
+    s = D.Seance("raccourcis-le", "resume", ("raccourcir", ""), {"ident": "x", "titre": "Dune", "donnees": {"md": DOC}})
+    d = s.demande("raccourcis-le")
+    assert DOC in d and D.sans_consigne(d).strip() == "raccourcis-le"
+    assert D.titre_question("résume-moi Dune") == "Résumé : Dune"
+
+
+def test_decoupeur():
+    cas = {
+        "normal": DIT + "\n---\n" + DOC, "ligne vide": DIT + "\n\n---\n\n" + DOC, "egal": DIT + "\n=====\n" + DOC,
+        "etoiles": DIT + "\n***\n" + DOC, "colle": DIT + " --- " + DOC, "oublie": DIT + "\n\n" + DOC, "oublie colle": DIT + "\n" + DOC,
+        "clos": DIT + "\n---\n```markdown\n" + DOC + "\n```", "balise": DIT + "\n<document>\n" + DOC + "\n</document>",
+        "etiquette": "**À dire :** " + DIT + "\n---\n" + DOC, "date": "[vendredi 25/12/2026 10:13] " + DIT + "\n---\n" + DOC,
+        "reflexion": "<think>Je dois ## faire --- ça</think>" + DIT + "\n---\n" + DOC, "double": DIT + "\n---\n---\n" + DOC,
+        "politesse": DIT + "\n---\n" + DOC + "\n\nN'hésite pas si tu veux plus de détails !",
+        "intitule": DIT + "\nDocument :\n" + DOC}
+    for nom, texte in cas.items():
+        for pas in (1, 3, 11, 10 ** 6):
+            out = []
+            d = D.Decoupeur(out.append)
+            for i in range(0, len(texte), pas):
+                d.recoit(texte[i:i + pas])
+            dit, md = d.fin()
+            assert dit == DIT and md == DOC, (nom, pas, dit, md)
+            assert " ".join("".join(out).split()) == DIT, (nom, pas, out)
+    # gras, code et liens ne se disent jamais
+    d = D.Decoupeur()
+    d.recoit("**Dune**, c'est l'histoire de *Paul*, un `héritier` ([source](https://x.fr)).\n---\n" + DOC)
+    assert d.fin()[0] == "Dune, c'est l'histoire de Paul, un héritier (source)."
+
+
+def test_decoupeur_rien_de_perdu():
+    d = D.Decoupeur()                               # le document d'emblée : la voix prend sa première vraie phrase
+    d.recoit(DOC)
+    dit, md = d.fin()
+    assert dit.startswith("Une famille noble arrive") and md == DOC
+    long = "Le roman suit une famille noble envoyée sur une planète de sable, Arrakis, où pousse l'épice. " * 9
+    out = []
+    d = D.Decoupeur(out.append)
+    for x in long:
+        d.recoit(x)
+    dit, md = d.fin()                               # un seul bloc de prose : le début se dit, tout s'affiche
+    assert len(D.phrases(dit)) == 3 and md.strip() == long.strip() and dit.endswith(".")
+    d = D.Decoupeur()
+    d.recoit("Je ne connais pas ce livre.")
+    assert d.fin() == ("Je ne connais pas ce livre.", "")
+    d = D.Decoupeur()                               # trop bavard avant les tirets : la suite passe en chapeau
+    d.recoit("Un. Deux phrases ici. Trois phrases là. Quatre, encore une. Cinq pour finir.\n---\n# Titre\nTexte.")
+    dit, md = d.fin()
+    assert "Cinq pour finir." in md and "Quatre" not in dit and md.startswith("# Titre")
+
+
+# --------------------------------------------------------------------------- la chaîne entière, avec un faux Ollama
+class FauxOllama:
+    def __init__(self):
+        self.reponses, self.recus = [], []
+        faux = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self._json({"models": [], "version": "0.30"})
+
+            def do_POST(self):
+                corps = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                if not self.path.endswith("/api/chat"):
+                    return self._json({"capabilities": ["tools"]})
+                texte = corps["messages"][-1]["content"]
+                if texte == "ok" or corps.get("options", {}).get("num_predict") == 1:
+                    return self._json({"message": {"content": "ok"}, "done": True})
+                faux.recus.append(corps)
+                r = faux.reponses.pop(0) if faux.reponses else "D'accord."
+                if not corps.get("stream"):
+                    return self._json({"message": {"role": "assistant", "content": r}, "done": True})
+                self.send_response(200)
+                self.end_headers()
+                for i in range(0, len(r), 9):
+                    self.wfile.write((json.dumps({"message": {"content": r[i:i + 9]}, "done": False}) + "\n").encode())
+                    self.wfile.flush()
+                    time.sleep(0.001)
+                self.wfile.write((json.dumps({"message": {"content": ""}, "done": True}) + "\n").encode())
+
+            def _json(self, d):
+                b = json.dumps(d).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+        self.s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.s.daemon_threads = True
+        threading.Thread(target=self.s.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.s.server_address[1]}"
+
+
+_coeur = {}
+
+
+def coeur():
+    if not _coeur:
+        from jarvis import brain, core
+        core.journal = lambda *a, **k: None
+        faux = FauxOllama()
+        cfg = C.load_config()
+        cfg["cerveau"].update(fournisseur="ollama", ollama_url=faux.url, choix_auto=False)
+        cfg.update(rappel_automatique=False)
+        c = core.Core(cfg)
+        assert isinstance(c.brain, brain.OllamaBrain)
+        c.brain.url = faux.url + "/api/chat"
+        c.brain._choose = lambda: ""
+        _coeur.update(c=c, faux=faux)
+        time.sleep(0.3)
+        faux.recus.clear()
+    return _coeur["c"], _coeur["faux"]
+
+
+def test_document_en_direct():
+    c, faux = coeur()
+    faux.reponses = [DIT + "\n---\n" + DOC]
+    dits, etats = [], []
+    vrai = A.maj
+    A.maj = lambda i, d, **k: (etats.append(d), vrai(i, d, **k))[1]
+    D.Seance.CADENCE = 0.0
+    try:
+        out = c.ask("résume-moi Dune", stream=dits.append)
+    finally:
+        A.maj, D.Seance.CADENCE = vrai, 0.07
+    assert out == DIT and " ".join("".join(dits).split()) == DIT, (out, dits)
+    it = A._etat["items"][-1]
+    assert it["genre"] == "document" and it["titre"] == "Dune" and it["donnees"]["md"] == DOC and not it["donnees"]["vivant"]
+    assert len(etats) > 5 and etats[0]["vivant"], "le document doit s'écrire en direct"
+    assert len(faux.recus) == 1, "un seul appel au modèle"
+    envoye = faux.recus[0]["messages"][-1]["content"]
+    assert envoye.rstrip().endswith("]]") and "résume-moi Dune" in envoye.split(D.MARQUE)[0]
+    hist = "\n".join(str(m["content"]) for m in c.brain.messages)       # l'historique du modèle ne traîne pas le document
+    assert D.MARQUE not in hist and len(hist) < len(c.brain.system) + 1500 and "Texte affiché à l'écran" in hist
+    assert not D.en_cours()
+
+
+def test_pas_de_controle_sur_un_texte():
+    """« La lettre est envoyée », « J'ai ouvert » dans un texte à lire ne sont pas des actions de Jarvis."""
+    c, faux = coeur()
+    faux.recus.clear()
+    faux.reponses = ["Voici ta lettre, prête à partir.\n---\n# Lettre\nLe mail est envoyé. J'ai ouvert le dossier. C'est fait.", "NON"]
+    out = c.ask("écris-moi une lettre de réclamation pour mon assurance")
+    assert out == "Voici ta lettre, prête à partir." and len(faux.recus) == 1
+    assert "J'ai ouvert le dossier" in A._etat["items"][-1]["donnees"]["md"]
+
+
+def test_modifier_le_document():
+    c, faux = coeur()
+    faux.reponses = [DIT + "\n---\n" + DOC]
+    c.ask("résume-moi Dune")
+    ancien = A._etat["items"][-1]["ident"]
+    faux.recus.clear()
+    faux.reponses = ["Voilà les vers.\n---\n## Les vers des sables\nIls gardent l'épice."]
+    out = c.ask("ajoute une partie sur les vers des sables")
+    it = A._etat["items"][-1]
+    assert out == "Voilà les vers." and it["ident"] != ancien and it["donnees"]["version"] == 2
+    md = it["donnees"]["md"]
+    assert "sa mère" in md and md.index("Les vers des sables") < md.index("> À retenir"), md
+    assert DOC in faux.recus[0]["messages"][-1]["content"], "le document affiché est joint"
+    assert A.trouver(ancien)["donnees"]["md"] == DOC, "la version d'avant reste dans l'historique"
+    faux.reponses = ["Plus court.\n---\n# Dune\nUn désert, une épice, un messie."]
+    c.ask("raccourcis-le")
+    assert A._etat["items"][-1]["donnees"]["md"].endswith("un messie.") and A._etat["items"][-1]["donnees"]["version"] == 3
+    for p, g in (("refais-le en tableau", "tableau"), ("traduis-le en anglais", "traduire"), ("fais plus court", "raccourcir"),
+                 ("continue le document", "suite"), ("ajoute du lait à ma liste", ""), ("ajoute une partie de tennis à mon agenda", ""),
+                 ("agrandis la photo", ""), ("corrige le bug du site", "")):
+        assert D.modification(p)[0] == g, (p, D.modification(p))
+
+
+def test_cartes_de_reponse():
+    c, faux = coeur()
+    faux.reponses = ["La tour Eiffel mesure 330 mètres avec ses antennes."]
+    time.sleep(0.1)
+    n = len(A._etat["items"])
+    assert c.ask("quelle est la hauteur de la tour Eiffel ?").startswith("La tour")
+    it = A._etat["items"][-1]
+    assert len(A._etat["items"]) in (n + 1, A.GARDER) and it["genre"] == "reponse" and it["donnees"]["cle"] == "330 mètres"
+    for q, r in (("bonjour", "Bonjour JB."), ("tu es là ?", "Oui, je suis là."), ("comment ça va ?", "Très bien, merci."),
+                 ("quel est le prix du pétrole ?", "Je n'ai pas trouvé."), ("tu m'entends ?", "Oui.")):
+        assert rendu.carte(q, r, []) is None, q
+    assert rendu.carte("quel est le volume ?", "Le volume est à 30 %.", [{"outil": "volume", "ok": True}]) is None
+    for q, r, k in (("Qui a peint la Joconde ?", "C'est Léonard de Vinci, vers 1503.", "Léonard de Vinci"),
+                    ("Quand est né Victor Hugo ?", "Il est né le 26 février 1802 à Besançon.", "26 février 1802"),
+                    ("Quelle est la capitale du Pérou ?", "Lima.", "Lima"), ("Où est le Kilimandjaro ?", "Il est en Tanzanie.", "Tanzanie"),
+                    ("C'est quoi un quasar ?", "Le noyau très lumineux d'une galaxie.", "")):
+        d = rendu.carte(q, r, [])
+        assert d and d["cle"] == k and (not k or k in r), (q, d)
+
+
+def test_reglage_et_outils():
+    t = time.time() - 1
+    q, r = "Quelle est la capitale du Pérou ?", "La capitale du Pérou est Lima."
+    A._etat["montre_a"] = 0.0
+    assert not rendu.auto(q, r, t, [], {"artefacts": {"reponses": "jamais"}})
+    assert not rendu.auto(q, r, t, [], {"artefacts": {"reponses": "documents"}})
+    assert not rendu.auto(q, r, t, [], {}, ecran=False), "voix coupée : l'encadré de lecture suffit"
+    assert D.preparer("résume-moi Dune", {"artefacts": {"reponses": "jamais"}}) is None
+    from jarvis.telegram import TelegramBot
+    assert D.preparer("résume-moi Dune", {}, type("C", (), {"sans_ecran": TelegramBot.sans_ecran})()) is None
+    # une recherche a ouvert ses liens : ils sont enrichis, pas remplacés ; une fiche d'outil n'est pas touchée
+    A.montrer("liens", "Pérou", {"items": [{"titre": "x", "url": "https://x.fr"}]}, ident="liens-essai")
+    assert rendu.auto(q, r, t, [{"outil": "chercher_web", "ok": True}], {})
+    assert A._etat["items"][-1]["genre"] == "liens" and A._etat["items"][-1]["donnees"]["reponse"] == r
+    A.montrer("meteo", "Météo", {}, ident="meteo-essai")
+    assert not rendu.auto(q, r, time.time() - 1, [], {}) and A._etat["items"][-1]["genre"] == "meteo"
+    from jarvis.tools import execute
+    from jarvis.tools.registry import runtime
+    assert "ne s'ouvre que pour" in execute("encadre", {"action": "reponses", "valeur": "documents"})
+    assert D.reglage(runtime.config) == "documents"
+    execute("encadre", {"action": "reponses", "valeur": "auto"})
+
+
+def _dire(phrase):
+    o = direct.match(phrase, C.load_config(), shortcuts={})
+    return (o.args.get("action", o.kind), o.args.get("valeur", "")) if o and o.kind.startswith("encadre") else None
+
+
+def test_ordres_a_la_voix():
+    A._etat["page"], A._etat["touche_a"], A._etat["montre_a"] = {}, 0.0, 0.0
+    assert _dire("ferme l'encadré") == ("fermer", "") and _dire("agrandis l'encadré") == ("agrandir", "plus")
+    for p in ("ferme-le", "descends", "mets-le à gauche", "copie-le", "en plein écran", "mets en plein écran", "le précédent", "texte plus gros"):
+        assert _dire(p) is None, p                  # rien d'affiché : ces phrases gardent leur sens habituel
+    A.montrer("document", "Dune", {"md": DOC, "question": "résume-moi Dune", "type": "resume"}, ident="voix-0")
+    A.montrer("document", "Dune", {"md": DOC, "question": "résume-moi Dune", "type": "resume"}, ident="voix-1")
+    A._etat["vu"] = time.time()
+    A._ecouter_page({"visible": True, "ident": "voix-1", "deborde": True})
+    for p, attendu in {
+        "réduis l'encadré": ("agrandir", "moins"), "mets-le en plein écran": ("agrandir", "plein"), "mets-le à gauche": ("caler", "gauche"),
+        "mets-le à droite": ("caler", "droite"), "ferme-le": ("fermer", ""), "remontre-le": ("montrer", ""), "le précédent": ("precedent", ""),
+        "enregistre-le en PDF": ("enregistrer", "pdf"), "enregistre-le en Word": ("enregistrer", "docx"), "copie-le": ("copier", ""),
+        "imprime-le": ("imprimer", ""), "écris plus gros": ("zoom", "1"), "descends": ("defiler", "bas"), "remonte": ("defiler", "haut"),
+        "tout en bas": ("defiler", "fin"), "quitte le plein écran": ("agrandir", "retablir"), "lis-le-moi": ("encadre_lire", ""),
+        "arrête d'ouvrir des encadrés": ("reponses", "jamais"), "remets les encadrés": ("reponses", "auto")}.items():
+        assert _dire(p) == attendu, (p, _dire(p))
+    lu = direct.match("lis-le-moi", C.load_config(), shortcuts={}).reply
+    assert "Paul : l'héritier." in lu and not re.search(r"[#*>|]", lu)
+    for p in ("baisse le volume", "ouvre Chrome", "mets en pause", "quelle heure est-il", "ferme Chrome", "raccourcis-le", "suivant"):
+        assert _dire(p) is None, p
+    A._etat["montre_a"] = A._etat["touche_a"] = time.time() - 900      # affiché depuis un quart d'heure, souris ailleurs
+    assert _dire("descends") is None and _dire("descends dans l'encadré") is None
+    A._etat["page"] = {}
+
+
+def test_commandes_vers_la_page():
+    from jarvis.tools import execute
+    url = A._serveur()
+    base, jeton = url.split("/?t=")
+    lire = lambda q: json.loads(urllib.request.urlopen(f"{base}/etat?t={jeton}&{q}", timeout=5).read())
+    d = lire("apres=0")
+    assert d["items"] and "cmds" in d and d["prefs"]["theme"] == "sombre"
+    execute("encadre", {"action": "caler", "valeur": "gauche"})
+    e = lire(f"apres={d['seq']}&pl={d['pl']}&c={d['c']}&d=1")
+    assert [(c["nom"], c["donnees"]) for c in e["cmds"]] == [("caler", {"cote": "gauche"})]
+    A.maj(d["items"][-1]["ident"], {"x": 1})
+    f = lire(f"apres={d['seq']}&d=1")               # seul l'artefact qui a changé est renvoyé en entier
+    assert sum("genre" in x for x in f["items"]) == 1 and len(f["items"]) == len(d["items"])
+    assert urllib.request.urlopen(f"{base}/historique?t={jeton}", timeout=5).status == 200
+    try:
+        urllib.request.urlopen(f"{base}/historique?t=faux", timeout=5)
+        raise AssertionError("jeton non vérifié")
+    except urllib.error.HTTPError as err:
+        assert err.code == 403
+
+
+def test_place_retenue():
+    A.noter(pos=None, doc=None, petit=None)
+    A.ancre = lambda: (1500, 700, 200, 200)
+    try:
+        p, d = A.place(300), A.place(0, "doc")
+        assert p["w"] == A.LARGEUR and p["y"] + p["h"] <= 700 and "pos" not in p
+        assert d["w"] >= 520 and d["h"] > 500 and d["y"] >= 0 and d["y"] + d["h"] <= 700, d
+        A.action("fenetre", {"pos": [120, 80], "l": 900, "h": 640, "profil": "doc"})
+        d2 = A.place(0, "doc")
+        assert d2["pos"] == [120, 80] and (d2["w"], d2["h"]) == (900, 640)
+        assert A.place(300)["pos"] == [120, 80] and A.place(300)["w"] == A.LARGEUR      # déplacée : plus jamais collée à la forme
+        A._memo_cache.update(f=None)                # relancé : relu du disque
+        assert A.place(0, "doc")["w"] == 900
+        A.action("fenetre", {"libre": True})
+        assert "pos" not in A.place(300) and A.place(0, "doc")["w"] == 900
+        A.action("prefs", {"theme": "clair", "zoom": 1.3})
+        assert A.preferences()["theme"] == "clair" and A.preferences()["zoom"] == 1.3
+    finally:
+        A.ancre = None
+        A.noter(pos=None, doc=None, petit=None, theme=None, zoom=None)
+
+
+def test_geometrie_de_la_fenetre():
+    r, mini = (100, 100, 500, 400), (320, 180)
+    assert apercu.tirer("deplacer", r, 10, -5, mini) == (110, 95, 510, 395)
+    assert apercu.tirer("se", r, 50, 60, mini) == (100, 100, 550, 460)
+    assert apercu.tirer("no", r, 900, 900, mini) == (180, 220, 500, 400), "taille minimale, le coin opposé ne bouge pas"
+    assert apercu.tirer("o", r, -40, 99, mini) == (60, 100, 500, 400) and apercu.tirer("n", r, 99, -20, mini) == (100, 80, 500, 400)
+    un = {"tout": (0, 0, 1920, 1080), "utile": (0, 0, 1920, 1040), "dpi": 96}
+    deux = {"tout": (1920, 0, 4480, 1440), "utile": (1920, 0, 4480, 1400), "dpi": 144}
+    assert apercu.remettre((5000, 200, 5600, 900), [un, deux]) == (3880, 200, 4480, 900)
+    assert apercu.remettre((5000, 200, 5600, 900), [un]) == (1320, 200, 1920, 900), "écran débranché : ramenée sur celui qui reste"
+    assert apercu.remettre((-50, -50, 3000, 3000), [un]) == (0, 0, 1920, 1040)
+    assert apercu.aimant(2, 500, [un, deux]) == ("gauche", (0, 0, 960, 1040))
+    assert apercu.aimant(900, 0, [un])[0] == "agrandi" and apercu.aimant(3, 3, [un]) == ("quart", (0, 0, 960, 520))
+    assert apercu.aimant(1918, 500, [un, deux]) is None, "bord partagé par deux écrans : la souris passe"
+    assert apercu.aimant(1918, 500, [un])[0] == "droite" and apercu.aimant(800, 500, [un]) is None
+    g = apercu.sous_la_souris((600, 400), 960, 10, (0, 0, 1920, 1040), 20)
+    assert g[0] <= 960 <= g[2] and g[2] - g[0] == 600 and g[1] <= 10 <= g[3]
+
+
+def test_historique_sur_disque():
+    from jarvis.artefacts_voix import retrouver
+    for f in (C.DATA / "artefacts").glob("*_*.json"):
+        f.unlink()
+    now = time.time()
+    for i, (t, q, titre, genre) in enumerate([(now - 86400, "résume-moi le livre Dune", "Dune", "document"), (now, "résume-moi 1984", "1984", "document"),
+                                              (now - 3 * 86400, "compare le café et le thé", "Café ou thé", "document"),
+                                              (now - 86400, "capitale du Pérou", "Capitale du Pérou", "reponse")]):
+        A.retenir({"genre": genre, "titre": titre, "sous_titre": "", "ident": f"h{i}", "t": t, "heure": "10:00",
+                   "donnees": {"md": "# x", "question": q, "type": "resume" if "résume" in q else "comparaison"}})
+    assert retrouver("remontre-moi le résumé du livre d'hier")["titre"] == "Dune"
+    assert retrouver("la comparaison du café")["titre"] == "Café ou thé" and retrouver("le résumé")["titre"] == "1984"
+    assert retrouver("la facture du garage") is None
+    assert _dire("remontre-moi le résumé du livre d'hier")[0] == "retrouver" and _dire("rouvre la facture du garage") is None
+    A._etat["items"].clear()
+    assert A.remontrer(retrouver("le livre d'hier")["cle"])["titre"] == "Dune" and A._etat["items"][-1]["titre"] == "Dune"
+    assert A.remontrer("../../config.yaml") is None and A.remontrer("..\\x.json") is None
+    for i in range(A.GARDER_DISQUE + 40):
+        A.retenir({"genre": "reponse" if i % 2 else "document", "titre": f"n{i}", "ident": f"n{i}", "t": now + i, "donnees": {"md": "x"}})
+    reste = list((C.DATA / "artefacts").glob("*_*.json"))
+    assert len(reste) <= A.GARDER_DISQUE and sum("_reponse_" in f.name for f in reste) <= 60
+
+
+def test_enregistrer():
+    md = DOC + "\n\n| Critère | A | B |\n|---|---:|---|\n| Prix | 12 € | <b>&</b> |\n\n1. **Un**\n2. Deux\n\n- [x] fait\n- [ ] à faire\n\n```python\nif a < 1:\n    pass\n```"
+    it = {"genre": "document", "titre": 'A ou B ? <Dune> / "1"', "ident": "e", "donnees": {"md": md}}
+    r = E.enregistrer(it, "word")
+    p = Path(r["chemin"])
+    assert r["ok"] and p.suffix == ".docx" and p.parent == E.DOSSIER and not re.search(r'[<>:"/\\|?*]', p.name)
+    import xml.dom.minidom as X
+    with zipfile.ZipFile(p) as z:
+        for n in z.namelist():
+            X.parseString(z.read(n))                # du XML bien formé, partout
+        t = z.read("word/document.xml").decode()
+    assert "<w:tbl>" in t and 'w:val="Titre1"' in t and "&lt;b&gt;&amp;&lt;/b&gt;" in t and "☑ " in t and "    pass" in t
+    assert E.enregistrer(it, "docx")["chemin"] != r["chemin"], "jamais par-dessus un fichier"
+    assert Path(E.enregistrer(it, "md")["chemin"]).read_text(encoding="utf-8").startswith("# Dune")
+    recette = {"genre": "recette", "titre": "Crêpes", "ident": "r", "donnees": {"ingredients": [{"nom": "lait", "quantite": "50 cl"}], "etapes": ["Mélange."]}}
+    assert "- [ ] lait : 50 cl" in A.en_markdown(recette) and "1. Mélange." in A.en_markdown(recette)
+    assert not E.enregistrer({"genre": "meteo", "titre": "x", "donnees": {}}, "pdf")["ok"]
+    from jarvis import hud
+    if hud.find_browser():
+        r = E.enregistrer(it, "pdf")
+        assert r["ok"] and Path(r["chemin"]).read_bytes()[:4] == b"%PDF", r
+
+
+def _node():
+    n = shutil.which("node")
+    if not n:
+        return None
+    env = {**os.environ, "NODE_PATH": os.environ.get("NODE_PATH") or subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()}
+    ok = subprocess.run([n, "-e", "require('playwright')"], env=env, capture_output=True).returncode == 0
+    return (n, env) if ok else None
+
+
+def test_page_rien_ne_s_injecte():
+    """Une page web lue par Jarvis ne peut pas faire exécuter du code par l'encadré ; les formes attendues sont là."""
+    outil = _node()
+    if outil is None:
+        return print("   (sans Playwright : page non essayée ici)")
+    mauvais = ('# <img src=x onerror="window.PIRATE=1">\n*<svg onload=window.PIRATE=2>*\n<script>window.PIRATE=3</script>\n'
+               '[clic](javascript:window.PIRATE=4) `</code><img src=x onerror=window.PIRATE=5>` [ok](https://x.fr/"onmouseover="window.PIRATE=6)\n'
+               '| <img src=x onerror=window.PIRATE=7> | b |\n|---|---|\n| 1 | <iframe src="javascript:window.parent.PIRATE=8"></iframe> |\n\n```<img src=x onerror=window.PIRATE=9>\n</code></pre><script>window.PIRATE=10</script>\n```\n')
+    chrono = "# Dates\n- **1957** : Spoutnik.\n- **1961** : Gagarine.\n- **21 juillet 1969** : la Lune.\n\n## Personnages\n- **Paul** : héros\n- **Jessica** : mère\n\n1. **Un** : a\n2. **Deux** : b\n"
+    f = TMP / "page.html"
+    f.write_text(A.page_autonome([{"genre": "document", "titre": "<img src=x onerror=window.PIRATE=11>", "ident": "a", "donnees": {"md": mauvais}},
+                                  {"genre": "reponse", "titre": "x", "ident": "b", "donnees": {"question": "<script>window.PIRATE=12</script>", "texte": "<img src=x onerror=window.PIRATE=13>", "cle": "<b>"}},
+                                  {"genre": "document", "titre": "Dates", "ident": "c", "donnees": {"md": chrono}}]), encoding="utf-8")
+    js = TMP / "page.js"
+    js.write_text("""const {chromium}=require('playwright');(async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:360,height:600}});
+const err=[];p.on('pageerror',e=>err.push(e.message));await p.goto(process.argv[2]);const out={err};
+for(const i of ['a','b','c']){await p.evaluate(x=>aller(x),i);await p.waitForTimeout(150);
+ out[i]=await p.evaluate(()=>({pirate:window.PIRATE||0,liens:[...document.querySelectorAll('#vue a[href]')].map(a=>a.getAttribute('href')),mal:document.querySelectorAll('#vue script,#vue iframe,#vue img,#vue [onmouseover],#vue svg').length,
+ temps:document.querySelectorAll('.d-temps time').length,gens:document.querySelectorAll('.d-gens > div').length,etapes:document.querySelectorAll('.d-ol > li').length,large:document.getElementById('defile').scrollWidth-document.getElementById('defile').clientWidth}));}
+await p.evaluate(()=>document.querySelector('.d-ol .n').click());out.coche=await p.evaluate(()=>document.querySelectorAll('.d-ol li.fait').length);
+console.log(JSON.stringify(out));await b.close()})().catch(e=>{console.log(JSON.stringify({plante:String(e)}));process.exit(0)})""", encoding="utf-8")
+    r = subprocess.run([outil[0], str(js), f.as_uri()], env=outil[1], capture_output=True, text=True, timeout=90)
+    d = json.loads(r.stdout.strip().splitlines()[-1])
+    if "plante" in d:
+        return print("   (navigateur absent : page non essayée ici)", d["plante"][:80])
+    assert not d["err"], d["err"]
+    for i in "abc":
+        assert d[i]["pirate"] == 0 and d[i]["mal"] == 0 and d[i]["large"] <= 0, (i, d[i])
+        assert all(h.startswith("https://") or h.startswith("#") for h in d[i]["liens"]), d[i]["liens"]
+    assert d["c"]["temps"] == 3 and d["c"]["gens"] == 2 and d["c"]["etapes"] == 2 and d["coche"] == 1, d
+
+
+if __name__ == "__main__":
+    fails = 0
+    for name, fn in list(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print(f"ok  {name}")
+            except Exception as e:
+                fails += 1
+                print(f"ECHEC {name} {type(e).__name__} {str(e)[:700]}")
+    shutil.rmtree(TMP, ignore_errors=True)
+    print(f"{fails} échec(s)" if fails else "TOUS LES TESTS PASSENT")
+    sys.stdout.flush()
+    os._exit(1 if fails else 0)

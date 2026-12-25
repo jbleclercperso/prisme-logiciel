@@ -910,8 +910,10 @@ class OllamaBrain(Brain):
         self.messages.append({"role": "user", "content": stamp(text)})
         self._stop = False
         self._appels, self._controle = set(), 0     # outils vraiment appelés ; contrôles déjà faits
-        self._complexe = ordre_complexe(text)
-        sent = self._pick(text)
+        from . import document                      # 0.45 : la forme attendue d'un document n'est pas un ordre
+        demande, texte_long = document.sans_consigne(text), document.en_cours()
+        self._complexe = ordre_complexe(demande) and not texte_long
+        sent = self._pick(demande)
         cap = max(3000, int(self._window() * self.ratio * 0.3))     # un résultat d'outil ne remplit pas la fenêtre
         try:
             for _ in range(MAX_STEPS):
@@ -945,6 +947,8 @@ class OllamaBrain(Brain):
                     if calls:                       # action écrite en texte (« chercher_index "mails" ») : faite, pas lue
                         print(f"[local] action écrite en texte, exécutée : {calls[0]['function']}")
                         msg["tool_calls"], msg["content"] = calls, ""
+                if not calls and texte_long:        # un texte à lire (« la lettre est envoyée ») : rien à contrôler
+                    return (msg.get("content") or "").strip() or "Je n'ai pas compris. Redis-le-moi autrement."
                 manque = [] if calls else actions_manquantes(msg.get("content") or "", self._appels)
                 if manque and self._controle < 1:
                     # 20/12 : action affirmée sans l'outil qui la fait (« Spotify est ouvert » sans rien lancer)
@@ -1454,7 +1458,8 @@ class MixteBrain(Brain):
             return self._agacement(text)
         if len(_fold(text).split()) >= 3:
             self.last_request = text
-        if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(text):
+        from .document import sans_consigne
+        if self.renfort() and self.config["cerveau"].get("aiguillage", True) and complex_request(sans_consigne(text)):
             return self._remember(text, self._claude(text))     # renfort autorisé : le riche va droit à Claude
         if self.renfort() and self.config["cerveau"].get("claude_si_resident", True) and self._resident_seul():
             return self._remember(text, self._claude(text))     # 0.44 : gros modèle absent (ComfyUI) : Claude, 0,7 s

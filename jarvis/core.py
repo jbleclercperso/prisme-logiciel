@@ -393,8 +393,12 @@ class Core:
                         self.emit("jarvis", answer)
                         return answer
                 self.emit("etat", "réfléchit")
+                from . import document              # 0.45 : résumé, comparaison, plan… : dit en bref, écrit dans l'encadré
+                doc = document.preparer(text, self.config, self.channel, self.brain) if note else None
                 from .brain import agace
-                if note and hasattr(self.brain, "set_renfort") and agace(text):
+                if doc is not None:
+                    note_routes = False             # un texte à écrire : ni projet ni Hermes
+                elif note and hasattr(self.brain, "set_renfort") and agace(text):
                     note_routes = False             # il s'agace : droit au cerveau mixte (excuse, Claude reprend)
                 else:
                     note_routes = note
@@ -430,28 +434,36 @@ class Core:
                     self.aside = []
                 if self.preface and note:           # conversation reprise : le fil est rendu au cerveau
                     asked, self.preface = self.preface + asked, ""
-                if self.muted():                    # 0.44 : voix coupée → réponse écrite très courte
+                if self.muted() and doc is None:    # 0.44 : voix coupée → réponse écrite très courte
                     asked = "[Voix coupée : réponds par écrit, en une ou deux phrases courtes.]\n" + asked
                 if self.coupee:
                     self.coupee = False
                     asked = ("[Il vient de te couper la parole : ta réponse précédente n'a pas été entendue en "
                              "entier et ce que tu faisais est abandonné. Ne la reprends pas ; réponds à ceci, très "
                              "brièvement.]\n" + asked)
+                if doc is not None:                 # la forme attendue, en FIN de demande : le cache du modèle ne bouge pas
+                    asked = doc.demande(asked)
                 t0 = time.monotonic()
                 def relay(chunk: str) -> None:      # la réponse au fil de l'écriture : à la voix et à la fenêtre
                     self.emit("flux", chunk)
                     if stream is not None:
                         stream(chunk)
                 self.brain.on_text = relay
+                if doc is not None:                 # la voix ne reçoit que ce qui se dit ; le reste s'écrit à l'écran
+                    document.commencer(doc, relay)
+                    self.brain.on_text = doc.recoit
                 self.late = False
-                guard = self._deadline(text, note)
+                guard = self._deadline(text + (" prends ton temps" if doc is not None else ""), note)
+                answer = ""
                 try:
                     answer = self.brain.ask(asked)
                 finally:
                     self.brain.on_text = None
                     if guard is not None:
                         guard.set()
-                if self.late:                       # délai dépassé : elle s'arrête et le dit, au lieu de tourner
+                    if doc is not None:             # même coupé en route, ce qui est écrit reste affiché
+                        answer = document.conclure(doc, answer, self.late or self.interrupted, self.brain)
+                if self.late and not (doc is not None and doc.montre):     # délai dépassé : elle s'arrête et le dit, au lieu de tourner
                     journal("délai", f"demande arrêtée après {time.monotonic() - t0:.0f} s : {text}")
                     self.interrupted = False
                     answer = TROP_LONG
@@ -459,17 +471,18 @@ class Core:
                     return answer
                 if chrono.current is not None:
                     chrono.current.mesure("cerveau", time.monotonic() - t0)
-                if self.interrupted:                # arrêtée en route : ni dite, ni retenue
+                if self.interrupted and not (self.late and doc is not None and doc.montre):     # arrêtée en route : ni dite, ni retenue
                     journal("coupure", f"demande arrêtée : {text}")
                     self.emit("jarvis", INTERROMPU)
                     return INTERROMPU
                 # la liste de liens ajoutée après une recherche web n'est ni dite ni affichée
                 answer = re.sub(r"\n\s*sources?\s*:.*\Z", "", answer, flags=re.S | re.I).strip() or answer
-                if note:
+                if note and doc is None:
                     answer = self._honnete(answer, trace)
-                    try:                            # rendu premium : réponse structurée → encadré « liste »
+                    try:                            # rendu premium : réponse structurée, longue ou précise → encadré
                         from . import rendu
-                        rendu.auto(text, answer, time.time() - (time.monotonic() - t0) - 1)
+                        rendu.auto(text, answer, time.time() - (time.monotonic() - t0) - 0.05, trace, self.config,
+                                   ecran=not (self.muted() or getattr(self.channel, "sans_ecran", False)))
                     except Exception as e:
                         print(f"[rendu] {type(e).__name__}: {e}")
                 self.emit("jarvis", answer)
@@ -639,7 +652,7 @@ class Core:
             chrono.current.mesure("direct", time.monotonic() - t0)
         self.voie = "direct"
         journal("direct", f"{order.kind} en {(time.monotonic() - t0) * 1000:.0f} ms")
-        self.aside = (self.aside + [f"« {text} » → {answer}"])[-8:]
+        self.aside = (self.aside + [f"« {text} » → {answer[:200]}"])[-8:]
         return answer
 
     # --- projets (vibe coding) -----------------------------------------------

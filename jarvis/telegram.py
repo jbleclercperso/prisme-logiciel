@@ -21,6 +21,7 @@ _bot: "TelegramBot | None" = None
 
 class TelegramBot(Channel):
     name = "telegram"
+    sans_ecran = True                   # 0.45 : la réponse entière part dans le message, pas dans l'encadré du PC
 
     def __init__(self, core, token: str, chat_id: str):
         import requests
