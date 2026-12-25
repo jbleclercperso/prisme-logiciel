@@ -100,6 +100,7 @@ def test_decoupeur():
         "etoiles": DIT + "\n***\n" + DOC, "colle": DIT + " --- " + DOC, "oublie": DIT + "\n\n" + DOC, "oublie colle": DIT + "\n" + DOC,
         "clos": DIT + "\n---\n```markdown\n" + DOC + "\n```", "balise": DIT + "\n<document>\n" + DOC + "\n</document>",
         "etiquette": "**À dire :** " + DIT + "\n---\n" + DOC, "date": "[vendredi 25/12/2026 10:13] " + DIT + "\n---\n" + DOC,
+        "date nue": "Vendredi 25/12/2026 10:12\n\n" + DIT + "\n\n---\n\n" + DOC,
         "reflexion": "<think>Je dois ## faire --- ça</think>" + DIT + "\n---\n" + DOC, "double": DIT + "\n---\n---\n" + DOC,
         "politesse": DIT + "\n---\n" + DOC + "\n\nN'hésite pas si tu veux plus de détails !",
         "intitule": DIT + "\nDocument :\n" + DOC}
@@ -446,6 +447,12 @@ def test_enregistrer():
     assert "<w:tbl>" in t and 'w:val="Titre1"' in t and "&lt;b&gt;&amp;&lt;/b&gt;" in t and "☑" in t and "    pass" in t
     assert E.enregistrer(it, "docx")["chemin"] != r["chemin"], "jamais par-dessus un fichier"
     assert Path(E.enregistrer(it, "md")["chemin"]).read_text(encoding="utf-8").startswith("# Dune")
+    texte, html = E.texte_simple(md), E.html_simple(md)
+    assert not re.search(r"[*#`]", texte.split("if a")[0]) and "Critère\tA\tB" in texte and "[x] fait" in texte and "1. Un" in texte and "    pass" in texte
+    assert "<b>Un</b>" in html and "&lt;b&gt;&amp;&lt;/b&gt;" in html and "<h1>Dune</h1>" in html and "javascript" not in E.html_simple("[x](javascript:alert(1))")
+    f = E.format_html("<p>é</p>")
+    a, b = (int(re.search(rf"{n}:(\d+)".encode(), f).group(1)) for n in ("StartFragment", "EndFragment"))
+    assert f[a:b].decode() == "<p>é</p>" and f[int(re.search(rb"StartHTML:(\d+)", f).group(1)):].startswith(b"<html>")
     recette = {"genre": "recette", "titre": "Crêpes", "ident": "r", "donnees": {"ingredients": [{"nom": "lait", "quantite": "50 cl"}], "etapes": ["Mélange."]}}
     assert "- [ ] lait : 50 cl" in A.en_markdown(recette) and "1. Mélange." in A.en_markdown(recette)
     assert not E.enregistrer({"genre": "meteo", "titre": "x", "donnees": {}}, "pdf")["ok"]

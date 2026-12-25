@@ -381,15 +381,15 @@ def _item_de(d) -> dict | None:
 
 
 def copier(d=None) -> dict:
-    """Met l'artefact dans le presse-papiers (texte simple, prêt à coller)."""
+    """Met l'artefact dans le presse-papiers : texte propre, et version mise en forme pour Word ou Outlook."""
     it = _item_de(d)
     md = en_markdown(it) if it else ""
-    texte = str((d or {}).get("texte") or "") or md
-    if not texte:
+    from . import document_export as E
+    brut = str((d or {}).get("texte") or "")                # un bloc de code : tel quel
+    if not brut and not md:
         return {"ok": False, "message": "Rien à copier."}
-    import pyperclip
-    pyperclip.copy(texte)
-    return {"ok": True, "message": "Copié."}
+    ok = E.presse_papiers(brut or E.texte_simple(md), "" if brut else E.html_simple(md))
+    return {"ok": ok, "message": "Copié." if ok else "Le presse-papiers est occupé par un autre logiciel."}
 
 
 def enregistrer(d=None) -> dict:

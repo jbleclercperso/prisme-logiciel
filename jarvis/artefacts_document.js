@@ -160,7 +160,7 @@
   @media print {
     @page { size:A4; margin:18mm 17mm 18mm; }
     html, body { height:auto !important; background:#fff !important; } body { overflow:visible !important; }
-    html { --fond:#fff; --surface:#f4f4f5; --leve:#fff; --encre:#17171a; --texte:#2b2b31; --doux:#5f5f6a; --tres-doux:#6f6f7a; --bord:#dddde2; --accent:#5b4bd6; --verre2:#ececef; --ok:#0f8a58; --z:1; }
+    :root:root, html.clair:root { --fond:#fff; --surface:#f4f4f5; --leve:#fff; --encre:#17171a; --texte:#2b2b31; --doux:#5f5f6a; --tres-doux:#6f6f7a; --bord:#dddde2; --accent:#5b4bd6; --verre2:#ececef; --ok:#0f8a58; --z:1 !important; color-scheme:light !important; }
     #cadre { display:block !important; height:auto !important; border:0 !important; } header, #menu, #toast, #neuf, #passage, .prise, #studio, #visio, .d-som, .d-cote, .d-copie, .d-ecrit { display:none !important; }
     #defile { overflow:visible !important; margin:0 !important; } .app { max-width:none !important; padding:0 !important; }
     .doc { display:block !important; padding:0 !important; font-size:11pt !important; } .doc .corps-doc { max-width:none; }
@@ -373,6 +373,11 @@
   const TYPES = { resume:"Résumé", comparaison:"Comparaison", chronologie:"Chronologie", biographie:"Biographie", tutoriel:"Tutoriel", programme:"Programme", plan:"Plan", texte:"Texte",
                   idees:"Idées", methode:"Méthode", liste:"Liste", explication:"Explication", traduction:"Traduction" };
 
+  const quand = it => {                                 // d'aujourd'hui : l'heure ; plus ancien : le jour aussi
+    if (!it.t || new Date(it.t * 1000).toDateString() === new Date().toDateString()) return it.heure;
+    return new Date(it.t * 1000).toLocaleDateString("fr-FR", { day:"numeric", month:"long" }) + (it.heure ? ` à ${it.heure}` : "");
+  };
+
   /* ------------------------------------------------------------------ afficher et mettre à jour sur place */
   const S = { ident:"", suit:true, auto:false, fini:true, cible:null };
   const DEFILE = () => document.getElementById("defile");
@@ -398,7 +403,7 @@
     while (hote.children.length > c.blocs.length) hote.lastChild.remove();
     // en-tête, sommaire
     const mots = nu(d.md).split(/\s+/).length, min = Math.max(1, Math.round(mots / 220));
-    const meta = [TYPES[d.type] || "", vivant ? "en cours d'écriture" : `${min} min de lecture`, item.heure, d.version > 1 ? `version ${d.version}` : ""].filter(Boolean).join(" · ");
+    const meta = [TYPES[d.type] || "", vivant ? "en cours d'écriture" : `${min} min de lecture`, quand(item), d.version > 1 ? `version ${d.version}` : ""].filter(Boolean).join(" · ");
     vue.querySelector(".d-meta").textContent = meta;
     const long = c.som.length >= 4 && !vivant;
     doc.classList.toggle("avec-som", c.som.length >= 3 && (!vivant || innerWidth >= 1080));

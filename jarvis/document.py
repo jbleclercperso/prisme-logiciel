@@ -253,7 +253,7 @@ def consigne(phrase: str, genre: str = "", modif: tuple = ("", "")) -> str:
     ordre compliqué (vérifié par les essais)."""
     f = _nettoyer(phrase)
     tete = (MARQUE + ". Ta réponse a deux morceaux, séparés par une ligne qui porte seulement trois tirets.\n"
-            "D'abord une ou deux phrases à voix haute : l'essentiel de la réponse, comme à un ami, sans annoncer la suite.\n"
+            "D'abord une ou deux phrases à voix haute : l'essentiel de la réponse, comme à un ami, sans la date et sans annoncer la suite.\n"
             "---\n")
     if modif[0] == "ajouter":
         corps = ("Puis seulement le morceau à ajouter, sans répéter le reste : un titre « ## », puis son texte, dans le même style.")
@@ -292,12 +292,16 @@ _SEP_COLLE = re.compile(r"(?<=[.!?…»\")])[ \t]*(?:-{3,}|={3,}|—{2,})[ \t]*(
 _BLOC = re.compile(r"^(?:#{1,6}[ \t]*\S|\|.*\S|[-*•+][ \t]+\S|\d{1,2}[.)][ \t]+\S|```|>[ \t]*\S|\*\*[^*\n]{3,90}\*\*[ \t]*:?[ \t]*(?=\n))", re.M)
 _DOUTE = re.compile(r"(?:^|\n)[ \t]*(?:[-=_~*#>|`<\[—–•+]|\d{1,2}[.)]?|D(?:o(?:c(?:u(?:m(?:e(?:n(?:t)?)?)?)?)?)?)?|P(?:a(?:r(?:t(?:i(?:e)?)?)?)?)?)?[^\n]{0,14}$")
 _HORODATE = re.compile(r"^\s*\[?(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+)?\d{1,2}/\d{1,2}/\d{4}(?:\s+(?:à\s+)?\d{1,2}[:h]\d{2})?\]?\s*[:.–—-]?\s*", re.I)
+_DATE_EN_ROUTE = re.compile(r"^\s*\[?(?:l(?:u(?:n(?:d(?:i)?)?)?)?|m(?:a(?:r(?:d(?:i)?)?)?)?|m(?:e(?:r(?:c(?:r(?:e(?:d(?:i)?)?)?)?)?)?)?|j(?:e(?:u(?:d(?:i)?)?)?)?|"
+                            r"v(?:e(?:n(?:d(?:r(?:e(?:d(?:i)?)?)?)?)?)?)?|s(?:a(?:m(?:e(?:d(?:i)?)?)?)?)?|d(?:i(?:m(?:a(?:n(?:c(?:h(?:e)?)?)?)?)?)?)?)?"
+                            r"(?:\s+\d[\d/: h]*|\s*|\d[\d/: h]*)\]?\s*$", re.I)       # « Vendredi 25/12… » en train de s'écrire : attendre
 _ETIQ = re.compile(r"^\s*(?:(?:1[).]|\*+|#+)\s*)?(?:[àa] (?:dire|voix haute)|voix(?: haute)?|premier morceau|partie 1|phrases? [àa] dire|oral)\s*\**\s*:\s*\**\s*", re.I)
 _PENSE = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)|<\|[^|>\n]{0,40}\|?>", re.S)
 _FIN_PHRASE = re.compile(r"[.!?…]+[»\")]*(?=\s|$)")
 _ABREGE = re.compile(r"(?:\b(?:M|Mme|Mlle|Dr|St|Ste|av|apr|etc|cf|ex|vol|chap|n°|p|J|C)|\b[A-Z])\.$")
 _POLI = re.compile(r"(?:n'h[ée]site pas|(?:veux|souhaites|voudrais|aimerais)[- ]tu|si tu (?:veux|souhaites|as (?:d'autres|besoin))|dis[- ]moi si|je reste [àa] ta disposition|j'esp[èe]re que|(?:la |cette )?mise en forme|(?:ce|le) (?:document|texte|r[ée]sum[ée]) (?:respecte|suit|est (?:conforme|pr[êe]t))|voil[àa],? (?:j'esp|le doc|ton))", re.I)
-_CREUX = {"titre", "titre de l'oeuvre", "titre court", "nom", "a ou b", "titre traduit", "les noms de ce que tu compares", "sans titre", "document"}
+_CREUX = {fold(x) for x in ("titre", "titre de l'œuvre", "titre court", "nom", "a ou b", "titre traduit", "les noms de ce que tu compares", "sans titre", "document",
+                            "lettre de", "lettre de …", "titre du document")}
 MAX_DIT, MAX_PHRASES = 420, 3
 
 
@@ -371,7 +375,7 @@ class Decoupeur:
 
     def _parler(self, texte: str, fini: bool) -> None:
         texte = _ETIQ.sub("", _HORODATE.sub("", _PENSE.sub("", texte)))      # la date recopiée de la demande
-        if not fini and re.match(r"\s*\[?(?:[a-z]{5,8}\s+)?\d[\d/: h]*$", texte):
+        if not fini and _DATE_EN_ROUTE.match(texte):
             return
         if not fini:                                        # seulement des mots entiers, hors d'une marque en cours
             d = _DOUTE.search(texte)
@@ -391,6 +395,8 @@ class Decoupeur:
                 break
             garde += (" " if garde else "") + p
         net = re.sub(r"\s+", " ", garde)
+        if self.dit and not net.startswith(self.dit.rstrip()) and len(self.dit) < 40 and len(net) > 25:
+            self.dit = ""                                   # les premiers mots étaient une étiquette (date, « À dire ») : la vraie phrase suit
         if net.startswith(self.dit) and len(net) > len(self.dit):
             morceau, self.dit = net[len(self.dit):], net
             self.dire(morceau if fini or re.search(r"\s$", morceau) else morceau + " ")
@@ -669,7 +675,7 @@ class Seance:
     def _publier(self, md: str, vivant: bool, note: str = "") -> None:
         from . import artefacts
         titre = titre_de(md)
-        if fold(titre).strip(" ?!.…") in _CREUX:            # le modèle a recopié l'exemple au lieu de nommer le sujet
+        if fold(titre).strip(" ?!.…:") in _CREUX:            # le modèle a recopié l'exemple au lieu de nommer le sujet
             nom = titre_question(self.phrase)
             md = re.sub(r"^(#{1,3})[ \t]*\S.*$", lambda m: f"{m.group(1)} {nom}", md, count=1, flags=re.M)
             titre = nom

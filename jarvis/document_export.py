@@ -339,3 +339,131 @@ def ecrire_docx(md: str, chemin: Path, titre: str = "") -> None:
     with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
         for nom, contenu in fichiers.items():
             z.writestr(nom, contenu)
+
+
+# --------------------------------------------------------------------------- presse-papiers
+def texte_simple(md: str) -> str:
+    """Le document en texte propre, sans dièses ni étoiles : ce qui se colle dans un mail ou un bloc-notes."""
+    net = lambda t: re.sub(r"!?\[([^\]]*)\]\(([^)\s]*)\)", lambda m: m.group(1) if not m.group(2).startswith("http") else f"{m.group(1)} ({m.group(2)})", t)      # noqa: E731
+    net2 = lambda t: re.sub(r"\*\*|__|`|(?<![\w*])\*(?=\S)|(?<=\S)\*(?![\w*])", "", re.sub(r"<br\s*/?>", " ", net(t)))        # noqa: E731
+    out = []
+    for b in blocs(md):
+        t = b["t"]
+        if t == "h":
+            out.append(net2(b["texte"]))
+        elif t in ("p", "quote"):
+            out.append(net2(b["texte"]).strip("_"))
+        elif t == "code":
+            out.append(b["texte"])
+        elif t == "table":
+            out.append("\n".join("\t".join(net2(c) for c in r) for r in [b["tete"]] + b["lignes"]))
+        else:
+            k, lignes = b["debut"], []
+            for it in b["items"]:
+                marque = ("[x] " if it["case"] else "[ ] ") if it["case"] is not None else "   – " if it["n"] else f"{k}. " if t == "ol" else "• "
+                k += t == "ol" and not it["n"]
+                lignes.append(marque + net2(it["texte"]))
+            out.append("\n".join(lignes))
+    return "\n\n".join(x for x in out if x.strip())
+
+
+def html_simple(md: str) -> str:
+    """Le document en HTML sobre : collé dans Word ou Outlook, il garde ses titres, son gras et ses tableaux."""
+    def ligne(t: str) -> str:
+        out = []
+        for m in _INLINE.split(t):
+            if not m:
+                continue
+            k = re.fullmatch(r"!?\[([^\]]*)\]\(([^)\s]*)\)", m)
+            if len(m) > 2 and m[0] == m[-1] == "`":
+                out.append(f"<code>{escape(m[1:-1])}</code>")
+            elif len(m) > 6 and m.startswith("***") and m.endswith("***"):
+                out.append(f"<b><i>{escape(m[3:-3])}</i></b>")
+            elif len(m) > 4 and m[:2] == m[-2:] and m[:2] in ("**", "__"):
+                out.append(f"<b>{escape(m[2:-2])}</b>")
+            elif k:
+                u = k.group(2)
+                out.append(f'<a href="{escape(u, {chr(34): "&quot;"})}">{escape(k.group(1))}</a>' if re.match(r"https?://", u) and not m.startswith("!") else escape(k.group(1)))
+            elif len(m) > 2 and m[0] in "*_" and m[-1] == m[0]:
+                out.append(f"<i>{escape(m[1:-1])}</i>")
+            else:
+                out.append(escape(re.sub(r"<br\s*/?>", " ", m)))
+        return "".join(out).replace("\n", "<br>")
+    out = []
+    for b in blocs(md):
+        t = b["t"]
+        if t == "h":
+            out.append(f"<h{b['n']}>{ligne(b['texte'].replace('**', ''))}</h{b['n']}>")
+        elif t == "p":
+            out.append(f"<p>{ligne(b['texte'])}</p>")
+        elif t == "quote":
+            out.append(f"<blockquote>{ligne(b['texte'])}</blockquote>")
+        elif t == "code":
+            out.append(f"<pre>{escape(b['texte'])}</pre>")
+        elif t == "table":
+            c = lambda tag, r: "<tr>" + "".join(f'<{tag} style="border:1px solid #ccc;padding:4px 8px;text-align:left">{ligne(x)}</{tag}>' for x in r) + "</tr>"     # noqa: E731
+            out.append('<table style="border-collapse:collapse">' + c("th", b["tete"]) + "".join(c("td", r) for r in b["lignes"]) + "</table>")
+        else:
+            tag = "ol" if t == "ol" else "ul"
+            out.append(f"<{tag}{' start=' + chr(34) + str(b['debut']) + chr(34) if t == 'ol' and b['debut'] != 1 else ''}>"
+                       + "".join(f"<li>{('☑ ' if it['case'] else '☐ ') if it['case'] is not None else ''}{ligne(it['texte'])}</li>" for it in b["items"]) + f"</{tag}>")
+    return "\n".join(out)
+
+
+def format_html(fragment: str) -> bytes:
+    """Le format « HTML Format » du presse-papiers de Windows : des positions en octets, puis la page."""
+    tete = "Version:0.9\r\nStartHTML:{:010d}\r\nEndHTML:{:010d}\r\nStartFragment:{:010d}\r\nEndFragment:{:010d}\r\n"
+    avant, apres = "<html><body>\r\n<!--StartFragment-->", "<!--EndFragment-->\r\n</body></html>"
+    n0 = len(tete.format(0, 0, 0, 0).encode())
+    n1 = n0 + len(avant.encode())
+    n2 = n1 + len(fragment.encode("utf-8"))
+    return (tete.format(n0, n2 + len(apres.encode()), n1, n2) + avant + fragment + apres).encode("utf-8")
+
+
+def presse_papiers(texte: str, html: str = "") -> bool:
+    """Texte simple et version mise en forme, ensemble : chaque logiciel prend ce qu'il sait coller."""
+    if sys.platform != "win32" or not html:
+        import pyperclip
+        pyperclip.copy(texte)
+        return True
+    import ctypes
+    from ctypes import wintypes as w
+    u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GlobalAlloc.argtypes, k.GlobalAlloc.restype = [w.UINT, ctypes.c_size_t], ctypes.c_void_p
+    k.GlobalLock.argtypes, k.GlobalLock.restype = [ctypes.c_void_p], ctypes.c_void_p
+    k.GlobalUnlock.argtypes = k.GlobalFree.argtypes = [ctypes.c_void_p]
+    u.SetClipboardData.argtypes, u.SetClipboardData.restype = [w.UINT, ctypes.c_void_p], ctypes.c_void_p
+    u.OpenClipboard.argtypes = [ctypes.c_void_p]
+    u.CreateWindowExW.restype = ctypes.c_void_p
+    u.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD] + [ctypes.c_int] * 4 + [ctypes.c_void_p] * 4
+    u.DestroyWindow.argtypes = [ctypes.c_void_p]
+    # une fenêtre à nous, invisible : sans propriétaire, EmptyClipboard ne garde pas les données
+    fen = u.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+    try:
+        for _ in range(20):                                 # un autre logiciel s'en sert : on insiste un quart de seconde
+            if u.OpenClipboard(fen):
+                break
+            time.sleep(0.015)
+        else:
+            return False
+        try:
+            u.EmptyClipboard()
+            fait = False
+            for fmt, donnees in ((13, texte.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le", "replace") + b"\0\0"),
+                                 (u.RegisterClipboardFormatW("HTML Format"), format_html(html) + b"\0")):
+                h = k.GlobalAlloc(0x0002, len(donnees))
+                p = k.GlobalLock(h) if h else None
+                if not p:
+                    continue
+                ctypes.memmove(p, donnees, len(donnees))
+                k.GlobalUnlock(h)
+                if u.SetClipboardData(fmt, h):              # la mémoire appartient alors à Windows
+                    fait = True
+                else:
+                    k.GlobalFree(h)
+            return fait
+        finally:
+            u.CloseClipboard()
+    finally:
+        if fen:
+            u.DestroyWindow(fen)
