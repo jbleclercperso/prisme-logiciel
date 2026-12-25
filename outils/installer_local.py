@@ -407,7 +407,7 @@ def main() -> int:
     else:
         keep = [p.strip() for p in args.profils.split(",") if p.strip()]
         todo = [(profil, c["modele"], float(c.get("taille_go", 0))) for profil, items in plan["candidats"].items()
-                if (profil in keep if keep else profil != "gros") for c in items]     # « gros » : à la demande
+                if (profil in keep if keep else profil != "gros") for c in items if not c.get("option")]   # « gros » : meilleur_modele.py
     say(f"Rapport du moteur local de Jarvis — {time.strftime('%d/%m/%Y %H:%M')}"
         + (" — ESSAI COURT" if args.court else ""))
     say()

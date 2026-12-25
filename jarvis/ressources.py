@@ -8,6 +8,7 @@ Partage de la carte (réglage `ressources.partage`) : un seul gros occupant à l
 - après : ComfyUI rend la mémoire (`liberer_comfyui`), le modèle local se recharge à la demande suivante ;
 - avant une réponse locale : si ComfyUI garde la carte sans rien générer, il la rend ; s'il génère, on n'y
   touche pas (la réponse sera plus lente, et c'est dit une fois).
+Quand ComfyUI est fermé, le plus gros modèle a la carte pour lui seul (« intelligence max », grand.py, 0.45).
 """
 from __future__ import annotations
 
@@ -263,6 +264,9 @@ def avant_generation(config: dict, brain=None) -> list[str]:
         out = local.unload_others(config, keep=resident(config))   # le résident reste (0.44)
     except Exception:
         pass
+    from . import grand
+    if grand.cible(config)[0]:
+        grand.annoncer(config, "petit")
     return out
 
 
@@ -413,8 +417,9 @@ def _debits_lire() -> dict:
     return _debits["d"]
 
 
-def retenir_debit(nom: str, debit: float, part: float) -> None:
-    """Un débit mesuré (jetons/s) avec cette part du modèle sur la carte ; lissé si la part n'a pas bougé."""
+def retenir_debit(nom: str, debit: float, part: float, mo: int = 0, contexte: int = 0) -> None:
+    """Un débit mesuré (jetons/s) avec cette part du modèle sur la carte ; lissé si la part n'a pas bougé. mo : la place
+    qu'il prend vraiment, chargé avec cette fenêtre (elle vaut mieux que l'estimation de besoin_mo)."""
     if debit <= 0 or not 0 < part <= 1.01:
         return
     with _debits_lock:
@@ -423,6 +428,10 @@ def retenir_debit(nom: str, debit: float, part: float) -> None:
         if old and abs(float(old.get("part", 0)) - part) <= 0.1:
             debit = 0.6 * float(old.get("debit", debit)) + 0.4 * debit
         d[_cle(nom)] = {"debit": round(debit, 1), "part": round(min(part, 1.0), 2), "t": round(time.time())}
+        if mo > 0 and contexte > 0:
+            d[_cle(nom)].update(mo=int(mo), contexte=int(contexte))
+        elif old.get("mo"):
+            d[_cle(nom)].update(mo=old["mo"], contexte=old.get("contexte"))
         try:
             path = _config.DATA / "debits.json"
             path.parent.mkdir(exist_ok=True)
@@ -453,8 +462,17 @@ def noter_debit(config: dict, nom: str, mesures: dict) -> None:
     def run() -> None:
         m = next((m for m in local.loaded(config) if local.same(m["nom"], nom) and m["taille"]), None)
         if m:
-            retenir_debit(nom, n / s, m["carte"] / m["taille"])
+            retenir_debit(nom, n / s, m["carte"] / m["taille"], round(m["taille"] / MO), m.get("contexte") or 0)
     threading.Thread(target=run, daemon=True, name="debit").start()
+
+
+def besoin_reel(nom: str, contexte: int) -> int:
+    """La place qu'il a vraiment prise avec cette fenêtre, 0 si on ne l'a jamais vu chargé ainsi."""
+    e = _debits_lire().get(_cle(nom)) or {}
+    try:
+        return int(e.get("mo") or 0) if int(e.get("contexte") or 0) == int(contexte) else 0
+    except (TypeError, ValueError):
+        return 0
 
 
 def debit_connu(nom: str, part: float) -> float | None:
@@ -475,6 +493,9 @@ def choisi(config: dict, nom: str) -> int:
     réglages, 0 = repris tout seul parmi ceux d'Ollama (local.adopt)."""
     if os.environ.get("JARVIS_OLLAMA_MODELE", "").strip():
         return 2
+    voulu = config["cerveau"].get("grand")
+    if voulu and local.same(str(voulu), nom):
+        return 1                                        # 0.45 : le gros retenu après mesure, ou nommé par lui
     p = _config.profile(config)
     if not local.same(p["modele"], nom):
         return 0
@@ -556,10 +577,11 @@ def ram_libre_mo() -> int:
 
 
 def chargeable(config: dict, nom: str, contexte: int, loaded: list[dict] | None = None,
-               cache: float = 3) -> tuple[bool, float, str]:
+               cache: float = 3, seul: bool = False) -> tuple[bool, float, str]:
     """Peut-on charger ce modèle maintenant ? (oui/non, part qui tiendrait sur la carte, ce qui manque).
     À côté de ce qui occupe déjà la carte (Whisper, ComfyUI) ; le résident, lui, peut céder sa place : Ollama le
-    retire tout seul et il revient dès que ComfyUI génère. Ce qui déborde doit tenir en mémoire vive LIBRE."""
+    retire tout seul et il revient dès que ComfyUI génère. Ce qui déborde doit tenir en mémoire vive LIBRE.
+    seul (0.45, grand.py) : tous les modèles de Jarvis lui laissent la carte."""
     sizes = _installes(config)
     mo = next((v for k, v in sizes.items() if local.same(k, nom)), 0)
     cards = cartes(cache=cache)
@@ -568,8 +590,9 @@ def chargeable(config: dict, nom: str, contexte: int, loaded: list[dict] | None 
     loaded = local.loaded(config) if loaded is None else loaded
     res = resident(config)
     libre = cards[0]["total"] - cards[0]["utilise"] - 500
-    libre += sum(m["carte"] for m in loaded if local.same(m["nom"], nom) or (res and local.same(m["nom"], res))) / MO
-    besoin = besoin_mo(mo, contexte)
+    libre += sum(m["carte"] for m in loaded if local.same(m["nom"], nom) or (res and local.same(m["nom"], res))
+                 or (seul and m["nom"] and not local.est_index(m["nom"]))) / MO
+    besoin = besoin_reel(nom, contexte) or besoin_mo(mo, contexte)
     part = max(0.0, min(1.0, libre / besoin))
     if part >= 1:
         return True, 1.0, ""
@@ -657,22 +680,43 @@ def comfy_genere(config: dict) -> bool:
 
 
 def choix_modele(config: dict, principal: str, contexte: int) -> dict:
-    """Quel modèle local pour CETTE demande (0.44 : « jamais attendre un chargement »).
+    """Quel modèle local pour CETTE demande. « Intelligence max » (0.45, grand.py) : le gros modèle passe avant le
+    principal dès qu'il répond ou peut se charger ; sinon, la règle habituelle (_choix)."""
+    from . import grand
+    g, fen = grand.cible(config, principal)
+    if g:
+        out = _choix(config, g, fen, seul=True)
+        if out["modele"] and (local.same(out["modele"], g) or out["precharger"] or out["raison"] == "comfyui"
+                              or local.same(g, principal)):
+            return out
+        if not local.same(g, principal) and _part(local.loaded(config), g) is not None:     # chargé mais inutilisable :
+            threading.Thread(target=local.unload, args=(config, g), daemon=True).start()     # il gêne le principal
+    return _choix(config, principal, fen if g and local.same(g, principal) else contexte)
+
+
+def _choix(config: dict, principal: str, contexte: int, seul: bool = False) -> dict:
+    """La règle (0.44 : « jamais attendre un chargement »).
     Le principal s'il est DÉJÀ chargé et assez rapide (en entier sur la carte, ou à cheval si c'est un modèle à
     experts ou si son débit mesuré suffit) ; sinon le résident, et le principal se charge en fond s'il le peut et que
-    ComfyUI ne génère pas (« precharger »). Fenêtre toujours la même : changer num_ctx fait recharger le modèle par
-    Ollama (34 s pour le 14b chez JB). Renvoie {modele, contexte, carte, raison, precharger}."""
-    out = {"modele": principal, "contexte": contexte, "carte": True, "raison": "", "precharger": ""}
+    ComfyUI ne génère pas (« precharger »). Chaque modèle garde toujours la même fenêtre : changer num_ctx le fait
+    recharger par Ollama (34 s pour le 14b chez JB). seul : le gros modèle, qui prend toute la carte.
+    Renvoie {modele, contexte, carte, raison, precharger, fenetre (celle du modèle préchargé), seul}."""
+    from . import grand
+    out = {"modele": principal, "contexte": contexte, "carte": True, "raison": "", "precharger": "", "fenetre": contexte,
+           "seul": principal if seul else ""}
     if not settings(config)["partage"] or config["cerveau"].get("choix_auto", True) is False:
         return out
     res = resident(config)
     if not res or local.same(res, principal):
+        if seul and (comfy_genere(config) or grand.comfy_en_usage(config)):
+            return {**out, "modele": ""}                # pas de résident : au principal, le gros ne vient pas maintenant
         return out
     loaded = local.loaded(config)
-    repli = {**out, "modele": res, "raison": "resident"}
+    repli = {**out, "modele": res, "raison": "resident",
+             "contexte": contexte_pour(config, res, min(contexte, int(config["cerveau"].get("ollama_contexte") or contexte)))}
     if essai_en_cours():                                # essai des modèles : on répond avec celui qui est chargé
-        la = next((m["nom"] for m in loaded if m["nom"] and not local.est_index(m["nom"])), "")
-        return {**repli, "modele": la or res}
+        la = next((m for m in loaded if m["nom"] and not local.est_index(m["nom"])), None)
+        return {**repli, "modele": la["nom"], "contexte": la.get("contexte") or repli["contexte"]} if la else repli
     part = _part(loaded, principal)
     if comfy_genere(config):
         # 20/12 : 14b et ComfyUI ensemble sur la carte = débordement en mémoire partagée, 2 jetons/s (43 s
@@ -681,14 +725,21 @@ def choix_modele(config: dict, principal: str, contexte: int) -> dict:
             return repli
         _essais.pop(_cle(principal), None)
         threading.Thread(target=local.unload, args=(config, principal), daemon=True).start()
+        if seul:
+            grand.annoncer(config, "petit")
         return {**repli, "raison": "comfyui"}
     pret = part is not None and utilisable(config, principal, loaded)
     if pret and part >= PART_DENSE:
         _ignore.clear()
         return out
     a_cote = _part(loaded, res) is not None
+    if seul and part is None:
+        if grand.en_charge(principal):
+            return out                                  # il arrive : appeler le résident le chasserait de la carte
+        if grand.comfy_en_usage(config):
+            return repli                                # ComfyUI vient de s'ouvrir ou de servir : la carte est à lui
     # déjà prêt : la mesure de la surveillance (20 s) suffit, pas de nvidia-smi (0,1 s) à chaque demande
-    ok, possible, motif = chargeable(config, principal, contexte, loaded, cache=30 if pret else 3)
+    ok, possible, motif = chargeable(config, principal, contexte, loaded, cache=30 if pret else 3, seul=seul)
     if part is not None:
         # chargé à cheval (la carte était prise à ce moment-là) et la place est revenue : il est rechargé en entier,
         # une fois ; Ollama garderait sinon la même répartition
@@ -798,6 +849,8 @@ def comfy_garde_la_main(config: dict, snap: dict) -> bool:
     if not settings(config)["partage"] or not c.get("en_cours"):
         return False
     on_card = [m for m in snap.get("modeles") or [] if m.get("carte")]
+    from . import grand
+    grand.attendre_calme(60)                            # 0.45 : jamais entre deux étapes d'une même réponse
     # 20/12 : plus d'exception « ça tient » : ComfyUI prend de la mémoire en cours de génération, le 14b
     # débordait alors en mémoire partagée (2 jetons/s). Le gros modèle part toujours, le résident reste.
     gone = False
@@ -807,6 +860,8 @@ def comfy_garde_la_main(config: dict, snap: dict) -> bool:
             continue                                    # 0.44 : le résident reste (3,5 Go, réponse immédiate)
         gone = local.unload(config, m["nom"]) or gone
     if gone:
+        if grand.cible(config)[0]:
+            grand.annoncer(config, "petit")
         print("[ressources] ComfyUI génère : le gros modèle local lui laisse la carte (le résident reste).")
         _essais.clear()                                 # parti exprès : son retour n'est pas un aller-retour
         _a_rendre["oui"] = True
@@ -942,6 +997,7 @@ def mesure(config: dict) -> dict:
 def start(core) -> bool:
     """Lance le fil de surveillance (mesure toutes les `periode` secondes, alertes dites par core.notify)."""
     global _thread
+    from . import grand
     config = core.config
     if not settings(config)["actif"] or (_thread is not None and _thread.is_alive()):
         return False
@@ -951,6 +1007,7 @@ def start(core) -> bool:
         while True:
             try:
                 snap = mesure(config)
+                grand.tour(core, snap)              # 0.45 : ComfyUI s'ouvre ou se ferme, le gros reste chargé
                 # 25/12, relevé chez JB (`resident: non` depuis le 22/12) : sans résident, ce warm() rechargeait le gros
                 # modèle EN PLEINE génération ; déchargé 8 s après, rechargé, etc. : 16 chargements en 10 minutes, 15 à
                 # 138 s chacun, mémoire vive à 0,4 Go, gels et écrans bleus le 23/12.
@@ -966,7 +1023,11 @@ def start(core) -> bool:
                     core.notify(message)
             except Exception as e:
                 print(f"[ressources] {type(e).__name__}: {e}")
-            time.sleep(max(5, int(settings(config)["periode"])))
+            try:
+                grand.pause(config, max(5, int(settings(config)["periode"])))
+            except Exception as e:
+                print(f"[grand] {type(e).__name__}: {e}")
+                time.sleep(5)
 
     _thread = threading.Thread(target=loop, daemon=True, name="ressources")
     _thread.start()

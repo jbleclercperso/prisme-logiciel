@@ -39,7 +39,7 @@ cerveau:
     abliterated:   {modele: "huihui_ai/qwen3.5-abliterated:9b"}   # conversation ouverte, sans filtre
     developpement: {modele: "mimo-v2.6:9b-q4_K_M"}                # programmation
     rapide:        {modele: "qwen3.5:4b-q4_K_M"}                  # reponses simples, tres faible delai
-    gros:          {modele: "gemma4:26b-a4b-it-qat"}              # 26 milliards dont 4 actifs a la fois (16 Go) : plus fin, reste vif meme en debordant un peu. « installe le gros modele » le telecharge, le mesure et garde le meilleur candidat ; puis « passe en mode gros »
+    gros:          {modele: "gemma4:26b-a4b-it-qat"}              # 26 milliards dont 4 actifs a la fois (16 Go) : plus fin, reste vif meme en debordant un peu. « installe le meilleur modele » telecharge les candidats, les mesure et garde le gagnant
     # par profil, au besoin : contexte: 32768   reflexion: true   alias: [mot, autre mot]
     #                         carte_min: 0.6 = s'en servir des que 60 % du modele tient sur la carte
     # Un modele absent d'Ollama est remplace tout seul par le meilleur deja installe (un Gemma 4 convient). Jamais de
@@ -47,6 +47,12 @@ cerveau:
   resident: ""                 # 0.45 : petit modele toujours pret sur la carte (repond quand ComfyUI genere) ; vide = le meilleur petit deja installe ; non = aucun
   debit_min: 12                # 0.45 : un modele qui deborde de la carte est garde s'il ecrit au moins 12 jetons par seconde (mesure en service, data/debits.json)
   essai_minutes: 25            # 0.45 : duree maximale de « teste mes modeles »
+  # 0.45 : max = quand ComfyUI est ferme (ou ne fait rien depuis 3 min), le gros modele prend toute la carte graphique et
+  # repond ; des que ComfyUI s'ouvre ou genere, il laisse la place et le petit resident repond. Jamais au milieu d'une
+  # reponse ; deux petites notes le signalent. equilibre = le modele du profil generaliste, avec le resident a cote.
+  # A la voix : « intelligence max », « mode equilibre », « quel modele tu utilises ». Details : docs/MODELES-LOCAUX.md
+  intelligence: max
+  grand: ""                    # le gros modele a utiliser ; vide = le gagnant de « installe le meilleur modele », sinon un Gemma 4 26b deja la ; non = aucun
   ollama_demarrage: true       # lancer Ollama s'il est installe mais arrete
   aiguillage: true             # mode mixte avec renfort autorise : les demandes riches vont droit a Claude
   ollama_reflexion: false      # false = pas de « reflexion » cachee (qwen3) : reponses bien plus rapides
@@ -159,6 +165,7 @@ ressources:                    # memoire du PC et de la carte graphique (0.37)
   periode: 8
   partage: true                # un seul gros occupant sur la carte : le modele local OU ComfyUI
   liberer_comfyui: true        # apres une image ou une video, ComfyUI rend la carte (le modele local y revient)
+  comfy_repos_s: 180           # ComfyUI ouvert mais sans creation depuis 3 min : le gros modele peut reprendre la carte ; 0 = jamais tant qu'il est ouvert
   alerte_ram: 92               # % de memoire vive a partir duquel Jarvis previent
   alerte_carte: 97
 

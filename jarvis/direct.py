@@ -673,7 +673,7 @@ def mode_order(text: str) -> str | None:
 
 # chacun : match(phrase, phrase repliée, config) -> Order | None ; un module absent est ignoré
 MODULES_VOIX = ("habitudes_voix", "dictee_voix", "artefacts_voix", "gestes_voix", "composes_voix", "web_voix", "memoire_voix",
-                "modeles_voix", "fil_voix")
+                "modeles_voix", "grand_voix", "fil_voix")
 _voix_charges: list | None = None
 
 

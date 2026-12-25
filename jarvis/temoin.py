@@ -1,6 +1,7 @@
 """Témoin de bascule local <-> Claude, sans phrase : deux petits sons générés par le code (aucun téléchargement).
 « claude » : ding doux montant (deux notes) au passage sur Claude, le forfait.
 « local »  : deux notes descendantes au retour sur le modèle local.
+« grand »  : deux notes graves montantes, le gros modèle a la carte (0.45) ; « petit » : l'inverse, ComfyUI l'a prise.
 Fichiers WAV écrits une fois dans data/sons/ ; joués sans attendre, sur un flux de sortie à part (la voix
 n'est pas coupée)."""
 from __future__ import annotations
@@ -14,7 +15,8 @@ from pathlib import Path
 RATE = 22050
 # (fréquences des notes en Hz, durée d'une note en s) : quinte montante / quarte descendante, très courtes
 SONS = {"claude": ((660.0, 990.0), 0.13), "local": ((880.0, 587.3), 0.12),
-        "fini": ((784.0, 988.0, 1318.5), 0.11)}         # génération du Studio terminée : trois notes montantes
+        "fini": ((784.0, 988.0, 1318.5), 0.11),         # génération du Studio terminée : trois notes montantes
+        "grand": ((392.0, 587.3), 0.12), "petit": ((587.3, 392.0), 0.12)}      # le gros modèle arrive / laisse la carte
 
 
 def dossier() -> Path:

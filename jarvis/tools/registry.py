@@ -241,7 +241,8 @@ FAMILLES = [
     (r"\breglages?\b|\bregle (?:ta|le|la|ton)|parametr|ta voix|plus vite|moins vite|\bstyle\b|sois bref|plus court|tes reponses|"
      r"artefacts?\b|\bapercu|\bencadres?\b|(?:cadre|fenetre) de resultat",          # 21/12 : taille de l'aperçu
      ("reglages",)),
-    (r"\bprofil|\bmodeles?\b|mode (?:rapide|gros|generaliste|sans filtre|dev)", ("profil_modele",)),
+    (r"\bprofil|\bmodeles?\b|intelligence (?:max|art)|mode (?:rapide|gros|generaliste|sans filtre|dev|equilibre)",
+     ("profil_modele", "meilleur_modele")),
     (r"telephone|\btel\b|portable|smartphone|localsend|mobile|\bsms\b",
      ("envoyer_fichier_telephone", "telephone", "envoyer_sur_telephone")),
     (r"alerte|previens|\bseuil|\blimite|forfait|\busage\b", ("alertes",)),

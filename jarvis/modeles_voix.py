@@ -139,6 +139,8 @@ def _attendre(proc, config: dict, core, maxi: float) -> None:
         try:
             if d.get("resultats"):
                 core.emit("action", "Essai des modèles : tableau dans data/essai-modeles.txt")
+                from . import grand_voix
+                grand_voix.montrer(d, (d.get("conseil") or {}).get("principal") or "")
             core.notify(dit)
         except Exception as e:
             print(f"[essai modèles] {type(e).__name__}: {e}")

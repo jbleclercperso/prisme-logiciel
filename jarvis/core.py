@@ -756,6 +756,9 @@ class Core:
             mode = self.mode()
             where = "par Claude, le forfait" if mode == "forfait" else (
                 ("en local" if mode == "ollama" else "en mixte") + f", sur {_cfgmod.profile(self.config)['modele']}")
+            from . import grand
+            if mode != "forfait" and grand.cible(self.config)[0]:       # 0.45 : le modèle qui répond vraiment, et pourquoi
+                return f"Je tourne {'en local' if mode == 'ollama' else 'en mixte'}. {grand.etat_dit(self.config)}"
             return f"Je tourne {where}."
         if kind:
             self._on_tool("reglages", {"action": "changer", "reglage": "cerveau", "valeur": kind})

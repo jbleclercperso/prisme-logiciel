@@ -407,7 +407,7 @@ Sans cela, Jarvis ouvre un brouillon pré-rempli dans votre messagerie et vous c
      toutes (`renfort_claude`), « reste en local » le coupe. Le modèle ne peut pas se l'autoriser seul.
    - `forfait` : tout par l'abonnement Claude, comme avant.
 3. Profils de modèles (`cerveau.profils`) : `generaliste`, `abliterated` (sans filtre), `developpement`,
-   `rapide`. On en change à la voix, sans relancer (« passe en mode développement », « mode rapide »,
+   `rapide`, `gros`. On en change à la voix, sans relancer (« passe en mode développement », « mode rapide »,
    « mode sans filtre », « mode généraliste », « quel modèle utilises-tu ») ; l'ancien modèle quitte la carte :
    un seul gros modèle chargé à la fois. Le nom du modèle de chaque profil se change dans `config.yaml`
    (on peut aussi ajouter ses propres profils, avec `contexte`, `reflexion`, `alias`).
@@ -580,11 +580,15 @@ Ctrl+Alt+M lui rend la voix. Le réglage est gardé d'un lancement à l'autre (`
   trentaine d'outils plus ceux que la demande évoque ; la conversation et les résultats d'outils sont tenus dans
   la fenêtre.
 - **Télécharger** : l'outil accepte l'adresse d'une page et renvoie les fichiers qu'elle propose.
-- **Profil « gros »** (26 milliards) : « installe le gros modèle » (ou `Installer-gros-modele.bat`) télécharge deux
-  candidats (≈ 24 Go), les mesure sur ce PC avec la vraie consigne de Jarvis et garde le premier qui appelle les
-  outils et tient 12 jetons par seconde ; « passe en mode gros », « passe en mode généraliste ». Gemma 4 26B
-  n'a que 4 milliards de poids actifs à la fois : il reste vif même en débordant un peu d'une carte de 16 Go, ce
-  qu'un 27 milliards dense ne fait pas (à lire dans `data/local-rapport.txt`).
+- **Intelligence max (0.45)** : quand ComfyUI est fermé (ou n'a rien fait depuis trois minutes), le plus gros modèle
+  installé a la carte graphique pour lui seul et répond ; dès que ComfyUI s'ouvre ou génère, il laisse la place et le
+  petit modèle répond. Jamais au milieu d'une réponse ; deux petites notes le signalent. « Intelligence max », « mode
+  équilibré », « quel modèle tu utilises ? » (`cerveau.intelligence`, `cerveau.grand`).
+- **« Installe le meilleur modèle »** (ou `Installer-gros-modele.bat`) : vérifie le disque et la carte, télécharge en
+  fond les gros modèles qui y tiennent (≈ 27 Go), les règle, les compare au modèle actuel avec les mêmes questions et
+  garde le meilleur, sans redémarrer. « Où en est l'installation du modèle ? », « arrête l'installation »,
+  « supprime les modèles perdants » (après un oui, et seulement ceux qu'il a téléchargés). Variante : « installe le
+  meilleur modèle sans filtre ». Ce qu'on peut en attendre, code compris : `docs/MODELES-LOCAUX.md`.
 - **Tes modèles, mesurés chez toi (0.45)** : « teste mes modèles » (ou double-clic sur `Essai-modeles.bat`) pose à
   chaque modèle déjà installé les mêmes questions et des ordres simulés (rien n'est ouvert ni envoyé), sans rien
   télécharger, en 25 minutes au plus. Tableau dans `data/essai-modeles.txt` ; Jarvis propose le meilleur principal

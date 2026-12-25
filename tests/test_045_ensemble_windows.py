@@ -329,7 +329,7 @@ def test_etape_figee_ou_fausse_est_un_echec():
 
 
 def test_banc_windows_lance_ces_tests():
-    yml = (DEPOT / ".github" / "workflows" / "jarvis-windows.yml").read_text(encoding="utf-8")
+    yml = (DEPOT / ".github" / "workflows" / "jarvis-windows-rapide.yml").read_text(encoding="utf-8")
     assert "tests_paralleles.py" in yml and "tests/test_045_*.py" in yml and "jarvis.autotest_windows" in yml
 
 

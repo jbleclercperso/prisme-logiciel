@@ -134,8 +134,9 @@ OLLAMA = Ollama()
 
 def cfg(modele=GRAND, **cerveau) -> dict:
     c = copy.deepcopy(CFG)
-    c["cerveau"].update(fournisseur="ollama", renfort_claude=False, profil="generaliste", ollama_url=f"http://127.0.0.1:{OLLAMA.server_port}", **cerveau)
+    c["cerveau"].update(fournisseur="ollama", renfort_claude=False, profil="generaliste", intelligence="equilibre", ollama_url=f"http://127.0.0.1:{OLLAMA.server_port}", **cerveau)
     c["cerveau"]["profils"]["generaliste"] = {"modele": modele}
+    c["cerveau"]["profils"]["gros"].pop("contexte", None)       # la fenêtre calculée est essayée ici, pas celle d'un réglage
     c["rappel_automatique"] = False
     c.setdefault("artefacts", {})["reponses"] = "jamais"        # texte ordinaire ; avec un document : test_approfondi_vrai_document
     return c

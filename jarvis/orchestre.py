@@ -172,7 +172,7 @@ def _ollama(config: dict, model: str, prompt: str, system: str, json_mode: bool)
     body = {"model": model, "stream": False, "think": False,
             "keep_alive": garde if deja else "3m",          # celui que Jarvis tient reste ; ceux qu'on charge partent
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            "options": {"num_ctx": 16384, "temperature": 0.4}}
+            "options": {"num_ctx": _config.fenetre_de(config, model) or 16384, "temperature": 0.4}}     # la sienne : pas de rechargement
     if json_mode:
         body["format"] = "json"
     r = requests.post(local.base(config) + "/api/chat", json=body, timeout=(10, float(options()["delai_local"])))

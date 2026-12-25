@@ -253,8 +253,12 @@ def announce_missed(core: Core) -> None:
 
 def quit_now() -> None:
     """Arrêt voulu depuis la fenêtre : la session est fermée proprement (rien à reprendre au prochain lancement)."""
-    from . import services
+    from . import grand, services
     services.fermer_session()
+    config = tools.runtime.config
+    t = threading.Thread(target=grand.fermer, args=(config,), daemon=True)      # le gros modèle rend la carte
+    t.start()
+    t.join(3)
     os._exit(0)
 
 
@@ -420,12 +424,15 @@ class VoiceChannel(Channel):
 
 def run_voice(core: Core, stop: threading.Event, ui=None) -> None:
     core.emit("notification", "Je démarre… (au tout premier lancement, quelques minutes de téléchargement)")
-    from . import chrono
+    from . import chrono, grand
     from .voice import Listener, Speaker, beep
     config = core.config
     name, vcfg = config["assistant"]["nom"], config["voix"]
     speaker = Speaker(vcfg)
-    listener = Listener(vcfg, speaker)
+    try:
+        listener = Listener(vcfg, speaker)
+    finally:
+        grand.voix_prete()                  # 0.45 : Whisper a sa place sur la carte, le gros modèle peut prendre le reste
     listener.config = config                # le filtre « adressé » reconnaît aussi les ordres directs
     if hasattr(speaker, "preparer_accuses"):
         speaker.preparer_accuses()          # « C'est fait. », « D'accord. »… prêts sans attendre Internet
@@ -863,6 +870,9 @@ def _main(silent: bool) -> None:
             return popup("Jarvis n'est pas encore connecté à ton compte Claude.\n"
                          "Double-clique sur Connexion-Claude.bat, puis relance Jarvis.")
         login()
+    from . import grand
+    if interactive:
+        grand.voix_attendue(config)             # 0.45 : le gros modèle attend que Whisper soit sur la carte
     try:
         notes = local_notes(config)
     except Exception as e:
@@ -892,10 +902,12 @@ def _main(silent: bool) -> None:
     try:
         run_app(core)
     except ImportError as e:
+        grand.voix_prete()
         print(f"\n[!] Module voix manquant ({e}). Relancez install.bat, ou utilisez Jarvis-texte.bat.")
         print("    Passage en mode texte.\n")
         run_text(core)
     services.fermer_session()                   # sortie voulue (« au revoir », menu Quitter)
+    grand.fermer(config)
 
 
 if __name__ == "__main__":
