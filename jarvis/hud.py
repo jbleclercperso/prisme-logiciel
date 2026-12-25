@@ -723,6 +723,7 @@ class Hud(Channel):
             if fact is None or not text:
                 raise ValueError("souvenir introuvable ou texte vide")
             fact["texte"] = text
+            fact.pop("appui", None)                 # 0.45 : corrigé de sa main, ce n'est plus une supposition
             if body.get("categorie") is not None:
                 fact["categorie"] = str(body.get("categorie"))
             extras._save_memory(facts)

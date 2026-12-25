@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import carte_pc, second_cerveau
+from . import souvenirs
 from .registry import tool
 
 
@@ -58,6 +59,8 @@ def carte_pc_outil(action: str, nom: str = "", chemin: str = "", genre: str = ""
 def chercher_memoire(recherche: str, nombre: int = 8) -> str:
     lignes = second_cerveau.fiches_pour(recherche, 3)
     for x in second_cerveau.chercher(recherche, max(1, min(int(nombre or 8), 20))):
+        if x["source"] != "fait" and souvenirs.oublie(x["texte"]):
+            continue                                        # il l'a fait oublier ou corriger
         lignes.append(f"[{x['source']} {x['jour']}{' · sens' if 'sens' in x['par'] else ''}] {x['texte'][:300]}")
     try:
         from .index import search
