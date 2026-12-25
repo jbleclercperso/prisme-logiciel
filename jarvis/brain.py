@@ -566,13 +566,19 @@ class _Reponse:
         self.conn.close()
 
 
+def _lettres(t: str) -> str:
+    return re.sub(r"\W+", "", gardes.plat(t))
+
+
 class _Porte:
     """Ce qui, dans la réponse en train de s'écrire, peut déjà être dit. Ordre : rien avant le contrôle (la confirmation
     est courte), sauf un long texte (résumé, explication), alors phrase par phrase. Question : tout de suite. Reste : phrase par phrase, arrêtée
     à la première action affirmée. Un appel d'outil écrit en toutes lettres ou une balise n'est jamais dit."""
 
     def __init__(self, brain):
-        self.brain, self.pos, self.ferme = brain, 0, False
+        self.brain, self.ferme = brain, False
+        self.pos, self.vu = 0, ""                   # ce qui est déjà parti (ou déjà dit avant) de cette réponse
+        self.avant = {_lettres(p) for p in gardes.phrases(brain._dit)}      # dit à une étape précédente
 
     def recoit(self, texte: str) -> None:
         b = self.brain
@@ -588,10 +594,9 @@ class _Porte:
             return
         if b._sorte == "action" and len(texte) <= 240:
             return
-        jusque = self.pos
         fin = 0
         for ph in gardes.phrases(texte):
-            fin += len(ph)
+            debut, fin = fin, fin + len(ph)
             if fin <= self.pos:
                 continue
             entiere = bool(re.search(r"[.!?…][\"»)]*\s*$|\n\s*$", ph))
@@ -599,11 +604,13 @@ class _Porte:
                                            or (b._sorte == "action" and gardes.promesse(ph))):
                 self.ferme = True
                 break
-            if entiere or len(ph) >= (20 if b._sorte == "question" else 60):
-                jusque = fin
-        if jusque > self.pos:
-            b._dire(texte[self.pos:jusque])
-            self.pos = jusque
+            if not entiere and (len(ph) < (20 if b._sorte == "question" else 60) or
+                                re.search(r"\b(\w{3,})\W+\1\W*$", ph)):       # trop court, ou un mot qui se répète
+                break
+            if not (debut >= self.pos and _lettres(ph) and _lettres(ph) in self.avant):
+                b._dire(texte[max(debut, self.pos):fin])
+            self.pos = fin
+        self.vu = texte[:self.pos]
 
 
 class OllamaBrain(Brain):
@@ -1164,6 +1171,14 @@ class OllamaBrain(Brain):
                     out.pop()
                 continue
             out.append(m)
+        for i in range(len(out) - 1, self._debut, -1):      # arrêté en route : pas d'appel d'outil laissé sans réponse
+            if out[i].get("tool_calls"):
+                rendus = len(out) - 1 - i
+                if not rendus:
+                    del out[i:]
+                elif rendus < len(out[i]["tool_calls"]) and all(m["role"] == "tool" for m in out[i + 1:]):
+                    out[i] = {**out[i], "tool_calls": out[i]["tool_calls"][:rendus]}
+                break
         self.messages = out
         self._complexe = self._sans_reflexion = self._think_omis = self._abime = False
 
@@ -1230,26 +1245,21 @@ class OllamaBrain(Brain):
             self.messages[-1] = {"role": "assistant", "content": content}
         else:
             self.messages.append({"role": "assistant", "content": content})
-        lettres = lambda t: re.sub(r"\W+", "", gardes.plat(t))
         porte = getattr(self, "_porte", None)
-        deja = {lettres(p) for p in gardes.phrases(self._dit)}
-        if porte is not None and porte.pos and lettres(content).startswith(lettres(self._dit[-porte.pos:])):
-            reste = content                         # la suite de ce qui est en train d'être dit
-            vu = lettres(self._dit[-porte.pos:])
-            n = 0
-            for i, c in enumerate(content):
-                if n >= len(vu):
-                    reste = content[i:]
-                    break
-                n += len(lettres(c))
-            else:
-                reste = ""
+        vu = _lettres(porte.vu) if porte is not None else ""
+        if vu and _lettres(content).startswith(vu):     # la suite de ce qui est en train d'être dit
+            n, i = 0, 0
+            while i < len(content) and n < len(vu):
+                n, i = n + len(_lettres(content[i])), i + 1
+            reste = content[i:]
             reste = reste if re.search(r"\w", reste) else ""
         else:
-            reste = "".join(p for p in gardes.phrases(content) if not lettres(p) or lettres(p) not in deja)
-            if reste and self._dit and not self._dit[-1].isspace():
-                reste = " " + reste
-        self._dire(reste)
+            deja = {_lettres(p) for p in gardes.phrases(self._dit)}
+            reste = "".join(p for p in gardes.phrases(content) if not _lettres(p) or _lettres(p) not in deja)
+        if reste and self._dit and not self._dit[-1].isspace() and not reste[0].isspace() and not vu:
+            reste = " " + reste
+        if not content.startswith("Je n'ai pas compris. Redis"):    # la voix le dira si rien d'autre ne vient
+            self._dire(reste)
         return content
 
     def _executer(self, nom: str, args: dict, cap: int):
@@ -1863,9 +1873,17 @@ class MixteBrain(Brain):
         """Le modèle local a calé et Claude n'est pas autorisé : un second essai, en réfléchissant, jamais plus."""
         self.local.reflexion_forcee = True
         try:
-            return self.local.ask(text)
+            return self._demander_local(text)
         finally:
             self.local.reflexion_forcee = False
+
+    def _demander_local(self, text: str) -> str:
+        """Sans Claude, la réponse locale part à la voix au fil de l'écriture (avec lui, « DELEGUER » serait lu)."""
+        self.local.on_text = None if self.renfort() else self.on_text
+        try:
+            return self.local.ask(text)
+        finally:
+            self.local.on_text = None
 
     def _stuck(self, answer: str) -> bool:
         return (DELEGATE in answer[:40].upper() or answer.startswith("Je n'arrive pas à joindre l'IA locale")
@@ -1885,12 +1903,13 @@ class MixteBrain(Brain):
         if self.renfort() and self.config["cerveau"].get("claude_si_resident", True) and self._resident_seul():
             return self._remember(text, self._claude(text))     # 0.44 : gros modèle absent (ComfyUI) : Claude, 0,7 s
         signal_route("local")
-        answer = self.local.ask(text)
+        answer = self._demander_local(text)
         self.last_route = "local"
         if self._stuck(answer):
             if self.renfort():
                 answer = self._claude(text)
-            elif (DELEGATE in answer[:40].upper() or CALE.match(answer)) and not getattr(self.local, "_reussis", None):
+            elif (DELEGATE in answer[:40].upper() or CALE.match(answer)) and not getattr(self.local, "_reussis", None) \
+                    and not (self.on_text and getattr(self.local, "_dit", "")):       # déjà dit : trop tard
                 answer = self._refaire_en_local(text)           # 0.45 : jamais de proposition de passer par Claude
                 if DELEGATE in answer[:40].upper():
                     answer = "Je n'y arrive pas. Redis-le-moi autrement, ou étape par étape."
