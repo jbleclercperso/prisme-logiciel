@@ -5,10 +5,30 @@ Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce
 
 Mis à jour : 29/12/2026.
 
-## Demande du 29/12 — plusieurs comptes (À FAIRE, rien de codé)
+## Demande du 29/12 — plusieurs comptes (PLAN PROPOSÉ, attend l'accord de JB, rien de codé)
 - JB veut connecter plusieurs comptes comme cerveau (ChatGPT, Grok, etc., en plus de Claude et du local) et en changer facilement.
-- Règle : forfaits, pas d'API payante → vérifier d'abord ce que chaque forfait permet vraiment (ChatGPT : connexion du forfait par
-  Codex CLI, à confirmer ; Grok : a priori clé API payante seulement, à vérifier). Règle d'or : plan et accord avant tout fichier Python.
+- Vérifié le 29/12 (docs officielles) — le principe est le même que pour Claude : le programme officiel de l'éditeur, connecté
+  une fois au forfait dans le navigateur, puis appelé sans fenêtre par Jarvis :
+  - ChatGPT (Plus/Pro) : OUI. Codex CLI, « Sign in with ChatGPT », usage inclus dans le forfait ; `codex exec` réutilise la
+    connexion enregistrée (developers.openai.com/codex/noninteractive, /codex/auth). OpenAI conseille la clé API pour les robots
+    d'intégration, pas pour un usage perso sur son PC.
+  - Grok (SuperGrok / X Premium+) : OUI par Grok Build (`grok`, connexion navigateur, mode sans fenêtre `-p`,
+    docs.grok.com/build/cli/headless-scripting). L'API xAI reste payante à part (non incluse dans le forfait).
+  - Gemini : OUI par Gemini CLI (connexion Google ; quotas/jour : 1000 gratuit, 1500 AI Pro, 2000 Ultra ; `-p` réutilise la
+    connexion, geminicli.com/docs). NON VÉRIFIÉ : les conditions interdiraient qu'un autre logiciel se serve de cette connexion
+    (lu de seconde main) → lire `docs/resources/tos-privacy.md` du dépôt gemini-cli avant de coder ; ici Jarvis lance la CLI
+    d'origine, non modifiée.
+  - Non vérifié partout : limites réelles de chaque forfait, comportement sous Windows, délai de réponse (ces CLI sont des agents
+    de code, lents au démarrage → mauvais pour la voix courte, bons pour la réflexion).
+- Code aujourd'hui : `cerveau.fournisseur` ∈ ollama / mixte / forfait (/api) ; `make_brain` (brain.py), `Core.MODES`, `set_mode`,
+  `demander_mode` (core.py), menu « Mode » (fenetre.py:204), phrases (direct.py ~629-660), `resolve` (config.py), HUD (hud.py 430/662),
+  `claude_autorise` (brain.py).
+- Plan proposé : (1) nouveau `jarvis/comptes.py` : table des comptes (chatgpt→codex, grok→grok, gemini→gemini), détection
+  « installé / connecté », appel sans fenêtre ; (2) brain.py : un `CompteBrain` + `make_brain` ; (3) core.py : MODES étendus,
+  même garde « rien en ligne sans son oui » ; (4) fenetre.py : menu Mode → une ligne par compte connecté + « Connecter un compte… »
+  (ouvre la connexion navigateur de la CLI) ; (5) direct.py : « passe sur ChatGPT / Grok / Gemini » ; (6) config.py, hud.py, tests.
+  Étape 1 conseillée : ChatGPT seul, en réflexion (sans les outils de Jarvis), essai Windows, puis Grok et Gemini.
+  À trancher par JB : quels forfaits il paie vraiment ; outils de Jarvis donnés à ces comptes (par MCP, plus long) ou réflexion seule.
 - Contexte : ComfyUI tourne en même temps chez lui, le mode local sature la carte. Dit à JB : le mode Claude libère la VRAM du modèle ;
   l'écoute (Whisper) reste sur la carte sauf `whisper_device: cpu` (non remesuré sur 0.45).
 
