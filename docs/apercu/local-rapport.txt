@@ -1,37 +1,42 @@
-Rapport du moteur local de Jarvis — 20/12/2026 10:10 — ESSAI COURT
+Rapport du moteur local de Jarvis — 29/12/2026 18:35 — ESSAI COURT
 
 == Machine ==
 Système : Windows-2025Server-10.0.26100-SP0
-Processeur : AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
-Mémoire : 16.0 Go, dont 12.8 Go libres
-Disque (dossier personnel) : 23 Go libres
+Processeur : AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD (2 cœurs, 4 fils)
+Mémoire : 16.0 Go, dont 13.1 Go libres
+Disque (dossier personnel) : 26 Go libres
 Carte graphique NVIDIA : aucune vue par nvidia-smi (les modèles tourneront sur le processeur)
 
 == Ollama ==
 Ollama absent : téléchargement de l'installateur officiel (ollama.com/download/OllamaSetup.exe, environ 2 Go)…
-  téléchargé : 2011 Mo
+  téléchargé : 2012 Mo
   installateur terminé (code 0)
 Programme : C:\Users\runneradmin\AppData\Local\Programs\Ollama\ollama.exe
-Version du programme : Warning: client version is 0.40.25
-Service : répond à http://127.0.0.1:11434, version 0.40.25
+Version du programme : ollama version is 0.40.26
+Service : répond à http://127.0.0.1:11434, version 0.40.26
 Modèles déjà présents : aucun
+
+== Réglages d'Ollama ==
+  OLLAMA_FLASH_ATTENTION : pas réglé
+  OLLAMA_KV_CACHE_TYPE : pas réglé
+  Rien de changé. Pour les poser plus tard : Installer-local.bat --reglages (OLLAMA_FLASH_ATTENTION=1, OLLAMA_KV_CACHE_TYPE=q8_0)
 
 == Téléchargements : 1 modèles ==
   qwen3:1.7b : téléchargé
 
 == Mesures ==
 -- qwen3:1.7b (profil essai court) --
-  Fenêtre de Jarvis (16384) : chargement 1.8 s ; premier mot à froid 2.0 s, à chaud 0.17 s ; débit 32 jetons/s
-  Occupation : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Français : "Le ciel est bleu parce que la lumière du Soleil est composée de toutes les couleurs, et lorsqu'elle traverse l'atmosphère, elle se diffracte (se disperse) dans les petits espaces entre les molécules d'air. Ce phénomène s'appelle la diffraction. La lumière bleue, étant plus petite que d'autres couleu"
+  Fenêtre de Jarvis (8192) : chargement 2.1 s ; premier mot à froid 2.5 s, à chaud 0.40 s ; débit 26 jetons/s
+  Occupation : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
+  Français : "Le ciel est bleu parce que la lumière du Soleil se disperse dans l'atmosphère terrestre. Cette dispersion, appelée diffraction, fait que la lumière est divisée en couleurs. La lumière bleue se disperse plus facilement que celle du rouge, ce qui donne le ciel son couleur. Enfin, la lumière bleue rest"
   Appel d'outil : OUI
-  En vrai (consigne et outils de Jarvis) : 35 outils, 6584 jetons lus en 49.2 s ; réponse de 103 jetons à 9 jetons/s, 61 s en tout : 'Je ne sais pas exactement ce que tu penses, mais je peux te proposer quelques idées. La Bretagne est une région de montagne et de paysages naturels, idéal pour un séjour ensoleillé et calme. Les Alpes, en revanche, sont connues pour leur beauté et leur ambiance montagnarde, avec des pistes de ski et des activités de plein air. Tu préfères une expérience plus calme ou une activité plus sportive ?'
-  Occupation en vrai : 3.2 Go chargés, tout sur le processeur, fenêtre 16384
-  Variante qwen3:1.7b-8k : chargement 1.6 s, premier mot 1.7 s, débit 33 jetons/s
+  En vrai (consigne et outils de Jarvis) : 30 outils, 5346 jetons lus en 92.2 s ; réponse de 94 jetons à 10 jetons/s, 101 s en tout : "Je ne sais pas exactement ce que tu penses, mais je vais chercher des informations pour te faire une réponse plus précise. \n\nD'abord, je vais voir ce que sont les villes de Bretagne et les Alpes, et leurs caractéristiques. Puis, je vais regarder les préférences de JB sur ces destinations. Si je trouve des informations, je réponds en fonction de ce que je sais."
+  Occupation en vrai : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
+  Variante qwen3:1.7b-8k : chargement 1.7 s, premier mot 2.2 s, débit 25 jetons/s
   Occupation à 8192 : 2.3 Go chargés, tout sur le processeur, fenêtre 8192
 
 == Résumé ==
 profil | modèle | premier mot | débit | outil | à 8192
-essai court | qwen3:1.7b | 0.17 s | 32 jetons/s | oui | processeur seul
+essai court | qwen3:1.7b | 0.40 s | 26 jetons/s | oui | processeur seul
 
 Le choix des modèles se fait d'après ce rapport (qualité du français à lire dans les réponses ci-dessus) ; rien n'a été changé dans config.yaml.
