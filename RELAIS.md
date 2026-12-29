@@ -3,7 +3,14 @@
 Fichier court, tenu à jour à la fin de chaque tâche. Une session neuve lit ce fichier d'abord, puis
 `SUITE.md` seulement si elle a besoin du détail.
 
-Mis à jour : 25/12/2026.
+Mis à jour : 29/12/2026.
+
+## Demande du 29/12 — plusieurs comptes (À FAIRE, rien de codé)
+- JB veut connecter plusieurs comptes comme cerveau (ChatGPT, Grok, etc., en plus de Claude et du local) et en changer facilement.
+- Règle : forfaits, pas d'API payante → vérifier d'abord ce que chaque forfait permet vraiment (ChatGPT : connexion du forfait par
+  Codex CLI, à confirmer ; Grok : a priori clé API payante seulement, à vérifier). Règle d'or : plan et accord avant tout fichier Python.
+- Contexte : ComfyUI tourne en même temps chez lui, le mode local sature la carte. Dit à JB : le mode Claude libère la VRAM du modèle ;
+  l'écoute (Whisper) reste sur la carte sauf `whisper_device: cpu` (non remesuré sur 0.45).
 
 ## Chantier 0.45 — tout est fusionné, pas encore livré
 - Travailler seul et à l'économie : pas d'équipe en parallèle, pas de grosse mesure de modèle dans le cloud, une chose à la fois.
