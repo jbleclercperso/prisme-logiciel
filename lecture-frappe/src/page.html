@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:; worker-src blob:; connect-src blob: data:; media-src blob: mediastream:; img-src data: blob:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Lecture de frappe</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header>
+  <h1>Lecture de frappe</h1>
+  <nav><button id="tab-k" class="on">Clavier</button><button id="tab-l">Lèvres</button></nav>
+  <span class="local">Tout reste sur ce PC, aucun envoi</span>
+</header>
+<main>
+  <section id="cam">
+    <div class="view"><video id="video" muted playsinline></video><canvas id="over"></canvas><button id="start" class="go">Activer caméra et micro</button></div>
+    <div class="pick"><label>Caméra <select id="s-cam"></select></label><label>Micro <select id="s-mic"></select></label></div>
+    <ul class="stat">
+      <li><i id="d-img"></i><span id="t-img">Image : en attente</span></li>
+      <li><i id="d-son"></i><span id="t-son">Son : en attente</span><b class="vu"><b id="vu"></b></b></li>
+    </ul>
+    <p class="tip" id="tip">Clavier et doigts bien visibles. Ne bouge plus rien une fois le calibrage commencé.</p>
+  </section>
+  <section id="work"></section>
+</main>
+{{BLOBS}}
+{{SCRIPTS}}
+</body>
+</html>
