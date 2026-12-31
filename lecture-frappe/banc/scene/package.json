@@ -1,0 +1,1 @@
+{ "name": "banc-frappe", "private": true, "dependencies": { "@webxr-input-profiles/assets": "^1.0.20", "three": "^0.188.0", "playwright": "*" } }

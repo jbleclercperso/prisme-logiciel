@@ -1,47 +1,20 @@
-# Lecture de frappe
+# Frappe filmée
 
-Expérience à faire sur soi : retrouver ce qu'on tape à partir du bruit des touches et du mouvement des doigts,
-et reconnaître une phrase articulée sans voix. Une seule page, sans installation, sans connexion.
-Projet indépendant de Prisme, simplement rangé ici.
+Mesure, sur soi-même, ce qu'une caméra placée de trois quarts face retrouve de ce qu'on tape sur son téléphone (lettres et pavé numérique), par les seuls mouvements des doigts : ni l'écran ni le clavier ne sont visibles.
 
-## Utiliser
+- `page/` : la page (téléphone et ordinateur), sans étape de construction.
+  - `app.js` : parcours et rapport ; `travail.js` : calculs en arrière-plan.
+  - `moteur/` : stabilisation (`cale.js`), appuis et positions (`doigts.js`), français (`langue.js`), points et intervalles de confiance (`mesures.js`), lecture des vidéos (`demux.js`), réseau (`reseau.js`), calcul rapide (`calcul.js`, compilé depuis `calcul.c`).
+  - `donnees/` : mots et suites de mots du français.
+- `banc/` : contrôles. `unites.js` (rapide), `scene/` (mains 3D filmées sous différents angles et qualités, puis lues par le vrai parcours : `juge.js`), `page/` (page testée de bout en bout), `francais/` (fabrication des suites de mots).
 
-1. Ouvrir `lecture-frappe.html` avec Chrome ou Edge.
-2. Calibrer (30 phrases à recopier), en direct ou en important une vidéo filmée au téléphone.
-3. Taper sans affichage, ou importer une vidéo de test : l'outil écrit ce qu'il a lu et se note.
+## Principe
 
-L'outil ne lit que la personne et le clavier du calibrage : chaque clavier a son propre bruit.
+1. L'utilisateur recopie des phrases et des chiffres sur son téléphone pendant qu'il est filmé : le programme apprend ses gestes.
+2. Il tape ensuite des textes secrets. Le programme n'en reçoit que le début et la fin, les lit sur la vidéo, puis les compare à la vérité.
 
-## Fabriquer la page
-
-Dans un dossier `dl/` :
-
-- `npm pack @mediapipe/tasks-vision@1.5.0`, extrait dans `dl/mp/`
-- `hand_landmarker.task` et `face_landmarker.task` (storage.googleapis.com/mediapipe-models)
-
-Puis `node build.js dl lecture-frappe.html`.
-
-## Méthode
-
-- Son : spectrogramme autour de chaque bruit, petit réseau entraîné sur la personne.
-- Image : position et déplacement des bouts de doigts (MediaPipe), second réseau.
-- Poids son / image réglés sur des phrases mises de côté pendant le calibrage.
-- Français : lexique et paires de mots, recherche en faisceau.
-- Vidéo importée : calée automatiquement sur les touches relevées pendant la recopie.
-- Lèvres : comparaison (DTW) des points de la bouche à quelques phrases apprises.
-
-## Essais
-
-- `tests/simul.js` : décodage, avec de vrais bruits de touches et des mains simulées.
-- `tests/film.js` puis `tests/sync.js` : calage d'une vidéo.
-- `tests/levres.js` : lèvres, trajectoires simulées.
-- `tests/page.js` : page entière dans Chromium, caméra et micro factices.
-
-Aucun essai n'a été fait avec une vraie personne qui tape devant une vraie caméra.
+Rien n'est préappris : le modèle ne vaut que pour la personne, la position et la vidéo du calibrage. La vidéo ne quitte pas le navigateur.
 
 ## Sources
 
-- MediaPipe Tasks Vision et modèles (Apache 2.0)
-- FrequencyWords, hermitdave (CC BY-SA 4.0) : lexique
-- google-books-ngram-frequency, orgtre (CC BY 3.0) : paires de mots
-- Keystroke-Datasets, Harrison et al. 2023 : bruits de touches, pour les essais seulement
+Fréquences de mots : sous-titres français. Suites de mots comptées sur [ParaCrawl v9](https://paracrawl.eu).

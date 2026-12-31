@@ -1,0 +1,2 @@
+# file_c.sh <part> <total> <conditions...> : pavé numérique, dans le même repère que les lettres de la même condition
+p=$1; t=$2; shift 2; for c in "$@"; do GRAINE=100 nice -n 19 node rendu_m.js plan_c.json $c chi $p/$t; touch chi/$c/fini$p; if [ $(ls chi/$c/fini* | wc -l) = $t ] && mkdir chi/$c/verrou 2>/dev/null; then (while [ ! -f mob/$c.par ]; do sleep 5; done; sleep 2; REF=mob/$c.cal node caler.js chi/$c && [ $c != vivant ] && rm -f chi/$c/*.gray) & fi; done; wait

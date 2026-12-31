@@ -1,0 +1,6 @@
+node_modules/
+banc/scene/mob/
+banc/scene/chi/
+banc/scene/res/
+banc/page/*.mp4
+banc/page/*.png

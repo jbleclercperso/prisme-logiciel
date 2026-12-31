@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Frappe filmée</title>
+<meta name="claude:search" content="Outil pour mesurer sur soi-même ce qu'une caméra peut deviner de ce qu'on tape sur son téléphone, par les seuls mouvements des doigts. Côté téléphone, on recopie des phrases, des suites de chiffres et des textes secrets ; côté ordinateur, on importe la vidéo et on lit un rapport chiffré : lettres, mots, chiffres et codes retrouvés, carte du clavier, historique des essais. Page sobre, blanche et jaune, avec un plan de placement de la caméra.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== Téléphone ===== -->
+<main id="tel" hidden>
+  <section id="t-debut">
+    <h1>Frappe filmée</h1>
+    <svg class="plan" data-plan="petit" role="img" aria-label="Vue de dessus : la caméra est placée devant toi, un peu sur le côté, à 70 cm du téléphone"></svg>
+    <ol>
+      <li>Pose la caméra devant toi, un peu sur le côté, à 70 cm. Elle voit tes doigts, pas l'écran.</li>
+      <li>Lance l'enregistrement et ne le coupe plus.</li>
+      <li>Tape ce qui s'affiche, comme d'habitude : même main, même position, une dizaine de minutes.</li>
+    </ol>
+    <fieldset><legend>Ton clavier</legend>
+      <label><input type="radio" name="clavier" id="k-azerty" value="azerty" checked><span>AZERTY</span></label>
+      <label><input type="radio" name="clavier" id="k-qwerty" value="qwerty"><span>QWERTY</span></label>
+    </fieldset>
+    <button id="t-go" class="fort">Ça filme, commencer</button>
+    <button id="t-reprise" class="lien" hidden>Reprendre l'essai interrompu</button>
+    <button class="lien" data-role="pc">Je suis sur l'ordinateur</button>
+  </section>
+
+  <section id="t-saisie" hidden>
+    <p class="etape"><span id="t-quoi"></span><span id="t-compte"></span></p>
+    <div class="jauge"><i id="t-jauge"></i></div>
+    <p id="t-texte" aria-live="polite"></p>
+    <input id="t-lettres" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" aria-label="Zone de frappe" hidden>
+    <input id="t-chiffres" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" enterkeyhint="done" aria-label="Zone de frappe des chiffres" hidden>
+    <p id="t-aide" role="status"></p>
+    <button id="t-valider" hidden>C'est tapé</button>
+    <button id="t-passer" class="lien" hidden>Assez de phrases, passer à la suite</button>
+  </section>
+
+  <section id="t-pause" hidden>
+    <h2 id="t-titre"></h2>
+    <p id="t-note"></p>
+    <button id="t-suite" class="fort">Continuer</button>
+  </section>
+
+  <section id="t-fin" hidden>
+    <h2>Terminé. Coupe l'enregistrement.</h2>
+    <p id="t-envoi" role="status"></p>
+    <p>Ouvre maintenant cette page sur l'ordinateur et donne-lui la vidéo.</p>
+    <button id="t-copier">Copier l'essai</button>
+    <button id="t-encore" class="lien">Refaire un essai</button>
+  </section>
+</main>
+
+<!-- ===== Ordinateur ===== -->
+<main id="pc" hidden>
+  <header class="tete">
+    <div class="intro">
+      <h1>Frappe filmée</h1>
+      <p>Une caméra voit tes doigts, jamais l'écran. Mesure ce qu'elle retrouve de ce que tu tapes sur ton téléphone.</p>
+      <ol class="pas">
+        <li id="p1"><b>Tape sur ton téléphone</b><span id="p1-t">Ouvre cette page sur ton téléphone pendant que la caméra tourne.</span><svg id="qr" role="img" aria-label="Code à scanner pour ouvrir la page sur le téléphone" hidden></svg>
+          <div id="essais"></div><button class="lien" id="p-coller">Coller un essai copié sur le téléphone</button><textarea id="p-colle" rows="3" aria-label="Essai copié" placeholder="Colle ici" hidden></textarea></li>
+        <li id="p2"><b>Donne la vidéo</b>
+          <label id="depot"><input type="file" id="p-video" accept="video/*,.mp4,.mov,.mkv,.webm"><span>Choisir une vidéo, ou la déposer ici</span></label>
+          <button class="lien" id="p-direct">Filmer avec la caméra de cet ordinateur</button></li>
+      </ol>
+      <button class="lien" data-role="tel">Je suis sur le téléphone</button>
+    </div>
+    <figure><svg class="plan" data-plan="grand" role="img" aria-label="Vue de dessus des placements de caméra et des résultats obtenus en simulation"></svg><figcaption id="plan-note"></figcaption></figure>
+  </header>
+
+  <section id="cadre" hidden>
+    <h2>Le cadre entoure tes mains et le téléphone ?</h2>
+    <div id="scene"><video id="v" muted playsinline></video><div id="boite" tabindex="0" role="group" aria-label="Cadre, à déplacer avec la souris ou les flèches, plus et moins pour la taille"><i id="coin"></i></div></div>
+    <p class="actions"><button id="c-go" class="fort">Analyser</button><button id="c-annule" class="lien">Changer de vidéo</button><span id="c-note" role="status"></span></p>
+  </section>
+
+  <section id="cours" hidden>
+    <h2 id="c-quoi"></h2>
+    <div class="jauge"><i id="c-jauge"></i></div>
+    <p><span id="c-reste" role="status"></span></p>
+    <canvas id="c-vue" width="72" height="58" aria-label="Zone lue par le programme"></canvas>
+    <p><button id="c-stop" class="lien">Arrêter</button></p>
+  </section>
+
+  <p id="erreur" role="alert" hidden></p>
+
+  <article id="rapport" hidden>
+    <h2 id="r-titre"></h2>
+    <p id="r-sous"></p>
+    <div class="deux">
+      <div><h3>Ce qui est retrouvé</h3><div id="r-barres"></div><p class="petit">Trait fin : intervalle de confiance à 95 %. Repère vertical : ce que donnerait le hasard, ou le français seul pour un message.</p></div>
+      <div><h3>Touche par touche</h3><div id="r-clavier"></div><div id="r-pave"></div><p class="petit">Part des appuis où la bonne touche arrive en tête, sans l'aide du français.</p></div>
+    </div>
+    <h3>Lu par la caméra, tapé en vrai</h3>
+    <div id="r-textes"></div>
+    <p class="actions"><button id="r-copier">Copier les mesures</button><button id="r-autre" class="lien">Essayer une autre vidéo du même essai</button></p>
+  </article>
+
+  <section id="histo" hidden>
+    <h2>Tes essais</h2>
+    <div class="scroll"><table><thead><tr><th>Essai</th><th>Lettres</th><th>Mots</th><th>Chiffres</th><th>Codes à 4</th><th>Codes à 6</th><th></th></tr></thead><tbody id="h-corps"></tbody></table></div>
+  </section>
+
+  <footer><p>Le programme n'apprend que tes gestes, pendant l'essai : il ne peut pas lire quelqu'un d'autre. La vidéo reste sur cet ordinateur.</p></footer>
+</main>
+<script src="textes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

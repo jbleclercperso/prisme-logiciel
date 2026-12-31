@@ -1,0 +1,14 @@
+// node suites.js <N paires> <N triplets> <sortie> : tables de suites de mots, triées par utilité, compactées
+const fs = require('fs'), zlib = require('zlib'), S = __dirname + '/', FR = { mots: require('../../page/donnees/mots.json') }, [N2, N3] = process.argv.slice(2, 4).map(Number), out = process.argv[4], W = 30000;
+const id = new Map(), F = new Float64Array(W); let total = 0; FR.mots.forEach(([w, f], i) => { total += f; if (i < W) { id.set(w, i); F[i] = f; } }); for (let i = 0; i < W; i++) F[i] /= total;
+const n1 = new Float64Array(W); for (const l of fs.readFileSync(S + 'fr.1', 'utf8').split('\n')) { const [w, c] = l.split('\t'); if (c) n1[id.get(w)] = +c; }
+const each = (f, fn) => { const b = fs.readFileSync(S + f); let i = 0; while (i < b.length) { let j = b.indexOf(10, i); if (j < 0) j = b.length; const l = b.toString('utf8', i, j); i = j + 1; const t = l.lastIndexOf('\t'); if (t > 0) fn(l.slice(0, t).split(' ').map(w => id.get(w)), +l.slice(t + 1)); } };
+const l2 = 0.7, l3 = 0.4, P2 = new Map(); each('fr.2', ([a, b], c) => P2.set(a * W + b, c));
+let L = []; for (const [k, c] of P2) { const a = Math.floor(k / W), b = k % W, r = c / n1[a] / F[b]; L.push([k, c, c * Math.log(1 - l2 + l2 * r)]); } L.sort((x, y) => y[2] - x[2]); L = L.slice(0, N2).filter(x => x[2] > 0); const keep = new Set(L.map(x => x[0]));
+let T = []; each('fr.3', ([a, b, d], c) => { const k = a * W + b, n = P2.get(k); if (!n || !keep.has(k)) return; const p2 = l2 * (keep.has(b * W + d) ? P2.get(b * W + d) : 0) / n1[b] + (1 - l2) * F[d], r = c / n / p2; if (r > 1.1) T.push([k, d, c, c * Math.log(1 - l3 + l3 * r)]); }); T.sort((x, y) => y[3] - x[3]); T = T.slice(0, N3); console.log('triplets', T.length, 'paires', L.length);
+const Q = c => Math.max(0, Math.min(255, Math.round(Math.log(c / 4) / Math.log(1.06)))), o = [], v = x => { while (x > 127) { o.push(x & 127 | 128); x >>>= 7; } o.push(x); };
+L.sort((x, y) => x[0] - y[0]); const by = new Map(); for (const t of T) { if (!by.has(t[0])) by.set(t[0], []); by.get(t[0]).push(t); }
+v(W); v(L.length); v(T.length); for (let i = 0; i < W; i++) v(n1[i]);
+const cnt = new Uint32Array(W); for (const x of L) cnt[Math.floor(x[0] / W)]++; for (let i = 0; i < W; i++) v(cnt[i]); let pa = -1, p = -1; for (const x of L) { const a = Math.floor(x[0] / W), b = x[0] % W; if (a !== pa) { pa = a; p = -1; } v(b - p - 1); p = b; } for (const x of L) o.push(Q(x[1]));
+for (const x of L) v((by.get(x[0]) || []).length); const q3 = []; for (const x of L) { const g = by.get(x[0]); if (!g) continue; g.sort((a, b) => a[1] - b[1]); let p = -1; for (const t of g) { v(t[1] - p - 1); p = t[1]; q3.push(Q(t[2])); } } for (const q of q3) o.push(q);
+const buf = Buffer.from(Uint8Array.from(o)), z = zlib.gzipSync(buf, { level: 9 }); fs.writeFileSync(out, z); console.log((buf.length / 1e6).toFixed(2), 'Mo →', (z.length / 1e6).toFixed(2), 'Mo');
